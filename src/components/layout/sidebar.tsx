@@ -18,9 +18,6 @@ import {
   Zap,
   BarChart3,
   MapPin,
-  BookOpen,
-  Inbox,
-  CreditCard,
 } from "lucide-react"
 
 const hqLinks = [
@@ -33,14 +30,10 @@ const hqLinks = [
 const studioLinks = [
   { href: "/studio", label: "Dashboard", icon: LayoutDashboard },
   { href: "/studio/schedule", label: "Schedule", icon: Calendar },
-  { href: "/studio/classes", label: "Classes", icon: BookOpen },
+  { href: "/studio/classes", label: "Classes", icon: Calendar },
   { href: "/studio/teachers", label: "Teachers", icon: GraduationCap },
   { href: "/studio/clients", label: "Clients", icon: UserCircle },
-  { href: "/studio/inbox", label: "Inbox", icon: Inbox },
-  { href: "/studio/locations", label: "Locations", icon: MapPin },
-  { href: "/studio/payments", label: "Payments", icon: CreditCard },
   { href: "/studio/marketing", label: "Marketing", icon: Megaphone },
-  { href: "/studio/reports", label: "Reports", icon: BarChart3 },
   { href: "/studio/settings", label: "Settings", icon: Settings },
 ]
 
@@ -62,7 +55,7 @@ export function Sidebar() {
 
   if (role === "HQ_ADMIN") {
     links = hqLinks
-    title = "Cadence HQ"
+    title = "SOULFLOW HQ"
     subtitle = "Admin Portal"
   } else if (role === "TEACHER") {
     links = teacherLinks
