@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
-import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
+import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,6 +28,10 @@ export async function GET(request: NextRequest) {
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,
+        country: true,
+        invoicesEnabled: true,
+        employeesEnabled: true,
+        timeOffEnabled: true,
         typographyConfig: {
           select: {
             displayFontKey: true,
@@ -69,13 +73,24 @@ export async function GET(request: NextRequest) {
             expoProjectId: true,
           },
         },
+        vaultCourses: {
+          select: { id: true },
+          take: 1,
+        },
+        merchStore: {
+          select: { id: true },
+        },
       },
     })
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 401 })
     }
     const studioSummary = toMobileStudioSummary(studio)
-    const brandingFoundation = buildStudioBrandingFoundation(studio)
+    const appBaseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
+    const sharedBootstrap = buildStudioAppBootstrap({
+      studio,
+      appBaseUrl,
+    })
 
     const now = new Date()
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -106,7 +121,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         role: "OWNER",
         studio: studioSummary,
-        brandingFoundation,
+        brandingFoundation: sharedBootstrap.brandingFoundation,
+        features: sharedBootstrap.features,
+        links: sharedBootstrap.links,
         metrics: {
           activeClients,
           todayBookings,
@@ -148,7 +165,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         role: "TEACHER",
         studio: studioSummary,
-        brandingFoundation,
+        brandingFoundation: sharedBootstrap.brandingFoundation,
+        features: sharedBootstrap.features,
+        links: sharedBootstrap.links,
         metrics: {
           todayClasses,
           upcomingClasses,
@@ -195,7 +214,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       role: "CLIENT",
       studio: studioSummary,
-      brandingFoundation,
+      brandingFoundation: sharedBootstrap.brandingFoundation,
+      features: sharedBootstrap.features,
+      links: sharedBootstrap.links,
       metrics: {
         upcomingBookings,
         completedBookings,

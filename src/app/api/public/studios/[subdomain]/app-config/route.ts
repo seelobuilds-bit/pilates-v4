@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
+import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
 
 type RouteContext = {
   params: Promise<{
@@ -23,6 +23,9 @@ export async function GET(_request: Request, context: RouteContext) {
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,
+        invoicesEnabled: true,
+        employeesEnabled: true,
+        timeOffEnabled: true,
         brandingConfig: {
           select: {
             primaryColor: true,
@@ -64,6 +67,13 @@ export async function GET(_request: Request, context: RouteContext) {
             expoProjectId: true,
           },
         },
+        vaultCourses: {
+          select: { id: true },
+          take: 1,
+        },
+        merchStore: {
+          select: { id: true },
+        },
       },
     })
 
@@ -73,23 +83,12 @@ export async function GET(_request: Request, context: RouteContext) {
 
     const appBaseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
     const normalizedBaseUrl = appBaseUrl.replace(/\/+$/, "")
-    const foundation = buildStudioBrandingFoundation(studio)
-
-    return NextResponse.json({
-      studio: {
-        id: studio.id,
-        name: studio.name,
-        subdomain: studio.subdomain,
-        country: studio.country,
-        currency: studio.stripeCurrency,
-      },
-      brandingFoundation: foundation,
-      links: {
-        bookingUrl: `${normalizedBaseUrl}/${studio.subdomain}`,
-        accountUrl: `${normalizedBaseUrl}/${studio.subdomain}/account`,
-        embedUrl: `${normalizedBaseUrl}/${studio.subdomain}/embed`,
-      },
-    })
+    return NextResponse.json(
+      buildStudioAppBootstrap({
+        studio,
+        appBaseUrl: normalizedBaseUrl,
+      })
+    )
   } catch (error) {
     console.error("Failed to fetch public app config:", error)
     return NextResponse.json({ error: "Failed to fetch app config" }, { status: 500 })

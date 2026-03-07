@@ -54,6 +54,7 @@ import type {
   MobileVaultCoursePublishActionResponse,
   MobileVaultCourseDetailResponse,
   MobileVaultResponse,
+  PublicStudioAppConfigResponse,
 } from "@/src/types/mobile"
 
 interface ApiRequestOptions extends RequestInit {
@@ -137,6 +138,15 @@ export const mobileApi = {
       method: "GET",
       token,
     })
+  },
+
+  publicStudioAppConfig(studioSubdomain: string) {
+    return request<PublicStudioAppConfigResponse>(
+      `/api/public/studios/${encodeURIComponent(studioSubdomain)}/app-config`,
+      {
+        method: "GET",
+      }
+    )
   },
 
   studioBranding(token: string) {

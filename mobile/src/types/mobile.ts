@@ -46,6 +46,22 @@ export interface MobileStudioBrandingFoundation {
   }
 }
 
+export interface MobileStudioAppFeatures {
+  invoicesEnabled: boolean
+  employeesEnabled: boolean
+  timeOffEnabled: boolean
+  marketingEnabled: boolean
+  vaultEnabled: boolean
+  storeEnabled: boolean
+  leaderboardsEnabled: boolean
+}
+
+export interface MobileStudioAppLinks {
+  bookingUrl: string
+  accountUrl: string
+  embedUrl: string
+}
+
 export interface MobileSessionUser {
   id: string
   role: MobileRole
@@ -69,6 +85,8 @@ export interface MobileBootstrapResponse {
   studio: StudioSummary
   metrics: Record<string, number>
   brandingFoundation?: MobileStudioBrandingFoundation
+  features?: MobileStudioAppFeatures
+  links?: MobileStudioAppLinks
 }
 
 export interface MobileClientPlan {
@@ -106,6 +124,20 @@ export interface MobileStudioBrandingResponse {
   role: MobileRole
   studio: StudioSummary
   brandingFoundation: MobileStudioBrandingFoundation
+}
+
+export interface PublicStudioAppConfigResponse {
+  studio: {
+    id: string
+    name: string
+    subdomain: string
+    country: string | null
+    currency: string | null
+    primaryColor?: string | null
+  }
+  brandingFoundation: MobileStudioBrandingFoundation
+  features: MobileStudioAppFeatures
+  links: MobileStudioAppLinks
 }
 
 export interface MobileStudioBrandingUpdateResponse {
