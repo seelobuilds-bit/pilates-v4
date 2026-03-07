@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
 import { 
   ArrowLeft, 
   Mail, 
@@ -30,7 +31,9 @@ import {
   Copy,
   RefreshCw,
   Check,
-  X
+  X,
+  ShipWheel,
+  Download
 } from "lucide-react"
 
 interface Studio {
@@ -67,6 +70,15 @@ interface Studio {
     classSessions: number
     bookings: number
   }
+  onboardingConfig?: {
+    sourceSystem: "MINDBODY" | "MOMENCE" | "OTHER" | null
+    sourceLabel: string | null
+    exportReceived: boolean
+    importValidated: boolean
+    historicalDataImported: boolean
+    cutoverScheduled: boolean
+    notes: string | null
+  } | null
 }
 
 interface EmailConfig {
@@ -110,6 +122,7 @@ export default function StudioDetailPage({
   const [activeTab, setActiveTab] = useState("overview")
   const [deleting, setDeleting] = useState(false)
   const [suspending, setSuspending] = useState(false)
+  const [savingOnboarding, setSavingOnboarding] = useState(false)
   
   // Communication configs
   const [emailConfig, setEmailConfig] = useState<EmailConfig>({
@@ -398,6 +411,44 @@ export default function StudioDetailPage({
     }
   }
 
+  const handleSaveOnboarding = async () => {
+    if (!studio) return
+
+    setSavingOnboarding(true)
+    try {
+      const res = await fetch(`/api/hq/studios/${studioId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          onboardingConfig: {
+            sourceSystem: studio.onboardingConfig?.sourceSystem ?? null,
+            sourceLabel: studio.onboardingConfig?.sourceLabel ?? null,
+            exportReceived: studio.onboardingConfig?.exportReceived ?? false,
+            importValidated: studio.onboardingConfig?.importValidated ?? false,
+            historicalDataImported: studio.onboardingConfig?.historicalDataImported ?? false,
+            cutoverScheduled: studio.onboardingConfig?.cutoverScheduled ?? false,
+            notes: studio.onboardingConfig?.notes ?? null,
+          },
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Failed to save onboarding settings" }))
+        alert(data.error || "Failed to save onboarding settings")
+        return
+      }
+
+      const updatedStudio = await res.json()
+      setStudio(updatedStudio)
+    } catch (error) {
+      console.error("Error saving onboarding settings:", error)
+      alert("Failed to save onboarding settings")
+    } finally {
+      setSavingOnboarding(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -451,6 +502,10 @@ export default function StudioDetailPage({
           <TabsTrigger value="settings" className="flex items-center gap-2">
             <Settings className="h-4 w-4" />
             Settings
+          </TabsTrigger>
+          <TabsTrigger value="onboarding" className="flex items-center gap-2">
+            <ShipWheel className="h-4 w-4" />
+            Onboarding
           </TabsTrigger>
         </TabsList>
 
@@ -1141,6 +1196,210 @@ export default function StudioDetailPage({
                   {deleting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Deleting...</> : "Delete"}
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="onboarding" className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">Migration & Onboarding</h2>
+              <p className="text-sm text-gray-500">
+                Track competitor migration, import validation, and cutover readiness for this studio.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button
+                variant="outline"
+                asChild
+              >
+                <a href={`/api/hq/studios/${studioId}/onboarding-manifest`} target="_blank" rel="noreferrer">
+                  <Download className="mr-2 h-4 w-4" />
+                  Download Manifest
+                </a>
+              </Button>
+              <Button onClick={handleSaveOnboarding} disabled={savingOnboarding}>
+                {savingOnboarding ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save className="mr-2 h-4 w-4" />
+                    Save Onboarding
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+
+          <Card className="border-0 shadow-sm">
+            <CardHeader>
+              <CardTitle>Migration Source</CardTitle>
+              <CardDescription>
+                Capture the current provider and any labeling the onboarding team needs for import/cutover.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Source System</Label>
+                <Select
+                  value={studio.onboardingConfig?.sourceSystem ?? "NONE"}
+                  onValueChange={(value) =>
+                    setStudio((current) =>
+                      current
+                        ? {
+                            ...current,
+                            onboardingConfig: {
+                              sourceSystem: value === "NONE" ? null : (value as "MINDBODY" | "MOMENCE" | "OTHER"),
+                              sourceLabel: current.onboardingConfig?.sourceLabel ?? null,
+                              exportReceived: current.onboardingConfig?.exportReceived ?? false,
+                              importValidated: current.onboardingConfig?.importValidated ?? false,
+                              historicalDataImported: current.onboardingConfig?.historicalDataImported ?? false,
+                              cutoverScheduled: current.onboardingConfig?.cutoverScheduled ?? false,
+                              notes: current.onboardingConfig?.notes ?? null,
+                            },
+                          }
+                        : current
+                    )
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose provider" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">No provider selected</SelectItem>
+                    <SelectItem value="MINDBODY">Mindbody</SelectItem>
+                    <SelectItem value="MOMENCE">Momence</SelectItem>
+                    <SelectItem value="OTHER">Other</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="sourceLabel">Source Label</Label>
+                <Input
+                  id="sourceLabel"
+                  placeholder="e.g. Momence export from Jan 2026"
+                  value={studio.onboardingConfig?.sourceLabel ?? ""}
+                  onChange={(event) =>
+                    setStudio((current) =>
+                      current
+                        ? {
+                            ...current,
+                            onboardingConfig: {
+                              sourceSystem: current.onboardingConfig?.sourceSystem ?? null,
+                              sourceLabel: event.target.value,
+                              exportReceived: current.onboardingConfig?.exportReceived ?? false,
+                              importValidated: current.onboardingConfig?.importValidated ?? false,
+                              historicalDataImported: current.onboardingConfig?.historicalDataImported ?? false,
+                              cutoverScheduled: current.onboardingConfig?.cutoverScheduled ?? false,
+                              notes: current.onboardingConfig?.notes ?? null,
+                            },
+                          }
+                        : current
+                    )
+                  }
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardHeader>
+              <CardTitle>Cutover Checklist</CardTitle>
+              <CardDescription>
+                These flags feed the canonical onboarding manifest used for app prep and studio go-live.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              {[
+                ["exportReceived", "Export received from competitor"],
+                ["importValidated", "Import validated"],
+                ["historicalDataImported", "Historical data imported"],
+                ["cutoverScheduled", "Cutover scheduled"],
+              ].map(([key, label]) => (
+                <label key={key} className="flex items-center gap-3 rounded-lg bg-gray-50 p-4">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={Boolean(studio.onboardingConfig?.[key as keyof NonNullable<Studio["onboardingConfig"]>])}
+                    onChange={(event) =>
+                      setStudio((current) =>
+                        current
+                          ? {
+                              ...current,
+                              onboardingConfig: {
+                                sourceSystem: current.onboardingConfig?.sourceSystem ?? null,
+                                sourceLabel: current.onboardingConfig?.sourceLabel ?? null,
+                                exportReceived:
+                                  key === "exportReceived"
+                                    ? event.target.checked
+                                    : current.onboardingConfig?.exportReceived ?? false,
+                                importValidated:
+                                  key === "importValidated"
+                                    ? event.target.checked
+                                    : current.onboardingConfig?.importValidated ?? false,
+                                historicalDataImported:
+                                  key === "historicalDataImported"
+                                    ? event.target.checked
+                                    : current.onboardingConfig?.historicalDataImported ?? false,
+                                cutoverScheduled:
+                                  key === "cutoverScheduled"
+                                    ? event.target.checked
+                                    : current.onboardingConfig?.cutoverScheduled ?? false,
+                                notes: current.onboardingConfig?.notes ?? null,
+                              },
+                            }
+                          : current
+                      )
+                    }
+                  />
+                  <div>
+                    <p className="font-medium text-gray-900">{label}</p>
+                    <p className="text-sm text-gray-500">
+                      {key === "exportReceived" && "Competitor export has been received and is ready for mapping."}
+                      {key === "importValidated" && "Imported data has been checked for accuracy."}
+                      {key === "historicalDataImported" && "Historic clients, bookings, and classes are in Current."}
+                      {key === "cutoverScheduled" && "The studio has a defined switchover date."}
+                    </p>
+                  </div>
+                </label>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardHeader>
+              <CardTitle>Migration Notes</CardTitle>
+              <CardDescription>
+                Operational notes for data mapping, exceptions, and go-live details. These flow into the onboarding manifest.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Textarea
+                value={studio.onboardingConfig?.notes ?? ""}
+                onChange={(event) =>
+                  setStudio((current) =>
+                    current
+                      ? {
+                          ...current,
+                          onboardingConfig: {
+                            sourceSystem: current.onboardingConfig?.sourceSystem ?? null,
+                            sourceLabel: current.onboardingConfig?.sourceLabel ?? null,
+                            exportReceived: current.onboardingConfig?.exportReceived ?? false,
+                            importValidated: current.onboardingConfig?.importValidated ?? false,
+                            historicalDataImported: current.onboardingConfig?.historicalDataImported ?? false,
+                            cutoverScheduled: current.onboardingConfig?.cutoverScheduled ?? false,
+                            notes: event.target.value,
+                          },
+                        }
+                      : current
+                  )
+                }
+                rows={8}
+                placeholder="Any field mapping edge cases, class pack quirks, membership conversion notes, or go-live constraints..."
+              />
             </CardContent>
           </Card>
         </TabsContent>

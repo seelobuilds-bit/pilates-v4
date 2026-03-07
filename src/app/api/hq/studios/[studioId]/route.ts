@@ -1,6 +1,26 @@
 import { NextRequest, NextResponse } from "next/server"
+import { StudioMigrationSource } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+
+const ALLOWED_MIGRATION_SOURCES = Object.values(StudioMigrationSource)
+
+function normalizeOptionalString(value: unknown) {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  const normalized = String(value).trim()
+  return normalized ? normalized : null
+}
+
+function normalizeOptionalBoolean(value: unknown) {
+  if (value === undefined) return undefined
+  if (value === null) return false
+  return Boolean(value)
+}
+
+function hasOwn(obj: Record<string, unknown>, key: string) {
+  return Object.prototype.hasOwnProperty.call(obj, key)
+}
 
 // GET - Fetch a specific studio
 export async function GET(
@@ -55,6 +75,7 @@ export async function GET(
             bookings: true,
           },
         },
+        onboardingConfig: true,
       },
     })
 
@@ -83,7 +104,27 @@ export async function PATCH(
 
     const { studioId } = await params
     const body = await request.json()
-    const { name, subdomain, primaryColor } = body
+    const { name, subdomain, primaryColor, onboardingConfig } = body
+
+    const sourceSystemProvided = Boolean(
+      onboardingConfig &&
+        typeof onboardingConfig === "object" &&
+        hasOwn(onboardingConfig as Record<string, unknown>, "sourceSystem")
+    )
+    const normalizedMigrationSource =
+      !sourceSystemProvided
+        ? undefined
+        : onboardingConfig?.sourceSystem === null
+          ? null
+          : String(onboardingConfig?.sourceSystem).toUpperCase()
+
+    if (
+      normalizedMigrationSource !== undefined &&
+      normalizedMigrationSource !== null &&
+      !ALLOWED_MIGRATION_SOURCES.includes(normalizedMigrationSource as StudioMigrationSource)
+    ) {
+      return NextResponse.json({ error: "Invalid migration source" }, { status: 400 })
+    }
 
     const studio = await db.studio.update({
       where: { id: studioId },
@@ -91,6 +132,78 @@ export async function PATCH(
         ...(name && { name }),
         ...(subdomain && { subdomain }),
         ...(primaryColor && { primaryColor }),
+        ...(onboardingConfig
+          ? {
+              onboardingConfig: {
+                upsert: {
+                  create: {
+                    sourceSystem:
+                      (normalizedMigrationSource as StudioMigrationSource | null | undefined) ?? null,
+                    sourceLabel: normalizeOptionalString(onboardingConfig.sourceLabel) ?? null,
+                    exportReceived: normalizeOptionalBoolean(onboardingConfig.exportReceived) ?? false,
+                    importValidated: normalizeOptionalBoolean(onboardingConfig.importValidated) ?? false,
+                    historicalDataImported:
+                      normalizeOptionalBoolean(onboardingConfig.historicalDataImported) ?? false,
+                    cutoverScheduled: normalizeOptionalBoolean(onboardingConfig.cutoverScheduled) ?? false,
+                    notes: normalizeOptionalString(onboardingConfig.notes) ?? null,
+                  },
+                  update: {
+                    ...(normalizedMigrationSource !== undefined
+                      ? { sourceSystem: normalizedMigrationSource as StudioMigrationSource | null }
+                      : {}),
+                    ...(normalizeOptionalString(onboardingConfig.sourceLabel) !== undefined
+                      ? { sourceLabel: normalizeOptionalString(onboardingConfig.sourceLabel) }
+                      : {}),
+                    ...(onboardingConfig.exportReceived !== undefined
+                      ? { exportReceived: Boolean(onboardingConfig.exportReceived) }
+                      : {}),
+                    ...(onboardingConfig.importValidated !== undefined
+                      ? { importValidated: Boolean(onboardingConfig.importValidated) }
+                      : {}),
+                    ...(onboardingConfig.historicalDataImported !== undefined
+                      ? { historicalDataImported: Boolean(onboardingConfig.historicalDataImported) }
+                      : {}),
+                    ...(onboardingConfig.cutoverScheduled !== undefined
+                      ? { cutoverScheduled: Boolean(onboardingConfig.cutoverScheduled) }
+                      : {}),
+                    ...(normalizeOptionalString(onboardingConfig.notes) !== undefined
+                      ? { notes: normalizeOptionalString(onboardingConfig.notes) }
+                      : {}),
+                  },
+                },
+              },
+            }
+          : {}),
+      },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+          },
+        },
+        locations: true,
+        teachers: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+                email: true,
+              },
+            },
+          },
+        },
+        _count: {
+          select: {
+            clients: true,
+            classSessions: true,
+            bookings: true,
+          },
+        },
+        onboardingConfig: true,
       },
     })
 

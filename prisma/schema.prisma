@@ -21,6 +21,12 @@ enum StudioCountry {
   US
 }
 
+enum StudioMigrationSource {
+  MINDBODY
+  MOMENCE
+  OTHER
+}
+
 enum TeacherEngagementType {
   CONTRACTOR
   EMPLOYEE
@@ -173,6 +179,7 @@ model Studio {
   brandingConfig    StudioBrandingConfig?
   typographyConfig  StudioTypographyConfig?
   appConfig         StudioAppConfig?
+  onboardingConfig  StudioOnboardingConfig?
 }
 
 model PublicApiKey {
@@ -254,6 +261,22 @@ model StudioAppConfig {
   expoProjectId         String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
+
+  studioId String @unique
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+}
+
+model StudioOnboardingConfig {
+  id                     String                @id @default(cuid())
+  sourceSystem           StudioMigrationSource?
+  sourceLabel            String?
+  exportReceived         Boolean               @default(false)
+  importValidated        Boolean               @default(false)
+  historicalDataImported Boolean               @default(false)
+  cutoverScheduled       Boolean               @default(false)
+  notes                  String?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
 
   studioId String @unique
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)

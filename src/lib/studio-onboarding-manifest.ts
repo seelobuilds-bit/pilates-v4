@@ -49,6 +49,15 @@ type StudioManifestSource = {
     androidPackageName: string | null
     expoProjectId: string | null
   } | null
+  onboardingConfig?: {
+    sourceSystem: "MINDBODY" | "MOMENCE" | "OTHER" | null
+    sourceLabel: string | null
+    exportReceived: boolean
+    importValidated: boolean
+    historicalDataImported: boolean
+    cutoverScheduled: boolean
+    notes: string | null
+  } | null
 }
 
 export type StudioOnboardingManifest = {
@@ -136,13 +145,13 @@ export function buildStudioOnboardingManifest(args: {
     },
     migration: {
       mode: "migration",
-      sourceSystem: null,
-      sourceLabel: null,
-      exportReceived: false,
-      importValidated: false,
-      historicalDataImported: false,
-      cutoverScheduled: false,
-      notes: null,
+      sourceSystem: studio.onboardingConfig?.sourceSystem || null,
+      sourceLabel: studio.onboardingConfig?.sourceLabel || null,
+      exportReceived: studio.onboardingConfig?.exportReceived ?? false,
+      importValidated: studio.onboardingConfig?.importValidated ?? false,
+      historicalDataImported: studio.onboardingConfig?.historicalDataImported ?? false,
+      cutoverScheduled: studio.onboardingConfig?.cutoverScheduled ?? false,
+      notes: studio.onboardingConfig?.notes || null,
     },
   }
 }

@@ -77,6 +77,17 @@ export async function GET(_request: Request, context: RouteContext) {
             expoProjectId: true,
           },
         },
+        onboardingConfig: {
+          select: {
+            sourceSystem: true,
+            sourceLabel: true,
+            exportReceived: true,
+            importValidated: true,
+            historicalDataImported: true,
+            cutoverScheduled: true,
+            notes: true,
+          },
+        },
       },
     })
 

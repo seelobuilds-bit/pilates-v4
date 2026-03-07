@@ -254,6 +254,10 @@ That payload should become the single source of truth for:
 - mobile bootstrap
 - future Swift bootstrap
 
+Public/native pre-login bootstrap should be available at:
+
+- `/api/public/studios/:subdomain/app-config`
+
 ## How each platform should use it
 
 ### Web
@@ -275,6 +279,7 @@ That payload should become the single source of truth for:
 ### Swift iOS
 
 - read the same bootstrap payload
+- use `/api/public/studios/:subdomain/app-config` before auth and the authenticated mobile bootstrap after login
 - map:
   - branding -> SwiftUI color tokens
   - typography -> app typography system
