@@ -264,6 +264,9 @@ export async function PATCH(request: NextRequest) {
     const nextTermsUrl = normalizeOptionalString(appConfig?.termsUrl)
     const nextAppStoreSubtitle = normalizeOptionalString(appConfig?.appStoreSubtitle)
     const nextExpoProjectId = normalizeOptionalString(appConfig?.expoProjectId)
+    const nextIconUrl = normalizeOptionalString(appConfig?.iconUrl)
+    const nextSplashImageUrl = normalizeOptionalString(appConfig?.splashImageUrl)
+    const nextSplashBackgroundColor = normalizeOptionalString(appConfig?.splashBackgroundColor)
 
     const studio = await db.studio.update({
       where: { id: auth.studioId },
@@ -395,7 +398,10 @@ export async function PATCH(request: NextRequest) {
       nextPrivacyPolicyUrl !== undefined ||
       nextTermsUrl !== undefined ||
       nextAppStoreSubtitle !== undefined ||
-      nextExpoProjectId !== undefined
+      nextExpoProjectId !== undefined ||
+      nextIconUrl !== undefined ||
+      nextSplashImageUrl !== undefined ||
+      nextSplashBackgroundColor !== undefined
     ) {
       await db.studioAppConfig.upsert({
         where: { studioId: auth.studioId },
@@ -408,6 +414,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextTermsUrl !== undefined && { termsUrl: nextTermsUrl }),
           ...(nextAppStoreSubtitle !== undefined && { appStoreSubtitle: nextAppStoreSubtitle }),
           ...(nextExpoProjectId !== undefined && { expoProjectId: nextExpoProjectId }),
+          ...(nextIconUrl !== undefined && { iconUrl: nextIconUrl }),
+          ...(nextSplashImageUrl !== undefined && { splashImageUrl: nextSplashImageUrl }),
+          ...(nextSplashBackgroundColor !== undefined && { splashBackgroundColor: nextSplashBackgroundColor }),
         },
         update: {
           ...(nextAppDisplayName !== undefined && { appDisplayName: nextAppDisplayName }),
@@ -417,6 +426,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextTermsUrl !== undefined && { termsUrl: nextTermsUrl }),
           ...(nextAppStoreSubtitle !== undefined && { appStoreSubtitle: nextAppStoreSubtitle }),
           ...(nextExpoProjectId !== undefined && { expoProjectId: nextExpoProjectId }),
+          ...(nextIconUrl !== undefined && { iconUrl: nextIconUrl }),
+          ...(nextSplashImageUrl !== undefined && { splashImageUrl: nextSplashImageUrl }),
+          ...(nextSplashBackgroundColor !== undefined && { splashBackgroundColor: nextSplashBackgroundColor }),
         },
       })
     }
@@ -447,9 +459,9 @@ export async function PATCH(request: NextRequest) {
         privacyPolicyUrl: nextPrivacyPolicyUrl ?? studio.appConfig?.privacyPolicyUrl ?? null,
         termsUrl: nextTermsUrl ?? studio.appConfig?.termsUrl ?? null,
         appStoreSubtitle: nextAppStoreSubtitle ?? studio.appConfig?.appStoreSubtitle ?? null,
-        iconUrl: studio.appConfig?.iconUrl ?? null,
-        splashImageUrl: studio.appConfig?.splashImageUrl ?? null,
-        splashBackgroundColor: studio.appConfig?.splashBackgroundColor ?? null,
+        iconUrl: nextIconUrl ?? studio.appConfig?.iconUrl ?? null,
+        splashImageUrl: nextSplashImageUrl ?? studio.appConfig?.splashImageUrl ?? null,
+        splashBackgroundColor: nextSplashBackgroundColor ?? studio.appConfig?.splashBackgroundColor ?? null,
         iosBundleIdentifier: studio.appConfig?.iosBundleIdentifier ?? null,
         androidPackageName: studio.appConfig?.androidPackageName ?? null,
         expoProjectId: nextExpoProjectId ?? studio.appConfig?.expoProjectId ?? null,

@@ -74,6 +74,11 @@ type StudioSettings = {
     termsUrl: string
     appStoreSubtitle: string
     expoProjectId: string
+    iconUrl: string
+    splashImageUrl: string
+    splashBackgroundColor: string
+    iosBundleIdentifier: string
+    androidPackageName: string
   }
   timeOffPolicy: {
     annualLeaveWeeks: number
@@ -198,6 +203,11 @@ export default function SettingsPage() {
             termsUrl: String(data.brandingFoundation?.app?.termsUrl || ""),
             appStoreSubtitle: String(data.brandingFoundation?.app?.appStoreSubtitle || ""),
             expoProjectId: String(data.brandingFoundation?.app?.expoProjectId || ""),
+            iconUrl: String(data.brandingFoundation?.app?.iconUrl || ""),
+            splashImageUrl: String(data.brandingFoundation?.app?.splashImageUrl || ""),
+            splashBackgroundColor: String(data.brandingFoundation?.app?.splashBackgroundColor || "#f9f9f9"),
+            iosBundleIdentifier: String(data.brandingFoundation?.app?.iosBundleIdentifier || ""),
+            androidPackageName: String(data.brandingFoundation?.app?.androidPackageName || ""),
           },
           timeOffPolicy: {
             annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? 4),
@@ -379,6 +389,11 @@ export default function SettingsPage() {
           termsUrl: String(data.brandingFoundation?.app?.termsUrl || ""),
           appStoreSubtitle: String(data.brandingFoundation?.app?.appStoreSubtitle || ""),
           expoProjectId: String(data.brandingFoundation?.app?.expoProjectId || ""),
+          iconUrl: String(data.brandingFoundation?.app?.iconUrl || ""),
+          splashImageUrl: String(data.brandingFoundation?.app?.splashImageUrl || ""),
+          splashBackgroundColor: String(data.brandingFoundation?.app?.splashBackgroundColor || "#f9f9f9"),
+          iosBundleIdentifier: String(data.brandingFoundation?.app?.iosBundleIdentifier || prev.app.iosBundleIdentifier),
+          androidPackageName: String(data.brandingFoundation?.app?.androidPackageName || prev.app.androidPackageName),
         },
         timeOffPolicy: {
           annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? prev.timeOffPolicy.annualLeaveWeeks),
@@ -431,6 +446,60 @@ export default function SettingsPage() {
     } catch (error) {
       console.error("Error uploading logo:", error)
       setSaveMessage({ type: "error", text: "Failed to upload logo" })
+    } finally {
+      setUploadingLogo(false)
+    }
+  }
+
+  const handleAppAssetUpload = async (
+    file: File | null,
+    target: "iconUrl" | "splashImageUrl",
+    successMessage: string
+  ) => {
+    if (!file) return
+    if (isDemoSession) {
+      setSaveMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+    if (!file.type.startsWith("image/")) {
+      setSaveMessage({ type: "error", text: "Asset must be an image file" })
+      return
+    }
+
+    setUploadingLogo(true)
+    setSaveMessage(null)
+
+    try {
+      const formData = new FormData()
+      formData.append("file", file)
+      formData.append("folder", `app-branding/${target === "iconUrl" ? "icons" : "splash"}`)
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.url) {
+        setSaveMessage({ type: "error", text: data?.error || "Failed to upload asset" })
+        return
+      }
+
+      setStudio((prev) =>
+        prev
+          ? {
+              ...prev,
+              app: {
+                ...prev.app,
+                [target]: data.url,
+              },
+            }
+          : prev
+      )
+      setSaveMessage({ type: "success", text: successMessage })
+    } catch (error) {
+      console.error("Error uploading app asset:", error)
+      setSaveMessage({ type: "error", text: "Failed to upload asset" })
     } finally {
       setUploadingLogo(false)
     }
@@ -1196,6 +1265,21 @@ export default function SettingsPage() {
                   disabled={isDemoSession}
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="splash-background-color">Splash Background Color</Label>
+                <Input
+                  id="splash-background-color"
+                  value={studio?.app.splashBackgroundColor ?? "#f9f9f9"}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev
+                        ? { ...prev, app: { ...prev.app, splashBackgroundColor: e.target.value } }
+                        : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="support-url">Support URL</Label>
                 <Input
@@ -1234,6 +1318,78 @@ export default function SettingsPage() {
                   }
                   disabled={isDemoSession}
                 />
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-3">
+                <Label htmlFor="app-icon-upload">App Icon</Label>
+                {studio?.app.iconUrl ? (
+                  <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                    <img
+                      src={studio.app.iconUrl}
+                      alt={`${studio.name} app icon`}
+                      className="h-20 w-20 rounded-2xl object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex h-28 items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-50 text-xs text-gray-400">
+                    No app icon uploaded
+                  </div>
+                )}
+                <Input
+                  id="app-icon-upload"
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingLogo || isDemoSession}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null
+                    void handleAppAssetUpload(file, "iconUrl", "App icon uploaded. Click Save Changes to publish it.")
+                    e.target.value = ""
+                  }}
+                />
+              </div>
+
+              <div className="space-y-3">
+                <Label htmlFor="splash-upload">Splash Image</Label>
+                <div
+                  className="flex min-h-28 items-center justify-center rounded-xl border border-gray-200 p-4"
+                  style={{ backgroundColor: studio?.app.splashBackgroundColor || "#f9f9f9" }}
+                >
+                  {studio?.app.splashImageUrl ? (
+                    <img
+                      src={studio.app.splashImageUrl}
+                      alt={`${studio.name} splash`}
+                      className="max-h-20 max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs text-gray-400">No splash image uploaded</span>
+                  )}
+                </div>
+                <Input
+                  id="splash-upload"
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingLogo || isDemoSession}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null
+                    void handleAppAssetUpload(file, "splashImageUrl", "Splash image uploaded. Click Save Changes to publish it.")
+                    e.target.value = ""
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>iOS Bundle Identifier</Label>
+                <Input readOnly value={studio?.app.iosBundleIdentifier ?? ""} className="bg-gray-50" />
+                <p className="text-xs text-gray-500">Managed from the shared onboarding foundation.</p>
+              </div>
+              <div className="space-y-2">
+                <Label>Android Package Name</Label>
+                <Input readOnly value={studio?.app.androidPackageName ?? ""} className="bg-gray-50" />
+                <p className="text-xs text-gray-500">Managed from the shared onboarding foundation.</p>
               </div>
             </div>
           </CardContent>
