@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
+import { StudioCountry, StudioMigrationSource } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { randomBytes } from "crypto"
 import { sendStudioWelcomeEmail } from "@/lib/email"
 import { createDefaultTemplatesForStudio } from "@/lib/studio-setup"
+
+const ALLOWED_COUNTRIES = Object.values(StudioCountry)
+const ALLOWED_MIGRATION_SOURCES = Object.values(StudioMigrationSource)
+
+function normalizeOptionalString(value: unknown) {
+  if (value === undefined || value === null) return null
+  const normalized = String(value).trim()
+  return normalized ? normalized : null
+}
 
 export async function GET() {
   const session = await getSession()
@@ -38,7 +48,32 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { name, subdomain, ownerEmail, ownerFirstName, ownerLastName } = body
+    const {
+      name,
+      subdomain,
+      ownerEmail,
+      ownerFirstName,
+      ownerLastName,
+      country,
+      migrationSource,
+      migrationSourceLabel,
+    } = body
+
+    const normalizedCountry = String(country || "IE").toUpperCase()
+    if (!ALLOWED_COUNTRIES.includes(normalizedCountry as StudioCountry)) {
+      return NextResponse.json({ error: "Invalid country" }, { status: 400 })
+    }
+
+    const normalizedMigrationSource =
+      migrationSource === undefined || migrationSource === null || migrationSource === ""
+        ? null
+        : String(migrationSource).toUpperCase()
+    if (
+      normalizedMigrationSource !== null &&
+      !ALLOWED_MIGRATION_SOURCES.includes(normalizedMigrationSource as StudioMigrationSource)
+    ) {
+      return NextResponse.json({ error: "Invalid migration source" }, { status: 400 })
+    }
 
     const existingStudio = await db.studio.findUnique({
       where: { subdomain }
@@ -65,6 +100,13 @@ export async function POST(request: NextRequest) {
       data: {
         name,
         subdomain,
+        country: normalizedCountry as StudioCountry,
+        onboardingConfig: {
+          create: {
+            sourceSystem: normalizedMigrationSource as StudioMigrationSource | null,
+            sourceLabel: normalizeOptionalString(migrationSourceLabel),
+          },
+        },
         owner: {
           create: {
             email: ownerEmail,

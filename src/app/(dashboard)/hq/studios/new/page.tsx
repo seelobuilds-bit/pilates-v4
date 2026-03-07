@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 export default function NewStudioPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [country, setCountry] = useState("IE")
+  const [migrationSource, setMigrationSource] = useState("MINDBODY")
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -24,6 +27,9 @@ export default function NewStudioPage() {
       ownerEmail: formData.get("ownerEmail") as string,
       ownerFirstName: formData.get("ownerFirstName") as string,
       ownerLastName: formData.get("ownerLastName") as string,
+      country,
+      migrationSource: migrationSource === "NONE" ? null : migrationSource,
+      migrationSourceLabel: formData.get("migrationSourceLabel") as string,
     }
 
     try {
@@ -73,7 +79,51 @@ export default function NewStudioPage() {
                   <Label htmlFor="subdomain">Subdomain</Label>
                   <Input id="subdomain" name="subdomain" required placeholder="e.g. zenith" />
                 </div>
+                <div className="space-y-2">
+                  <Label htmlFor="country">Country</Label>
+                  <Select value={country} onValueChange={setCountry}>
+                    <SelectTrigger id="country">
+                      <SelectValue placeholder="Select country" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="IE">Ireland</SelectItem>
+                      <SelectItem value="UK">United Kingdom</SelectItem>
+                      <SelectItem value="US">United States</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
+            </div>
+
+            <div className="space-y-4">
+              <h3 className="font-medium">Migration Context</h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="migrationSource">Current Provider</Label>
+                  <Select value={migrationSource} onValueChange={setMigrationSource}>
+                    <SelectTrigger id="migrationSource">
+                      <SelectValue placeholder="Select provider" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="MINDBODY">Mindbody</SelectItem>
+                      <SelectItem value="MOMENCE">Momence</SelectItem>
+                      <SelectItem value="OTHER">Other</SelectItem>
+                      <SelectItem value="NONE">No migration / greenfield</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="migrationSourceLabel">Migration Notes Label</Label>
+                  <Input
+                    id="migrationSourceLabel"
+                    name="migrationSourceLabel"
+                    placeholder="e.g. Mindbody export March 2026"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-gray-500">
+                This seeds the onboarding manifest so imports, cutover, and app packaging start from the correct studio context.
+              </p>
             </div>
 
             <div className="space-y-4">
@@ -111,5 +161,4 @@ export default function NewStudioPage() {
     </div>
   )
 }
-
 
