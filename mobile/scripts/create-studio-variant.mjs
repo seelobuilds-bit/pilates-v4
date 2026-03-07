@@ -37,7 +37,17 @@ function ensureNonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0
 }
 
-function buildChecklistContent({ studioName, slug, iosBundle, androidPackage, apiBaseUrl }) {
+function loadManifest(manifestPath) {
+  if (!manifestPath) return null
+  const resolvedPath = path.resolve(process.cwd(), manifestPath)
+  const raw = fs.readFileSync(resolvedPath, "utf8")
+  return JSON.parse(raw)
+}
+
+function buildChecklistContent({ studioName, slug, iosBundle, androidPackage, apiBaseUrl, manifest }) {
+  const migration = manifest?.migration || null
+  const appRelease = manifest?.appRelease || null
+
   return `# ${studioName} Mobile Release Checklist
 
 ## Studio Variant
@@ -47,6 +57,21 @@ function buildChecklistContent({ studioName, slug, iosBundle, androidPackage, ap
 - iOS bundle identifier: ${iosBundle}
 - Android package: ${androidPackage}
 - API base URL: ${apiBaseUrl}
+${appRelease?.expoProjectId ? `- Expo Project ID: ${appRelease.expoProjectId}` : "- Expo Project ID: <OPTIONAL>"}
+${appRelease?.iconUrl ? `- App icon URL: ${appRelease.iconUrl}` : "- App icon URL: <OPTIONAL>"}
+${appRelease?.splashImageUrl ? `- Splash image URL: ${appRelease.splashImageUrl}` : "- Splash image URL: <OPTIONAL>"}
+${appRelease?.splashBackgroundColor ? `- Splash background color: ${appRelease.splashBackgroundColor}` : "- Splash background color: <OPTIONAL>"}
+
+## Migration
+
+- Onboarding mode: ${migration?.mode || "migration"}
+- Source system: ${migration?.sourceSystem || "<SET_PROVIDER>"}
+- Source label: ${migration?.sourceLabel || "<SET_SOURCE_LABEL>"}
+- Export received: ${migration?.exportReceived ? "yes" : "no"}
+- Import validated: ${migration?.importValidated ? "yes" : "no"}
+- Historical data imported: ${migration?.historicalDataImported ? "yes" : "no"}
+- Cutover scheduled: ${migration?.cutoverScheduled ? "yes" : "no"}
+- Notes: ${migration?.notes || "<ADD_MIGRATION_NOTES>"}
 
 ## Required Metadata (fill before release)
 
@@ -73,27 +98,45 @@ function buildChecklistContent({ studioName, slug, iosBundle, androidPackage, ap
 }
 
 const dryRun = hasFlag("dry-run")
+const manifestPath = getArg("manifest")
+const manifest = loadManifest(manifestPath)
 const slugInput = getArg("slug")
 const nameInput = getArg("name")
-const primaryColor = getArg("primaryColor") || process.env.EXPO_PUBLIC_BRAND_PRIMARY || "#7c3aed"
-const apiBaseUrl = getArg("apiBaseUrl") || process.env.EXPO_PUBLIC_API_BASE_URL || "https://www.thecurrent.app"
+const primaryColor =
+  getArg("primaryColor") ||
+  manifest?.brandingFoundation?.branding?.primaryColor ||
+  process.env.EXPO_PUBLIC_BRAND_PRIMARY ||
+  "#7c3aed"
+const apiBaseUrl =
+  getArg("apiBaseUrl") ||
+  manifest?.links?.appBaseUrl ||
+  process.env.EXPO_PUBLIC_API_BASE_URL ||
+  "https://www.thecurrent.app"
 
-if (!slugInput || !nameInput) {
-  console.error("Usage: pnpm prepare:studio --slug <studio-subdomain> --name \"Studio Name\" [--primaryColor #7c3aed] [--apiBaseUrl https://www.thecurrent.app] [--iosBundleIdentifier app.current.studio.slug] [--androidPackage app.current.studio.slug] [--dry-run]")
+if ((!slugInput || !nameInput) && !manifest) {
+  console.error("Usage: pnpm prepare:studio --slug <studio-subdomain> --name \"Studio Name\" [--manifest releases/<slug>/studio-onboarding-manifest.json] [--primaryColor #7c3aed] [--apiBaseUrl https://www.thecurrent.app] [--iosBundleIdentifier app.current.studio.slug] [--androidPackage app.current.studio.slug] [--dry-run]")
   process.exit(1)
 }
 
-const slug = sanitize(slugInput)
+const slug = sanitize(slugInput || manifest?.studio?.subdomain || "")
 if (!slug) {
   console.error("Invalid slug")
   process.exit(1)
 }
 
-const iosBundle = getArg("iosBundleIdentifier") || `app.current.studio.${slug.replace(/-/g, "")}`
-const androidPackage = getArg("androidPackage") || `app.current.studio.${slug.replace(/-/g, "")}`
+const studioName = nameInput || manifest?.studio?.name || ""
+const iosBundle =
+  getArg("iosBundleIdentifier") ||
+  manifest?.appRelease?.iosBundleIdentifier ||
+  `app.current.studio.${slug.replace(/-/g, "")}`
+const androidPackage =
+  getArg("androidPackage") ||
+  manifest?.appRelease?.androidPackageName ||
+  `app.current.studio.${slug.replace(/-/g, "")}`
+const expoProjectId = manifest?.appRelease?.expoProjectId || process.env.EXPO_PROJECT_ID || ""
 
 const validationErrors = []
-if (!ensureNonEmpty(nameInput)) validationErrors.push("Studio name is required")
+if (!ensureNonEmpty(studioName)) validationErrors.push("Studio name is required")
 if (!ensureNonEmpty(slug)) validationErrors.push("Studio slug is required")
 if (!isHexColor(primaryColor)) validationErrors.push("primaryColor must be a hex color like #7c3aed")
 if (!isHttpUrl(apiBaseUrl)) validationErrors.push("apiBaseUrl must be a valid http/https URL")
@@ -111,27 +154,32 @@ if (validationErrors.length > 0) {
 const envFile = path.join(process.cwd(), `.env.studio.${slug}`)
 const envContent = [
   `EXPO_PUBLIC_STUDIO_SUBDOMAIN=${slug}`,
-  `EXPO_PUBLIC_STUDIO_NAME=${nameInput}`,
+  `EXPO_PUBLIC_STUDIO_NAME=${studioName}`,
   `EXPO_PUBLIC_BRAND_PRIMARY=${primaryColor}`,
   `EXPO_PUBLIC_API_BASE_URL=${apiBaseUrl}`,
   "EXPO_PUBLIC_ALLOW_SUBDOMAIN_OVERRIDE=0",
   `IOS_BUNDLE_IDENTIFIER=${iosBundle}`,
   `ANDROID_PACKAGE=${androidPackage}`,
+  `EXPO_PROJECT_ID=${expoProjectId}`,
   ""
 ].join("\n")
 
 const checklistPath = path.join(process.cwd(), "releases", slug, "release-checklist.md")
 const checklistContent = buildChecklistContent({
-  studioName: nameInput,
+  studioName,
   slug,
   iosBundle,
   androidPackage,
-  apiBaseUrl
+  apiBaseUrl,
+  manifest,
 })
+
+const releaseManifestPath = path.join(process.cwd(), "releases", slug, "studio-onboarding-manifest.json")
 
 const plannedWrites = [
   { path: envFile, content: envContent },
-  { path: checklistPath, content: checklistContent }
+  { path: checklistPath, content: checklistContent },
+  ...(manifest ? [{ path: releaseManifestPath, content: `${JSON.stringify(manifest, null, 2)}\n` }] : []),
 ]
 
 if (dryRun) {
