@@ -12,7 +12,7 @@ import {
 } from "react-native"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileConfig } from "@/src/lib/config"
-import { mobileTheme, withOpacity } from "@/src/lib/theme"
+import { getStudioAppDisplayName, getStudioPrimaryColor, getStudioThemeColors, mobileTheme, withOpacity } from "@/src/lib/theme"
 
 export default function LoginScreen() {
   const { signIn } = useAuth()
@@ -21,14 +21,16 @@ export default function LoginScreen() {
   const [studioSubdomain, setStudioSubdomain] = useState(mobileConfig.studioSubdomain)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const themeColors = getStudioThemeColors()
+  const primaryColor = getStudioPrimaryColor()
   const canSubmit = email.trim().length > 0 && password.length > 0 && studioSubdomain.trim().length > 0 && !submitting
   const showSubdomainInput = mobileConfig.allowSubdomainOverride || !mobileConfig.studioSubdomain
 
   const studioLabel = useMemo(() => {
     if (mobileConfig.studioName && studioSubdomain) {
-      return `${mobileConfig.studioName} (${studioSubdomain})`
+      return `${getStudioAppDisplayName(mobileConfig.studioName)} (${studioSubdomain})`
     }
-    return mobileConfig.studioName
+    return getStudioAppDisplayName(mobileConfig.studioName)
   }, [studioSubdomain])
 
   async function handleLogin() {
@@ -45,7 +47,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={[styles.root, { backgroundColor: themeColors.canvas }]}>
       <KeyboardAvoidingView
         style={styles.keyboardWrap}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -59,14 +61,14 @@ export default function LoginScreen() {
               style={[
                 styles.brandCard,
                 {
-                  borderColor: withOpacity(mobileConfig.primaryColor, 0.32),
-                  backgroundColor: withOpacity(mobileConfig.primaryColor, 0.1),
+                  borderColor: withOpacity(primaryColor, 0.32),
+                  backgroundColor: withOpacity(primaryColor, 0.1),
                 },
               ]}
             >
-              <Text style={styles.kicker}>CURRENT Mobile</Text>
-              <Text style={styles.title}>Sign in to {studioLabel}</Text>
-              <Text style={styles.subtitle}>Use the same login you use on the web.</Text>
+              <Text style={[styles.kicker, { color: themeColors.textSubtle }]}>CURRENT Mobile</Text>
+              <Text style={[styles.title, { color: themeColors.text }]}>Sign in to {studioLabel}</Text>
+              <Text style={[styles.subtitle, { color: themeColors.textMuted }]}>Use the same login you use on the web.</Text>
             </View>
             {!mobileConfig.studioSubdomain ? (
               <Text style={styles.warning}>This build is missing a studio subdomain in its mobile config.</Text>
@@ -75,47 +77,47 @@ export default function LoginScreen() {
               <Text style={styles.warning}>Studio override is enabled for internal testing.</Text>
             ) : null}
 
-            <View style={styles.formCard}>
+            <View style={[styles.formCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
               {showSubdomainInput ? (
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>Studio subdomain</Text>
+                  <Text style={[styles.fieldLabel, { color: themeColors.textMuted }]}>Studio subdomain</Text>
                   <TextInput
                     autoCapitalize="none"
                     autoCorrect={false}
-                    placeholder="your-studio"
-                    value={studioSubdomain}
-                    onChangeText={setStudioSubdomain}
-                    style={styles.input}
-                  />
-                </View>
+                  placeholder="your-studio"
+                  value={studioSubdomain}
+                  onChangeText={setStudioSubdomain}
+                  style={[styles.input, { borderColor: themeColors.borderMuted, color: themeColors.text, backgroundColor: themeColors.surface }]}
+                />
+              </View>
               ) : null}
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Email</Text>
+                <Text style={[styles.fieldLabel, { color: themeColors.textMuted }]}>Email</Text>
                 <TextInput
                   autoCapitalize="none"
                   keyboardType="email-address"
                   placeholder="you@example.com"
                   value={email}
                   onChangeText={setEmail}
-                  style={styles.input}
+                  style={[styles.input, { borderColor: themeColors.borderMuted, color: themeColors.text, backgroundColor: themeColors.surface }]}
                 />
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Password</Text>
+                <Text style={[styles.fieldLabel, { color: themeColors.textMuted }]}>Password</Text>
                 <TextInput
                   secureTextEntry
                   placeholder="Your password"
                   value={password}
                   onChangeText={setPassword}
-                  style={styles.input}
+                  style={[styles.input, { borderColor: themeColors.borderMuted, color: themeColors.text, backgroundColor: themeColors.surface }]}
                 />
               </View>
 
               {error ? <Text style={styles.error}>{error}</Text> : null}
 
-              <Pressable onPress={handleLogin} disabled={!canSubmit} style={[styles.button, !canSubmit && styles.buttonDisabled]}>
+              <Pressable onPress={handleLogin} disabled={!canSubmit} style={[styles.button, { backgroundColor: primaryColor }, !canSubmit && styles.buttonDisabled]}>
                 <Text style={styles.buttonText}>{submitting ? "Signing in..." : "Sign in"}</Text>
               </Pressable>
             </View>
@@ -129,7 +131,6 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: mobileTheme.colors.canvas,
   },
   keyboardWrap: {
     flex: 1,
@@ -154,21 +155,16 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 0.8,
     fontSize: 11,
-    color: mobileTheme.colors.textSubtle,
   },
   title: {
     fontSize: 26,
     fontWeight: "700",
-    color: mobileTheme.colors.text,
   },
   subtitle: {
-    color: mobileTheme.colors.textMuted,
   },
   formCard: {
     borderRadius: mobileTheme.radius.xl,
-    backgroundColor: mobileTheme.colors.surface,
     borderWidth: 1,
-    borderColor: mobileTheme.colors.border,
     padding: 14,
     gap: 12,
   },
@@ -178,7 +174,6 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: mobileTheme.colors.textMuted,
   },
   warning: {
     color: "#b45309",
@@ -186,17 +181,13 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: mobileTheme.colors.borderMuted,
     borderRadius: mobileTheme.radius.lg,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    color: mobileTheme.colors.text,
-    backgroundColor: mobileTheme.colors.surface,
   },
   button: {
     marginTop: 4,
     borderRadius: mobileTheme.radius.lg,
-    backgroundColor: mobileConfig.primaryColor,
     paddingVertical: 14,
     alignItems: "center",
   },

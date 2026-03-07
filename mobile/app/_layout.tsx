@@ -5,11 +5,14 @@ import { ActivityIndicator, View } from "react-native"
 import { AuthProvider, useAuth } from "@/src/context/auth-context"
 import { isAllowedAppRoute, parseRequestedAppRoute, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
+import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
 
 function RootNavigator() {
   const router = useRouter()
   const segments = useSegments()
   const { loading, user } = useAuth()
+  const themeColors = getStudioThemeColors()
+  const primaryColor = getStudioPrimaryColor()
   const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(null)
   const [pendingPushRoute, setPendingPushRoute] = useState<AppRoute | null>(null)
   const handledNotificationIdRef = useRef<string | null>(null)
@@ -83,8 +86,8 @@ function RootNavigator() {
 
   if (loading) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator size="large" />
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: themeColors.canvas }}>
+        <ActivityIndicator size="large" color={primaryColor} />
       </View>
     )
   }

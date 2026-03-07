@@ -3,33 +3,36 @@ import { Ionicons } from "@expo/vector-icons"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileConfig } from "@/src/lib/config"
-import { getStudioPrimaryColor, mobileTheme } from "@/src/lib/theme"
+import { getStudioAppDisplayName, getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
 
 export default function AppLayout() {
   const { user, bootstrap } = useAuth()
   const primaryColor = getStudioPrimaryColor()
-  const studioName = bootstrap?.studio?.name || user?.studio?.name || mobileConfig.studioName
+  const themeColors = getStudioThemeColors()
+  const studioName = getStudioAppDisplayName(
+    bootstrap?.studio?.name || user?.studio?.name || mobileConfig.studioName
+  )
   const insets = useSafeAreaInsets()
   const tabBarBottomPadding = Math.max(8, insets.bottom)
 
   return (
     <Tabs
       screenOptions={{
-        sceneStyle: { backgroundColor: mobileTheme.colors.canvas },
+        sceneStyle: { backgroundColor: themeColors.canvas },
         headerStyle: {
-          backgroundColor: mobileTheme.colors.surface,
+          backgroundColor: themeColors.surface,
         },
         headerShadowVisible: false,
-        headerTintColor: mobileTheme.colors.text,
+        headerTintColor: themeColors.text,
         headerTitleStyle: {
           fontWeight: "700",
-          color: mobileTheme.colors.text,
+          color: themeColors.text,
         },
         tabBarActiveTintColor: primaryColor,
-        tabBarInactiveTintColor: mobileTheme.colors.textSubtle,
+        tabBarInactiveTintColor: themeColors.textSubtle,
         tabBarStyle: {
-          backgroundColor: mobileTheme.colors.surface,
-          borderTopColor: mobileTheme.colors.border,
+          backgroundColor: themeColors.surface,
+          borderTopColor: themeColors.border,
           borderTopWidth: 1,
           height: 54 + tabBarBottomPadding,
           paddingBottom: tabBarBottomPadding,

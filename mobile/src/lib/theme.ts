@@ -22,6 +22,8 @@ export const mobileTheme = {
   },
 }
 
+export type MobileThemeColors = typeof mobileTheme.colors
+
 let runtimeStudioPrimaryColor: string | null = null
 let runtimeStudioBrandingFoundation: MobileStudioBrandingFoundation | null = null
 
@@ -48,6 +50,25 @@ export function getStudioPrimaryColor() {
 
 export function getStudioBrandingFoundation() {
   return runtimeStudioBrandingFoundation
+}
+
+export function getStudioThemeColors(): MobileThemeColors {
+  const foundation = runtimeStudioBrandingFoundation
+  return {
+    ...mobileTheme.colors,
+    canvas: foundation?.branding?.canvasColor || mobileTheme.colors.canvas,
+    surface: foundation?.branding?.surfaceColor || mobileTheme.colors.surface,
+    border: foundation?.branding?.subtleColor || mobileTheme.colors.border,
+    borderMuted: foundation?.branding?.subtleColor || mobileTheme.colors.borderMuted,
+    text: foundation?.branding?.textPrimary || mobileTheme.colors.text,
+    textMuted: foundation?.branding?.textMuted || mobileTheme.colors.textMuted,
+    textSubtle: foundation?.branding?.textMuted || mobileTheme.colors.textSubtle,
+    textFaint: foundation?.branding?.textMuted || mobileTheme.colors.textFaint,
+  }
+}
+
+export function getStudioAppDisplayName(fallback: string) {
+  return runtimeStudioBrandingFoundation?.app?.appDisplayName || fallback
 }
 
 export function withOpacity(hexColor: string, opacity: number) {
