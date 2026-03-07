@@ -8,6 +8,44 @@ export interface StudioSummary {
   currency?: string | null
 }
 
+export interface MobileStudioBrandingFoundation {
+  branding: {
+    primaryColor: string
+    primaryColorStrong: string
+    accentSoft: string
+    canvasColor: string
+    surfaceColor: string
+    subtleColor: string
+    textPrimary: string
+    textMuted: string
+    logoUrl: string | null
+    logoInverseUrl: string | null
+    logoScale: number
+  }
+  typography: {
+    displayFontKey: string
+    bodyFontKey: string
+    displayFontFamily: string
+    bodyFontFamily: string
+    displayFontSourceUrl: string | null
+    bodyFontSourceUrl: string | null
+  }
+  app: {
+    appDisplayName: string
+    supportEmail: string | null
+    supportUrl: string | null
+    privacyPolicyUrl: string | null
+    termsUrl: string | null
+    appStoreSubtitle: string | null
+    iconUrl: string | null
+    splashImageUrl: string | null
+    splashBackgroundColor: string
+    iosBundleIdentifier: string
+    androidPackageName: string
+    expoProjectId: string | null
+  }
+}
+
 export interface MobileSessionUser {
   id: string
   role: MobileRole
@@ -30,6 +68,7 @@ export interface MobileBootstrapResponse {
   role: MobileRole
   studio: StudioSummary
   metrics: Record<string, number>
+  brandingFoundation?: MobileStudioBrandingFoundation
 }
 
 export interface MobileClientPlan {
@@ -66,11 +105,13 @@ export interface MobileClientPlanCancelResponse {
 export interface MobileStudioBrandingResponse {
   role: MobileRole
   studio: StudioSummary
+  brandingFoundation: MobileStudioBrandingFoundation
 }
 
 export interface MobileStudioBrandingUpdateResponse {
   success: boolean
   studio: StudioSummary
+  brandingFoundation: MobileStudioBrandingFoundation
 }
 
 export type MobileReportMetricFormat = "number" | "currency" | "percent"

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,8 +18,64 @@ export async function GET(request: NextRequest) {
     }
 
     const decoded = auth.decoded
-    const studio = auth.studio
+    const studio = await db.studio.findUnique({
+      where: { id: auth.studio.id },
+      select: {
+        id: true,
+        name: true,
+        subdomain: true,
+        primaryColor: true,
+        logoUrl: true,
+        logoScale: true,
+        stripeCurrency: true,
+        typographyConfig: {
+          select: {
+            displayFontKey: true,
+            bodyFontKey: true,
+            displayFontFamily: true,
+            bodyFontFamily: true,
+            displayFontSourceUrl: true,
+            bodyFontSourceUrl: true,
+          },
+        },
+        brandingConfig: {
+          select: {
+            primaryColor: true,
+            primaryColorStrong: true,
+            accentSoft: true,
+            canvasColor: true,
+            surfaceColor: true,
+            subtleColor: true,
+            textPrimary: true,
+            textMuted: true,
+            logoUrl: true,
+            logoInverseUrl: true,
+            logoScale: true,
+          },
+        },
+        appConfig: {
+          select: {
+            appDisplayName: true,
+            supportEmail: true,
+            supportUrl: true,
+            privacyPolicyUrl: true,
+            termsUrl: true,
+            appStoreSubtitle: true,
+            iconUrl: true,
+            splashImageUrl: true,
+            splashBackgroundColor: true,
+            iosBundleIdentifier: true,
+            androidPackageName: true,
+            expoProjectId: true,
+          },
+        },
+      },
+    })
+    if (!studio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 401 })
+    }
     const studioSummary = toMobileStudioSummary(studio)
+    const brandingFoundation = buildStudioBrandingFoundation(studio)
 
     const now = new Date()
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -49,6 +106,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         role: "OWNER",
         studio: studioSummary,
+        brandingFoundation,
         metrics: {
           activeClients,
           todayBookings,
@@ -90,6 +148,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         role: "TEACHER",
         studio: studioSummary,
+        brandingFoundation,
         metrics: {
           todayClasses,
           upcomingClasses,
@@ -136,6 +195,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       role: "CLIENT",
       studio: studioSummary,
+      brandingFoundation,
       metrics: {
         upcomingBookings,
         completedBookings,

@@ -25,6 +25,13 @@ function parseOptionalNumber(value: unknown, fieldName: string): number | null |
   return parsed
 }
 
+function normalizeOptionalString(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  const normalized = String(value).trim()
+  return normalized ? normalized : null
+}
+
 // GET - Fetch studio settings
 export async function GET() {
   const auth = await requireOwnerStudioAccess()
@@ -164,6 +171,7 @@ export async function PATCH(request: NextRequest) {
       country,
       timeOffPolicy,
       typography,
+      appConfig,
     } = body
 
     const normalizedCurrency = currency ? String(currency).toLowerCase() : undefined
@@ -248,6 +256,14 @@ export async function PATCH(request: NextRequest) {
     if (nextBodyFontKey !== undefined && !isEmbedFontKey(nextBodyFontKey)) {
       return NextResponse.json({ error: "Invalid body font key" }, { status: 400 })
     }
+
+    const nextAppDisplayName = normalizeOptionalString(appConfig?.appDisplayName)
+    const nextSupportEmail = normalizeOptionalString(appConfig?.supportEmail)
+    const nextSupportUrl = normalizeOptionalString(appConfig?.supportUrl)
+    const nextPrivacyPolicyUrl = normalizeOptionalString(appConfig?.privacyPolicyUrl)
+    const nextTermsUrl = normalizeOptionalString(appConfig?.termsUrl)
+    const nextAppStoreSubtitle = normalizeOptionalString(appConfig?.appStoreSubtitle)
+    const nextExpoProjectId = normalizeOptionalString(appConfig?.expoProjectId)
 
     const studio = await db.studio.update({
       where: { id: auth.studioId },
@@ -372,6 +388,39 @@ export async function PATCH(request: NextRequest) {
       })
     }
 
+    if (
+      nextAppDisplayName !== undefined ||
+      nextSupportEmail !== undefined ||
+      nextSupportUrl !== undefined ||
+      nextPrivacyPolicyUrl !== undefined ||
+      nextTermsUrl !== undefined ||
+      nextAppStoreSubtitle !== undefined ||
+      nextExpoProjectId !== undefined
+    ) {
+      await db.studioAppConfig.upsert({
+        where: { studioId: auth.studioId },
+        create: {
+          studioId: auth.studioId,
+          ...(nextAppDisplayName !== undefined && { appDisplayName: nextAppDisplayName }),
+          ...(nextSupportEmail !== undefined && { supportEmail: nextSupportEmail }),
+          ...(nextSupportUrl !== undefined && { supportUrl: nextSupportUrl }),
+          ...(nextPrivacyPolicyUrl !== undefined && { privacyPolicyUrl: nextPrivacyPolicyUrl }),
+          ...(nextTermsUrl !== undefined && { termsUrl: nextTermsUrl }),
+          ...(nextAppStoreSubtitle !== undefined && { appStoreSubtitle: nextAppStoreSubtitle }),
+          ...(nextExpoProjectId !== undefined && { expoProjectId: nextExpoProjectId }),
+        },
+        update: {
+          ...(nextAppDisplayName !== undefined && { appDisplayName: nextAppDisplayName }),
+          ...(nextSupportEmail !== undefined && { supportEmail: nextSupportEmail }),
+          ...(nextSupportUrl !== undefined && { supportUrl: nextSupportUrl }),
+          ...(nextPrivacyPolicyUrl !== undefined && { privacyPolicyUrl: nextPrivacyPolicyUrl }),
+          ...(nextTermsUrl !== undefined && { termsUrl: nextTermsUrl }),
+          ...(nextAppStoreSubtitle !== undefined && { appStoreSubtitle: nextAppStoreSubtitle }),
+          ...(nextExpoProjectId !== undefined && { expoProjectId: nextExpoProjectId }),
+        },
+      })
+    }
+
     const effectivePolicy = await getEffectiveTimeOffPolicy(auth.studioId)
     const mergedTypographyConfig = {
       displayFontKey: nextDisplayFontKey ?? studio.typographyConfig?.displayFontKey ?? null,
@@ -391,7 +440,20 @@ export async function PATCH(request: NextRequest) {
       stripeCurrency: studio.stripeCurrency,
       typographyConfig: mergedTypographyConfig,
       brandingConfig: studio.brandingConfig,
-      appConfig: studio.appConfig,
+      appConfig: {
+        appDisplayName: nextAppDisplayName ?? studio.appConfig?.appDisplayName ?? null,
+        supportEmail: nextSupportEmail ?? studio.appConfig?.supportEmail ?? null,
+        supportUrl: nextSupportUrl ?? studio.appConfig?.supportUrl ?? null,
+        privacyPolicyUrl: nextPrivacyPolicyUrl ?? studio.appConfig?.privacyPolicyUrl ?? null,
+        termsUrl: nextTermsUrl ?? studio.appConfig?.termsUrl ?? null,
+        appStoreSubtitle: nextAppStoreSubtitle ?? studio.appConfig?.appStoreSubtitle ?? null,
+        iconUrl: studio.appConfig?.iconUrl ?? null,
+        splashImageUrl: studio.appConfig?.splashImageUrl ?? null,
+        splashBackgroundColor: studio.appConfig?.splashBackgroundColor ?? null,
+        iosBundleIdentifier: studio.appConfig?.iosBundleIdentifier ?? null,
+        androidPackageName: studio.appConfig?.androidPackageName ?? null,
+        expoProjectId: nextExpoProjectId ?? studio.appConfig?.expoProjectId ?? null,
+      },
     })
 
     return NextResponse.json({

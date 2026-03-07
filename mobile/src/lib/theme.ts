@@ -1,4 +1,5 @@
 import { mobileConfig } from "@/src/lib/config"
+import type { MobileStudioBrandingFoundation } from "@/src/types/mobile"
 
 export const mobileTheme = {
   radius: {
@@ -22,6 +23,7 @@ export const mobileTheme = {
 }
 
 let runtimeStudioPrimaryColor: string | null = null
+let runtimeStudioBrandingFoundation: MobileStudioBrandingFoundation | null = null
 
 function normalizeHexColor(value: string | null | undefined) {
   const candidate = String(value || "").trim().toLowerCase()
@@ -35,8 +37,17 @@ export function setStudioRuntimePrimaryColor(value: string | null | undefined) {
   runtimeStudioPrimaryColor = normalizeHexColor(value)
 }
 
+export function setStudioRuntimeBrandingFoundation(value: MobileStudioBrandingFoundation | null | undefined) {
+  runtimeStudioBrandingFoundation = value || null
+  runtimeStudioPrimaryColor = normalizeHexColor(value?.branding?.primaryColor) || runtimeStudioPrimaryColor
+}
+
 export function getStudioPrimaryColor() {
   return runtimeStudioPrimaryColor || normalizeHexColor(mobileConfig.primaryColor) || "#7c3aed"
+}
+
+export function getStudioBrandingFoundation() {
+  return runtimeStudioBrandingFoundation
 }
 
 export function withOpacity(hexColor: string, opacity: number) {

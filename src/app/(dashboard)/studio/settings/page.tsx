@@ -66,6 +66,15 @@ type StudioSettings = {
     displayFontKey: EmbedFontKey
     bodyFontKey: EmbedFontKey
   }
+  app: {
+    appDisplayName: string
+    supportEmail: string
+    supportUrl: string
+    privacyPolicyUrl: string
+    termsUrl: string
+    appStoreSubtitle: string
+    expoProjectId: string
+  }
   timeOffPolicy: {
     annualLeaveWeeks: number
     paidSickDaysPerYear: number
@@ -180,6 +189,15 @@ export default function SettingsPage() {
               ? data.brandingFoundation.typography.displayFontKey
               : "instrument-serif",
             bodyFontKey: resolvedFont,
+          },
+          app: {
+            appDisplayName: String(data.brandingFoundation?.app?.appDisplayName || data.name || ""),
+            supportEmail: String(data.brandingFoundation?.app?.supportEmail || ""),
+            supportUrl: String(data.brandingFoundation?.app?.supportUrl || ""),
+            privacyPolicyUrl: String(data.brandingFoundation?.app?.privacyPolicyUrl || ""),
+            termsUrl: String(data.brandingFoundation?.app?.termsUrl || ""),
+            appStoreSubtitle: String(data.brandingFoundation?.app?.appStoreSubtitle || ""),
+            expoProjectId: String(data.brandingFoundation?.app?.expoProjectId || ""),
           },
           timeOffPolicy: {
             annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? 4),
@@ -319,6 +337,7 @@ export default function SettingsPage() {
           timeOffEnabled: studio.timeOffEnabled,
           country: studio.country,
           typography: studio.typography,
+          appConfig: studio.app,
           timeOffPolicy: studio.timeOffPolicy,
         }),
       })
@@ -351,6 +370,15 @@ export default function SettingsPage() {
           bodyFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.bodyFontKey)
             ? data.brandingFoundation.typography.bodyFontKey
             : prev.typography.bodyFontKey,
+        },
+        app: {
+          appDisplayName: String(data.brandingFoundation?.app?.appDisplayName || prev.app.appDisplayName),
+          supportEmail: String(data.brandingFoundation?.app?.supportEmail || ""),
+          supportUrl: String(data.brandingFoundation?.app?.supportUrl || ""),
+          privacyPolicyUrl: String(data.brandingFoundation?.app?.privacyPolicyUrl || ""),
+          termsUrl: String(data.brandingFoundation?.app?.termsUrl || ""),
+          appStoreSubtitle: String(data.brandingFoundation?.app?.appStoreSubtitle || ""),
+          expoProjectId: String(data.brandingFoundation?.app?.expoProjectId || ""),
         },
         timeOffPolicy: {
           annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? prev.timeOffPolicy.annualLeaveWeeks),
@@ -980,35 +1008,9 @@ export default function SettingsPage() {
             </div>
             <div className="space-y-2">
               <Label>Embed Code</Label>
-              <div className="space-y-2">
-                <Label htmlFor="embed-font">Embed Font</Label>
-                <Select value={embedFont} onValueChange={(value) => {
-                  if (isEmbedFontKey(value)) {
-                    setEmbedFont(value)
-                    setStudio((prev) => prev ? {
-                      ...prev,
-                      typography: {
-                        ...prev.typography,
-                        bodyFontKey: value,
-                      },
-                    } : prev)
-                  }
-                }}>
-                  <SelectTrigger id="embed-font">
-                    <SelectValue placeholder="Select embed font" />
-                  </SelectTrigger>
-                  <SelectContent
-                    position="item-aligned"
-                    className="max-h-80 overflow-y-auto overscroll-contain"
-                  >
-                    {EMBED_FONT_OPTIONS.map((fontOption) => (
-                      <SelectItem key={fontOption.key} value={fontOption.key}>
-                        {fontOption.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <p className="text-xs text-gray-500">
+                Embed typography follows the shared Body/UI Font in App Branding.
+              </p>
               <textarea 
                 readOnly
                 className="w-full h-24 p-3 text-sm font-mono bg-gray-50 border rounded-lg resize-none"
@@ -1058,6 +1060,181 @@ export default function SettingsPage() {
               >
                 Copy Code
               </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Settings className="h-5 w-5 text-gray-400" />
+              App Branding
+            </CardTitle>
+            <CardDescription>
+              Shared identity for web booking, Android, and the upcoming iOS app.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="display-font">Display Font</Label>
+                <Select
+                  value={studio?.typography.displayFontKey ?? "instrument-serif"}
+                  onValueChange={(value) => {
+                    if (!isEmbedFontKey(value)) return
+                    setStudio((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            typography: {
+                              ...prev.typography,
+                              displayFontKey: value,
+                            },
+                          }
+                        : prev
+                    )
+                  }}
+                >
+                  <SelectTrigger id="display-font">
+                    <SelectValue placeholder="Select display font" />
+                  </SelectTrigger>
+                  <SelectContent position="item-aligned" className="max-h-80 overflow-y-auto overscroll-contain">
+                    {EMBED_FONT_OPTIONS.map((fontOption) => (
+                      <SelectItem key={`display-${fontOption.key}`} value={fontOption.key}>
+                        {fontOption.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-gray-500">Used for branded headings across future app surfaces.</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="body-font">Body/UI Font</Label>
+                <Select
+                  value={studio?.typography.bodyFontKey ?? "dm-sans"}
+                  onValueChange={(value) => {
+                    if (!isEmbedFontKey(value)) return
+                    setEmbedFont(value)
+                    setStudio((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            typography: {
+                              ...prev.typography,
+                              bodyFontKey: value,
+                            },
+                          }
+                        : prev
+                    )
+                  }}
+                >
+                  <SelectTrigger id="body-font">
+                    <SelectValue placeholder="Select body font" />
+                  </SelectTrigger>
+                  <SelectContent position="item-aligned" className="max-h-80 overflow-y-auto overscroll-contain">
+                    {EMBED_FONT_OPTIONS.map((fontOption) => (
+                      <SelectItem key={`body-${fontOption.key}`} value={fontOption.key}>
+                        {fontOption.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-gray-500">Also drives the booking embed/body font server-side now.</p>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="app-display-name">App Display Name</Label>
+                <Input
+                  id="app-display-name"
+                  value={studio?.app.appDisplayName ?? ""}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, app: { ...prev.app, appDisplayName: e.target.value } } : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="app-store-subtitle">App Store Subtitle</Label>
+                <Input
+                  id="app-store-subtitle"
+                  value={studio?.app.appStoreSubtitle ?? ""}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, app: { ...prev.app, appStoreSubtitle: e.target.value } } : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="support-email">Support Email</Label>
+                <Input
+                  id="support-email"
+                  value={studio?.app.supportEmail ?? ""}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, app: { ...prev.app, supportEmail: e.target.value } } : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="expo-project-id">Expo Project ID</Label>
+                <Input
+                  id="expo-project-id"
+                  value={studio?.app.expoProjectId ?? ""}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, app: { ...prev.app, expoProjectId: e.target.value } } : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="support-url">Support URL</Label>
+                <Input
+                  id="support-url"
+                  value={studio?.app.supportUrl ?? ""}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, app: { ...prev.app, supportUrl: e.target.value } } : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="privacy-policy-url">Privacy Policy URL</Label>
+                <Input
+                  id="privacy-policy-url"
+                  value={studio?.app.privacyPolicyUrl ?? ""}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, app: { ...prev.app, privacyPolicyUrl: e.target.value } } : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="terms-url">Terms URL</Label>
+                <Input
+                  id="terms-url"
+                  value={studio?.app.termsUrl ?? ""}
+                  onChange={(e) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, app: { ...prev.app, termsUrl: e.target.value } } : prev
+                    )
+                  }
+                  disabled={isDemoSession}
+                />
+              </div>
             </div>
           </CardContent>
         </Card>

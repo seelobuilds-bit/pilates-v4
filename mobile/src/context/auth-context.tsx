@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { mobileApi, setMobileApiUnauthorizedHandler } from "@/src/lib/api"
 import { mobileConfig } from "@/src/lib/config"
 import { registerForPushNotificationsAsync } from "@/src/lib/push"
-import { setStudioRuntimePrimaryColor } from "@/src/lib/theme"
+import { setStudioRuntimeBrandingFoundation, setStudioRuntimePrimaryColor } from "@/src/lib/theme"
 import type { MobileBootstrapResponse, MobilePushCategory, MobileSessionUser } from "@/src/types/mobile"
 
 const SESSION_TOKEN_KEY = "current_mobile_session_token"
@@ -72,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null)
     setBootstrap(null)
     setStudioRuntimePrimaryColor(null)
+    setStudioRuntimeBrandingFoundation(null)
     registeredPushTokenRef.current = null
     registeredPushSignatureRef.current = null
     await persistToken(null)
@@ -96,6 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const nextBootstrap = await mobileApi.bootstrap(token)
       setBootstrap(nextBootstrap)
+      setStudioRuntimeBrandingFoundation(nextBootstrap.brandingFoundation || null)
       setStudioRuntimePrimaryColor(nextBootstrap.studio.primaryColor || user?.studio?.primaryColor || null)
     } catch {
       // Keep the last known bootstrap; auth handler will clear session on 401.
@@ -208,6 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const nextBootstrap = await mobileApi.bootstrap(sessionToken)
       setBootstrap(nextBootstrap)
+      setStudioRuntimeBrandingFoundation(nextBootstrap.brandingFoundation || null)
       setStudioRuntimePrimaryColor(nextBootstrap.studio.primaryColor || profile.studio.primaryColor || null)
     } catch {
       setBootstrap(null)
@@ -236,6 +239,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const nextBootstrap = await mobileApi.bootstrap(response.token)
       setBootstrap(nextBootstrap)
+      setStudioRuntimeBrandingFoundation(nextBootstrap.brandingFoundation || null)
       setStudioRuntimePrimaryColor(nextBootstrap.studio.primaryColor || response.user.studio.primaryColor || null)
     } catch {
       setBootstrap(null)
@@ -243,8 +247,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
+    setStudioRuntimeBrandingFoundation(bootstrap?.brandingFoundation || null)
     setStudioRuntimePrimaryColor(bootstrap?.studio?.primaryColor || user?.studio?.primaryColor || null)
-  }, [bootstrap?.studio?.primaryColor, user?.studio?.primaryColor])
+  }, [bootstrap?.brandingFoundation, bootstrap?.studio?.primaryColor, user?.studio?.primaryColor])
 
   useEffect(() => {
     async function boot() {
