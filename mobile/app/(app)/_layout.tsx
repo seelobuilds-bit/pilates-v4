@@ -3,7 +3,19 @@ import { Ionicons } from "@expo/vector-icons"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileConfig } from "@/src/lib/config"
-import { getStudioAppDisplayName, getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
+import { getStudioAppDisplayName, getStudioPrimaryColor, getStudioThemeColors, withOpacity } from "@/src/lib/theme"
+
+function isOwner(role: string | undefined | null) {
+  return role === "OWNER"
+}
+
+function isTeacher(role: string | undefined | null) {
+  return role === "TEACHER"
+}
+
+function isClient(role: string | undefined | null) {
+  return role === "CLIENT"
+}
 
 export default function AppLayout() {
   const { user, bootstrap } = useAuth()
@@ -13,7 +25,9 @@ export default function AppLayout() {
     bootstrap?.studio?.name || user?.studio?.name || mobileConfig.studioName
   )
   const insets = useSafeAreaInsets()
-  const tabBarBottomPadding = Math.max(8, insets.bottom)
+  const role = user?.role
+  const tabBarBottomPadding = Math.max(10, insets.bottom)
+  const floatingBackground = withOpacity(themeColors.surface, 0.94)
 
   return (
     <Tabs
@@ -31,19 +45,34 @@ export default function AppLayout() {
         tabBarActiveTintColor: primaryColor,
         tabBarInactiveTintColor: themeColors.textSubtle,
         tabBarStyle: {
-          backgroundColor: themeColors.surface,
-          borderTopColor: themeColors.border,
+          position: "absolute",
+          left: 14,
+          right: 14,
+          bottom: Math.max(10, insets.bottom - 2),
+          backgroundColor: floatingBackground,
+          borderTopColor: withOpacity(themeColors.border, 0.65),
           borderTopWidth: 1,
-          height: 54 + tabBarBottomPadding,
+          borderWidth: 1,
+          borderColor: withOpacity(themeColors.border, 0.55),
+          borderRadius: 26,
+          height: 64 + tabBarBottomPadding,
           paddingBottom: tabBarBottomPadding,
-          paddingTop: 8,
+          paddingTop: 10,
+          paddingHorizontal: 8,
+          shadowColor: "#000000",
+          shadowOpacity: 0.08,
+          shadowRadius: 18,
+          shadowOffset: { width: 0, height: 10 },
+          elevation: 12,
         },
         tabBarItemStyle: {
-          paddingVertical: 2,
+          paddingVertical: 4,
+          borderRadius: 18,
         },
         tabBarLabelStyle: {
           fontWeight: "600",
-          fontSize: 12,
+          fontSize: 11,
+          marginTop: -1,
         },
       }}
     >
@@ -52,13 +81,15 @@ export default function AppLayout() {
         options={{
           title: "Home",
           headerTitle: studioName,
+          href: null,
           tabBarIcon: ({ color, size }) => <Ionicons name="home" color={color} size={size} />,
         }}
       />
       <Tabs.Screen
         name="schedule"
         options={{
-          title: "Schedule",
+          title: isClient(role) ? "Bookings" : "Schedule",
+          href: isOwner(role) || isTeacher(role) || isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="calendar" color={color} size={size} />,
         }}
       />
@@ -73,13 +104,15 @@ export default function AppLayout() {
         name="inbox"
         options={{
           title: "Inbox",
+          href: isOwner(role) || isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="chatbubble-ellipses" color={color} size={size} />,
         }}
       />
       <Tabs.Screen
         name="workspace"
         options={{
-          title: "More",
+          title: "Workspace",
+          href: isOwner(role) || isTeacher(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="grid" color={color} size={size} />,
         }}
       />
@@ -87,7 +120,7 @@ export default function AppLayout() {
         name="reports"
         options={{
           title: "Reports",
-          href: null,
+          href: isOwner(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="bar-chart" color={color} size={size} />,
         }}
       />
@@ -132,7 +165,7 @@ export default function AppLayout() {
         name="class-flows"
         options={{
           title: "Class Flows",
-          href: null,
+          href: isTeacher(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="play-circle" color={color} size={size} />,
         }}
       />
@@ -221,8 +254,8 @@ export default function AppLayout() {
       <Tabs.Screen
         name="vault"
         options={{
-          title: "The Vault",
-          href: null,
+          title: "Vault",
+          href: isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="folder-open" color={color} size={size} />,
         }}
       />
@@ -266,8 +299,8 @@ export default function AppLayout() {
       <Tabs.Screen
         name="social"
         options={{
-          title: "Social",
-          href: null,
+          title: "Growth",
+          href: isTeacher(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="images" color={color} size={size} />,
         }}
       />
@@ -294,9 +327,18 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
+        name="plans"
+        options={{
+          title: "Plans",
+          href: isClient(role) ? undefined : null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="card-outline" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
         name="profile"
         options={{
           title: "Profile",
+          href: isOwner(role) || isTeacher(role) || isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="person" color={color} size={size} />,
         }}
       />

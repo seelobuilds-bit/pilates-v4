@@ -174,7 +174,7 @@ export default function ScheduleScreen() {
   const pickerDraftDateRef = useRef<Date | null>(null)
 
   const isClient = user?.role === "CLIENT"
-  const [clientMode, setClientMode] = useState<"booked" | "all">("booked")
+  const [clientMode, setClientMode] = useState<"booked" | "all">("all")
   const [currencyCode, setCurrencyCode] = useState("USD")
   const primaryColor = getStudioPrimaryColor()
   const searchNormalized = search.trim().toLowerCase()
