@@ -301,6 +301,7 @@ struct InboxThreadLiveScreen: View {
     @State private var composerText = ""
     @State private var selectedChannel: NativeInboxChannel
     @State private var subject = ""
+    @FocusState private var composerFocused: Bool
 
     init(context: NativeAuthenticatedContext, role: AppRole, initialThread: NativeConversationPreview, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -362,6 +363,7 @@ struct InboxThreadLiveScreen: View {
                     selectedChannel: $selectedChannel,
                     subject: $subject,
                     message: $composerText,
+                    isComposerFocused: $composerFocused,
                     isSending: store.isSending,
                     theme: theme,
                     typography: typography,
@@ -2231,6 +2233,7 @@ private struct NativeComposerBar: View {
     @Binding var selectedChannel: NativeInboxChannel
     @Binding var subject: String
     @Binding var message: String
+    @FocusState.Binding var isComposerFocused: Bool
     let isSending: Bool
     let theme: StudioTheme
     let typography: StudioTypography
@@ -2251,6 +2254,7 @@ private struct NativeComposerBar: View {
                 TextField("Subject", text: $subject)
                     .textFieldStyle(.plain)
                     .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                    .focused($isComposerFocused)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
                     .background(Color(studioHex: theme.surfaceColorHex))
@@ -2265,6 +2269,7 @@ private struct NativeComposerBar: View {
                 TextField(role == .client ? "Message your studio" : "Write a message", text: $message, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                    .focused($isComposerFocused)
                     .lineLimit(1 ... 5)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)

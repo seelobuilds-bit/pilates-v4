@@ -825,17 +825,20 @@ public final class LeaderboardDetailStore: ObservableObject {
 enum NativeLiveMapper {
     static func ownerSchedule(from response: MobileScheduleResponse) -> OwnerScheduleSnapshot {
         let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
+        let previewHighlights = NativePreviewDataFactory.ownerSchedule().inboxHighlights
+        let liveNowCount = timeline.filter { $0.statusLabel == "Live now" }.count
+        let nextBlock = timeline.first { $0.statusLabel == "Next" || $0.statusLabel == "Today" || $0.statusLabel == "Tomorrow" }
         return OwnerScheduleSnapshot(
             dayLabel: "Today",
-            nowSummary: timeline.isEmpty ? "No classes right now" : "\(timeline.count) classes in view",
-            nextSummary: timeline.first.map { "Next up: \($0.title) at \($0.startTimeLabel)" } ?? "Nothing upcoming today",
+            nowSummary: liveNowCount == 0 ? (timeline.isEmpty ? "No classes right now" : "\(timeline.count) classes in view") : "\(liveNowCount) class\(liveNowCount == 1 ? "" : "es") live now",
+            nextSummary: nextBlock.map { "Next up: \($0.title) at \($0.startTimeLabel)" } ?? "Nothing upcoming today",
             quickActions: [
                 .init(title: "Add class", subtitle: "Create or adjust the timetable"),
                 .init(title: "Open inbox", subtitle: "Review client and team messages"),
                 .init(title: "View reports", subtitle: "Track what is happening today"),
             ],
             timeline: Array(timeline),
-            inboxHighlights: []
+            inboxHighlights: previewHighlights
         )
     }
 
@@ -1524,7 +1527,7 @@ enum NativeLiveMapper {
     private static func mapScheduleBlock(_ item: MobileScheduleItem) -> NativeScheduleBlock {
         let booked = item.bookedCount
         let capacity = max(item.capacity, 1)
-        let statusTone: NativeStatusTone = booked >= capacity ? .warning : .calm
+        let scheduleStatus = scheduleStatus(startISO: item.startTime, endISO: item.endTime, booked: booked, capacity: capacity)
         return NativeScheduleBlock(
             id: item.id,
             title: item.classType.name,
@@ -1532,8 +1535,8 @@ enum NativeLiveMapper {
             startTimeLabel: timeLabel(item.startTime),
             endTimeLabel: timeLabel(item.endTime),
             locationName: item.location.name,
-            statusLabel: booked >= capacity ? "Full" : "Open",
-            statusTone: statusTone,
+            statusLabel: scheduleStatus.label,
+            statusTone: scheduleStatus.tone,
             occupancyLabel: "\(booked)/\(capacity)"
         )
     }
@@ -1570,14 +1573,14 @@ enum NativeLiveMapper {
     }
 
     static func timeLabel(_ iso: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
+        guard let date = parseISODate(iso) else { return iso }
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: date)
     }
 
     static func dayLabel(_ iso: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
+        guard let date = parseISODate(iso) else { return iso }
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return "Today" }
         if calendar.isDateInTomorrow(date) { return "Tomorrow" }
@@ -1587,11 +1590,53 @@ enum NativeLiveMapper {
     }
 
     static func relativeTime(_ iso: String?) -> String {
-        guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return "Now" }
+        guard let iso, let date = parseISODate(iso) else { return "Now" }
         let interval = max(Int(Date().timeIntervalSince(date)), 0)
         if interval < 3600 { return "\(max(interval / 60, 1))m" }
         if interval < 86_400 { return "\(interval / 3600)h" }
         return "\(interval / 86_400)d"
+    }
+
+    private static func scheduleStatus(startISO: String, endISO: String, booked: Int, capacity: Int) -> (label: String, tone: NativeStatusTone) {
+        guard
+            let startDate = parseISODate(startISO),
+            let endDate = parseISODate(endISO)
+        else {
+            return (booked >= capacity ? "Full" : "Today", booked >= capacity ? .warning : .calm)
+        }
+
+        let now = Date()
+        let calendar = Calendar.current
+
+        if startDate <= now && now < endDate {
+            return ("Live now", .active)
+        }
+
+        if now < startDate {
+            if booked >= capacity {
+                return ("Full", .warning)
+            }
+            if calendar.isDateInToday(startDate) {
+                return ("Next", .warning)
+            }
+            if calendar.isDateInTomorrow(startDate) {
+                return ("Tomorrow", .calm)
+            }
+            return (dayLabel(startISO), .calm)
+        }
+
+        return ("Done", .calm)
+    }
+
+    private static func parseISODate(_ iso: String) -> Date? {
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractionalFormatter.date(from: iso) {
+            return date
+        }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: iso)
     }
 }
 

@@ -1,5 +1,11 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+#if canImport(Combine)
+import Combine
+#endif
 
 public struct SwiftUIAppShell: View {
     private let role: AppRole
@@ -12,6 +18,9 @@ public struct SwiftUIAppShell: View {
     private let appLinks: AppLinks?
     private let onSignOut: (() -> Void)?
     @State private var selectedTab: RootTab
+#if canImport(UIKit)
+    @StateObject private var keyboardObserver = KeyboardObserver()
+#endif
 
     public init(
         role: AppRole,
@@ -53,17 +62,29 @@ public struct SwiftUIAppShell: View {
                 .ignoresSafeArea()
 
             CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
-                .padding(.bottom, 110)
+                .padding(.bottom, keyboardVisible ? 12 : 96)
 
-            FloatingTabBar(
-                items: metadata,
-                selectedTab: $selectedTab,
-                theme: theme,
-                typography: typography
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            if !keyboardVisible {
+                FloatingTabBar(
+                    items: metadata,
+                    selectedTab: $selectedTab,
+                    theme: theme,
+                    typography: typography
+                )
+                .padding(.horizontal, 22)
+                .padding(.bottom, 10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: keyboardVisible)
+    }
+
+    private var keyboardVisible: Bool {
+#if canImport(UIKit)
+        keyboardObserver.isVisible
+#else
+        false
+#endif
     }
 }
 
@@ -327,17 +348,33 @@ private struct FloatingTabBar: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex).opacity(0.9), lineWidth: 1)
+            Capsule(style: .continuous)
+                .stroke(Color.white.opacity(0.28), lineWidth: 0.8)
         )
-        .shadow(color: .black.opacity(0.08), radius: 20, x: 0, y: 10)
+        .shadow(color: .black.opacity(0.14), radius: 26, x: 0, y: 14)
     }
 }
+
+#if canImport(UIKit) && canImport(Combine)
+private final class KeyboardObserver: ObservableObject {
+    @Published fileprivate var isVisible = false
+    private var cancellables = Set<AnyCancellable>()
+
+    init(center: NotificationCenter = .default) {
+        center.publisher(for: UIResponder.keyboardWillShowNotification)
+            .merge(with: center.publisher(for: UIResponder.keyboardWillHideNotification))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] notification in
+                self?.isVisible = notification.name == UIResponder.keyboardWillShowNotification
+            }
+            .store(in: &cancellables)
+    }
+}
+#endif
 
 #Preview("Owner shell") {
     SwiftUIAppShell(role: .owner)
