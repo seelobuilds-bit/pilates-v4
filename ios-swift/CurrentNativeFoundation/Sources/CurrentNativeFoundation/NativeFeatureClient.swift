@@ -604,6 +604,92 @@ public struct MobileLocationSummary: Codable, Sendable, Identifiable {
     public let totalSessions: Int
 }
 
+public struct MobileInvoicesResponse: Codable, Sendable {
+    public struct Stats: Codable, Sendable {
+        public let total: Int
+        public let pending: Int
+        public let paid: Int
+        public let totalPending: Double
+        public let totalPaid: Double
+    }
+
+    public struct Invoice: Codable, Sendable, Identifiable {
+        public struct Teacher: Codable, Sendable {
+            public let id: String
+            public let firstName: String
+            public let lastName: String
+            public let email: String
+        }
+
+        public let id: String
+        public let invoiceNumber: String
+        public let status: String
+        public let periodStart: String
+        public let periodEnd: String
+        public let subtotal: Double
+        public let tax: Double
+        public let total: Double
+        public let paidAmount: Double?
+        public let currency: String
+        public let sentAt: String?
+        public let paidAt: String?
+        public let createdAt: String
+        public let teacher: Teacher?
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let status: String
+    public let stats: Stats
+    public let invoices: [Invoice]
+}
+
+public struct MobileVaultCatalogResponse: Codable, Sendable {
+    public struct Stats: Codable, Sendable {
+        public let totalCourses: Int
+        public let publishedCourses: Int
+        public let featuredCourses: Int
+        public let totalEnrollments: Int
+    }
+
+    public struct Course: Codable, Sendable, Identifiable {
+        public let id: String
+        public let title: String
+        public let slug: String
+        public let subtitle: String?
+        public let description: String?
+        public let thumbnailUrl: String?
+        public let audience: String
+        public let category: String?
+        public let difficulty: String?
+        public let pricingType: String
+        public let price: Double?
+        public let currency: String?
+        public let isPublished: Bool
+        public let isFeatured: Bool
+        public let includeInSubscription: Bool
+        public let enrollmentCount: Int
+        public let averageRating: Double?
+        public let moduleCount: Int
+        public let reviewCount: Int
+        public let createdAt: String
+        public let creatorName: String?
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let filters: MobileVaultFilters
+    public let categories: [String]
+    public let courses: [Course]
+    public let stats: Stats
+}
+
+public struct MobileVaultFilters: Codable, Sendable {
+    public let search: String
+    public let audience: String
+    public let status: String
+}
+
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
@@ -624,6 +710,8 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchTeachers(baseURL: URL, bearerToken: String) async throws -> MobileTeachersResponse
     func fetchClassTypes(baseURL: URL, bearerToken: String) async throws -> MobileClassTypesResponse
     func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse
+    func fetchInvoices(baseURL: URL, bearerToken: String) async throws -> MobileInvoicesResponse
+    func fetchVaultCatalog(baseURL: URL, bearerToken: String) async throws -> MobileVaultCatalogResponse
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -746,6 +834,15 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/locations"), method: "GET", bearerToken: bearerToken)
+    }
+
+
+    public func fetchInvoices(baseURL: URL, bearerToken: String) async throws -> MobileInvoicesResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/invoices"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchVaultCatalog(baseURL: URL, bearerToken: String) async throws -> MobileVaultCatalogResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/vault"), method: "GET", bearerToken: bearerToken)
     }
 
     private func send<T: Decodable>(url: URL, method: String, bearerToken: String, body: Data? = nil) async throws -> T {

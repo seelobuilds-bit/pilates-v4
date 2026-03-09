@@ -916,6 +916,44 @@ private extension NativeLiveMapper {
     }
 }
 
+private extension NativeLiveMapper {
+    static func invoiceAmountLabel(amount: Double, currency: String) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency
+        formatter.maximumFractionDigits = amount.rounded() == amount ? 0 : 2
+        return formatter.string(from: NSNumber(value: amount)) ?? "\(amount) \(currency)"
+    }
+
+    static func teacherVault(from response: MobileVaultCatalogResponse) -> VaultSnapshot {
+        let featured = response.courses.filter { $0.isFeatured }.prefix(4).map {
+            NativeLibraryCard(id: $0.id, category: $0.category ?? $0.audience, title: $0.title, subtitle: $0.subtitle ?? $0.description ?? "Vault course", progressLabel: $0.isPublished ? "Published" : "Draft")
+        }
+        let library = response.courses.prefix(16).map {
+            NativeLibraryCard(id: $0.id, category: $0.category ?? $0.audience, title: $0.title, subtitle: $0.subtitle ?? $0.description ?? "Vault course", progressLabel: "\($0.moduleCount) modules")
+        }
+        return VaultSnapshot(
+            continueTitle: "Vault library",
+            continueSubtitle: "Teaching content, subscriptions, and featured courses.",
+            featured: Array(featured),
+            library: Array(library)
+        )
+    }
+
+    static func teacherInvoices(from response: MobileInvoicesResponse) -> NativeEntityListSnapshot {
+        let rows = response.invoices.prefix(30).map { invoice in
+            NativeEntityListRow(
+                id: invoice.id,
+                title: invoice.invoiceNumber,
+                subtitle: invoice.paidAmount == nil ? invoiceAmountLabel(amount: invoice.total, currency: invoice.currency) : "Paid \(invoiceAmountLabel(amount: invoice.paidAmount ?? invoice.total, currency: invoice.currency))",
+                detail: "\(invoice.status.capitalized) • \(relativeTime(invoice.createdAt))",
+                badge: invoice.status.capitalized
+            )
+        }
+        return NativeEntityListSnapshot(title: "Invoices", summary: "Pending: \(response.stats.pending) • Paid: \(response.stats.paid)", rows: Array(rows))
+    }
+}
+
 @MainActor
 final class WorkspaceEntityListStore: ObservableObject {
     @Published public private(set) var snapshot: NativeEntityListSnapshot?
@@ -954,6 +992,65 @@ final class WorkspaceEntityListStore: ObservableObject {
             default:
                 snapshot = nil
             }
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+
+@MainActor
+final class TeacherVaultStore: ObservableObject {
+    @Published private(set) var snapshot: VaultSnapshot?
+    @Published private(set) var isLoading = false
+    @Published private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchVaultCatalog(baseURL: baseURL, bearerToken: token)
+            snapshot = NativeLiveMapper.teacherVault(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+final class TeacherInvoicesStore: ObservableObject {
+    @Published private(set) var snapshot: NativeEntityListSnapshot?
+    @Published private(set) var isLoading = false
+    @Published private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchInvoices(baseURL: baseURL, bearerToken: token)
+            snapshot = NativeLiveMapper.teacherInvoices(from: response)
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

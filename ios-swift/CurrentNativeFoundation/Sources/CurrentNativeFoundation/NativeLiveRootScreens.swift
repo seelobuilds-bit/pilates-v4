@@ -536,12 +536,13 @@ private struct WorkspaceModuleLiveScreen: View {
     }
 
     private var liveMode: WorkspaceEntityListLiveScreen.Mode? {
-        guard role == .owner else { return nil }
-        switch module.id {
-        case "clients": return .clients
-        case "teachers": return .teachers
-        case "classes": return .classes
-        case "locations": return .locations
+        switch (role, module.id) {
+        case (.owner, "clients"): return .clients
+        case (.owner, "teachers"): return .teachers
+        case (.owner, "classes"): return .classes
+        case (.owner, "locations"): return .locations
+        case (.teacher, "teacher-vault"): return .teacherVault
+        case (.teacher, "teacher-invoices"): return .teacherInvoices
         default: return nil
         }
     }
@@ -557,7 +558,7 @@ private struct WorkspaceModuleLiveScreen: View {
 
 private struct WorkspaceEntityListLiveScreen: View {
     enum Mode {
-        case clients, teachers, classes, locations
+        case clients, teachers, classes, locations, teacherVault, teacherInvoices
     }
 
     let context: NativeAuthenticatedContext
@@ -565,7 +566,9 @@ private struct WorkspaceEntityListLiveScreen: View {
     let mode: Mode
     let theme: StudioTheme
     let typography: StudioTypography
-    @StateObject private var store: WorkspaceEntityListStore
+    @StateObject private var entityStore: WorkspaceEntityListStore
+    @StateObject private var vaultStore: TeacherVaultStore
+    @StateObject private var invoiceStore: TeacherInvoicesStore
 
     init(context: NativeAuthenticatedContext, module: NativeModuleCard, mode: Mode, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -573,29 +576,52 @@ private struct WorkspaceEntityListLiveScreen: View {
         self.mode = mode
         self.theme = theme
         self.typography = typography
-        _store = StateObject(wrappedValue: WorkspaceEntityListStore(baseURL: context.baseURL, token: context.token, moduleId: module.id))
+        _entityStore = StateObject(wrappedValue: WorkspaceEntityListStore(baseURL: context.baseURL, token: context.token, moduleId: module.id))
+        _vaultStore = StateObject(wrappedValue: TeacherVaultStore(baseURL: context.baseURL, token: context.token))
+        _invoiceStore = StateObject(wrappedValue: TeacherInvoicesStore(baseURL: context.baseURL, token: context.token))
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
+        NativeLoadableContainer(isLoading: isLoading, errorMessage: errorMessage, theme: theme, typography: typography, retry: {
+            await load()
         }) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
-                    let snapshot = store.snapshot ?? fallbackSnapshot
-                    NativeHeroCard(
-                        eyebrow: "Workspace",
-                        title: snapshot.title,
-                        summary: snapshot.summary,
-                        theme: theme,
-                        typography: typography,
-                        trailingDetail: countLabel(for: snapshot.rows.count)
-                    )
+                    if mode == .teacherVault {
+                        let snapshot = vaultStore.snapshot ?? NativePreviewDataFactory.clientVault()
+                        NativeHeroCard(
+                            eyebrow: "Workspace",
+                            title: "Vault",
+                            summary: snapshot.continueSubtitle,
+                            theme: theme,
+                            typography: typography,
+                            trailingDetail: countLabel(for: snapshot.library.count)
+                        )
 
-                    NativeSection(title: "Directory", theme: theme) {
-                        VStack(spacing: 12) {
-                            ForEach(snapshot.rows) { row in
-                                NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                        NativeSection(title: "Courses", theme: theme) {
+                            VStack(spacing: 12) {
+                                ForEach(snapshot.library) { course in
+                                    NativeLibraryCardView(item: course, theme: theme)
+                                        .environment(\.nativeTypography, typography)
+                                }
+                            }
+                        }
+                    } else {
+                        let snapshot = invoiceStore.snapshot ?? entityStore.snapshot ?? fallbackSnapshot
+                        NativeHeroCard(
+                            eyebrow: "Workspace",
+                            title: snapshot.title,
+                            summary: snapshot.summary,
+                            theme: theme,
+                            typography: typography,
+                            trailingDetail: countLabel(for: snapshot.rows.count)
+                        )
+
+                        NativeSection(title: sectionTitle, theme: theme) {
+                            VStack(spacing: 12) {
+                                ForEach(snapshot.rows) { row in
+                                    NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                                }
                             }
                         }
                     }
@@ -608,11 +634,58 @@ private struct WorkspaceEntityListLiveScreen: View {
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
-        .task { if store.snapshot == nil { await store.load() } }
+        .task { await loadIfNeeded() }
+    }
+
+    private var isLoading: Bool {
+        switch mode {
+        case .teacherVault: return vaultStore.isLoading
+        case .teacherInvoices: return invoiceStore.isLoading
+        default: return entityStore.isLoading
+        }
+    }
+
+    private var errorMessage: String? {
+        switch mode {
+        case .teacherVault: return vaultStore.errorMessage
+        case .teacherInvoices: return invoiceStore.errorMessage
+        default: return entityStore.errorMessage
+        }
+    }
+
+    private func load() async {
+        switch mode {
+        case .teacherVault:
+            await vaultStore.load()
+        case .teacherInvoices:
+            await invoiceStore.load()
+        default:
+            await entityStore.load()
+        }
+    }
+
+    private func loadIfNeeded() async {
+        switch mode {
+        case .teacherVault:
+            if vaultStore.snapshot == nil { await vaultStore.load() }
+        case .teacherInvoices:
+            if invoiceStore.snapshot == nil { await invoiceStore.load() }
+        case .clients, .teachers, .classes, .locations:
+            if entityStore.snapshot == nil { await entityStore.load() }
+        default:
+            break
+        }
     }
 
     private var fallbackSnapshot: NativeEntityListSnapshot {
         NativeEntityListSnapshot(title: module.title, summary: module.subtitle, rows: [])
+    }
+
+    private var sectionTitle: String {
+        switch mode {
+        case .teacherVault: return "Courses"
+        default: return "Directory"
+        }
     }
 
     private func countLabel(for count: Int) -> String {
@@ -621,6 +694,8 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teachers: return count == 1 ? "1 teacher" : "\(count) teachers"
         case .classes: return count == 1 ? "1 type" : "\(count) types"
         case .locations: return count == 1 ? "1 location" : "\(count) locations"
+        case .teacherVault: return count == 1 ? "1 course" : "\(count) courses"
+        case .teacherInvoices: return count == 1 ? "1 invoice" : "\(count) invoices"
         }
     }
 }
