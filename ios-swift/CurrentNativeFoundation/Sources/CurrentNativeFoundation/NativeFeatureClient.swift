@@ -838,6 +838,247 @@ public struct MobileStoreOverviewResponse: Codable, Sendable {
     public let stats: Stats
 }
 
+public struct MobileClientDetailResponse: Codable, Sendable {
+    public struct Client: Codable, Sendable {
+        public struct Stats: Codable, Sendable {
+            public let totalBookings: Int
+            public let completedBookings: Int
+            public let cancelledBookings: Int
+            public let noShowBookings: Int
+            public let totalSpent: Double
+        }
+
+        public let id: String
+        public let firstName: String
+        public let lastName: String
+        public let email: String
+        public let phone: String?
+        public let credits: Int
+        public let isActive: Bool
+        public let createdAt: String
+        public let lastBookingAt: String?
+        public let stats: Stats
+    }
+
+    public struct RecentBooking: Codable, Sendable, Identifiable {
+        public struct ClassSession: Codable, Sendable {
+            public struct ClassType: Codable, Sendable {
+                public let id: String
+                public let name: String
+            }
+
+            public struct Teacher: Codable, Sendable {
+                public let id: String
+                public let firstName: String
+                public let lastName: String
+            }
+
+            public struct Location: Codable, Sendable {
+                public let id: String
+                public let name: String
+            }
+
+            public let startTime: String
+            public let endTime: String
+            public let classType: ClassType
+            public let teacher: Teacher
+            public let location: Location
+        }
+
+        public let id: String
+        public let status: String
+        public let createdAt: String
+        public let paidAmount: Double
+        public let classSession: ClassSession
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let client: Client
+    public let recentBookings: [RecentBooking]
+}
+
+public struct MobileTeacherDetailResponse: Codable, Sendable {
+    public struct Teacher: Codable, Sendable {
+        public struct PayRate: Codable, Sendable {
+            public let type: String
+            public let rate: Double
+            public let currency: String
+        }
+
+        public let id: String
+        public let firstName: String
+        public let lastName: String
+        public let email: String
+        public let bio: String?
+        public let specialties: [String]
+        public let isActive: Bool
+        public let createdAt: String
+        public let payRate: PayRate?
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let totalSessions: Int
+        public let upcomingSessions: Int
+        public let totalBookings: Int
+        public let completedBookings: Int
+        public let fillRate: Double
+        public let completionRate: Double
+        public let totalRevenue: Double
+        public let averageRevenuePerSession: Double
+    }
+
+    public struct TopClassType: Codable, Sendable, Identifiable {
+        public var id: String { classType }
+        public let classType: String
+        public let count: Int
+    }
+
+    public struct RecentSession: Codable, Sendable, Identifiable {
+        public struct ClassType: Codable, Sendable {
+            public let id: String
+            public let name: String
+        }
+
+        public struct Location: Codable, Sendable {
+            public let id: String
+            public let name: String
+        }
+
+        public let id: String
+        public let startTime: String
+        public let endTime: String
+        public let capacity: Int
+        public let bookedCount: Int
+        public let classType: ClassType
+        public let location: Location
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let teacher: Teacher
+    public let stats: Stats
+    public let topClassTypes: [TopClassType]
+    public let recentSessions: [RecentSession]
+}
+
+public struct MobileClassTypeDetailResponse: Codable, Sendable {
+    public struct ClassType: Codable, Sendable {
+        public let id: String
+        public let name: String
+        public let description: String?
+        public let duration: Int
+        public let capacity: Int
+        public let price: Double
+        public let isActive: Bool
+        public let createdAt: String
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let totalSessions: Int
+        public let upcomingSessions: Int
+        public let totalBookings: Int
+        public let completedBookings: Int
+        public let fillRate: Double
+        public let completionRate: Double
+        public let totalRevenue: Double
+        public let averageRevenuePerSession: Double
+    }
+
+    public struct TopLocation: Codable, Sendable, Identifiable {
+        public var id: String { location }
+        public let location: String
+        public let count: Int
+    }
+
+    public struct RecentSession: Codable, Sendable, Identifiable {
+        public struct Teacher: Codable, Sendable {
+            public let id: String
+            public let firstName: String
+            public let lastName: String
+        }
+
+        public struct Location: Codable, Sendable {
+            public let id: String
+            public let name: String
+        }
+
+        public let id: String
+        public let startTime: String
+        public let endTime: String
+        public let capacity: Int
+        public let bookedCount: Int
+        public let teacher: Teacher
+        public let location: Location
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let classType: ClassType
+    public let stats: Stats
+    public let topLocations: [TopLocation]
+    public let recentSessions: [RecentSession]
+}
+
+public struct MobileLocationDetailResponse: Codable, Sendable {
+    public struct Location: Codable, Sendable {
+        public let id: String
+        public let name: String
+        public let address: String?
+        public let city: String?
+        public let state: String?
+        public let zipCode: String?
+        public let phone: String?
+        public let isActive: Bool
+        public let createdAt: String
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let totalSessions: Int
+        public let upcomingSessions: Int
+        public let totalBookings: Int
+        public let completedBookings: Int
+        public let fillRate: Double
+        public let completionRate: Double
+        public let totalRevenue: Double
+        public let averageRevenuePerSession: Double
+    }
+
+    public struct TopClassType: Codable, Sendable, Identifiable {
+        public var id: String { classType }
+        public let classType: String
+        public let count: Int
+    }
+
+    public struct RecentSession: Codable, Sendable, Identifiable {
+        public struct ClassType: Codable, Sendable {
+            public let id: String
+            public let name: String
+        }
+
+        public struct Teacher: Codable, Sendable {
+            public let id: String
+            public let firstName: String
+            public let lastName: String
+        }
+
+        public let id: String
+        public let startTime: String
+        public let endTime: String
+        public let capacity: Int
+        public let bookedCount: Int
+        public let classType: ClassType
+        public let teacher: Teacher
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let location: Location
+    public let stats: Stats
+    public let topClassTypes: [TopClassType]
+    public let recentSessions: [RecentSession]
+}
+
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
@@ -855,9 +1096,13 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
     func fetchClassFlowDetail(baseURL: URL, bearerToken: String, contentId: String) async throws -> MobileClassFlowDetailResponse
     func fetchClients(baseURL: URL, bearerToken: String) async throws -> MobileClientsResponse
+    func fetchClientDetail(baseURL: URL, bearerToken: String, clientId: String) async throws -> MobileClientDetailResponse
     func fetchTeachers(baseURL: URL, bearerToken: String) async throws -> MobileTeachersResponse
+    func fetchTeacherDetail(baseURL: URL, bearerToken: String, teacherId: String) async throws -> MobileTeacherDetailResponse
     func fetchClassTypes(baseURL: URL, bearerToken: String) async throws -> MobileClassTypesResponse
+    func fetchClassTypeDetail(baseURL: URL, bearerToken: String, classTypeId: String) async throws -> MobileClassTypeDetailResponse
     func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse
+    func fetchLocationDetail(baseURL: URL, bearerToken: String, locationId: String) async throws -> MobileLocationDetailResponse
     func fetchInvoices(baseURL: URL, bearerToken: String) async throws -> MobileInvoicesResponse
     func fetchVaultCatalog(baseURL: URL, bearerToken: String) async throws -> MobileVaultCatalogResponse
     func fetchMarketing(baseURL: URL, bearerToken: String) async throws -> MobileMarketingResponse
@@ -975,16 +1220,32 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         try await send(url: baseURL.appending(path: "/api/mobile/clients"), method: "GET", bearerToken: bearerToken)
     }
 
+    public func fetchClientDetail(baseURL: URL, bearerToken: String, clientId: String) async throws -> MobileClientDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/clients/\(clientId)"), method: "GET", bearerToken: bearerToken)
+    }
+
     public func fetchTeachers(baseURL: URL, bearerToken: String) async throws -> MobileTeachersResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/teachers"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchTeacherDetail(baseURL: URL, bearerToken: String, teacherId: String) async throws -> MobileTeacherDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/teachers/\(teacherId)"), method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchClassTypes(baseURL: URL, bearerToken: String) async throws -> MobileClassTypesResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/class-types"), method: "GET", bearerToken: bearerToken)
     }
 
+    public func fetchClassTypeDetail(baseURL: URL, bearerToken: String, classTypeId: String) async throws -> MobileClassTypeDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/class-types/\(classTypeId)"), method: "GET", bearerToken: bearerToken)
+    }
+
     public func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/locations"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchLocationDetail(baseURL: URL, bearerToken: String, locationId: String) async throws -> MobileLocationDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/locations/\(locationId)"), method: "GET", bearerToken: bearerToken)
     }
 
 

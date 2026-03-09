@@ -86,6 +86,31 @@ public struct NativeEntityListSnapshot: Equatable, Sendable {
     }
 }
 
+public struct NativeEntityDetailSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let metrics: [NativeMetricPanel]
+    public let items: [NativeProfileItem]
+    public let sectionTitle: String
+    public let rows: [NativeEntityListRow]
+
+    public init(
+        title: String,
+        summary: String,
+        metrics: [NativeMetricPanel],
+        items: [NativeProfileItem],
+        sectionTitle: String,
+        rows: [NativeEntityListRow]
+    ) {
+        self.title = title
+        self.summary = summary
+        self.metrics = metrics
+        self.items = items
+        self.sectionTitle = sectionTitle
+        self.rows = rows
+    }
+}
+
 public struct OwnerReportsSnapshot: Equatable, Sendable {
     public let dateLabel: String
     public let metrics: [NativeMetricPanel]

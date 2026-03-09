@@ -573,6 +573,29 @@ private struct WorkspaceEntityListLiveScreen: View {
         case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, teacherInbox, teacherVault, teacherInvoices
     }
 
+    private enum DetailRoute: Hashable, Identifiable {
+        case client(String, String)
+        case teacher(String, String)
+        case classType(String, String)
+        case location(String, String)
+
+        var id: String {
+            switch self {
+            case let .client(id, _): return "client-\(id)"
+            case let .teacher(id, _): return "teacher-\(id)"
+            case let .classType(id, _): return "class-\(id)"
+            case let .location(id, _): return "location-\(id)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case let .client(_, title), let .teacher(_, title), let .classType(_, title), let .location(_, title):
+                return title
+            }
+        }
+    }
+
     let context: NativeAuthenticatedContext
     let module: NativeModuleCard
     let mode: Mode
@@ -581,6 +604,7 @@ private struct WorkspaceEntityListLiveScreen: View {
     @StateObject private var entityStore: WorkspaceEntityListStore
     @StateObject private var vaultStore: TeacherVaultStore
     @StateObject private var invoiceStore: TeacherInvoicesStore
+    @State private var selectedDetail: DetailRoute?
 
     init(context: NativeAuthenticatedContext, module: NativeModuleCard, mode: Mode, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -632,7 +656,13 @@ private struct WorkspaceEntityListLiveScreen: View {
                         NativeSection(title: sectionTitle, theme: theme) {
                             VStack(spacing: 12) {
                                 ForEach(snapshot.rows) { row in
-                                    NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                                    Button {
+                                        selectedDetail = detailRoute(for: row)
+                                    } label: {
+                                        NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(detailRoute(for: row) == nil)
                                 }
                             }
                         }
@@ -646,6 +676,18 @@ private struct WorkspaceEntityListLiveScreen: View {
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+        .navigationDestination(item: $selectedDetail) { route in
+            switch route {
+            case let .client(id, title):
+                ClientEntityDetailLiveScreen(context: context, clientId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .teacher(id, title):
+                TeacherEntityDetailLiveScreen(context: context, teacherId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .classType(id, title):
+                ClassTypeEntityDetailLiveScreen(context: context, classTypeId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .location(id, title):
+                LocationEntityDetailLiveScreen(context: context, locationId: id, titleFallback: title, theme: theme, typography: typography)
+            }
+        }
         .task { await loadIfNeeded() }
     }
 
@@ -714,6 +756,187 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teacherVault: return count == 1 ? "1 course" : "\(count) courses"
         case .teacherInvoices: return count == 1 ? "1 invoice" : "\(count) invoices"
         }
+    }
+
+    private func detailRoute(for row: NativeEntityListRow) -> DetailRoute? {
+        switch mode {
+        case .clients:
+            return .client(row.id, row.title)
+        case .teachers:
+            return .teacher(row.id, row.title)
+        case .classes:
+            return .classType(row.id, row.title)
+        case .locations:
+            return .location(row.id, row.title)
+        default:
+            return nil
+        }
+    }
+}
+
+private struct ClientEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let clientId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: ClientDetailStore
+
+    init(context: NativeAuthenticatedContext, clientId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.clientId = clientId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: ClientDetailStore(baseURL: context.baseURL, token: context.token, clientId: clientId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct TeacherEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let teacherId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: TeacherDetailStore
+
+    init(context: NativeAuthenticatedContext, teacherId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.teacherId = teacherId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: TeacherDetailStore(baseURL: context.baseURL, token: context.token, teacherId: teacherId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct ClassTypeEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let classTypeId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: ClassTypeDetailStore
+
+    init(context: NativeAuthenticatedContext, classTypeId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.classTypeId = classTypeId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: ClassTypeDetailStore(baseURL: context.baseURL, token: context.token, classTypeId: classTypeId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct LocationEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let locationId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: LocationDetailStore
+
+    init(context: NativeAuthenticatedContext, locationId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.locationId = locationId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: LocationDetailStore(baseURL: context.baseURL, token: context.token, locationId: locationId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct EntityDetailScaffold: View {
+    let snapshot: NativeEntityDetailSnapshot?
+    let isLoading: Bool
+    let errorMessage: String?
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let retry: @Sendable () async -> Void
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: isLoading, errorMessage: errorMessage, theme: theme, typography: typography, retry: retry) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    NativeHeroCard(
+                        eyebrow: "Workspace",
+                        title: snapshot?.title ?? titleFallback,
+                        summary: snapshot?.summary ?? "Loading details…",
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: nil
+                    )
+
+                    if let snapshot {
+                        if !snapshot.metrics.isEmpty {
+                            NativeSection(title: "Overview", theme: theme) {
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                    ForEach(snapshot.metrics) { metric in
+                                        NativeMetricPanelCard(metric: metric, theme: theme, typography: typography)
+                                    }
+                                }
+                            }
+                        }
+
+                        if !snapshot.items.isEmpty {
+                            NativeSection(title: "Details", theme: theme) {
+                                VStack(spacing: 12) {
+                                    ForEach(snapshot.items) { item in
+                                        NativeProfileItemCard(item: item, theme: theme)
+                                            .environment(\.nativeTypography, typography)
+                                    }
+                                }
+                            }
+                        }
+
+                        if !snapshot.rows.isEmpty {
+                            NativeSection(title: snapshot.sectionTitle, theme: theme) {
+                                VStack(spacing: 12) {
+                                    ForEach(snapshot.rows) { row in
+                                        NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+            }
+        }
+        .navigationTitle(snapshot?.title ?? titleFallback)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
     }
 }
 

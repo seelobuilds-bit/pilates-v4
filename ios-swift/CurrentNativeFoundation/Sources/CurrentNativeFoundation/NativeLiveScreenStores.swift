@@ -462,6 +462,130 @@ public final class ClassFlowDetailStore: ObservableObject {
     }
 }
 
+@MainActor
+public final class ClientDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let clientId: String
+
+    public init(baseURL: URL, token: String, clientId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.clientId = clientId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchClientDetail(baseURL: baseURL, bearerToken: token, clientId: clientId)
+            snapshot = NativeLiveMapper.clientDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class TeacherDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let teacherId: String
+
+    public init(baseURL: URL, token: String, teacherId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.teacherId = teacherId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchTeacherDetail(baseURL: baseURL, bearerToken: token, teacherId: teacherId)
+            snapshot = NativeLiveMapper.teacherDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class ClassTypeDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let classTypeId: String
+
+    public init(baseURL: URL, token: String, classTypeId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.classTypeId = classTypeId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchClassTypeDetail(baseURL: baseURL, bearerToken: token, classTypeId: classTypeId)
+            snapshot = NativeLiveMapper.classTypeDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class LocationDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let locationId: String
+
+    public init(baseURL: URL, token: String, locationId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.locationId = locationId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchLocationDetail(baseURL: baseURL, bearerToken: token, locationId: locationId)
+            snapshot = NativeLiveMapper.locationDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
 enum NativeLiveMapper {
     static func ownerSchedule(from response: MobileScheduleResponse) -> OwnerScheduleSnapshot {
         let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
@@ -782,6 +906,147 @@ enum NativeLiveMapper {
         )
     }
 
+    static func clientDetail(from response: MobileClientDetailResponse) -> NativeEntityDetailSnapshot {
+        let client = response.client
+        let currency = response.studio.currency ?? "GBP"
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "bookings", title: "Bookings", value: "\(client.stats.totalBookings)", detail: "Completed \(client.stats.completedBookings)", tone: .active),
+            .init(id: "spent", title: "Spent", value: invoiceAmountLabel(amount: client.stats.totalSpent, currency: currency), detail: "Credits \(client.credits)", tone: .calm),
+            .init(id: "cancelled", title: "Cancelled", value: "\(client.stats.cancelledBookings)", detail: "No-shows \(client.stats.noShowBookings)", tone: .warning),
+        ]
+        let items: [NativeProfileItem] = [
+            .init(id: "email", label: "Email", value: client.email),
+            .init(id: "phone", label: "Phone", value: client.phone ?? "No phone"),
+            .init(id: "status", label: "Status", value: client.isActive ? "Active" : "Inactive"),
+            .init(id: "joined", label: "Joined", value: dayLabel(client.createdAt)),
+            .init(id: "last-booking", label: "Last booking", value: client.lastBookingAt.map(dayLabel) ?? "No bookings yet"),
+        ]
+        let rows = response.recentBookings.map { booking in
+            NativeEntityListRow(
+                id: booking.id,
+                title: booking.classSession.classType.name,
+                subtitle: "\(dayLabel(booking.classSession.startTime)) • \(timeLabel(booking.classSession.startTime)) • \(booking.classSession.location.name)",
+                detail: "\(booking.classSession.teacher.firstName) \(booking.classSession.teacher.lastName) • \(invoiceAmountLabel(amount: booking.paidAmount, currency: currency))",
+                badge: booking.status.capitalized
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: "\(client.firstName) \(client.lastName)",
+            summary: "Client profile, recent bookings, and account health.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Recent bookings",
+            rows: rows
+        )
+    }
+
+    static func teacherDetail(from response: MobileTeacherDetailResponse) -> NativeEntityDetailSnapshot {
+        let teacher = response.teacher
+        let currency = response.studio.currency ?? "GBP"
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "sessions", title: "Sessions", value: "\(response.stats.totalSessions)", detail: "Upcoming \(response.stats.upcomingSessions)", tone: .active),
+            .init(id: "fill", title: "Fill rate", value: percentageLabel(response.stats.fillRate), detail: "Completion \(percentageLabel(response.stats.completionRate))", tone: .calm),
+            .init(id: "revenue", title: "Revenue", value: invoiceAmountLabel(amount: response.stats.totalRevenue, currency: currency), detail: "Avg/session \(invoiceAmountLabel(amount: response.stats.averageRevenuePerSession, currency: currency))", tone: .active),
+        ]
+        let specialties = teacher.specialties.isEmpty ? "No specialties set" : teacher.specialties.joined(separator: ", ")
+        let payRate = teacher.payRate.map { "\($0.type.capitalized) • \(invoiceAmountLabel(amount: $0.rate, currency: $0.currency))" } ?? "No pay rate"
+        let items: [NativeProfileItem] = [
+            .init(id: "email", label: "Email", value: teacher.email),
+            .init(id: "specialties", label: "Specialties", value: specialties),
+            .init(id: "pay-rate", label: "Pay rate", value: payRate),
+            .init(id: "status", label: "Status", value: teacher.isActive ? "Active" : "Inactive"),
+        ]
+        let rows = response.recentSessions.map { session in
+            NativeEntityListRow(
+                id: session.id,
+                title: session.classType.name,
+                subtitle: "\(dayLabel(session.startTime)) • \(timeLabel(session.startTime)) • \(session.location.name)",
+                detail: "\(session.bookedCount)/\(session.capacity) booked",
+                badge: nil
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: "\(teacher.firstName) \(teacher.lastName)",
+            summary: teacher.bio ?? "Teacher performance, pay, and recent sessions.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Recent sessions",
+            rows: rows
+        )
+    }
+
+    static func classTypeDetail(from response: MobileClassTypeDetailResponse) -> NativeEntityDetailSnapshot {
+        let classType = response.classType
+        let currency = response.studio.currency ?? "GBP"
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "sessions", title: "Sessions", value: "\(response.stats.totalSessions)", detail: "Upcoming \(response.stats.upcomingSessions)", tone: .active),
+            .init(id: "fill", title: "Fill rate", value: percentageLabel(response.stats.fillRate), detail: "Completion \(percentageLabel(response.stats.completionRate))", tone: .calm),
+            .init(id: "revenue", title: "Revenue", value: invoiceAmountLabel(amount: response.stats.totalRevenue, currency: currency), detail: "Avg/session \(invoiceAmountLabel(amount: response.stats.averageRevenuePerSession, currency: currency))", tone: .active),
+        ]
+        let topLocations = response.topLocations.map { "\($0.location) (\($0.count))" }.joined(separator: ", ")
+        let items: [NativeProfileItem] = [
+            .init(id: "duration", label: "Duration", value: "\(classType.duration) min"),
+            .init(id: "capacity", label: "Capacity", value: "\(classType.capacity)"),
+            .init(id: "price", label: "Price", value: invoiceAmountLabel(amount: classType.price, currency: currency)),
+            .init(id: "status", label: "Status", value: classType.isActive ? "Active" : "Inactive"),
+            .init(id: "top-locations", label: "Top locations", value: topLocations.isEmpty ? "No sessions yet" : topLocations),
+        ]
+        let rows = response.recentSessions.map { session in
+            NativeEntityListRow(
+                id: session.id,
+                title: "\(session.teacher.firstName) \(session.teacher.lastName)",
+                subtitle: "\(dayLabel(session.startTime)) • \(timeLabel(session.startTime)) • \(session.location.name)",
+                detail: "\(session.bookedCount)/\(session.capacity) booked",
+                badge: nil
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: classType.name,
+            summary: classType.description ?? "Class settings, performance, and recent sessions.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Recent sessions",
+            rows: rows
+        )
+    }
+
+    static func locationDetail(from response: MobileLocationDetailResponse) -> NativeEntityDetailSnapshot {
+        let location = response.location
+        let currency = response.studio.currency ?? "GBP"
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "sessions", title: "Sessions", value: "\(response.stats.totalSessions)", detail: "Upcoming \(response.stats.upcomingSessions)", tone: .active),
+            .init(id: "fill", title: "Fill rate", value: percentageLabel(response.stats.fillRate), detail: "Completion \(percentageLabel(response.stats.completionRate))", tone: .calm),
+            .init(id: "revenue", title: "Revenue", value: invoiceAmountLabel(amount: response.stats.totalRevenue, currency: currency), detail: "Avg/session \(invoiceAmountLabel(amount: response.stats.averageRevenuePerSession, currency: currency))", tone: .active),
+        ]
+        let address = [location.address, location.city, location.state, location.zipCode]
+            .compactMap { $0?.nilIfEmpty }
+            .joined(separator: ", ")
+        let topClasses = response.topClassTypes.map { "\($0.classType) (\($0.count))" }.joined(separator: ", ")
+        let items: [NativeProfileItem] = [
+            .init(id: "address", label: "Address", value: address.isEmpty ? "No address set" : address),
+            .init(id: "phone", label: "Phone", value: location.phone ?? "No phone"),
+            .init(id: "status", label: "Status", value: location.isActive ? "Active" : "Inactive"),
+            .init(id: "top-classes", label: "Top classes", value: topClasses.isEmpty ? "No sessions yet" : topClasses),
+        ]
+        let rows = response.recentSessions.map { session in
+            NativeEntityListRow(
+                id: session.id,
+                title: session.classType.name,
+                subtitle: "\(dayLabel(session.startTime)) • \(timeLabel(session.startTime)) • \(session.teacher.firstName) \(session.teacher.lastName)",
+                detail: "\(session.bookedCount)/\(session.capacity) booked",
+                badge: nil
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: location.name,
+            summary: "Location performance, classes, and recent sessions.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Recent sessions",
+            rows: rows
+        )
+    }
+
     private static func mapScheduleBlock(_ item: MobileScheduleItem) -> NativeScheduleBlock {
         let booked = item.bookedCount
         let capacity = max(item.capacity, 1)
@@ -1073,6 +1338,14 @@ private extension NativeLiveMapper {
             summary: "Courses \(response.stats.totalCourses) • Enrollments \(response.stats.totalEnrollments)",
             rows: Array(rows)
         )
+    }
+
+    static func percentageLabel(_ value: Double) -> String {
+        let rounded = (value * 10).rounded() / 10
+        if rounded.rounded() == rounded {
+            return "\(Int(rounded))%"
+        }
+        return "\(rounded)%"
     }
 }
 
