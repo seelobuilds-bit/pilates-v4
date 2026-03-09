@@ -643,10 +643,12 @@ private struct WorkspaceModuleLiveScreen: View {
         case (.owner, "store"): return .store
         case (.owner, "invoices"): return .invoices
         case (.owner, "vault"): return .vault
+        case (.owner, "employees"): return .employees
         case (.teacher, "teacher-inbox"): return .teacherInbox
         case (.teacher, "leaderboards"): return .leaderboards
         case (.teacher, "teacher-vault"): return .teacherVault
         case (.teacher, "teacher-invoices"): return .teacherInvoices
+        case (.teacher, "teacher-timeoff"): return .teacherTimeOff
         default: return nil
         }
     }
@@ -662,7 +664,7 @@ private struct WorkspaceModuleLiveScreen: View {
 
 private struct WorkspaceEntityListLiveScreen: View {
     enum Mode {
-        case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, teacherInbox, teacherVault, teacherInvoices
+        case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, employees, teacherInbox, teacherVault, teacherInvoices, teacherTimeOff
     }
 
     private enum DetailRoute: Hashable, Identifiable {
@@ -725,7 +727,12 @@ private struct WorkspaceEntityListLiveScreen: View {
         NativeLoadableContainer(isLoading: isLoading, errorMessage: errorMessage, theme: theme, typography: typography, retry: {
             await load()
         }) {
-            ScrollView(showsIndicators: false) {
+            if mode == .employees {
+                OwnerEmployeesLiveScreen(context: context, theme: theme, typography: typography)
+            } else if mode == .teacherTimeOff {
+                TeacherTimeOffLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     if mode == .teacherVault {
                         let snapshot = vaultStore.snapshot ?? NativePreviewDataFactory.clientVault()
@@ -780,6 +787,7 @@ private struct WorkspaceEntityListLiveScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
             }
+            }
         }
         .navigationTitle(module.title)
 #if os(iOS)
@@ -814,6 +822,8 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var isLoading: Bool {
         switch mode {
+        case .employees, .teacherTimeOff:
+            return false
         case .teacherVault: return vaultStore.isLoading
         case .teacherInvoices: return invoiceStore.isLoading
         default: return entityStore.isLoading
@@ -822,6 +832,8 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var errorMessage: String? {
         switch mode {
+        case .employees, .teacherTimeOff:
+            return nil
         case .teacherVault: return vaultStore.errorMessage
         case .teacherInvoices: return invoiceStore.errorMessage
         default: return entityStore.errorMessage
@@ -830,6 +842,8 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private func load() async {
         switch mode {
+        case .employees, .teacherTimeOff:
+            break
         case .teacherVault:
             await vaultStore.load()
         case .teacherInvoices:
@@ -841,6 +855,8 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private func loadIfNeeded() async {
         switch mode {
+        case .employees, .teacherTimeOff:
+            break
         case .teacherVault:
             if vaultStore.snapshot == nil { await vaultStore.load() }
         case .teacherInvoices:
@@ -873,9 +889,11 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .store: return count == 1 ? "1 product" : "\(count) products"
         case .invoices: return count == 1 ? "1 invoice" : "\(count) invoices"
         case .vault: return count == 1 ? "1 course" : "\(count) courses"
+        case .employees: return count == 1 ? "1 request" : "\(count) requests"
         case .teacherInbox: return count == 1 ? "1 thread" : "\(count) threads"
         case .teacherVault: return count == 1 ? "1 course" : "\(count) courses"
         case .teacherInvoices: return count == 1 ? "1 invoice" : "\(count) invoices"
+        case .teacherTimeOff: return count == 1 ? "1 request" : "\(count) requests"
         }
     }
 
@@ -908,6 +926,149 @@ private struct WorkspaceEntityListLiveScreen: View {
         default:
             return nil
         }
+    }
+}
+
+private struct OwnerEmployeesLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: OwnerEmployeesStore
+
+    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: OwnerEmployeesStore(baseURL: context.baseURL, token: context.token))
+    }
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            await store.load()
+        }) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    let snapshot = store.snapshot ?? NativePreviewDataFactory.ownerEmployees()
+
+                    NativeHeroCard(
+                        eyebrow: "Workspace",
+                        title: snapshot.title,
+                        summary: snapshot.summary,
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: "Time off and payroll"
+                    )
+
+                    NativeSection(title: "At a glance", theme: theme) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                            ForEach(snapshot.metrics) { metric in
+                                NativeMetricPanelCard(metric: metric, theme: theme, typography: typography)
+                            }
+                        }
+                    }
+
+                    NativeSection(title: "Pending requests", theme: theme) {
+                        VStack(spacing: 12) {
+                            if snapshot.pendingRequests.isEmpty {
+                                NativeProfileItemCard(item: .init(id: "employees-none", label: "Nothing pending", value: "No time-off approvals need attention right now."), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            } else {
+                                ForEach(snapshot.pendingRequests) { request in
+                                    NativeEntityListRowCard(
+                                        row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
+                                        theme: theme,
+                                        typography: typography
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    NativeSection(title: "Upcoming approved", theme: theme) {
+                        VStack(spacing: 12) {
+                            if snapshot.upcomingApproved.isEmpty {
+                                NativeProfileItemCard(item: .init(id: "employees-approved-none", label: "No upcoming leave", value: "Approved time off will appear here for the next 30 days."), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            } else {
+                                ForEach(snapshot.upcomingApproved) { request in
+                                    NativeEntityListRowCard(
+                                        row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
+                                        theme: theme,
+                                        typography: typography
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+            }
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct TeacherTimeOffLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: TeacherTimeOffStore
+
+    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: TeacherTimeOffStore(baseURL: context.baseURL, token: context.token))
+    }
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            await store.load()
+        }) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    let snapshot = store.snapshot ?? NativePreviewDataFactory.teacherTimeOff()
+
+                    NativeHeroCard(
+                        eyebrow: "Workspace",
+                        title: snapshot.title,
+                        summary: snapshot.summary,
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: "Balance and requests"
+                    )
+
+                    NativeSection(title: "Balance", theme: theme) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                            ForEach(snapshot.metrics) { metric in
+                                NativeMetricPanelCard(metric: metric, theme: theme, typography: typography)
+                            }
+                        }
+                    }
+
+                    NativeSection(title: "Recent requests", theme: theme) {
+                        VStack(spacing: 12) {
+                            if snapshot.requests.isEmpty {
+                                NativeProfileItemCard(item: .init(id: "teacher-timeoff-none", label: "No requests yet", value: "Your recent time-off requests will appear here."), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            } else {
+                                ForEach(snapshot.requests) { request in
+                                    NativeEntityListRowCard(
+                                        row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
+                                        theme: theme,
+                                        typography: typography
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+            }
+        }
+        .task { if store.snapshot == nil { await store.load() } }
     }
 }
 
@@ -1481,6 +1642,7 @@ struct LiveProfileScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     let onSignOut: (() -> Void)?
+    let onSwitchStudio: (() -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1525,6 +1687,24 @@ struct LiveProfileScreen: View {
                     .padding(.horizontal, 20)
                 }
 
+                if let onSwitchStudio {
+                    Button(action: onSwitchStudio) {
+                        Text("Switch studio")
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(Color(studioHex: theme.surfaceColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 20)
+                }
+
                 if let onSignOut {
                     Button(action: onSignOut) {
                         Text("Sign out")
@@ -1552,6 +1732,7 @@ struct LiveProfileScreen: View {
         let displayName = fullName.isEmpty ? "Account" : fullName
         let studioName = user?.studio.name ?? appMetadata?.appDisplayName ?? "Current"
         let support = appMetadata?.supportEmail ?? "admin@thecurrent.app"
+        let subdomain = user?.studio.subdomain ?? "Not set"
 
         switch role {
         case .owner:
@@ -1561,6 +1742,7 @@ struct LiveProfileScreen: View {
                 items: [
                     .init(id: "owner-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
                     .init(id: "owner-studio", label: "Studio", value: studioName),
+                    .init(id: "owner-subdomain", label: "Subdomain", value: subdomain),
                     .init(id: "owner-support", label: "Support", value: support),
                     .init(id: "owner-brand", label: "Branding", value: "Accent, fonts, logos"),
                 ],
@@ -1576,6 +1758,7 @@ struct LiveProfileScreen: View {
                 items: [
                     .init(id: "teacher-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
                     .init(id: "teacher-studio", label: "Studio", value: studioName),
+                    .init(id: "teacher-subdomain", label: "Subdomain", value: subdomain),
                     .init(id: "teacher-support", label: "Support", value: support),
                 ],
                 actions: [
@@ -1590,6 +1773,7 @@ struct LiveProfileScreen: View {
                 items: [
                     .init(id: "client-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
                     .init(id: "client-studio", label: "Studio", value: studioName),
+                    .init(id: "client-subdomain", label: "Subdomain", value: subdomain),
                     .init(id: "client-credits", label: "Credits", value: user?.credits.map(String.init) ?? "0"),
                 ],
                 actions: [

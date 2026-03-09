@@ -184,6 +184,64 @@ public final class InboxStore: ObservableObject {
 }
 
 @MainActor
+public final class OwnerEmployeesStore: ObservableObject {
+    @Published public private(set) var snapshot: OwnerEmployeesSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchOwnerTimeOff(baseURL: baseURL, bearerToken: token)
+            snapshot = NativeLiveMapper.ownerEmployees(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class TeacherTimeOffStore: ObservableObject {
+    @Published public private(set) var snapshot: TeacherTimeOffSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchTeacherTimeOff(baseURL: baseURL, bearerToken: token)
+            snapshot = NativeLiveMapper.teacherTimeOff(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
 public final class InboxThreadStore: ObservableObject {
     @Published public private(set) var snapshot: InboxThreadSnapshot?
     @Published public private(set) var isLoading = false
@@ -945,6 +1003,54 @@ enum NativeLiveMapper {
             threadSummary: summary,
             availableChannels: availableChannels,
             messages: messages
+        )
+    }
+
+    static func ownerEmployees(from response: MobileOwnerTimeOffResponse) -> OwnerEmployeesSnapshot {
+        OwnerEmployeesSnapshot(
+            title: "Employees",
+            summary: "Pending approvals, upcoming leave, and team mix.",
+            metrics: [
+                .init(id: "pending", title: "Pending", value: "\(response.summary.pendingRequests)", detail: "Awaiting review", tone: response.summary.pendingRequests > 0 ? .warning : .calm),
+                .init(id: "approved", title: "Upcoming", value: "\(response.summary.approvedUpcoming)", detail: "Next 30 days", tone: .calm),
+                .init(id: "employees", title: "Employees", value: "\(response.summary.employeesCount)", detail: "Paid leave tracked", tone: .active),
+                .init(id: "contractors", title: "Contractors", value: "\(response.summary.contractorsCount)", detail: "Approval only", tone: .calm),
+            ],
+            pendingRequests: response.pendingRequests.map(timeOffRequest),
+            upcomingApproved: response.upcomingApproved.map(timeOffRequest)
+        )
+    }
+
+    static func teacherTimeOff(from response: MobileTeacherTimeOffResponse) -> TeacherTimeOffSnapshot {
+        let balance = response.balance
+        let summary: String
+        if response.isPaidLeaveTracked {
+            summary = "Annual leave \(formattedDays(balance.annualLeaveRemainingDays)) left • Sick \(formattedDays(balance.sickPaidRemainingDays)) left"
+        } else {
+            summary = "Contractor mode: requests still go for approval, paid leave is not tracked."
+        }
+
+        return TeacherTimeOffSnapshot(
+            title: "Time Off",
+            summary: summary,
+            metrics: [
+                .init(id: "annual-remaining", title: "Annual leave", value: formattedDays(balance.annualLeaveRemainingDays), detail: "days remaining", tone: response.isPaidLeaveTracked ? .active : .calm),
+                .init(id: "annual-used", title: "Used", value: formattedDays(balance.annualLeaveUsedDays), detail: "days this year", tone: .calm),
+                .init(id: "sick-remaining", title: "Sick days", value: formattedDays(balance.sickPaidRemainingDays), detail: response.isPaidLeaveTracked ? "paid days left" : "not tracked", tone: response.isPaidLeaveTracked ? .active : .calm),
+                .init(id: "requests", title: "Requests", value: "\(response.requests.count)", detail: "recent activity", tone: .warning),
+            ],
+            requests: response.requests.map {
+                let start = dayLabel($0.startDate)
+                let end = dayLabel($0.endDate)
+                let dateLabel = start == end ? start : "\(start) → \(end)"
+                return TimeOffRequestSnapshot(
+                    id: $0.id,
+                    title: $0.type.capitalized,
+                    subtitle: dateLabel,
+                    detail: "\(formattedDays($0.durationDays)) days • \($0.status.replacingOccurrences(of: "_", with: " ").capitalized)",
+                    badge: $0.status.replacingOccurrences(of: "_", with: " ").capitalized
+                )
+            }
         )
     }
 
@@ -1811,6 +1917,32 @@ private extension NativeLiveMapper {
             featured: Array(featured),
             library: Array(library)
         )
+    }
+
+    private static func timeOffRequest(from request: MobileTimeOffRequest) -> TimeOffRequestSnapshot {
+        let dateLabel: String
+        let start = dayLabel(request.startDate)
+        let end = dayLabel(request.endDate)
+        if start == end {
+            dateLabel = start
+        } else {
+            dateLabel = "\(start) → \(end)"
+        }
+
+        return TimeOffRequestSnapshot(
+            id: request.id,
+            title: request.teacherName.isEmpty ? request.type.capitalized : request.teacherName,
+            subtitle: request.teacherName.isEmpty ? dateLabel : "\(request.type.capitalized) • \(dateLabel)",
+            detail: "\(formattedDays(request.durationDays)) days • \(request.status.replacingOccurrences(of: "_", with: " ").capitalized)",
+            badge: request.status.replacingOccurrences(of: "_", with: " ").capitalized
+        )
+    }
+
+    private static func formattedDays(_ value: Double) -> String {
+        if value.rounded() == value {
+            return String(Int(value))
+        }
+        return String(format: "%.1f", value)
     }
 
     static func teacherInvoices(from response: MobileInvoicesResponse) -> NativeEntityListSnapshot {

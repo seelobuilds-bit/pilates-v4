@@ -221,6 +221,73 @@ public struct MobileInboxMessage: Decodable, Sendable, Identifiable {
     public let createdAt: String
 }
 
+public struct MobileTimeOffRequest: Decodable, Sendable, Identifiable {
+    public let id: String
+    public let teacherId: String
+    public let teacherName: String
+    public let teacherEmail: String
+    public let type: String
+    public let status: String
+    public let startDate: String
+    public let endDate: String
+    public let isHalfDayStart: Bool
+    public let isHalfDayEnd: Bool
+    public let durationDays: Double
+    public let reasonText: String
+    public let adminNotes: String?
+    public let createdAt: String
+    public let approvedAt: String?
+}
+
+public struct MobileTeacherTimeOffBalance: Decodable, Sendable {
+    public let year: Int
+    public let annualLeaveEntitledDays: Double
+    public let annualLeaveUsedDays: Double
+    public let annualLeaveRemainingDays: Double
+    public let sickPaidEntitledDays: Double
+    public let sickPaidUsedDays: Double
+    public let sickPaidRemainingDays: Double
+}
+
+public struct MobileTeacherTimeOffPolicy: Decodable, Sendable {
+    public let defaultAnnualLeaveWeeks: Double
+    public let defaultPaidSickDaysPerYear: Int
+    public let workingDaysPerWeekDefault: Int
+}
+
+public struct MobileTeacherTimeOffResponse: Decodable, Sendable {
+    public struct Teacher: Decodable, Sendable {
+        public let id: String
+        public let firstName: String
+        public let lastName: String
+        public let email: String
+        public let engagementType: String
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let teacher: Teacher
+    public let isPaidLeaveTracked: Bool
+    public let policy: MobileTeacherTimeOffPolicy?
+    public let balance: MobileTeacherTimeOffBalance
+    public let requests: [MobileTimeOffRequest]
+}
+
+public struct MobileOwnerTimeOffSummary: Decodable, Sendable {
+    public let pendingRequests: Int
+    public let approvedUpcoming: Int
+    public let employeesCount: Int
+    public let contractorsCount: Int
+}
+
+public struct MobileOwnerTimeOffResponse: Decodable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let summary: MobileOwnerTimeOffSummary
+    public let pendingRequests: [MobileTimeOffRequest]
+    public let upcomingApproved: [MobileTimeOffRequest]
+}
+
 public struct MobileSocialResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
@@ -1520,6 +1587,8 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
     func sendInboxMessage(baseURL: URL, bearerToken: String, clientId: String?, channel: String, message: String, subject: String?) async throws -> MobileInboxSendResponse
+    func fetchTeacherTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileTeacherTimeOffResponse
+    func fetchOwnerTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileOwnerTimeOffResponse
     func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
@@ -1609,6 +1678,14 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         )
         let body = try JSONEncoder().encode(payload)
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func fetchTeacherTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileTeacherTimeOffResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/time-off"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchOwnerTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileOwnerTimeOffResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/time-off"), method: "GET", bearerToken: bearerToken)
     }
 
     public func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse {

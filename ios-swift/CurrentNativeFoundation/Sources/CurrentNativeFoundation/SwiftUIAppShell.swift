@@ -17,6 +17,7 @@ public struct SwiftUIAppShell: View {
     private let appMetadata: BrandingFoundation.AppMetadata?
     private let appLinks: AppLinks?
     private let onSignOut: (() -> Void)?
+    private let onSwitchStudio: (() -> Void)?
     @State private var selectedTab: RootTab
 #if canImport(UIKit)
     @StateObject private var keyboardObserver = KeyboardObserver()
@@ -39,7 +40,8 @@ public struct SwiftUIAppShell: View {
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,
         appLinks: AppLinks? = nil,
-        onSignOut: (() -> Void)? = nil
+        onSignOut: (() -> Void)? = nil,
+        onSwitchStudio: (() -> Void)? = nil
     ) {
         self.role = role
         self.theme = theme
@@ -50,6 +52,7 @@ public struct SwiftUIAppShell: View {
         self.appMetadata = appMetadata
         self.appLinks = appLinks
         self.onSignOut = onSignOut
+        self.onSwitchStudio = onSwitchStudio
         let tabs = RoleWorkspaceFactory.make(role: role).tabs
         _selectedTab = State(initialValue: tabs.first ?? .workspace)
     }
@@ -61,7 +64,7 @@ public struct SwiftUIAppShell: View {
             Color(studioHex: theme.canvasColorHex)
                 .ignoresSafeArea()
 
-            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
+            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .safeAreaPadding(.bottom, keyboardVisible ? 8 : 92)
 
@@ -100,8 +103,9 @@ public struct CurrentRootScreen: View {
     public let appMetadata: BrandingFoundation.AppMetadata?
     public let appLinks: AppLinks?
     public let onSignOut: (() -> Void)?
+    public let onSwitchStudio: (() -> Void)?
 
-    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?) {
+    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?, onSwitchStudio: (() -> Void)? = nil) {
         self.role = role
         self.tab = tab
         self.theme = theme
@@ -112,6 +116,7 @@ public struct CurrentRootScreen: View {
         self.appMetadata = appMetadata
         self.appLinks = appLinks
         self.onSignOut = onSignOut
+        self.onSwitchStudio = onSwitchStudio
     }
 
     public var body: some View {
@@ -137,7 +142,7 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceLiveScreen(role: .owner, context: context, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
-            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
@@ -159,7 +164,7 @@ public struct CurrentRootScreen: View {
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, context: context, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
-            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
@@ -210,7 +215,7 @@ public struct CurrentRootScreen: View {
                 )
             }
         case (.client, .profile):
-            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {

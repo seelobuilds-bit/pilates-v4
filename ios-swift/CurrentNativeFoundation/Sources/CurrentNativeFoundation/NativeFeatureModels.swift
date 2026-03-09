@@ -336,6 +336,52 @@ public struct ProfileSnapshot: Equatable, Sendable {
     }
 }
 
+public struct TimeOffRequestSnapshot: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let detail: String
+    public let badge: String?
+
+    public init(id: String, title: String, subtitle: String, detail: String, badge: String?) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.detail = detail
+        self.badge = badge
+    }
+}
+
+public struct OwnerEmployeesSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let metrics: [NativeMetricPanel]
+    public let pendingRequests: [TimeOffRequestSnapshot]
+    public let upcomingApproved: [TimeOffRequestSnapshot]
+
+    public init(title: String, summary: String, metrics: [NativeMetricPanel], pendingRequests: [TimeOffRequestSnapshot], upcomingApproved: [TimeOffRequestSnapshot]) {
+        self.title = title
+        self.summary = summary
+        self.metrics = metrics
+        self.pendingRequests = pendingRequests
+        self.upcomingApproved = upcomingApproved
+    }
+}
+
+public struct TeacherTimeOffSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let metrics: [NativeMetricPanel]
+    public let requests: [TimeOffRequestSnapshot]
+
+    public init(title: String, summary: String, metrics: [NativeMetricPanel], requests: [TimeOffRequestSnapshot]) {
+        self.title = title
+        self.summary = summary
+        self.metrics = metrics
+        self.requests = requests
+    }
+}
+
 public extension NativePreviewDataFactory {
     static func ownerReports() -> OwnerReportsSnapshot {
         OwnerReportsSnapshot(
@@ -478,6 +524,44 @@ public extension NativePreviewDataFactory {
             actions: [
                 .init(title: "Manage payment methods", subtitle: "Billing and plan settings"),
                 .init(title: "Edit preferences", subtitle: "Notifications and profile info"),
+            ]
+        )
+    }
+
+    static func ownerEmployees() -> OwnerEmployeesSnapshot {
+        OwnerEmployeesSnapshot(
+            title: "Employees",
+            summary: "Time off, payroll mix, and upcoming leave.",
+            metrics: [
+                .init(id: "pending", title: "Pending", value: "3", detail: "Need review", tone: .warning),
+                .init(id: "approved", title: "Upcoming", value: "5", detail: "Next 30 days", tone: .calm),
+                .init(id: "employees", title: "Employees", value: "4", detail: "Paid leave tracked", tone: .active),
+                .init(id: "contractors", title: "Contractors", value: "2", detail: "Approval only", tone: .calm),
+            ],
+            pendingRequests: [
+                .init(id: "pending-1", title: "Grace Jones", subtitle: "Holiday • Mar 18 → Mar 20", detail: "3 days requested", badge: "Pending"),
+                .init(id: "pending-2", title: "Mia Turner", subtitle: "Sick • Mar 12", detail: "1 day requested", badge: "Pending"),
+            ],
+            upcomingApproved: [
+                .init(id: "approved-1", title: "Poppy Brown", subtitle: "Holiday • Mar 28 → Apr 2", detail: "6 days approved", badge: "Approved"),
+            ]
+        )
+    }
+
+    static func teacherTimeOff() -> TeacherTimeOffSnapshot {
+        TeacherTimeOffSnapshot(
+            title: "Time Off",
+            summary: "Leave balance, sick days, and recent requests.",
+            metrics: [
+                .init(id: "annual-remaining", title: "Annual leave", value: "14", detail: "days remaining", tone: .active),
+                .init(id: "annual-used", title: "Used", value: "6", detail: "days this year", tone: .calm),
+                .init(id: "sick-remaining", title: "Sick days", value: "4", detail: "paid days left", tone: .active),
+                .init(id: "requests", title: "Requests", value: "3", detail: "recent activity", tone: .warning),
+            ],
+            requests: [
+                .init(id: "teacher-timeoff-1", title: "Holiday", subtitle: "Mar 18 → Mar 20", detail: "3 days • Approved", badge: "Approved"),
+                .init(id: "teacher-timeoff-2", title: "Sick", subtitle: "Feb 26", detail: "1 day • Completed", badge: "Approved"),
+                .init(id: "teacher-timeoff-3", title: "Other", subtitle: "Apr 9", detail: "0.5 days • Pending", badge: "Pending"),
             ]
         )
     }

@@ -144,6 +144,11 @@ public final class SessionStore: ObservableObject {
         defaults.removeObject(forKey: tokenKey)
     }
 
+    public func resetToStudioChooser() {
+        endSession()
+        clearStudioSubdomain()
+    }
+
     public func setStudioSubdomain(_ subdomain: String) {
         studioSubdomain = subdomain
         defaults.set(subdomain, forKey: subdomainKey)
@@ -191,6 +196,13 @@ public struct NativeAppHostView: View {
                     onSignOut: {
                         configStore.resetSession()
                         sessionStore.endSession()
+                    },
+                    onSwitchStudio: {
+                        configStore.resetSession()
+                        configStore.clearPublicConfig()
+                        sessionStore.resetToStudioChooser()
+                        studioSubdomain = ""
+                        authErrorMessage = nil
                     }
                 )
                     .task(id: sessionStore.token) {
