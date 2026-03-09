@@ -518,6 +518,92 @@ public struct MobileClientPlan: Codable, Sendable, Identifiable {
     public let updatedAt: String
 }
 
+public struct MobileClientsResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let clients: [MobileClientSummary]
+}
+
+public struct MobileClientSummary: Codable, Sendable, Identifiable {
+    public let id: String
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+    public let phone: String?
+    public let isActive: Bool
+    public let totalBookings: Int
+    public let lastBookingAt: String?
+    public let createdAt: String
+}
+
+public struct MobileTeachersResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let status: String
+    public let teachers: [MobileTeacherSummary]
+}
+
+public struct MobileTeacherSummary: Codable, Sendable, Identifiable {
+    public struct PayRate: Codable, Sendable {
+        public let type: String
+        public let rate: Double
+        public let currency: String
+    }
+
+    public let id: String
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+    public let bio: String?
+    public let specialties: [String]
+    public let isActive: Bool
+    public let createdAt: String
+    public let upcomingSessions: Int
+    public let totalSessions: Int
+    public let payRate: PayRate?
+}
+
+public struct MobileClassTypesResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let status: String
+    public let classTypes: [MobileClassTypeSummary]
+}
+
+public struct MobileClassTypeSummary: Codable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let description: String?
+    public let duration: Int
+    public let capacity: Int
+    public let price: Double
+    public let isActive: Bool
+    public let createdAt: String
+    public let upcomingSessions: Int
+    public let totalSessions: Int
+}
+
+public struct MobileLocationsResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let status: String
+    public let locations: [MobileLocationSummary]
+}
+
+public struct MobileLocationSummary: Codable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let address: String
+    public let city: String
+    public let state: String
+    public let zipCode: String
+    public let phone: String?
+    public let isActive: Bool
+    public let createdAt: String
+    public let upcomingSessions: Int
+    public let totalSessions: Int
+}
+
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
@@ -534,6 +620,10 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
     func fetchClassFlowDetail(baseURL: URL, bearerToken: String, contentId: String) async throws -> MobileClassFlowDetailResponse
+    func fetchClients(baseURL: URL, bearerToken: String) async throws -> MobileClientsResponse
+    func fetchTeachers(baseURL: URL, bearerToken: String) async throws -> MobileTeachersResponse
+    func fetchClassTypes(baseURL: URL, bearerToken: String) async throws -> MobileClassTypesResponse
+    func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -639,6 +729,23 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchClassFlowDetail(baseURL: URL, bearerToken: String, contentId: String) async throws -> MobileClassFlowDetailResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/class-flows/\(contentId)"), method: "GET", bearerToken: bearerToken)
+    }
+
+
+    public func fetchClients(baseURL: URL, bearerToken: String) async throws -> MobileClientsResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/clients"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchTeachers(baseURL: URL, bearerToken: String) async throws -> MobileTeachersResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/teachers"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchClassTypes(baseURL: URL, bearerToken: String) async throws -> MobileClassTypesResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/class-types"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/locations"), method: "GET", bearerToken: bearerToken)
     }
 
     private func send<T: Decodable>(url: URL, method: String, bearerToken: String, body: Data? = nil) async throws -> T {

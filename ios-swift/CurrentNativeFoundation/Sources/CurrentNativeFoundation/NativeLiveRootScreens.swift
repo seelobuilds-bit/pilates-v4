@@ -467,6 +467,7 @@ struct ClientVaultLiveScreen: View {
 
 struct WorkspaceLiveScreen: View {
     let role: AppRole
+    let context: NativeAuthenticatedContext?
     let features: FeatureAvailability
     let theme: StudioTheme
     let typography: StudioTypography
@@ -485,7 +486,7 @@ struct WorkspaceLiveScreen: View {
                 onOpenModule: { selectedModule = $0 }
             )
             .navigationDestination(item: $selectedModule) { module in
-                WorkspaceModuleLiveScreen(role: role, module: module, theme: theme, typography: typography)
+                WorkspaceModuleLiveScreen(role: role, context: context, module: module, theme: theme, typography: typography)
             }
         }
     }
@@ -493,51 +494,56 @@ struct WorkspaceLiveScreen: View {
 
 private struct WorkspaceModuleLiveScreen: View {
     let role: AppRole
+    let context: NativeAuthenticatedContext?
     let module: NativeModuleCard
     let theme: StudioTheme
     let typography: StudioTypography
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
-                NativeHeroCard(
-                    eyebrow: "Workspace",
-                    title: module.title,
-                    summary: module.subtitle,
-                    theme: theme,
-                    typography: typography,
-                    trailingDetail: module.systemImage.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " ")
-                )
+        if let context, let liveMode = liveMode {
+            WorkspaceEntityListLiveScreen(context: context, module: module, mode: liveMode, theme: theme, typography: typography)
+        } else {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    NativeHeroCard(
+                        eyebrow: "Workspace",
+                        title: module.title,
+                        summary: module.subtitle,
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: module.systemImage.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " ")
+                    )
 
-                NativeSection(title: "What lives here", theme: theme) {
-                    VStack(spacing: 12) {
-                        NativeProfileItemCard(item: .init(id: "module-role", label: "Role", value: roleLabel), theme: theme)
-                            .environment(\.nativeTypography, typography)
-                        NativeProfileItemCard(item: .init(id: "module-focus", label: "Focus", value: module.subtitle), theme: theme)
-                            .environment(\.nativeTypography, typography)
-                        NativeProfileItemCard(item: .init(id: "module-status", label: "Status", value: "Ready for deeper native build"), theme: theme)
-                            .environment(\.nativeTypography, typography)
+                    NativeSection(title: "What lives here", theme: theme) {
+                        VStack(spacing: 12) {
+                            NativeProfileItemCard(item: .init(id: "module-role", label: "Role", value: roleLabel), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                            NativeProfileItemCard(item: .init(id: "module-focus", label: "Focus", value: module.subtitle), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                            NativeProfileItemCard(item: .init(id: "module-status", label: "Status", value: "Ready for deeper native build"), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                        }
                     }
                 }
-
-                NativeSection(title: "Next native slice", theme: theme) {
-                    ActionCard(
-                        item: .init(
-                            title: "Build out \(module.title)",
-                            subtitle: "Use the shared backend contract and keep behavior consistent with web."
-                        ),
-                        theme: theme,
-                        typography: typography
-                    )
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-        }
-        .navigationTitle(module.title)
+            .navigationTitle(module.title)
 #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline)
 #endif
+        }
+    }
+
+    private var liveMode: WorkspaceEntityListLiveScreen.Mode? {
+        guard role == .owner else { return nil }
+        switch module.id {
+        case "clients": return .clients
+        case "teachers": return .teachers
+        case "classes": return .classes
+        case "locations": return .locations
+        default: return nil
+        }
     }
 
     private var roleLabel: String {
@@ -546,6 +552,118 @@ private struct WorkspaceModuleLiveScreen: View {
         case .teacher: return "Teacher"
         case .client: return "Client"
         }
+    }
+}
+
+private struct WorkspaceEntityListLiveScreen: View {
+    enum Mode {
+        case clients, teachers, classes, locations
+    }
+
+    let context: NativeAuthenticatedContext
+    let module: NativeModuleCard
+    let mode: Mode
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: WorkspaceEntityListStore
+
+    init(context: NativeAuthenticatedContext, module: NativeModuleCard, mode: Mode, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.module = module
+        self.mode = mode
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: WorkspaceEntityListStore(baseURL: context.baseURL, token: context.token, moduleId: module.id))
+    }
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            await store.load()
+        }) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    let snapshot = store.snapshot ?? fallbackSnapshot
+                    NativeHeroCard(
+                        eyebrow: "Workspace",
+                        title: snapshot.title,
+                        summary: snapshot.summary,
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: countLabel(for: snapshot.rows.count)
+                    )
+
+                    NativeSection(title: "Directory", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(snapshot.rows) { row in
+                                NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+            }
+        }
+        .navigationTitle(module.title)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+
+    private var fallbackSnapshot: NativeEntityListSnapshot {
+        NativeEntityListSnapshot(title: module.title, summary: module.subtitle, rows: [])
+    }
+
+    private func countLabel(for count: Int) -> String {
+        switch mode {
+        case .clients: return count == 1 ? "1 client" : "\(count) clients"
+        case .teachers: return count == 1 ? "1 teacher" : "\(count) teachers"
+        case .classes: return count == 1 ? "1 type" : "\(count) types"
+        case .locations: return count == 1 ? "1 location" : "\(count) locations"
+        }
+    }
+}
+
+private struct NativeEntityListRowCard: View {
+    let row: NativeEntityListRow
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.title)
+                        .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Text(row.subtitle)
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                Spacer()
+                if let badge = row.badge {
+                    Text(badge)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(studioHex: theme.subtleColorHex))
+                        .clipShape(Capsule())
+                }
+            }
+            Text(row.detail)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
     }
 }
 

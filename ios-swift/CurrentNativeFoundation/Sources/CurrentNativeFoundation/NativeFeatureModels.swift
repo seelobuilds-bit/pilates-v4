@@ -58,6 +58,34 @@ public struct NativeProfileItem: Equatable, Sendable, Identifiable {
     }
 }
 
+public struct NativeEntityListRow: Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let detail: String
+    public let badge: String?
+
+    public init(id: String, title: String, subtitle: String, detail: String, badge: String? = nil) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.detail = detail
+        self.badge = badge
+    }
+}
+
+public struct NativeEntityListSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let rows: [NativeEntityListRow]
+
+    public init(title: String, summary: String, rows: [NativeEntityListRow]) {
+        self.title = title
+        self.summary = summary
+        self.rows = rows
+    }
+}
+
 public struct OwnerReportsSnapshot: Equatable, Sendable {
     public let dateLabel: String
     public let metrics: [NativeMetricPanel]

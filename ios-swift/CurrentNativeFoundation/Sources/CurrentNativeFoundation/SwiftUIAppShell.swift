@@ -113,7 +113,7 @@ public struct CurrentRootScreen: View {
                 InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme, typography: typography)
             }
         case (.owner, .workspace):
-            WorkspaceLiveScreen(role: .owner, features: features, theme: theme, typography: typography)
+            WorkspaceLiveScreen(role: .owner, context: context, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
             LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.teacher, .schedule):
@@ -135,7 +135,7 @@ public struct CurrentRootScreen: View {
                 ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography, onOpenFlow: nil)
             }
         case (.teacher, .workspace):
-            WorkspaceLiveScreen(role: .teacher, features: features, theme: theme, typography: typography)
+            WorkspaceLiveScreen(role: .teacher, context: context, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
             LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):

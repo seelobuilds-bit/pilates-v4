@@ -861,3 +861,102 @@ private extension String {
         isEmpty ? nil : self
     }
 }
+
+private extension NativeLiveMapper {
+    static func workspaceClients(from response: MobileClientsResponse) -> NativeEntityListSnapshot {
+        let rows = response.clients.prefix(40).map {
+            NativeEntityListRow(
+                id: $0.id,
+                title: "\($0.firstName) \($0.lastName)",
+                subtitle: $0.email,
+                detail: $0.totalBookings == 0 ? "No bookings yet" : "\($0.totalBookings) bookings",
+                badge: $0.isActive ? "Active" : "Inactive"
+            )
+        }
+        return NativeEntityListSnapshot(title: "Clients", summary: "Profiles, notes, credits, and recent activity.", rows: Array(rows))
+    }
+
+    static func workspaceTeachers(from response: MobileTeachersResponse) -> NativeEntityListSnapshot {
+        let rows = response.teachers.prefix(40).map {
+            NativeEntityListRow(
+                id: $0.id,
+                title: "\($0.firstName) \($0.lastName)",
+                subtitle: $0.email,
+                detail: "\($0.upcomingSessions) upcoming • \($0.totalSessions) total",
+                badge: $0.isActive ? "Active" : "Inactive"
+            )
+        }
+        return NativeEntityListSnapshot(title: "Teachers", summary: "Team, reports, pay, and teaching load.", rows: Array(rows))
+    }
+
+    static func workspaceClassTypes(from response: MobileClassTypesResponse) -> NativeEntityListSnapshot {
+        let rows = response.classTypes.prefix(40).map {
+            NativeEntityListRow(
+                id: $0.id,
+                title: $0.name,
+                subtitle: $0.description ?? "\($0.duration) min • capacity \($0.capacity)",
+                detail: "\($0.upcomingSessions) upcoming • \($0.totalSessions) total",
+                badge: $0.isActive ? "Active" : "Inactive"
+            )
+        }
+        return NativeEntityListSnapshot(title: "Classes", summary: "Class types, settings, pricing, and upcoming sessions.", rows: Array(rows))
+    }
+
+    static func workspaceLocations(from response: MobileLocationsResponse) -> NativeEntityListSnapshot {
+        let rows = response.locations.prefix(40).map {
+            NativeEntityListRow(
+                id: $0.id,
+                title: $0.name,
+                subtitle: "\($0.address), \($0.city)",
+                detail: "\($0.upcomingSessions) upcoming • \($0.totalSessions) total",
+                badge: $0.isActive ? "Active" : "Inactive"
+            )
+        }
+        return NativeEntityListSnapshot(title: "Locations", summary: "Studios, rooms, and where classes are running.", rows: Array(rows))
+    }
+}
+
+@MainActor
+final class WorkspaceEntityListStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityListSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let moduleId: String
+
+    public init(baseURL: URL, token: String, moduleId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.moduleId = moduleId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            switch moduleId {
+            case "clients":
+                let response = try await client.fetchClients(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.workspaceClients(from: response)
+            case "teachers":
+                let response = try await client.fetchTeachers(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.workspaceTeachers(from: response)
+            case "classes":
+                let response = try await client.fetchClassTypes(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.workspaceClassTypes(from: response)
+            case "locations":
+                let response = try await client.fetchLocations(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.workspaceLocations(from: response)
+            default:
+                snapshot = nil
+            }
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
