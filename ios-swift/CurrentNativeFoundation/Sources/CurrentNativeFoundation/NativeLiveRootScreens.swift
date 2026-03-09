@@ -851,6 +851,7 @@ struct TeacherGrowthLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: TeacherGrowthStore
+    @State private var selectedTrack: NativeLibraryCard?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -860,10 +861,24 @@ struct TeacherGrowthLiveScreen: View {
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
-        }) {
-            GrowthAcademyRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography)
+        NavigationStack {
+            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                await store.load()
+            }) {
+                if let response = store.response {
+                    TeacherGrowthContentScreen(
+                        response: response,
+                        theme: theme,
+                        typography: typography,
+                        onOpenTrack: { selectedTrack = $0 }
+                    )
+                    .navigationDestination(item: $selectedTrack) { track in
+                        TeacherGrowthTrackDetailScreen(track: track, response: response, theme: theme, typography: typography)
+                    }
+                } else {
+                    GrowthAcademyRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography, onOpenTrack: { selectedTrack = $0 })
+                }
+            }
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -874,6 +889,7 @@ struct TeacherClassFlowsLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: TeacherClassFlowsStore
+    @State private var selectedFlow: NativeLibraryCard?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -883,13 +899,242 @@ struct TeacherClassFlowsLiveScreen: View {
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
-        }) {
-            ClassFlowsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography)
+        NavigationStack {
+            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                await store.load()
+            }) {
+                ClassFlowsRootScreen(
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.teacherClassFlows(),
+                    theme: theme,
+                    typography: typography,
+                    onOpenFlow: { selectedFlow = $0 }
+                )
+                .navigationDestination(item: $selectedFlow) { flow in
+                    TeacherClassFlowDetailLiveScreen(
+                        context: context,
+                        contentId: flow.id,
+                        titleFallback: flow.title,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+            }
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
+}
+
+private struct TeacherGrowthContentScreen: View {
+    let response: MobileSocialResponse
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onOpenTrack: (NativeLibraryCard) -> Void
+
+    var body: some View {
+        let snapshot = NativeLiveMapper.teacherGrowth(from: response)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                GrowthAcademyRootScreen(snapshot: snapshot, theme: theme, typography: typography, onOpenTrack: onOpenTrack)
+
+                NativeSection(title: "Performance", theme: theme) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        NativeMetricPanelCard(metric: .init(id: "accounts", title: "Accounts", value: "\(response.stats.totalAccounts)", detail: "Connected profiles", tone: .calm), theme: theme, typography: typography)
+                        NativeMetricPanelCard(metric: .init(id: "flows", title: "Flows", value: "\(response.stats.activeFlows)", detail: "Active automations", tone: .active), theme: theme, typography: typography)
+                        NativeMetricPanelCard(metric: .init(id: "clicks", title: "Clicks", value: "\(response.stats.totalTrackingClicks)", detail: "\(response.stats.totalTrackingConversions) conversions", tone: .calm), theme: theme, typography: typography)
+                        NativeMetricPanelCard(metric: .init(id: "training", title: "Training", value: "\(response.training.completedModules)/\(max(response.training.totalModules, 1))", detail: "\(response.training.averageWatchedPercent)% watched", tone: .active), theme: theme, typography: typography)
+                    }
+                }
+
+                if let active = response.homework.active {
+                    NativeSection(title: "Active homework", theme: theme) {
+                        NativeProfileItemCard(
+                            item: .init(
+                                id: active.id,
+                                label: active.homework.title,
+                                value: active.fullTrackingUrl ?? active.trackingCode ?? active.homework.categoryName
+                            ),
+                            theme: theme
+                        )
+                        .environment(\.nativeTypography, typography)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+        }
+    }
+}
+
+private struct TeacherGrowthTrackDetailScreen: View {
+    let track: NativeLibraryCard
+    let response: MobileSocialResponse
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: track.category,
+                    title: track.title,
+                    summary: track.subtitle,
+                    theme: theme,
+                    typography: typography,
+                    trailingDetail: track.progressLabel
+                )
+
+                NativeSection(title: "Signal", theme: theme) {
+                    VStack(spacing: 12) {
+                        NativeProfileItemCard(item: .init(id: "unread", label: "Unread conversations", value: "\(response.stats.unreadConversations)"), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                            NativeProfileItemCard(item: .init(id: "revenue", label: "Tracked revenue", value: formattedCurrency(response.stats.totalTrackingRevenue)), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                        NativeProfileItemCard(item: .init(id: "homework", label: "Homework completed", value: "\(response.homework.totals.completed)"), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                    }
+                }
+
+                if let matchingTrend = response.trending.first(where: { $0.id == track.id }) {
+                    NativeSection(title: "Trending detail", theme: theme) {
+                        VStack(spacing: 12) {
+                            NativeProfileItemCard(item: .init(id: "creator", label: "Creator", value: matchingTrend.creatorUsername), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                            NativeProfileItemCard(item: .init(id: "views", label: "Views", value: "\(matchingTrend.viewCount)"), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                            NativeProfileItemCard(item: .init(id: "engagement", label: "Engagement", value: "\(Int(matchingTrend.engagementRate.rounded()))%"), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                            Link(destination: URL(string: matchingTrend.postUrl) ?? URL(string: "https://www.thecurrent.app")!) {
+                                Label("Open source post", systemImage: "arrow.up.right.square")
+                                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+        }
+        .navigationTitle(track.title)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+    }
+}
+
+private struct TeacherClassFlowDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let contentId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: ClassFlowDetailStore
+
+    init(context: NativeAuthenticatedContext, contentId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.contentId = contentId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: ClassFlowDetailStore(baseURL: context.baseURL, token: context.token, contentId: contentId))
+    }
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            await store.load()
+        }) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let response = store.response {
+                        NativeHeroCard(
+                            eyebrow: response.content.category.name,
+                            title: response.content.title,
+                            summary: response.content.description ?? response.content.type.capitalized,
+                            theme: theme,
+                            typography: typography,
+                            trailingDetail: response.content.difficulty.capitalized
+                        )
+
+                        NativeSection(title: "Availability", theme: theme) {
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                NativeMetricPanelCard(metric: .init(id: "video", title: "Video", value: response.content.resourceAvailability.video ? "Yes" : "No", detail: "Playback", tone: response.content.resourceAvailability.video ? .active : .calm), theme: theme, typography: typography)
+                                NativeMetricPanelCard(metric: .init(id: "pdf", title: "PDF", value: response.content.resourceAvailability.pdf ? "Yes" : "No", detail: "Reference sheet", tone: response.content.resourceAvailability.pdf ? .active : .calm), theme: theme, typography: typography)
+                                NativeMetricPanelCard(metric: .init(id: "article", title: "Article", value: response.content.resourceAvailability.article ? "Yes" : "No", detail: "Written guidance", tone: response.content.resourceAvailability.article ? .active : .calm), theme: theme, typography: typography)
+                                NativeMetricPanelCard(metric: .init(id: "progress", title: "Progress", value: "\(response.progress?.progressPercent ?? 0)%", detail: response.progress?.isCompleted == true ? "Completed" : "In progress", tone: response.progress?.isCompleted == true ? .active : .calm), theme: theme, typography: typography)
+                            }
+                        }
+
+                        if let articlePreview = response.content.articlePreview, !articlePreview.isEmpty {
+                            NativeSection(title: "Preview", theme: theme) {
+                                Text(articlePreview)
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(16)
+                                    .background(Color(studioHex: theme.surfaceColorHex))
+                                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            }
+                        }
+
+                        if !response.relatedContent.isEmpty {
+                            NativeSection(title: "Related", theme: theme) {
+                                VStack(spacing: 12) {
+                                    ForEach(response.relatedContent.prefix(6)) { item in
+                                        NativeLibraryCardView(
+                                            item: .init(
+                                                id: item.id,
+                                                category: item.difficulty.capitalized,
+                                                title: item.title,
+                                                subtitle: item.description ?? item.type.capitalized,
+                                                progressLabel: classFlowProgressLabel(for: item.progress)
+                                            ),
+                                            theme: theme
+                                        )
+                                        .environment(\.nativeTypography, typography)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        NativeHeroCard(
+                            eyebrow: "Class Flow",
+                            title: titleFallback,
+                            summary: "Loading content…",
+                            theme: theme,
+                            typography: typography,
+                            trailingDetail: nil
+                        )
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+            }
+        }
+        .navigationTitle(store.response?.content.title ?? titleFallback)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+        .task { if store.response == nil { await store.load() } }
+    }
+}
+
+private func formattedCurrency(_ value: Double) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    formatter.currencyCode = "GBP"
+    formatter.maximumFractionDigits = 0
+    return formatter.string(from: NSNumber(value: value)) ?? String(format: "£%.0f", value)
+}
+
+private func classFlowProgressLabel(for progress: MobileClassFlowProgress?) -> String? {
+    guard let progress else { return nil }
+    if progress.isCompleted {
+        return "Completed"
+    }
+    if progress.progressPercent > 0 {
+        return "\(progress.progressPercent)% complete"
+    }
+    return nil
 }
 
 private struct NativeLoadableContainer<Content: View>: View {

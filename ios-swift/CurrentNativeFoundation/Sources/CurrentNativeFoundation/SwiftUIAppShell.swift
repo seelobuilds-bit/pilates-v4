@@ -121,13 +121,13 @@ public struct CurrentRootScreen: View {
             if let context {
                 TeacherGrowthLiveScreen(context: context, theme: theme, typography: typography)
             } else {
-                GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography)
+                GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography, onOpenTrack: nil)
             }
         case (.teacher, .classFlows):
             if let context {
                 TeacherClassFlowsLiveScreen(context: context, theme: theme, typography: typography)
             } else {
-                ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography)
+                ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography, onOpenFlow: nil)
             }
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, features: features, theme: theme, typography: typography)

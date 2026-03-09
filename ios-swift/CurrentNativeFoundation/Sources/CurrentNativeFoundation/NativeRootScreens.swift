@@ -300,6 +300,7 @@ struct GrowthAcademyRootScreen: View {
     let snapshot: GrowthAcademySnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let onOpenTrack: ((NativeLibraryCard) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -316,8 +317,7 @@ struct GrowthAcademyRootScreen: View {
                 NativeSection(title: "Recommended", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.tracks) { track in
-                            NativeLibraryCardView(item: track, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                            NativeLibraryCardButton(item: track, theme: theme, typography: typography, action: onOpenTrack)
                         }
                     }
                 }
@@ -332,6 +332,7 @@ struct ClassFlowsRootScreen: View {
     let snapshot: ClassFlowsSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let onOpenFlow: ((NativeLibraryCard) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -364,8 +365,7 @@ struct ClassFlowsRootScreen: View {
                 NativeSection(title: "Flows", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.flows) { flow in
-                            NativeLibraryCardView(item: flow, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                            NativeLibraryCardButton(item: flow, theme: theme, typography: typography, action: onOpenFlow)
                         }
                     }
                 }

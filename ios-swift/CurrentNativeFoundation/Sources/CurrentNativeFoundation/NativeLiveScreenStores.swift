@@ -373,6 +373,7 @@ public final class ClientVaultDetailStore: ObservableObject {
 @MainActor
 public final class TeacherGrowthStore: ObservableObject {
     @Published public private(set) var snapshot: GrowthAcademySnapshot?
+    @Published public private(set) var response: MobileSocialResponse?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
 
@@ -391,6 +392,7 @@ public final class TeacherGrowthStore: ObservableObject {
         defer { isLoading = false }
         do {
             let response = try await client.fetchSocial(baseURL: baseURL, bearerToken: token)
+            self.response = response
             snapshot = NativeLiveMapper.teacherGrowth(from: response)
             errorMessage = nil
         } catch {
@@ -402,6 +404,7 @@ public final class TeacherGrowthStore: ObservableObject {
 @MainActor
 public final class TeacherClassFlowsStore: ObservableObject {
     @Published public private(set) var snapshot: ClassFlowsSnapshot?
+    @Published public private(set) var response: MobileClassFlowsResponse?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
 
@@ -420,7 +423,38 @@ public final class TeacherClassFlowsStore: ObservableObject {
         defer { isLoading = false }
         do {
             let response = try await client.fetchClassFlows(baseURL: baseURL, bearerToken: token)
+            self.response = response
             snapshot = NativeLiveMapper.teacherClassFlows(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class ClassFlowDetailStore: ObservableObject {
+    @Published public private(set) var response: MobileClassFlowDetailResponse?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let contentId: String
+
+    public init(baseURL: URL, token: String, contentId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.contentId = contentId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            response = try await client.fetchClassFlowDetail(baseURL: baseURL, bearerToken: token, contentId: contentId)
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

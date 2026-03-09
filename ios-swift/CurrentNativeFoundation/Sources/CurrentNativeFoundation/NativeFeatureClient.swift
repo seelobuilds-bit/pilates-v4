@@ -296,6 +296,17 @@ public struct MobileClassFlowsResponse: Codable, Sendable {
     public let featured: [MobileClassFlowContent]
 }
 
+public struct MobileClassFlowDetailResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let content: MobileClassFlowDetailContent
+    public let progress: MobileClassFlowProgress?
+    public let relatedContent: [MobileClassFlowContent]
+    public let recentRequests: [MobileClassFlowTrainingRequest]
+    public let stats: MobileClassFlowDetailStats
+    public let permissions: MobileClassFlowPermissions
+}
+
 public struct MobileClassFlowStats: Codable, Sendable {
     public let categories: Int
     public let totalContent: Int
@@ -327,12 +338,64 @@ public struct MobileClassFlowContent: Codable, Sendable, Identifiable {
     public let progress: MobileClassFlowProgress?
 }
 
+public struct MobileClassFlowDetailContent: Codable, Sendable {
+    public let id: String
+    public let title: String
+    public let description: String?
+    public let type: String
+    public let difficulty: String
+    public let duration: Int?
+    public let videoUrl: String?
+    public let pdfUrl: String?
+    public let thumbnailUrl: String?
+    public let articlePreview: String?
+    public let isFeatured: Bool
+    public let tags: [String]
+    public let createdAt: String
+    public let updatedAt: String
+    public let category: MobileClassFlowDetailCategory
+    public let resourceAvailability: MobileClassFlowResourceAvailability
+}
+
+public struct MobileClassFlowDetailCategory: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let description: String?
+    public let icon: String?
+    public let color: String?
+}
+
+public struct MobileClassFlowResourceAvailability: Codable, Sendable {
+    public let video: Bool
+    public let pdf: Bool
+    public let article: Bool
+}
+
 public struct MobileClassFlowProgress: Codable, Sendable {
     public let isCompleted: Bool
     public let progressPercent: Int
     public let lastViewedAt: String?
     public let completedAt: String?
     public let notes: String?
+}
+
+public struct MobileClassFlowTrainingRequest: Codable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let status: String
+    public let createdAt: String
+    public let preferredDate1: String?
+    public let scheduledDate: String?
+}
+
+public struct MobileClassFlowDetailStats: Codable, Sendable {
+    public let categoryContentCount: Int
+    public let relatedContentCount: Int
+    public let requestCount: Int
+}
+
+public struct MobileClassFlowPermissions: Codable, Sendable {
+    public let canUpdateProgress: Bool
 }
 
 public struct MobileClientPlansResponse: Codable, Sendable {
@@ -470,6 +533,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchClientVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileClientVaultCourseDetailResponse
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
+    func fetchClassFlowDetail(baseURL: URL, bearerToken: String, contentId: String) async throws -> MobileClassFlowDetailResponse
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -571,6 +635,10 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/class-flows"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchClassFlowDetail(baseURL: URL, bearerToken: String, contentId: String) async throws -> MobileClassFlowDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/class-flows/\(contentId)"), method: "GET", bearerToken: bearerToken)
     }
 
     private func send<T: Decodable>(url: URL, method: String, bearerToken: String, body: Data? = nil) async throws -> T {
