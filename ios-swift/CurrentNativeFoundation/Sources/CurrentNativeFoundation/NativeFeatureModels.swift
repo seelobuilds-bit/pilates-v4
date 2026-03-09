@@ -1,0 +1,306 @@
+import Foundation
+
+public struct NativeMetricPanel: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let value: String
+    public let detail: String
+    public let tone: NativeStatusTone
+
+    public init(id: String, title: String, value: String, detail: String, tone: NativeStatusTone) {
+        self.id = id
+        self.title = title
+        self.value = value
+        self.detail = detail
+        self.tone = tone
+    }
+}
+
+public struct NativeModuleCard: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let systemImage: String
+
+    public init(id: String, title: String, subtitle: String, systemImage: String) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImage = systemImage
+    }
+}
+
+public struct NativeLibraryCard: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let category: String
+    public let title: String
+    public let subtitle: String
+    public let progressLabel: String?
+
+    public init(id: String, category: String, title: String, subtitle: String, progressLabel: String? = nil) {
+        self.id = id
+        self.category = category
+        self.title = title
+        self.subtitle = subtitle
+        self.progressLabel = progressLabel
+    }
+}
+
+public struct NativeProfileItem: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let label: String
+    public let value: String
+
+    public init(id: String, label: String, value: String) {
+        self.id = id
+        self.label = label
+        self.value = value
+    }
+}
+
+public struct OwnerReportsSnapshot: Equatable, Sendable {
+    public let dateLabel: String
+    public let metrics: [NativeMetricPanel]
+    public let upcomingClassesSummary: [NativeScheduleBlock]
+
+    public init(dateLabel: String, metrics: [NativeMetricPanel], upcomingClassesSummary: [NativeScheduleBlock]) {
+        self.dateLabel = dateLabel
+        self.metrics = metrics
+        self.upcomingClassesSummary = upcomingClassesSummary
+    }
+}
+
+public struct InboxSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let threads: [NativeConversationPreview]
+
+    public init(title: String, summary: String, threads: [NativeConversationPreview]) {
+        self.title = title
+        self.summary = summary
+        self.threads = threads
+    }
+}
+
+public struct WorkspaceSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let modules: [NativeModuleCard]
+
+    public init(title: String, summary: String, modules: [NativeModuleCard]) {
+        self.title = title
+        self.summary = summary
+        self.modules = modules
+    }
+}
+
+public struct GrowthAcademySnapshot: Equatable, Sendable {
+    public let continueTitle: String
+    public let continueSubtitle: String
+    public let tracks: [NativeLibraryCard]
+
+    public init(continueTitle: String, continueSubtitle: String, tracks: [NativeLibraryCard]) {
+        self.continueTitle = continueTitle
+        self.continueSubtitle = continueSubtitle
+        self.tracks = tracks
+    }
+}
+
+public struct ClassFlowsSnapshot: Equatable, Sendable {
+    public let searchHint: String
+    public let categories: [String]
+    public let flows: [NativeLibraryCard]
+
+    public init(searchHint: String, categories: [String], flows: [NativeLibraryCard]) {
+        self.searchHint = searchHint
+        self.categories = categories
+        self.flows = flows
+    }
+}
+
+public struct VaultSnapshot: Equatable, Sendable {
+    public let continueTitle: String
+    public let continueSubtitle: String
+    public let featured: [NativeLibraryCard]
+    public let library: [NativeLibraryCard]
+
+    public init(continueTitle: String, continueSubtitle: String, featured: [NativeLibraryCard], library: [NativeLibraryCard]) {
+        self.continueTitle = continueTitle
+        self.continueSubtitle = continueSubtitle
+        self.featured = featured
+        self.library = library
+    }
+}
+
+public struct PlansSnapshot: Equatable, Sendable {
+    public let creditSummary: String
+    public let statusSummary: String
+    public let plans: [NativeBookingCard]
+
+    public init(creditSummary: String, statusSummary: String, plans: [NativeBookingCard]) {
+        self.creditSummary = creditSummary
+        self.statusSummary = statusSummary
+        self.plans = plans
+    }
+}
+
+public struct ProfileSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let items: [NativeProfileItem]
+    public let actions: [ScreenActionItem]
+
+    public init(title: String, summary: String, items: [NativeProfileItem], actions: [ScreenActionItem]) {
+        self.title = title
+        self.summary = summary
+        self.items = items
+        self.actions = actions
+    }
+}
+
+public extension NativePreviewDataFactory {
+    static func ownerReports() -> OwnerReportsSnapshot {
+        OwnerReportsSnapshot(
+            dateLabel: "Today",
+            metrics: [
+                .init(id: "revenue", title: "Revenue", value: "£2,460", detail: "Today so far", tone: .active),
+                .init(id: "bookings", title: "Bookings", value: "48", detail: "Confirmed today", tone: .active),
+                .init(id: "occupancy", title: "Occupancy", value: "86%", detail: "Attendance / fill", tone: .calm),
+                .init(id: "cancellations", title: "Cancellations", value: "3", detail: "Need attention", tone: .warning),
+            ],
+            upcomingClassesSummary: [
+                .init(id: "report-class-1", title: "Athletic Core", subtitle: "10:30 • Mia Turner", startTimeLabel: "10:30", endTimeLabel: "11:20", locationName: "Northside", statusLabel: "Soon", statusTone: .warning, occupancyLabel: "10/10"),
+                .init(id: "report-class-2", title: "Jumpboard Conditioning", subtitle: "12:00 • Poppy Brown", startTimeLabel: "12:00", endTimeLabel: "12:45", locationName: "Central Studio", statusLabel: "Today", statusTone: .calm, occupancyLabel: "7/12"),
+            ]
+        )
+    }
+
+    static func ownerInbox() -> InboxSnapshot {
+        InboxSnapshot(
+            title: "Inbox",
+            summary: "Unread and most recent conversations first.",
+            threads: [
+                .init(id: "inbox-1", title: "Ava Murphy", preview: "Can I move my booking to Friday morning?", timestampLabel: "4m", unreadCount: 2),
+                .init(id: "inbox-2", title: "Thomas McCaffery", preview: "I can cover the reformer session if needed.", timestampLabel: "16m", unreadCount: 1),
+                .init(id: "inbox-3", title: "Support", preview: "Stripe onboarding is ready to review.", timestampLabel: "43m", unreadCount: 0),
+            ]
+        )
+    }
+
+    static func ownerWorkspace() -> WorkspaceSnapshot {
+        WorkspaceSnapshot(
+            title: "Workspace",
+            summary: "Everything else lives here in a clean module grid.",
+            modules: [
+                .init(id: "clients", title: "Clients", subtitle: "Profiles, notes, credits", systemImage: "person.3.fill"),
+                .init(id: "teachers", title: "Teachers", subtitle: "Team, reports, invoices", systemImage: "person.badge.key.fill"),
+                .init(id: "classes", title: "Classes", subtitle: "Class types and settings", systemImage: "square.grid.3x2.fill"),
+                .init(id: "locations", title: "Locations", subtitle: "Studios and rooms", systemImage: "mappin.circle.fill"),
+                .init(id: "marketing", title: "Marketing", subtitle: "Campaigns and automations", systemImage: "megaphone.fill"),
+                .init(id: "store", title: "Store", subtitle: "Products and fulfilment", systemImage: "bag.fill"),
+                .init(id: "leaderboards", title: "Leaderboards", subtitle: "Studio and teacher performance", systemImage: "trophy.fill"),
+                .init(id: "employees", title: "Employees", subtitle: "Time off and payroll", systemImage: "briefcase.fill"),
+            ]
+        )
+    }
+
+    static func teacherGrowthAcademy() -> GrowthAcademySnapshot {
+        GrowthAcademySnapshot(
+            continueTitle: "Continue: Reformer hooks that convert",
+            continueSubtitle: "14 minutes left • last watched yesterday",
+            tracks: [
+                .init(id: "growth-1", category: "Hooks", title: "Daily hook library", subtitle: "High-performing starts for Instagram and TikTok", progressLabel: "Updated today"),
+                .init(id: "growth-2", category: "Campaigns", title: "Fill your 6pm classes", subtitle: "Short-form content system for local demand", progressLabel: "3/8 complete"),
+                .init(id: "growth-3", category: "Content", title: "Teacher content routine", subtitle: "Stay consistent without overthinking", progressLabel: nil),
+            ]
+        )
+    }
+
+    static func teacherClassFlows() -> ClassFlowsSnapshot {
+        ClassFlowsSnapshot(
+            searchHint: "Search flows, drills, categories",
+            categories: ["Reformer", "Mat", "Tower", "Programming"],
+            flows: [
+                .init(id: "flow-1", category: "Reformer", title: "Athletic Reform 45", subtitle: "High-energy intermediate reformer sequence", progressLabel: "Continue"),
+                .init(id: "flow-2", category: "Mat", title: "Core Reset Flow", subtitle: "Foundational mat sequence for mixed levels", progressLabel: "New"),
+                .init(id: "flow-3", category: "Programming", title: "Waitlist Optimiser", subtitle: "Owner-approved framework for packed evenings", progressLabel: nil),
+            ]
+        )
+    }
+
+    static func clientVault() -> VaultSnapshot {
+        VaultSnapshot(
+            continueTitle: "Continue your programme",
+            continueSubtitle: "2 sessions left in Mobility Reset",
+            featured: [
+                .init(id: "vault-featured-1", category: "Featured", title: "Mobility Reset", subtitle: "Gentle recovery sequence for busy weeks", progressLabel: "Continue"),
+                .init(id: "vault-featured-2", category: "Featured", title: "Reformer Foundations", subtitle: "Build confidence between studio sessions", progressLabel: nil),
+            ],
+            library: [
+                .init(id: "vault-library-1", category: "At Home", title: "Morning Core Activation", subtitle: "12-minute home sequence", progressLabel: nil),
+                .init(id: "vault-library-2", category: "Strength", title: "Glutes and Control", subtitle: "Progressive lower-body focus", progressLabel: nil),
+                .init(id: "vault-library-3", category: "Recovery", title: "Lower Back Release", subtitle: "Restore after reformer work", progressLabel: nil),
+            ]
+        )
+    }
+
+    static func clientPlans() -> PlansSnapshot {
+        PlansSnapshot(
+            creditSummary: "8 credits available",
+            statusSummary: "1 active weekly subscription • 1 pack on auto-renew",
+            plans: [
+                .init(id: "plan-1", title: "Weekly Subscription", scheduleLabel: "Renews every week", teacherName: "8 classes / cycle", locationName: "Next charge tomorrow", tone: .active, actionLabel: "Manage"),
+                .init(id: "plan-2", title: "20 Class Pack", scheduleLabel: "Auto-renew enabled", teacherName: "20 credits / pack", locationName: "12 credits remaining", tone: .calm, actionLabel: "Manage"),
+            ]
+        )
+    }
+
+    static func ownerProfile() -> ProfileSnapshot {
+        ProfileSnapshot(
+            title: "Studio profile",
+            summary: "Account and studio settings at a glance.",
+            items: [
+                .init(id: "owner-name", label: "Account", value: "Demo • demo@thecurrent.app"),
+                .init(id: "studio", label: "Studio", value: "Current"),
+                .init(id: "support", label: "Support", value: "admin@thecurrent.app"),
+                .init(id: "brand", label: "Branding", value: "Accent, fonts, logos"),
+            ],
+            actions: [
+                .init(title: "Open branding", subtitle: "Theme, fonts, app assets"),
+                .init(title: "Review settings", subtitle: "Modules, integrations, website"),
+            ]
+        )
+    }
+
+    static func teacherProfile() -> ProfileSnapshot {
+        ProfileSnapshot(
+            title: "Teacher profile",
+            summary: "Availability, account, and day-to-day preferences.",
+            items: [
+                .init(id: "teacher-name", label: "Account", value: "Grace Jones"),
+                .init(id: "availability", label: "Availability", value: "Mon / Wed / Fri"),
+                .init(id: "training", label: "Training", value: "Growth Academy + Class Flows"),
+            ],
+            actions: [
+                .init(title: "Update availability", subtitle: "Keep schedule swaps accurate"),
+                .init(title: "Manage notifications", subtitle: "Inbox and class alerts"),
+            ]
+        )
+    }
+
+    static func clientProfile() -> ProfileSnapshot {
+        ProfileSnapshot(
+            title: "My profile",
+            summary: "Account, payments, and studio preferences.",
+            items: [
+                .init(id: "client-name", label: "Account", value: "Ava Murphy"),
+                .init(id: "payments", label: "Payments", value: "Visa ending 2042"),
+                .init(id: "studio", label: "Home studio", value: "Current"),
+            ],
+            actions: [
+                .init(title: "Manage payment methods", subtitle: "Billing and plan settings"),
+                .init(title: "Edit preferences", subtitle: "Notifications and profile info"),
+            ]
+        )
+    }
+}

@@ -49,10 +49,56 @@ public struct CurrentRootScreen: View {
         switch (role, tab) {
         case (.owner, .schedule):
             OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme)
+        case (.owner, .reports):
+            OwnerReportsRootScreen(snapshot: NativePreviewDataFactory.ownerReports(), theme: theme)
+        case (.owner, .inbox):
+            InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme)
+        case (.owner, .workspace):
+            WorkspaceRootScreen(snapshot: NativePreviewDataFactory.ownerWorkspace(), theme: theme)
+        case (.owner, .profile):
+            ProfileRootScreen(snapshot: NativePreviewDataFactory.ownerProfile(), theme: theme)
         case (.teacher, .schedule):
             TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme)
+        case (.teacher, .growthAcademy):
+            GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme)
+        case (.teacher, .classFlows):
+            ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme)
+        case (.teacher, .workspace):
+            WorkspaceRootScreen(
+                snapshot: WorkspaceSnapshot(
+                    title: "Workspace",
+                    summary: "Secondary tools live here for teachers.",
+                    modules: [
+                        .init(id: "teacher-inbox", title: "Inbox", subtitle: "Messages and conversations", systemImage: "bubble.left.and.bubble.right.fill"),
+                        .init(id: "teacher-leaderboards", title: "Leaderboards", subtitle: "Performance and competitions", systemImage: "trophy.fill"),
+                        .init(id: "teacher-vault", title: "Vault", subtitle: "Teacher-only content access", systemImage: "rectangle.stack.fill"),
+                        .init(id: "teacher-payments", title: "Invoices", subtitle: "Earnings and billing", systemImage: "creditcard.fill"),
+                    ]
+                ),
+                theme: theme
+            )
+        case (.teacher, .profile):
+            ProfileRootScreen(snapshot: NativePreviewDataFactory.teacherProfile(), theme: theme)
         case (.client, .bookings):
             ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme)
+        case (.client, .vault):
+            VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme)
+        case (.client, .inbox):
+            InboxRootScreen(
+                snapshot: InboxSnapshot(
+                    title: "Inbox",
+                    summary: "Messages with your studio in one simple thread list.",
+                    threads: [
+                        .init(id: "client-thread-1", title: "Current", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
+                        .init(id: "client-thread-2", title: "Mia Turner", preview: "Bring your long loop band for today’s session.", timestampLabel: "1h", unreadCount: 0),
+                    ]
+                ),
+                theme: theme
+            )
+        case (.client, .plans):
+            PlansRootScreen(snapshot: NativePreviewDataFactory.clientPlans(), theme: theme)
+        case (.client, .profile):
+            ProfileRootScreen(snapshot: NativePreviewDataFactory.clientProfile(), theme: theme)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {

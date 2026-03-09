@@ -122,6 +122,278 @@ struct ClientBookingsRootScreen: View {
     }
 }
 
+struct OwnerReportsRootScreen: View {
+    let snapshot: OwnerReportsSnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Reports",
+                    title: snapshot.dateLabel,
+                    summary: "Core business numbers first.",
+                    theme: theme,
+                    trailingDetail: "Revenue, bookings, occupancy, cancellations, upcoming classes"
+                )
+
+                NativeSection(title: "At a glance", theme: theme) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ForEach(snapshot.metrics) { metric in
+                            NativeMetricPanelCard(metric: metric, theme: theme)
+                        }
+                    }
+                }
+
+                NativeSection(title: "Upcoming classes today", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.upcomingClassesSummary) { block in
+                            NativeTimelineCard(block: block, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+struct InboxRootScreen: View {
+    let snapshot: InboxSnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Inbox",
+                    title: snapshot.title,
+                    summary: snapshot.summary,
+                    theme: theme,
+                    trailingDetail: nil
+                )
+
+                NativeSection(title: "Threads", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.threads) { thread in
+                            NativeConversationCard(thread: thread, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+struct WorkspaceRootScreen: View {
+    let snapshot: WorkspaceSnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Workspace",
+                    title: snapshot.title,
+                    summary: snapshot.summary,
+                    theme: theme,
+                    trailingDetail: nil
+                )
+
+                NativeSection(title: "Modules", theme: theme) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ForEach(snapshot.modules) { module in
+                            NativeModuleCardView(module: module, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+struct GrowthAcademyRootScreen: View {
+    let snapshot: GrowthAcademySnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Growth Academy",
+                    title: snapshot.continueTitle,
+                    summary: snapshot.continueSubtitle,
+                    theme: theme,
+                    trailingDetail: "Continue first, then content"
+                )
+
+                NativeSection(title: "Recommended", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.tracks) { track in
+                            NativeLibraryCardView(item: track, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+struct ClassFlowsRootScreen: View {
+    let snapshot: ClassFlowsSnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Class Flows",
+                    title: "Browse the library",
+                    summary: snapshot.searchHint,
+                    theme: theme,
+                    trailingDetail: nil
+                )
+
+                NativeSection(title: "Categories", theme: theme) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(snapshot.categories, id: \.self) { category in
+                                Text(category)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(Color(studioHex: theme.accentSoftHex))
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
+
+                NativeSection(title: "Flows", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.flows) { flow in
+                            NativeLibraryCardView(item: flow, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+struct VaultRootScreen: View {
+    let snapshot: VaultSnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Vault",
+                    title: snapshot.continueTitle,
+                    summary: snapshot.continueSubtitle,
+                    theme: theme,
+                    trailingDetail: "Continue and featured first"
+                )
+
+                NativeSection(title: "Featured", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.featured) { item in
+                            NativeLibraryCardView(item: item, theme: theme)
+                        }
+                    }
+                }
+
+                NativeSection(title: "Library", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.library) { item in
+                            NativeLibraryCardView(item: item, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+struct PlansRootScreen: View {
+    let snapshot: PlansSnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Plans",
+                    title: snapshot.creditSummary,
+                    summary: snapshot.statusSummary,
+                    theme: theme,
+                    trailingDetail: nil
+                )
+
+                NativeSection(title: "Current plans", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.plans) { plan in
+                            NativeBookingCardView(card: plan, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+struct ProfileRootScreen: View {
+    let snapshot: ProfileSnapshot
+    let theme: StudioTheme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Profile",
+                    title: snapshot.title,
+                    summary: snapshot.summary,
+                    theme: theme,
+                    trailingDetail: nil
+                )
+
+                NativeSection(title: "Summary", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.items) { item in
+                            NativeProfileItemCard(item: item, theme: theme)
+                        }
+                    }
+                }
+
+                NativeSection(title: "Actions", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(Array(snapshot.actions.enumerated()), id: \.offset) { _, action in
+                            ActionCard(item: action, theme: theme)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
 struct NativeHeroCard: View {
     let eyebrow: String
     let title: String
@@ -355,6 +627,140 @@ struct NativeBookingCardView: View {
                 .padding(.vertical, 8)
                 .background(actionColor.opacity(0.12))
                 .clipShape(Capsule())
+        }
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
+    }
+}
+
+struct NativeMetricPanelCard: View {
+    let metric: NativeMetricPanel
+    let theme: StudioTheme
+
+    var accentColor: Color {
+        switch metric.tone {
+        case .active:
+            return Color(studioHex: theme.primaryColorHex)
+        case .warning:
+            return Color.orange
+        case .calm:
+            return Color(studioHex: theme.textMutedHex)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(metric.title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Text(metric.value)
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            Text(metric.detail)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(accentColor)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
+    }
+}
+
+struct NativeModuleCardView: View {
+    let module: NativeModuleCard
+    let theme: StudioTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: module.systemImage)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .frame(width: 38, height: 38)
+                .background(Color(studioHex: theme.accentSoftHex))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            Text(module.title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+            Text(module.subtitle)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
+    }
+}
+
+struct NativeLibraryCardView: View {
+    let item: NativeLibraryCard
+    let theme: StudioTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(item.category.uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                    .tracking(0.8)
+                Spacer(minLength: 0)
+                if let progress = item.progressLabel, !progress.isEmpty {
+                    Text(progress)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+            }
+
+            Text(item.title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+            Text(item.subtitle)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
+    }
+}
+
+struct NativeProfileItemCard: View {
+    let item: NativeProfileItem
+    let theme: StudioTheme
+
+    var body: some View {
+        HStack(alignment: .top) {
+            Text(item.label)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Spacer(minLength: 16)
+            Text(item.value)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .multilineTextAlignment(.trailing)
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
