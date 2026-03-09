@@ -586,6 +586,99 @@ public final class LocationDetailStore: ObservableObject {
     }
 }
 
+@MainActor
+public final class InvoiceDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let invoiceId: String
+
+    public init(baseURL: URL, token: String, invoiceId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.invoiceId = invoiceId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchInvoiceDetail(baseURL: baseURL, bearerToken: token, invoiceId: invoiceId)
+            snapshot = NativeLiveMapper.invoiceDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class StoreProductDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let studioProductId: String
+
+    public init(baseURL: URL, token: String, studioProductId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.studioProductId = studioProductId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchStoreProductDetail(baseURL: baseURL, bearerToken: token, studioProductId: studioProductId)
+            snapshot = NativeLiveMapper.storeProductDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class VaultCourseDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let courseId: String
+
+    public init(baseURL: URL, token: String, courseId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.courseId = courseId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchVaultCourseDetail(baseURL: baseURL, bearerToken: token, courseId: courseId)
+            snapshot = NativeLiveMapper.vaultCourseDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
 enum NativeLiveMapper {
     static func ownerSchedule(from response: MobileScheduleResponse) -> OwnerScheduleSnapshot {
         let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
@@ -1043,6 +1136,123 @@ enum NativeLiveMapper {
             metrics: metrics,
             items: items,
             sectionTitle: "Recent sessions",
+            rows: rows
+        )
+    }
+
+    static func invoiceDetail(from response: MobileInvoiceDetailResponse) -> NativeEntityDetailSnapshot {
+        let invoice = response.invoice
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "total", title: "Total", value: invoiceAmountLabel(amount: invoice.total, currency: invoice.currency), detail: "Subtotal \(invoiceAmountLabel(amount: invoice.subtotal, currency: invoice.currency))", tone: .active),
+            .init(id: "tax", title: "Tax", value: invoiceAmountLabel(amount: invoice.tax, currency: invoice.currency), detail: "Rate \(percentageLabel(invoice.taxRate))", tone: .calm),
+            .init(id: "paid", title: "Paid", value: invoiceAmountLabel(amount: invoice.paidAmount ?? 0, currency: invoice.currency), detail: invoice.paidAt == nil ? "Awaiting payment" : "Paid \(dayLabel(invoice.paidAt!))", tone: invoice.paidAt == nil ? .warning : .active),
+        ]
+        let items: [NativeProfileItem] = [
+            .init(id: "teacher", label: "Teacher", value: "\(invoice.teacher.firstName) \(invoice.teacher.lastName)"),
+            .init(id: "status", label: "Status", value: invoice.status.capitalized),
+            .init(id: "period", label: "Period", value: "\(dayLabel(invoice.periodStart)) → \(dayLabel(invoice.periodEnd))"),
+            .init(id: "sent", label: "Sent", value: invoice.sentAt.map(dayLabel) ?? "Not sent"),
+            .init(id: "method", label: "Payment method", value: invoice.paymentMethod ?? "Not set"),
+            .init(id: "reference", label: "Reference", value: invoice.paymentReference ?? "No reference"),
+        ]
+        let rows = invoice.lineItems.map { item in
+            NativeEntityListRow(
+                id: item.id,
+                title: item.description ?? "Line item",
+                subtitle: "Qty \(item.quantity ?? 0) • Rate \(invoiceAmountLabel(amount: item.rate ?? 0, currency: invoice.currency))",
+                detail: invoiceAmountLabel(amount: item.amount ?? 0, currency: invoice.currency),
+                badge: item.classId == nil ? nil : "Class"
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: invoice.invoiceNumber,
+            summary: invoice.notes ?? "Teacher invoice, payment status, and line items.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Line items",
+            rows: rows
+        )
+    }
+
+    static func storeProductDetail(from response: MobileStoreProductDetailResponse) -> NativeEntityDetailSnapshot {
+        let product = response.product
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "price", title: "Price", value: invoiceAmountLabel(amount: product.price, currency: "USD"), detail: product.compareAtPrice.map { "Compare \(invoiceAmountLabel(amount: $0, currency: "USD"))" } ?? "Live price", tone: .active),
+            .init(id: "sold", title: "Units sold", value: "\(response.stats.unitsSold)", detail: "\(response.stats.pendingFulfillmentUnits) pending", tone: .calm),
+            .init(id: "gross", title: "Gross sales", value: invoiceAmountLabel(amount: response.stats.grossSales, currency: "USD"), detail: "\(product.variants.count) variants", tone: .active),
+        ]
+        let items: [NativeProfileItem] = [
+            .init(id: "category", label: "Category", value: product.catalog.category.capitalized),
+            .init(id: "status", label: "Status", value: product.isActive ? "Active" : "Inactive"),
+            .init(id: "stock", label: "Stock", value: product.catalog.inStock ? "In stock" : "Out of stock"),
+            .init(id: "logo", label: "Custom logo", value: product.hasCustomLogo ? (product.logoPlacement ?? "Enabled") : "Not applied"),
+            .init(id: "lead-time", label: "Lead time", value: product.catalog.leadTimeDays.map { "\($0) days" } ?? "Standard"),
+        ]
+        let rows = response.recentOrders.map { item in
+            NativeEntityListRow(
+                id: item.id,
+                title: item.order.orderNumber,
+                subtitle: "\(item.order.customerName) • \(relativeTime(item.order.createdAt))",
+                detail: "\(item.quantity)x • \(invoiceAmountLabel(amount: item.totalPrice, currency: "USD"))",
+                badge: item.order.status.capitalized
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: product.customTitle ?? product.catalog.name,
+            summary: product.customDescription ?? product.catalog.shortDescription ?? "Store product, order flow, and fulfillment status.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Recent orders",
+            rows: rows
+        )
+    }
+
+    static func vaultCourseDetail(from response: MobileVaultCourseDetailResponse) -> NativeEntityDetailSnapshot {
+        let course = response.course
+        let currency = course.currency ?? response.studio.currency ?? "GBP"
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "enrollments", title: "Enrollments", value: "\(response.stats.totalEnrollments)", detail: "\(response.stats.activeEnrollments) active", tone: .active),
+            .init(id: "completion", title: "Completion", value: percentageLabel(response.stats.completionRate), detail: "Avg progress \(percentageLabel(response.stats.averageProgress))", tone: .calm),
+            .init(id: "content", title: "Content", value: "\(response.stats.totalModules) modules", detail: "\(response.stats.totalLessons) lessons", tone: .active),
+        ]
+        let pricing: String
+        switch course.pricingType {
+        case "FREE":
+            pricing = "Free"
+        case "SUBSCRIPTION":
+            if let subscriptionPrice = course.subscriptionPrice {
+                pricing = "\(invoiceAmountLabel(amount: subscriptionPrice, currency: currency)) / \(course.subscriptionInterval?.lowercased() ?? "cycle")"
+            } else {
+                pricing = "Subscription"
+            }
+        default:
+            pricing = course.price.map { invoiceAmountLabel(amount: $0, currency: currency) } ?? course.pricingType.capitalized
+        }
+        let items: [NativeProfileItem] = [
+            .init(id: "creator", label: "Creator", value: course.creator.map { "\($0.firstName) \($0.lastName)" } ?? "Studio team"),
+            .init(id: "audience", label: "Audience", value: course.audience.capitalized),
+            .init(id: "pricing", label: "Pricing", value: pricing),
+            .init(id: "access", label: "Access", value: course.accessType.replacingOccurrences(of: "_", with: " ").capitalized),
+            .init(id: "status", label: "Status", value: course.isPublished ? "Published" : "Draft"),
+            .init(id: "featured", label: "Featured", value: course.isFeatured ? "Featured" : "Standard"),
+        ]
+        let rows = response.recentEnrollments.map { enrollment in
+            let participantName = "\(enrollment.participant.firstName) \(enrollment.participant.lastName)"
+            let progress = enrollment.progressPercent.map(percentageLabel) ?? "0%"
+            return NativeEntityListRow(
+                id: enrollment.id,
+                title: participantName,
+                subtitle: "\(enrollment.participant.type.capitalized) • \(relativeTime(enrollment.enrolledAt))",
+                detail: "\(progress) progress • \(enrollment.lessonsCompleted ?? 0) lessons",
+                badge: enrollment.status.capitalized
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: course.title,
+            summary: course.subtitle ?? course.description ?? "Vault course performance and recent enrollments.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Recent enrollments",
             rows: rows
         )
     }

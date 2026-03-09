@@ -1079,6 +1079,217 @@ public struct MobileLocationDetailResponse: Codable, Sendable {
     public let recentSessions: [RecentSession]
 }
 
+public struct MobileInvoiceDetailResponse: Codable, Sendable {
+    public struct Invoice: Codable, Sendable {
+        public struct Teacher: Codable, Sendable {
+            public let id: String
+            public let firstName: String
+            public let lastName: String
+            public let email: String
+        }
+
+        public struct LineItem: Codable, Sendable, Identifiable {
+            public var id: String { (description ?? "line-item") + "-\(amount ?? 0)" }
+            public let description: String?
+            public let classId: String?
+            public let quantity: Double?
+            public let rate: Double?
+            public let amount: Double?
+        }
+
+        public let id: String
+        public let invoiceNumber: String
+        public let status: String
+        public let periodStart: String
+        public let periodEnd: String
+        public let subtotal: Double
+        public let tax: Double
+        public let taxRate: Double
+        public let total: Double
+        public let paidAmount: Double?
+        public let paymentMethod: String?
+        public let paymentReference: String?
+        public let currency: String
+        public let notes: String?
+        public let sentAt: String?
+        public let paidAt: String?
+        public let createdAt: String
+        public let updatedAt: String
+        public let teacher: Teacher
+        public let lineItems: [LineItem]
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let invoice: Invoice
+}
+
+public struct MobileStoreProductDetailResponse: Codable, Sendable {
+    public struct Product: Codable, Sendable {
+        public struct Catalog: Codable, Sendable {
+            public let id: String
+            public let name: String
+            public let slug: String
+            public let description: String?
+            public let shortDescription: String?
+            public let category: String
+            public let images: [String]
+            public let suggestedRetail: Double
+            public let baseCost: Double
+            public let inStock: Bool
+            public let leadTimeDays: Int?
+            public let materials: String?
+            public let careInstructions: String?
+        }
+
+        public struct VariantRow: Codable, Sendable, Identifiable {
+            public struct Variant: Codable, Sendable {
+                public let id: String
+                public let name: String
+                public let sku: String
+                public let size: String?
+                public let color: String?
+                public let inStock: Bool
+            }
+
+            public let id: String
+            public let price: Double
+            public let isActive: Bool
+            public let variant: Variant
+        }
+
+        public let id: String
+        public let price: Double
+        public let compareAtPrice: Double?
+        public let isActive: Bool
+        public let hasCustomLogo: Bool
+        public let logoUrl: String?
+        public let logoPlacement: String?
+        public let customTitle: String?
+        public let customDescription: String?
+        public let displayOrder: Int
+        public let createdAt: String
+        public let updatedAt: String
+        public let catalog: Catalog
+        public let variants: [VariantRow]
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let unitsSold: Int
+        public let grossSales: Double
+        public let pendingFulfillmentUnits: Int
+    }
+
+    public struct RecentOrder: Codable, Sendable, Identifiable {
+        public struct Order: Codable, Sendable {
+            public let id: String
+            public let orderNumber: String
+            public let status: String
+            public let paymentStatus: String
+            public let customerName: String
+            public let customerEmail: String
+            public let createdAt: String
+            public let shippedAt: String?
+            public let deliveredAt: String?
+        }
+
+        public let id: String
+        public let quantity: Int
+        public let unitPrice: Double
+        public let totalPrice: Double
+        public let fulfilledQuantity: Int
+        public let variantName: String?
+        public let order: Order
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let product: Product
+    public let stats: Stats
+    public let recentOrders: [RecentOrder]
+}
+
+public struct MobileVaultCourseDetailResponse: Codable, Sendable {
+    public struct Course: Codable, Sendable {
+        public struct Creator: Codable, Sendable {
+            public let id: String
+            public let firstName: String
+            public let lastName: String
+            public let email: String
+        }
+
+        public let id: String
+        public let title: String
+        public let slug: String
+        public let subtitle: String?
+        public let description: String?
+        public let thumbnailUrl: String?
+        public let promoVideoUrl: String?
+        public let audience: String
+        public let category: String?
+        public let tags: [String]
+        public let difficulty: String?
+        public let pricingType: String
+        public let price: Double?
+        public let currency: String?
+        public let subscriptionInterval: String?
+        public let subscriptionPrice: Double?
+        public let accessType: String
+        public let accessDays: Int?
+        public let dripIntervalDays: Int?
+        public let hasLiveEvents: Bool
+        public let hasCertificate: Bool
+        public let includeInSubscription: Bool
+        public let isPublished: Bool
+        public let isFeatured: Bool
+        public let enrollmentCount: Int
+        public let reviewCount: Int
+        public let averageRating: Double?
+        public let createdAt: String
+        public let updatedAt: String
+        public let publishedAt: String?
+        public let creator: Creator?
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let totalEnrollments: Int
+        public let activeEnrollments: Int
+        public let completedEnrollments: Int
+        public let completionRate: Double
+        public let averageProgress: Double
+        public let totalModules: Int
+        public let publishedModules: Int
+        public let totalLessons: Int
+        public let publishedLessons: Int
+    }
+
+    public struct RecentEnrollment: Codable, Sendable, Identifiable {
+        public struct Participant: Codable, Sendable {
+            public let type: String
+            public let firstName: String
+            public let lastName: String
+            public let email: String
+        }
+
+        public let id: String
+        public let status: String
+        public let enrolledAt: String
+        public let expiresAt: String?
+        public let completedAt: String?
+        public let progressPercent: Double?
+        public let lessonsCompleted: Int?
+        public let lastAccessedAt: String?
+        public let paidAmount: Double?
+        public let participant: Participant
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let course: Course
+    public let stats: Stats
+    public let recentEnrollments: [RecentEnrollment]
+}
+
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
@@ -1104,10 +1315,13 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse
     func fetchLocationDetail(baseURL: URL, bearerToken: String, locationId: String) async throws -> MobileLocationDetailResponse
     func fetchInvoices(baseURL: URL, bearerToken: String) async throws -> MobileInvoicesResponse
+    func fetchInvoiceDetail(baseURL: URL, bearerToken: String, invoiceId: String) async throws -> MobileInvoiceDetailResponse
     func fetchVaultCatalog(baseURL: URL, bearerToken: String) async throws -> MobileVaultCatalogResponse
+    func fetchVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileVaultCourseDetailResponse
     func fetchMarketing(baseURL: URL, bearerToken: String) async throws -> MobileMarketingResponse
     func fetchLeaderboards(baseURL: URL, bearerToken: String, type: String?) async throws -> MobileLeaderboardSummaryResponse
     func fetchStore(baseURL: URL, bearerToken: String) async throws -> MobileStoreOverviewResponse
+    func fetchStoreProductDetail(baseURL: URL, bearerToken: String, studioProductId: String) async throws -> MobileStoreProductDetailResponse
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -1253,8 +1467,16 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         try await send(url: baseURL.appending(path: "/api/mobile/invoices"), method: "GET", bearerToken: bearerToken)
     }
 
+    public func fetchInvoiceDetail(baseURL: URL, bearerToken: String, invoiceId: String) async throws -> MobileInvoiceDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/invoices/\(invoiceId)"), method: "GET", bearerToken: bearerToken)
+    }
+
     public func fetchVaultCatalog(baseURL: URL, bearerToken: String) async throws -> MobileVaultCatalogResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/vault"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileVaultCourseDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/vault/courses/\(courseId)"), method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchMarketing(baseURL: URL, bearerToken: String) async throws -> MobileMarketingResponse {
@@ -1272,6 +1494,10 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchStore(baseURL: URL, bearerToken: String) async throws -> MobileStoreOverviewResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/store"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchStoreProductDetail(baseURL: URL, bearerToken: String, studioProductId: String) async throws -> MobileStoreProductDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/store/products/\(studioProductId)"), method: "GET", bearerToken: bearerToken)
     }
 
     private func send<T: Decodable>(url: URL, method: String, bearerToken: String, body: Data? = nil) async throws -> T {

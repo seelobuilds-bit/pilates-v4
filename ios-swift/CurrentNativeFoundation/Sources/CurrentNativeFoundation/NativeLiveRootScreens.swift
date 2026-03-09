@@ -578,6 +578,9 @@ private struct WorkspaceEntityListLiveScreen: View {
         case teacher(String, String)
         case classType(String, String)
         case location(String, String)
+        case invoice(String, String)
+        case storeProduct(String, String)
+        case vaultCourse(String, String)
 
         var id: String {
             switch self {
@@ -585,12 +588,15 @@ private struct WorkspaceEntityListLiveScreen: View {
             case let .teacher(id, _): return "teacher-\(id)"
             case let .classType(id, _): return "class-\(id)"
             case let .location(id, _): return "location-\(id)"
+            case let .invoice(id, _): return "invoice-\(id)"
+            case let .storeProduct(id, _): return "store-\(id)"
+            case let .vaultCourse(id, _): return "vault-\(id)"
             }
         }
 
         var title: String {
             switch self {
-            case let .client(_, title), let .teacher(_, title), let .classType(_, title), let .location(_, title):
+            case let .client(_, title), let .teacher(_, title), let .classType(_, title), let .location(_, title), let .invoice(_, title), let .storeProduct(_, title), let .vaultCourse(_, title):
                 return title
             }
         }
@@ -637,8 +643,13 @@ private struct WorkspaceEntityListLiveScreen: View {
                         NativeSection(title: "Courses", theme: theme) {
                             VStack(spacing: 12) {
                                 ForEach(snapshot.library) { course in
-                                    NativeLibraryCardView(item: course, theme: theme)
-                                        .environment(\.nativeTypography, typography)
+                                    Button {
+                                        selectedDetail = .vaultCourse(course.id, course.title)
+                                    } label: {
+                                        NativeLibraryCardView(item: course, theme: theme)
+                                            .environment(\.nativeTypography, typography)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -686,6 +697,12 @@ private struct WorkspaceEntityListLiveScreen: View {
                 ClassTypeEntityDetailLiveScreen(context: context, classTypeId: id, titleFallback: title, theme: theme, typography: typography)
             case let .location(id, title):
                 LocationEntityDetailLiveScreen(context: context, locationId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .invoice(id, title):
+                InvoiceEntityDetailLiveScreen(context: context, invoiceId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .storeProduct(id, title):
+                StoreProductEntityDetailLiveScreen(context: context, studioProductId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .vaultCourse(id, title):
+                VaultCourseEntityDetailLiveScreen(context: context, courseId: id, titleFallback: title, theme: theme, typography: typography)
             }
         }
         .task { await loadIfNeeded() }
@@ -768,6 +785,12 @@ private struct WorkspaceEntityListLiveScreen: View {
             return .classType(row.id, row.title)
         case .locations:
             return .location(row.id, row.title)
+        case .store:
+            return .storeProduct(row.id, row.title)
+        case .invoices, .teacherInvoices:
+            return .invoice(row.id, row.title)
+        case .vault:
+            return .vaultCourse(row.id, row.title)
         default:
             return nil
         }
@@ -864,6 +887,81 @@ private struct LocationEntityDetailLiveScreen: View {
         self.theme = theme
         self.typography = typography
         _store = StateObject(wrappedValue: LocationDetailStore(baseURL: context.baseURL, token: context.token, locationId: locationId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct InvoiceEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let invoiceId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: InvoiceDetailStore
+
+    init(context: NativeAuthenticatedContext, invoiceId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.invoiceId = invoiceId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: InvoiceDetailStore(baseURL: context.baseURL, token: context.token, invoiceId: invoiceId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct StoreProductEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let studioProductId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: StoreProductDetailStore
+
+    init(context: NativeAuthenticatedContext, studioProductId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.studioProductId = studioProductId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: StoreProductDetailStore(baseURL: context.baseURL, token: context.token, studioProductId: studioProductId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct VaultCourseEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let courseId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: VaultCourseDetailStore
+
+    init(context: NativeAuthenticatedContext, courseId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.courseId = courseId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: VaultCourseDetailStore(baseURL: context.baseURL, token: context.token, courseId: courseId))
     }
 
     var body: some View {
