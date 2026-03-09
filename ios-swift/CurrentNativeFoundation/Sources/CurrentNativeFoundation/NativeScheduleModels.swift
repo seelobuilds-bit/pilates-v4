@@ -1,6 +1,6 @@
 import Foundation
 
-public struct NativeScheduleBlock: Equatable, Sendable, Identifiable {
+public struct NativeScheduleBlock: Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let subtitle: String
@@ -52,30 +52,41 @@ public struct NativeConversationPreview: Equatable, Hashable, Sendable, Identifi
 
 public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let id: String
+    public let sessionId: String?
     public let title: String
     public let scheduleLabel: String
     public let teacherName: String
     public let locationName: String
     public let tone: NativeStatusTone
     public let actionLabel: String
+    public let actionKind: NativeBookingActionKind?
 
     public init(
         id: String,
+        sessionId: String? = nil,
         title: String,
         scheduleLabel: String,
         teacherName: String,
         locationName: String,
         tone: NativeStatusTone,
-        actionLabel: String
+        actionLabel: String,
+        actionKind: NativeBookingActionKind? = nil
     ) {
         self.id = id
+        self.sessionId = sessionId
         self.title = title
         self.scheduleLabel = scheduleLabel
         self.teacherName = teacherName
         self.locationName = locationName
         self.tone = tone
         self.actionLabel = actionLabel
+        self.actionKind = actionKind
     }
+}
+
+public enum NativeBookingActionKind: Equatable, Sendable {
+    case book
+    case cancel
 }
 
 public enum NativeStatusTone: String, Equatable, Sendable {

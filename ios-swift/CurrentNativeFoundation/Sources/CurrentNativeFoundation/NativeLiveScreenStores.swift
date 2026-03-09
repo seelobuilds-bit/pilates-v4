@@ -59,6 +59,36 @@ public final class TeacherScheduleStore: ObservableObject {
 }
 
 @MainActor
+public final class ScheduleDetailStore: ObservableObject {
+    @Published public private(set) var response: MobileScheduleDetailResponse?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let sessionId: String
+
+    public init(baseURL: URL, token: String, sessionId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.sessionId = sessionId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            response = try await client.fetchScheduleDetail(baseURL: baseURL, bearerToken: token, sessionId: sessionId)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
 public final class OwnerReportsStore: ObservableObject {
     @Published public private(set) var snapshot: OwnerReportsSnapshot?
     @Published public private(set) var isLoading = false
@@ -181,6 +211,7 @@ public final class InboxThreadStore: ObservableObject {
 public final class ClientBookingsStore: ObservableObject {
     @Published public private(set) var snapshot: ClientBookingsSnapshot?
     @Published public private(set) var isLoading = false
+    @Published public private(set) var mutatingCardId: String?
     @Published public private(set) var errorMessage: String?
 
     private let client: NativeFeatureClientProtocol
@@ -205,12 +236,41 @@ public final class ClientBookingsStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
+
+    public func book(classSessionId: String) async -> Bool {
+        mutatingCardId = classSessionId
+        defer { mutatingCardId = nil }
+        do {
+            _ = try await client.bookClass(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId)
+            errorMessage = nil
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    public func cancel(bookingId: String) async -> Bool {
+        mutatingCardId = bookingId
+        defer { mutatingCardId = nil }
+        do {
+            _ = try await client.cancelBooking(baseURL: baseURL, bearerToken: token, bookingId: bookingId)
+            errorMessage = nil
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
 }
 
 @MainActor
 public final class ClientPlansStore: ObservableObject {
     @Published public private(set) var snapshot: PlansSnapshot?
     @Published public private(set) var isLoading = false
+    @Published public private(set) var mutatingPlanId: String?
     @Published public private(set) var errorMessage: String?
 
     private let client: NativeFeatureClientProtocol
@@ -232,6 +292,20 @@ public final class ClientPlansStore: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func cancel(planId: String) async -> Bool {
+        mutatingPlanId = planId
+        defer { mutatingPlanId = nil }
+        do {
+            _ = try await client.cancelClientPlan(baseURL: baseURL, bearerToken: token, planId: planId)
+            errorMessage = nil
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
         }
     }
 }
@@ -437,23 +511,27 @@ enum NativeLiveMapper {
         let upcomingCards = upcoming.items.prefix(4).map {
             NativeBookingCard(
                 id: $0.bookingId ?? $0.id,
+                sessionId: $0.id,
                 title: $0.classType.name,
                 scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationName: $0.location.name,
                 tone: .active,
-                actionLabel: "Manage"
+                actionLabel: "Cancel",
+                actionKind: .cancel
             )
         }
         let availableCards = available.items.filter { $0.bookingId == nil }.prefix(4).map {
             NativeBookingCard(
                 id: $0.id,
+                sessionId: $0.id,
                 title: $0.classType.name,
                 scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationName: $0.location.name,
                 tone: .calm,
-                actionLabel: "Book"
+                actionLabel: "Book",
+                actionKind: .book
             )
         }
         return ClientBookingsSnapshot(
@@ -472,7 +550,8 @@ enum NativeLiveMapper {
                 teacherName: plan.creditsPerRenewal.map { "\($0) credits / cycle" } ?? (plan.classTypeName ?? "Plan"),
                 locationName: plan.nextChargeAt.map { "Next charge \(dayLabel($0))" } ?? "Updated \(dayLabel(plan.updatedAt))",
                 tone: plan.status == "active" ? .active : .calm,
-                actionLabel: "Manage"
+                actionLabel: plan.status == "active" ? "Cancel" : "View",
+                actionKind: plan.status == "active" ? .cancel : nil
             )
         }
         let activeCount = response.plans.filter { $0.status == "active" }.count
@@ -629,14 +708,14 @@ enum NativeLiveMapper {
         return "\(prefix)\(String(format: "%.0f", value))% vs last period"
     }
 
-    private static func timeLabel(_ iso: String) -> String {
+    static func timeLabel(_ iso: String) -> String {
         guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: date)
     }
 
-    private static func dayLabel(_ iso: String) -> String {
+    static func dayLabel(_ iso: String) -> String {
         guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return "Today" }
@@ -646,7 +725,7 @@ enum NativeLiveMapper {
         return formatter.string(from: date)
     }
 
-    private static func relativeTime(_ iso: String?) -> String {
+    static func relativeTime(_ iso: String?) -> String {
         guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return "Now" }
         let interval = max(Int(Date().timeIntervalSince(date)), 0)
         if interval < 3600 { return "\(max(interval / 60, 1))m" }

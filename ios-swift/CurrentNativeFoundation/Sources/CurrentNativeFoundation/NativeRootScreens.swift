@@ -5,6 +5,7 @@ struct OwnerScheduleRootScreen: View {
     let snapshot: OwnerScheduleSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let onOpenSession: ((NativeScheduleBlock) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -32,8 +33,18 @@ struct OwnerScheduleRootScreen: View {
                 NativeSection(title: "Today timeline", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.timeline) { block in
-                            NativeTimelineCard(block: block, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                            if let onOpenSession {
+                                Button {
+                                    onOpenSession(block)
+                                } label: {
+                                    NativeTimelineCard(block: block, theme: theme)
+                                        .environment(\.nativeTypography, typography)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                NativeTimelineCard(block: block, theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            }
                         }
                     }
                 }
@@ -57,6 +68,7 @@ struct TeacherScheduleRootScreen: View {
     let snapshot: TeacherScheduleSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let onOpenSession: ((NativeScheduleBlock) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -73,8 +85,18 @@ struct TeacherScheduleRootScreen: View {
                 NativeSection(title: "Today’s teaching", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.timeline) { block in
-                            NativeTimelineCard(block: block, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                            if let onOpenSession {
+                                Button {
+                                    onOpenSession(block)
+                                } label: {
+                                    NativeTimelineCard(block: block, theme: theme)
+                                        .environment(\.nativeTypography, typography)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                NativeTimelineCard(block: block, theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            }
                         }
                     }
                 }
@@ -97,6 +119,8 @@ struct ClientBookingsRootScreen: View {
     let snapshot: ClientBookingsSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let mutatingCardId: String?
+    let onBookingAction: ((NativeBookingCard) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -113,7 +137,12 @@ struct ClientBookingsRootScreen: View {
                 NativeSection(title: "Upcoming bookings", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.upcoming) { booking in
-                            NativeBookingCardView(card: booking, theme: theme)
+                            NativeBookingCardView(
+                                card: booking,
+                                theme: theme,
+                                isBusy: mutatingCardId == booking.id,
+                                onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
+                            )
                                 .environment(\.nativeTypography, typography)
                         }
                     }
@@ -122,7 +151,12 @@ struct ClientBookingsRootScreen: View {
                 NativeSection(title: "Book next", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.bookNext) { booking in
-                            NativeBookingCardView(card: booking, theme: theme)
+                            NativeBookingCardView(
+                                card: booking,
+                                theme: theme,
+                                isBusy: mutatingCardId == booking.id,
+                                onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
+                            )
                                 .environment(\.nativeTypography, typography)
                         }
                     }
@@ -363,6 +397,8 @@ struct PlansRootScreen: View {
     let snapshot: PlansSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let mutatingPlanId: String?
+    let onPlanAction: ((NativeBookingCard) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -379,7 +415,12 @@ struct PlansRootScreen: View {
                 NativeSection(title: "Current plans", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.plans) { plan in
-                            NativeBookingCardView(card: plan, theme: theme)
+                            NativeBookingCardView(
+                                card: plan,
+                                theme: theme,
+                                isBusy: mutatingPlanId == plan.id,
+                                onAction: onPlanAction == nil ? nil : { onPlanAction?(plan) }
+                            )
                                 .environment(\.nativeTypography, typography)
                         }
                     }
@@ -630,6 +671,8 @@ struct NativeConversationCard: View {
 struct NativeBookingCardView: View {
     let card: NativeBookingCard
     let theme: StudioTheme
+    let isBusy: Bool
+    let onAction: (() -> Void)?
     @Environment(\.nativeTypography) private var typography
 
     var actionColor: Color {
@@ -663,13 +706,34 @@ struct NativeBookingCardView: View {
 
             Spacer(minLength: 0)
 
-            Text(card.actionLabel)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(actionColor)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(actionColor.opacity(0.12))
-                .clipShape(Capsule())
+            if let onAction, card.actionKind != nil {
+                Button(action: onAction) {
+                    HStack(spacing: 6) {
+                        if isBusy {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(actionColor)
+                        }
+                        Text(isBusy ? "Working..." : card.actionLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(actionColor)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(actionColor.opacity(0.12))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+            } else {
+                Text(card.actionLabel)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(actionColor)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(actionColor.opacity(0.12))
+                    .clipShape(Capsule())
+            }
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))

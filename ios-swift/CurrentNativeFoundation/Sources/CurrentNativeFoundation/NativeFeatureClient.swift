@@ -39,6 +39,86 @@ public struct MobileScheduleLocation: Codable, Sendable {
     public let name: String
 }
 
+public struct MobileScheduleDetailResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let session: MobileScheduleDetailSession
+    public let clientBooking: MobileScheduleDetailClientBooking?
+    public let canBook: Bool?
+    public let canCheckoutOnWeb: Bool?
+    public let recentBookings: [MobileScheduleDetailRecentBooking]?
+}
+
+public struct MobileScheduleDetailSession: Codable, Sendable {
+    public let id: String
+    public let startTime: String
+    public let endTime: String
+    public let capacity: Int
+    public let bookedCount: Int
+    public let remainingSpots: Int
+    public let waitlistCount: Int
+    public let notes: String?
+    public let classType: MobileScheduleDetailClassType
+    public let teacher: MobileScheduleDetailTeacher
+    public let location: MobileScheduleDetailLocation
+    public let bookingSummary: MobileScheduleDetailBookingSummary
+}
+
+public struct MobileScheduleDetailClassType: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let description: String?
+    public let duration: Int
+    public let price: Double
+}
+
+public struct MobileScheduleDetailTeacher: Codable, Sendable {
+    public let id: String
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+}
+
+public struct MobileScheduleDetailLocation: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let address: String
+    public let city: String
+    public let state: String
+    public let zipCode: String
+}
+
+public struct MobileScheduleDetailBookingSummary: Codable, Sendable {
+    public let pending: Int
+    public let confirmed: Int
+    public let completed: Int
+    public let cancelled: Int
+    public let noShow: Int
+}
+
+public struct MobileScheduleDetailClientBooking: Codable, Sendable {
+    public let id: String
+    public let status: String
+    public let paidAmount: Double?
+    public let createdAt: String
+    public let cancelledAt: String?
+}
+
+public struct MobileScheduleDetailRecentBooking: Codable, Sendable, Identifiable {
+    public let id: String
+    public let status: String
+    public let paidAmount: Double?
+    public let createdAt: String
+    public let cancelledAt: String?
+    public let client: MobileScheduleDetailRecentBookingClient
+}
+
+public struct MobileScheduleDetailRecentBookingClient: Codable, Sendable {
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+}
+
 public struct MobileReportsResponse: Codable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
@@ -87,6 +167,19 @@ public struct MobileInboxThreadResponse: Codable, Sendable {
 public struct MobileInboxSendResponse: Codable, Sendable {
     public let success: Bool
     public let messageId: String?
+}
+
+public struct MobileBookingMutationResponse: Codable, Sendable {
+    public let success: Bool
+    public let bookingId: String
+    public let status: String
+}
+
+public struct MobileClientPlanCancelMutationResponse: Codable, Sendable {
+    public let success: Bool
+    public let alreadyCancelled: Bool?
+    public let message: String?
+    public let accessUntil: String?
 }
 
 public struct MobileInboxClient: Codable, Sendable {
@@ -293,11 +386,15 @@ public struct MobileClientPlan: Codable, Sendable, Identifiable {
 
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
+    func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
     func sendInboxMessage(baseURL: URL, bearerToken: String, clientId: String?, channel: String, message: String, subject: String?) async throws -> MobileInboxSendResponse
+    func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse
+    func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
+    func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
     func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
@@ -327,6 +424,10 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         components?.queryItems = items.isEmpty ? nil : items
         guard let url = components?.url else { throw NativeBootstrapClientError.invalidBaseURL }
         return try await send(url: url, method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/schedule/\(sessionId)"), method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse {
@@ -360,8 +461,28 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 
+    public func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/book")
+        let body = try JSONEncoder().encode(["classSessionId": classSessionId])
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/cancel")
+        let body = try JSONEncoder().encode(["bookingId": bookingId])
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
     public func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/client-plans"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse {
+        try await send(
+            url: baseURL.appending(path: "/api/mobile/client-plans/\(planId)/cancel"),
+            method: "POST",
+            bearerToken: bearerToken
+        )
     }
 
     public func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse {

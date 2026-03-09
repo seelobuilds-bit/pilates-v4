@@ -93,7 +93,7 @@ public struct CurrentRootScreen: View {
             if let context {
                 OwnerScheduleLiveScreen(context: context, theme: theme, typography: typography)
             } else {
-                OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme, typography: typography)
+                OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme, typography: typography, onOpenSession: nil)
             }
         case (.owner, .reports):
             if let context {
@@ -115,7 +115,7 @@ public struct CurrentRootScreen: View {
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
             } else {
-                TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography)
+                TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography, onOpenSession: nil)
             }
         case (.teacher, .growthAcademy):
             if let context {
@@ -137,7 +137,13 @@ public struct CurrentRootScreen: View {
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
             } else {
-                ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme, typography: typography)
+                ClientBookingsRootScreen(
+                    snapshot: NativePreviewDataFactory.clientBookings(),
+                    theme: theme,
+                    typography: typography,
+                    mutatingCardId: nil,
+                    onBookingAction: nil
+                )
             }
         case (.client, .vault):
             if let context {
@@ -166,7 +172,13 @@ public struct CurrentRootScreen: View {
             if let context {
                 ClientPlansLiveScreen(context: context, theme: theme, typography: typography)
             } else {
-                PlansRootScreen(snapshot: NativePreviewDataFactory.clientPlans(), theme: theme, typography: typography)
+                PlansRootScreen(
+                    snapshot: NativePreviewDataFactory.clientPlans(),
+                    theme: theme,
+                    typography: typography,
+                    mutatingPlanId: nil,
+                    onPlanAction: nil
+                )
             }
         case (.client, .profile):
             LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)

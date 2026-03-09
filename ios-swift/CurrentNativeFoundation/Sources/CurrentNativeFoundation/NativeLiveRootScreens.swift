@@ -16,6 +16,7 @@ struct OwnerScheduleLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: OwnerScheduleStore
+    @State private var selectedSession: NativeScheduleBlock?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -25,10 +26,27 @@ struct OwnerScheduleLiveScreen: View {
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
-        }) {
-            OwnerScheduleRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.ownerSchedule(), theme: theme, typography: typography)
+        NavigationStack {
+            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                await store.load()
+            }) {
+                OwnerScheduleRootScreen(
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.ownerSchedule(),
+                    theme: theme,
+                    typography: typography,
+                    onOpenSession: { selectedSession = $0 }
+                )
+                .navigationDestination(item: $selectedSession) { block in
+                    ScheduleDetailLiveScreen(
+                        context: context,
+                        role: .owner,
+                        sessionId: block.id,
+                        titleFallback: block.title,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+            }
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -39,6 +57,7 @@ struct TeacherScheduleLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: TeacherScheduleStore
+    @State private var selectedSession: NativeScheduleBlock?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -48,12 +67,121 @@ struct TeacherScheduleLiveScreen: View {
     }
 
     var body: some View {
+        NavigationStack {
+            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                await store.load()
+            }) {
+                TeacherScheduleRootScreen(
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.teacherSchedule(),
+                    theme: theme,
+                    typography: typography,
+                    onOpenSession: { selectedSession = $0 }
+                )
+                .navigationDestination(item: $selectedSession) { block in
+                    ScheduleDetailLiveScreen(
+                        context: context,
+                        role: .teacher,
+                        sessionId: block.id,
+                        titleFallback: block.title,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+            }
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+struct ScheduleDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let role: AppRole
+    let sessionId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: ScheduleDetailStore
+
+    init(context: NativeAuthenticatedContext, role: AppRole, sessionId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.role = role
+        self.sessionId = sessionId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: ScheduleDetailStore(baseURL: context.baseURL, token: context.token, sessionId: sessionId))
+    }
+
+    var body: some View {
         NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load()
         }) {
-            TeacherScheduleRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let response = store.response {
+                        let session = response.session
+                        NativeHeroCard(
+                            eyebrow: role == .teacher ? "Teaching" : "Class detail",
+                            title: session.classType.name,
+                            summary: "\(NativeLiveMapper.dayLabel(session.startTime)) • \(NativeLiveMapper.timeLabel(session.startTime))-\(NativeLiveMapper.timeLabel(session.endTime))",
+                            theme: theme,
+                            typography: typography,
+                            trailingDetail: session.location.name
+                        )
+
+                        NativeSection(title: "Overview", theme: theme) {
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                NativeMetricPanelCard(metric: .init(id: "booked", title: "Booked", value: "\(session.bookedCount)", detail: "\(session.remainingSpots) spots left", tone: .active), theme: theme, typography: typography)
+                                NativeMetricPanelCard(metric: .init(id: "waitlist", title: "Waitlist", value: "\(session.waitlistCount)", detail: "Capacity \(session.capacity)", tone: .calm), theme: theme, typography: typography)
+                                NativeMetricPanelCard(metric: .init(id: "confirmed", title: "Confirmed", value: "\(session.bookingSummary.confirmed)", detail: "Pending \(session.bookingSummary.pending)", tone: .calm), theme: theme, typography: typography)
+                                NativeMetricPanelCard(metric: .init(id: "cancelled", title: "Cancelled", value: "\(session.bookingSummary.cancelled)", detail: "No-shows \(session.bookingSummary.noShow)", tone: .warning), theme: theme, typography: typography)
+                            }
+                        }
+
+                        NativeSection(title: "Details", theme: theme) {
+                            VStack(spacing: 12) {
+                                NativeProfileItemCard(item: .init(id: "teacher", label: "Teacher", value: "\(session.teacher.firstName) \(session.teacher.lastName)"), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                                NativeProfileItemCard(item: .init(id: "location", label: "Location", value: session.location.name), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                                NativeProfileItemCard(item: .init(id: "duration", label: "Duration", value: "\(session.classType.duration) min"), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                                if let notes = session.notes, !notes.isEmpty {
+                                    NativeProfileItemCard(item: .init(id: "notes", label: "Notes", value: notes), theme: theme)
+                                        .environment(\.nativeTypography, typography)
+                                }
+                            }
+                        }
+
+                        if let recentBookings = response.recentBookings, !recentBookings.isEmpty {
+                            NativeSection(title: "Recent bookings", theme: theme) {
+                                VStack(spacing: 12) {
+                                    ForEach(recentBookings.prefix(6)) { booking in
+                                        NativeRecentBookingCard(booking: booking, theme: theme, typography: typography)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        NativeHeroCard(
+                            eyebrow: "Class detail",
+                            title: titleFallback,
+                            summary: "Loading class information…",
+                            theme: theme,
+                            typography: typography,
+                            trailingDetail: nil
+                        )
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+            }
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .navigationTitle(store.response?.session.classType.name ?? titleFallback)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+        .task { if store.response == nil { await store.load() } }
     }
 }
 
@@ -241,7 +369,24 @@ struct ClientBookingsLiveScreen: View {
         NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load()
         }) {
-            ClientBookingsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(), theme: theme, typography: typography)
+            ClientBookingsRootScreen(
+                snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(),
+                theme: theme,
+                typography: typography,
+                mutatingCardId: store.mutatingCardId,
+                onBookingAction: { card in
+                    Task {
+                        switch card.actionKind {
+                        case .book:
+                            _ = await store.book(classSessionId: card.id)
+                        case .cancel:
+                            _ = await store.cancel(bookingId: card.id)
+                        case .none:
+                            break
+                        }
+                    }
+                }
+            )
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -264,7 +409,18 @@ struct ClientPlansLiveScreen: View {
         NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load()
         }) {
-            PlansRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.clientPlans(), theme: theme, typography: typography)
+            PlansRootScreen(
+                snapshot: store.snapshot ?? NativePreviewDataFactory.clientPlans(),
+                theme: theme,
+                typography: typography,
+                mutatingPlanId: store.mutatingPlanId,
+                onPlanAction: { plan in
+                    Task {
+                        guard plan.actionKind == .cancel else { return }
+                        _ = await store.cancel(planId: plan.id)
+                    }
+                }
+            )
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -541,6 +697,40 @@ private struct NativeThreadMessageBubble: View {
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
         }
         .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
+    }
+}
+
+private struct NativeRecentBookingCard: View {
+    let booking: MobileScheduleDetailRecentBooking
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(booking.client.firstName) \(booking.client.lastName)")
+                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            Text(booking.client.email)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            HStack {
+                Text(booking.status.replacingOccurrences(of: "_", with: " ").capitalized)
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                Spacer()
+                Text(NativeLiveMapper.relativeTime(booking.createdAt))
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
+        }
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
     }
 }
 
