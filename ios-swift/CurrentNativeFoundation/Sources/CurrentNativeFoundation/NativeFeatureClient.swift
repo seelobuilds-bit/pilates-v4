@@ -1290,6 +1290,229 @@ public struct MobileVaultCourseDetailResponse: Codable, Sendable {
     public let recentEnrollments: [RecentEnrollment]
 }
 
+public struct MobileMarketingCampaignDetailResponse: Codable, Sendable {
+    public struct Campaign: Codable, Sendable {
+        public struct SegmentRef: Codable, Sendable {
+            public let id: String
+            public let name: String
+        }
+
+        public struct LocationRef: Codable, Sendable {
+            public let id: String
+            public let name: String
+        }
+
+        public struct TemplateRef: Codable, Sendable {
+            public let id: String
+            public let name: String
+            public let type: String
+        }
+
+        public let id: String
+        public let name: String
+        public let channel: String
+        public let status: String
+        public let subject: String?
+        public let body: String?
+        public let htmlBody: String?
+        public let scheduledAt: String?
+        public let sentAt: String?
+        public let targetAll: Bool
+        public let totalRecipients: Int
+        public let sentCount: Int
+        public let deliveredCount: Int
+        public let openedCount: Int
+        public let clickedCount: Int
+        public let failedCount: Int
+        public let createdAt: String
+        public let updatedAt: String
+        public let segment: SegmentRef?
+        public let location: LocationRef?
+        public let template: TemplateRef?
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let deliveryRate: Double
+        public let openRate: Double
+        public let clickRate: Double
+        public let failureRate: Double
+    }
+
+    public struct RecentMessage: Codable, Sendable, Identifiable {
+        public let id: String
+        public let channel: String
+        public let direction: String
+        public let status: String
+        public let toAddress: String
+        public let toName: String?
+        public let sentAt: String?
+        public let deliveredAt: String?
+        public let openedAt: String?
+        public let clickedAt: String?
+        public let failedReason: String?
+        public let createdAt: String
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let campaign: Campaign
+    public let stats: Stats
+    public let recentMessages: [RecentMessage]
+}
+
+public struct MobileMarketingAutomationDetailResponse: Codable, Sendable {
+    public struct Automation: Codable, Sendable {
+        public struct LocationRef: Codable, Sendable {
+            public let id: String
+            public let name: String
+        }
+
+        public struct TemplateRef: Codable, Sendable {
+            public let id: String
+            public let name: String
+            public let type: String
+        }
+
+        public let id: String
+        public let name: String
+        public let trigger: String
+        public let channel: String
+        public let status: String
+        public let subject: String?
+        public let body: String?
+        public let htmlBody: String?
+        public let stopOnBooking: Bool
+        public let triggerDelay: Int?
+        public let triggerDays: Int?
+        public let reminderHours: Int?
+        public let totalSent: Int
+        public let totalDelivered: Int
+        public let totalOpened: Int
+        public let totalClicked: Int
+        public let createdAt: String
+        public let updatedAt: String
+        public let location: LocationRef?
+        public let template: TemplateRef?
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let deliveryRate: Double
+        public let openRate: Double
+        public let clickRate: Double
+        public let failureRate: Double
+    }
+
+    public struct Step: Codable, Sendable, Identifiable {
+        public let id: String
+        public let stepId: String
+        public let stepOrder: Int
+        public let channel: String
+        public let subject: String?
+        public let body: String?
+        public let htmlBody: String?
+        public let delayMinutes: Int
+        public let createdAt: String
+        public let updatedAt: String
+    }
+
+    public struct RecentMessage: Codable, Sendable, Identifiable {
+        public let id: String
+        public let channel: String
+        public let direction: String
+        public let status: String
+        public let toAddress: String
+        public let toName: String?
+        public let sentAt: String?
+        public let deliveredAt: String?
+        public let openedAt: String?
+        public let clickedAt: String?
+        public let failedReason: String?
+        public let createdAt: String
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let automation: Automation
+    public let stats: Stats
+    public let steps: [Step]
+    public let recentMessages: [RecentMessage]
+}
+
+public struct MobileLeaderboardDetailResponse: Codable, Sendable {
+    public struct Prize: Codable, Sendable, Identifiable {
+        public let id: String
+        public let position: Int
+        public let name: String
+        public let description: String?
+        public let prizeType: String
+        public let prizeValue: Double?
+        public let prizeCurrency: String?
+        public let imageUrl: String?
+        public let sponsorName: String?
+    }
+
+    public struct Leaderboard: Codable, Sendable {
+        public let id: String
+        public let name: String
+        public let slug: String
+        public let description: String?
+        public let category: String
+        public let participantType: String
+        public let timeframe: String
+        public let metricName: String
+        public let metricUnit: String?
+        public let higherIsBetter: Bool
+        public let minimumEntries: Int
+        public let icon: String?
+        public let color: String?
+        public let isFeatured: Bool
+        public let lastCalculated: String?
+        public let prizes: [Prize]
+    }
+
+    public struct EntryParticipant: Codable, Sendable {
+        public let id: String
+        public let name: String
+        public let avatarUrl: String?
+        public let subtitle: String?
+    }
+
+    public struct Entry: Codable, Sendable, Identifiable {
+        public let id: String
+        public let score: Double
+        public let rank: Int?
+        public let previousRank: Int?
+        public let lastUpdated: String
+        public let participant: EntryParticipant?
+    }
+
+    public struct Period: Codable, Sendable {
+        public let id: String
+        public let name: String
+        public let status: String
+        public let startDate: String
+        public let endDate: String
+        public let totalEntries: Int
+        public let entries: [Entry]
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let trackedPeriods: Int
+        public let activeTopScore: Double?
+        public let activeAverageScore: Double?
+        public let myRank: Int?
+        public let myScore: Double?
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let leaderboard: Leaderboard
+    public let activePeriod: Period?
+    public let myEntry: Entry?
+    public let recentPeriods: [Period]
+    public let stats: Stats
+}
+
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
@@ -1322,6 +1545,9 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchLeaderboards(baseURL: URL, bearerToken: String, type: String?) async throws -> MobileLeaderboardSummaryResponse
     func fetchStore(baseURL: URL, bearerToken: String) async throws -> MobileStoreOverviewResponse
     func fetchStoreProductDetail(baseURL: URL, bearerToken: String, studioProductId: String) async throws -> MobileStoreProductDetailResponse
+    func fetchMarketingCampaignDetail(baseURL: URL, bearerToken: String, campaignId: String) async throws -> MobileMarketingCampaignDetailResponse
+    func fetchMarketingAutomationDetail(baseURL: URL, bearerToken: String, automationId: String) async throws -> MobileMarketingAutomationDetailResponse
+    func fetchLeaderboardDetail(baseURL: URL, bearerToken: String, leaderboardId: String) async throws -> MobileLeaderboardDetailResponse
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -1498,6 +1724,18 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchStoreProductDetail(baseURL: URL, bearerToken: String, studioProductId: String) async throws -> MobileStoreProductDetailResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/store/products/\(studioProductId)"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchMarketingCampaignDetail(baseURL: URL, bearerToken: String, campaignId: String) async throws -> MobileMarketingCampaignDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/marketing/campaigns/\(campaignId)"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchMarketingAutomationDetail(baseURL: URL, bearerToken: String, automationId: String) async throws -> MobileMarketingAutomationDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/marketing/automations/\(automationId)"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchLeaderboardDetail(baseURL: URL, bearerToken: String, leaderboardId: String) async throws -> MobileLeaderboardDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/leaderboards/\(leaderboardId)"), method: "GET", bearerToken: bearerToken)
     }
 
     private func send<T: Decodable>(url: URL, method: String, bearerToken: String, body: Data? = nil) async throws -> T {

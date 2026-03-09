@@ -581,6 +581,9 @@ private struct WorkspaceEntityListLiveScreen: View {
         case invoice(String, String)
         case storeProduct(String, String)
         case vaultCourse(String, String)
+        case campaign(String, String)
+        case automation(String, String)
+        case leaderboard(String, String)
 
         var id: String {
             switch self {
@@ -591,12 +594,15 @@ private struct WorkspaceEntityListLiveScreen: View {
             case let .invoice(id, _): return "invoice-\(id)"
             case let .storeProduct(id, _): return "store-\(id)"
             case let .vaultCourse(id, _): return "vault-\(id)"
+            case let .campaign(id, _): return "campaign-\(id)"
+            case let .automation(id, _): return "automation-\(id)"
+            case let .leaderboard(id, _): return "leaderboard-\(id)"
             }
         }
 
         var title: String {
             switch self {
-            case let .client(_, title), let .teacher(_, title), let .classType(_, title), let .location(_, title), let .invoice(_, title), let .storeProduct(_, title), let .vaultCourse(_, title):
+            case let .client(_, title), let .teacher(_, title), let .classType(_, title), let .location(_, title), let .invoice(_, title), let .storeProduct(_, title), let .vaultCourse(_, title), let .campaign(_, title), let .automation(_, title), let .leaderboard(_, title):
                 return title
             }
         }
@@ -703,6 +709,12 @@ private struct WorkspaceEntityListLiveScreen: View {
                 StoreProductEntityDetailLiveScreen(context: context, studioProductId: id, titleFallback: title, theme: theme, typography: typography)
             case let .vaultCourse(id, title):
                 VaultCourseEntityDetailLiveScreen(context: context, courseId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .campaign(id, title):
+                CampaignEntityDetailLiveScreen(context: context, campaignId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .automation(id, title):
+                AutomationEntityDetailLiveScreen(context: context, automationId: id, titleFallback: title, theme: theme, typography: typography)
+            case let .leaderboard(id, title):
+                LeaderboardEntityDetailLiveScreen(context: context, leaderboardId: id, titleFallback: title, theme: theme, typography: typography)
             }
         }
         .task { await loadIfNeeded() }
@@ -791,6 +803,16 @@ private struct WorkspaceEntityListLiveScreen: View {
             return .invoice(row.id, row.title)
         case .vault:
             return .vaultCourse(row.id, row.title)
+        case .marketing:
+            if row.id.hasPrefix("campaign-") {
+                return .campaign(String(row.id.dropFirst("campaign-".count)), row.title)
+            }
+            if row.id.hasPrefix("automation-") {
+                return .automation(String(row.id.dropFirst("automation-".count)), row.title)
+            }
+            return nil
+        case .leaderboards:
+            return .leaderboard(row.id, row.title)
         default:
             return nil
         }
@@ -962,6 +984,81 @@ private struct VaultCourseEntityDetailLiveScreen: View {
         self.theme = theme
         self.typography = typography
         _store = StateObject(wrappedValue: VaultCourseDetailStore(baseURL: context.baseURL, token: context.token, courseId: courseId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct CampaignEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let campaignId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: CampaignDetailStore
+
+    init(context: NativeAuthenticatedContext, campaignId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.campaignId = campaignId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: CampaignDetailStore(baseURL: context.baseURL, token: context.token, campaignId: campaignId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct AutomationEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let automationId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: AutomationDetailStore
+
+    init(context: NativeAuthenticatedContext, automationId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.automationId = automationId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: AutomationDetailStore(baseURL: context.baseURL, token: context.token, automationId: automationId))
+    }
+
+    var body: some View {
+        EntityDetailScaffold(snapshot: store.snapshot, isLoading: store.isLoading, errorMessage: store.errorMessage, titleFallback: titleFallback, theme: theme, typography: typography) {
+            await store.load()
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct LeaderboardEntityDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let leaderboardId: String
+    let titleFallback: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: LeaderboardDetailStore
+
+    init(context: NativeAuthenticatedContext, leaderboardId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.leaderboardId = leaderboardId
+        self.titleFallback = titleFallback
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: LeaderboardDetailStore(baseURL: context.baseURL, token: context.token, leaderboardId: leaderboardId))
     }
 
     var body: some View {

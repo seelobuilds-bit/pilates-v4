@@ -679,6 +679,99 @@ public final class VaultCourseDetailStore: ObservableObject {
     }
 }
 
+@MainActor
+public final class CampaignDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let campaignId: String
+
+    public init(baseURL: URL, token: String, campaignId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.campaignId = campaignId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchMarketingCampaignDetail(baseURL: baseURL, bearerToken: token, campaignId: campaignId)
+            snapshot = NativeLiveMapper.campaignDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class AutomationDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let automationId: String
+
+    public init(baseURL: URL, token: String, automationId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.automationId = automationId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchMarketingAutomationDetail(baseURL: baseURL, bearerToken: token, automationId: automationId)
+            snapshot = NativeLiveMapper.automationDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class LeaderboardDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: NativeEntityDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let leaderboardId: String
+
+    public init(baseURL: URL, token: String, leaderboardId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.leaderboardId = leaderboardId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchLeaderboardDetail(baseURL: baseURL, bearerToken: token, leaderboardId: leaderboardId)
+            snapshot = NativeLiveMapper.leaderboardDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
 enum NativeLiveMapper {
     static func ownerSchedule(from response: MobileScheduleResponse) -> OwnerScheduleSnapshot {
         let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
@@ -1253,6 +1346,114 @@ enum NativeLiveMapper {
             metrics: metrics,
             items: items,
             sectionTitle: "Recent enrollments",
+            rows: rows
+        )
+    }
+
+    static func campaignDetail(from response: MobileMarketingCampaignDetailResponse) -> NativeEntityDetailSnapshot {
+        let campaign = response.campaign
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "sent", title: "Sent", value: "\(campaign.sentCount)", detail: "\(campaign.totalRecipients) recipients", tone: .active),
+            .init(id: "opened", title: "Open rate", value: percentageLabel(response.stats.openRate), detail: "\(campaign.openedCount) opens", tone: .calm),
+            .init(id: "clicked", title: "Click rate", value: percentageLabel(response.stats.clickRate), detail: "\(campaign.clickedCount) clicks", tone: .active),
+        ]
+        let items: [NativeProfileItem] = [
+            .init(id: "channel", label: "Channel", value: campaign.channel.capitalized),
+            .init(id: "status", label: "Status", value: campaign.status.capitalized),
+            .init(id: "segment", label: "Segment", value: campaign.segment?.name ?? (campaign.targetAll ? "All clients" : "Custom audience")),
+            .init(id: "location", label: "Location", value: campaign.location?.name ?? "All locations"),
+            .init(id: "template", label: "Template", value: campaign.template?.name ?? "Custom"),
+        ]
+        let rows = response.recentMessages.map { message in
+            NativeEntityListRow(
+                id: message.id,
+                title: message.toName ?? message.toAddress,
+                subtitle: "\(message.channel.capitalized) • \(relativeTime(message.createdAt))",
+                detail: message.failedReason ?? message.status.capitalized,
+                badge: message.status.capitalized
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: campaign.name,
+            summary: campaign.subject ?? campaign.body ?? "Campaign performance, audience, and recent deliveries.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Recent deliveries",
+            rows: rows
+        )
+    }
+
+    static func automationDetail(from response: MobileMarketingAutomationDetailResponse) -> NativeEntityDetailSnapshot {
+        let automation = response.automation
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "sent", title: "Sent", value: "\(automation.totalSent)", detail: "\(response.steps.count) steps", tone: .active),
+            .init(id: "opened", title: "Open rate", value: percentageLabel(response.stats.openRate), detail: "\(automation.totalOpened) opens", tone: .calm),
+            .init(id: "clicked", title: "Click rate", value: percentageLabel(response.stats.clickRate), detail: "\(automation.totalClicked) clicks", tone: .active),
+        ]
+        let triggerParts = [
+            automation.trigger.replacingOccurrences(of: "_", with: " ").capitalized,
+            automation.triggerDelay.map { "Delay \($0)m" },
+            automation.reminderHours.map { "Reminder \($0)h" }
+        ].compactMap { $0 }
+        let items: [NativeProfileItem] = [
+            .init(id: "channel", label: "Channel", value: automation.channel.capitalized),
+            .init(id: "status", label: "Status", value: automation.status.capitalized),
+            .init(id: "trigger", label: "Trigger", value: triggerParts.joined(separator: " • ")),
+            .init(id: "location", label: "Location", value: automation.location?.name ?? "All locations"),
+            .init(id: "template", label: "Template", value: automation.template?.name ?? "Custom"),
+            .init(id: "stop", label: "Stop on booking", value: automation.stopOnBooking ? "Enabled" : "Disabled"),
+        ]
+        let rows = response.steps.map { step in
+            NativeEntityListRow(
+                id: step.id,
+                title: "Step \(step.stepOrder)",
+                subtitle: "\(step.channel.capitalized) • Delay \(step.delayMinutes)m",
+                detail: step.subject ?? step.body ?? "Automation step",
+                badge: step.stepId
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: automation.name,
+            summary: automation.subject ?? automation.body ?? "Automation triggers, steps, and recent delivery health.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Steps",
+            rows: rows
+        )
+    }
+
+    static func leaderboardDetail(from response: MobileLeaderboardDetailResponse) -> NativeEntityDetailSnapshot {
+        let board = response.leaderboard
+        let activePeriod = response.activePeriod
+        let metricUnitSuffix = board.metricUnit.map { " \($0)" } ?? ""
+        let topScore = response.stats.activeTopScore.map { "\($0)\(metricUnitSuffix)" } ?? "No score"
+        let metrics: [NativeMetricPanel] = [
+            .init(id: "top", title: "Top score", value: topScore, detail: activePeriod?.name ?? board.timeframe.capitalized, tone: .active),
+            .init(id: "average", title: "Average", value: response.stats.activeAverageScore.map { "\($0)\(metricUnitSuffix)" } ?? "No score", detail: "\(activePeriod?.totalEntries ?? 0) participants", tone: .calm),
+            .init(id: "my-rank", title: "My rank", value: response.stats.myRank.map { "#\($0)" } ?? "—", detail: response.stats.myScore.map { "\($0)\(metricUnitSuffix)" } ?? "No entry yet", tone: .active),
+        ]
+        let items: [NativeProfileItem] = [
+            .init(id: "category", label: "Category", value: board.category.capitalized),
+            .init(id: "participants", label: "Participants", value: board.participantType.capitalized),
+            .init(id: "timeframe", label: "Timeframe", value: board.timeframe.capitalized),
+            .init(id: "metric", label: "Metric", value: board.metricName),
+            .init(id: "minimum", label: "Minimum entries", value: "\(board.minimumEntries)"),
+        ]
+        let rows = (activePeriod?.entries ?? []).map { entry in
+            NativeEntityListRow(
+                id: entry.id,
+                title: entry.participant?.name ?? "Participant",
+                subtitle: entry.participant?.subtitle ?? "Leaderboard entry",
+                detail: "\(entry.score)\(metricUnitSuffix) • \(relativeTime(entry.lastUpdated))",
+                badge: entry.rank.map { "#\($0)" }
+            )
+        }
+        return NativeEntityDetailSnapshot(
+            title: board.name,
+            summary: board.description ?? "Current standings, prizes, and active period performance.",
+            metrics: metrics,
+            items: items,
+            sectionTitle: "Standings",
             rows: rows
         )
     }
