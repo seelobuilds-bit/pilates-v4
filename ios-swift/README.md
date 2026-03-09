@@ -49,6 +49,11 @@ pnpm onboarding:ios-config -- --manifest releases/<studio-subdomain>/studio-onbo
 ```
 
 - `--apply` copies the generated plist into the live app target resources for the current build
+- Or prepare both app variants from one manifest:
+
+```bash
+pnpm onboarding:apps -- --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json --apply-ios-config
+```
 
 ## What currently works
 

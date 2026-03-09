@@ -57,6 +57,7 @@ const manifest = loadManifest(manifestPath)
 const studioSubdomain = manifest?.studio?.subdomain || ""
 const appDisplayName = manifest?.appRelease?.appDisplayName || manifest?.studio?.name || "CURRENT"
 const baseURL = getArg("baseURL") || manifest?.links?.appBaseUrl || "https://www.thecurrent.app"
+const dryRun = hasFlag("dry-run")
 
 if (!studioSubdomain) {
   console.error("Manifest is missing studio.subdomain")
@@ -73,11 +74,20 @@ const plist = buildPlist({
   appDisplayName,
 })
 
-fs.mkdirSync(path.dirname(out), { recursive: true })
-fs.writeFileSync(out, plist)
-console.log(`Created ${out}`)
+if (dryRun) {
+  console.log(`[dry-run] Would create ${out}`)
+} else {
+  fs.mkdirSync(path.dirname(out), { recursive: true })
+  fs.writeFileSync(out, plist)
+  console.log(`Created ${out}`)
+}
 
 if (hasFlag("apply")) {
+  if (dryRun) {
+    console.log("[dry-run] Would apply ios-swift/CurrentNativeApp/Resources/StudioNativeConfig.plist")
+    process.exit(0)
+  }
+
   const targetPath = path.join(
     process.cwd(),
     "ios-swift",
