@@ -120,6 +120,8 @@ struct ClientBookingsRootScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     let mutatingCardId: String?
+    let selectedDate: Date
+    let onSelectDate: ((Date) async -> Void)?
     let onBookingAction: ((NativeBookingCard) -> Void)?
 
     var body: some View {
@@ -147,6 +149,15 @@ struct ClientBookingsRootScreen: View {
                         }
                     }
                 }
+
+                NativeDayNavigator(
+                    selectedDate: .constant(selectedDate),
+                    theme: theme,
+                    typography: typography,
+                    onSelectDate: { date in
+                        await onSelectDate?(date)
+                    }
+                )
 
                 NativeSection(title: "Book next", theme: theme) {
                     VStack(spacing: 12) {

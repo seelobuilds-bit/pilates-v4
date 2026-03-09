@@ -381,6 +381,7 @@ struct ClientBookingsLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ClientBookingsStore
+    @State private var selectedDate = Date()
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -391,28 +392,37 @@ struct ClientBookingsLiveScreen: View {
 
     var body: some View {
         NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
+            await store.load(availableDate: selectedDate)
         }) {
-            ClientBookingsRootScreen(
-                snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(),
-                theme: theme,
-                typography: typography,
-                mutatingCardId: store.mutatingCardId,
-                onBookingAction: { card in
-                    Task {
-                        switch card.actionKind {
-                        case .book:
-                            _ = await store.book(classSessionId: card.id)
-                        case .cancel:
-                            _ = await store.cancel(bookingId: card.id)
-                        case .none:
-                            break
+            VStack(spacing: 0) {
+                ClientBookingsRootScreen(
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(),
+                    theme: theme,
+                    typography: typography,
+                    mutatingCardId: store.mutatingCardId,
+                    selectedDate: selectedDate,
+                    onSelectDate: { date in
+                        selectedDate = date
+                        await store.load(availableDate: date)
+                    },
+                    onBookingAction: { card in
+                        Task {
+                            switch card.actionKind {
+                            case .book:
+                                _ = await store.book(classSessionId: card.id)
+                                await store.load(availableDate: selectedDate)
+                            case .cancel:
+                                _ = await store.cancel(bookingId: card.id)
+                                await store.load(availableDate: selectedDate)
+                            case .none:
+                                break
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
     }
 }
 
@@ -1976,11 +1986,11 @@ private struct NativeThreadMessageBubble: View {
     }
 }
 
-private struct NativeDayNavigator: View {
+struct NativeDayNavigator: View {
     @Binding var selectedDate: Date
     let theme: StudioTheme
     let typography: StudioTypography
-    let onSelectDate: @Sendable (Date) async -> Void
+    let onSelectDate: (Date) async -> Void
 
     private var calendar: Calendar { .current }
 

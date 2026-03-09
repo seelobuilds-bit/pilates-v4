@@ -252,12 +252,19 @@ public final class ClientBookingsStore: ObservableObject {
         self.client = client
     }
 
-    public func load() async {
+    public func load(availableDate: Date = Date()) async {
         isLoading = true
         defer { isLoading = false }
         do {
+            let bounds = Self.dayBounds(for: availableDate)
             async let upcoming = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: nil, to: nil, mode: "booked")
-            async let available = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: nil, to: nil, mode: "all")
+            async let available = client.fetchSchedule(
+                baseURL: baseURL,
+                bearerToken: token,
+                from: bounds.start,
+                to: bounds.end,
+                mode: "all"
+            )
             snapshot = try await NativeLiveMapper.clientBookings(upcoming: upcoming, available: available)
             errorMessage = nil
         } catch {
@@ -291,6 +298,13 @@ public final class ClientBookingsStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return false
         }
+    }
+
+    private static func dayBounds(for date: Date) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(60 * 60 * 24)
+        return (start, end)
     }
 }
 

@@ -147,6 +147,8 @@ public struct CurrentRootScreen: View {
                     theme: theme,
                     typography: typography,
                     mutatingCardId: nil,
+                    selectedDate: .now,
+                    onSelectDate: nil,
                     onBookingAction: nil
                 )
             }
