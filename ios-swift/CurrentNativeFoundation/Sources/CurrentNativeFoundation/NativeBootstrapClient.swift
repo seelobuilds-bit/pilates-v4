@@ -30,6 +30,7 @@ public enum NativeBootstrapClientError: Error, LocalizedError {
     case invalidResponse
     case unauthorized
     case serverError(Int)
+    case message(String)
 
     public var errorDescription: String? {
         switch self {
@@ -41,6 +42,8 @@ public enum NativeBootstrapClientError: Error, LocalizedError {
             return "Unauthorized."
         case .serverError(let statusCode):
             return "Server returned status \(statusCode)."
+        case .message(let message):
+            return message
         }
     }
 }
@@ -48,6 +51,8 @@ public enum NativeBootstrapClientError: Error, LocalizedError {
 public protocol NativeBootstrapClientProtocol: Sendable {
     func fetchPublicAppConfig(baseURL: URL, subdomain: String) async throws -> StudioAppBootstrap
     func fetchAuthenticatedBootstrap(baseURL: URL, bearerToken: String) async throws -> AuthenticatedStudioBootstrap
+    func login(baseURL: URL, email: String, password: String, studioSubdomain: String) async throws -> NativeLoginResponse
+    func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser
 }
 
 public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
@@ -77,11 +82,34 @@ public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
         request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
 
         let (data, response) = try await session.data(for: request)
-        try validate(response: response)
+        try validate(response: response, data: data)
         return try decoder.decode(AuthenticatedStudioBootstrap.self, from: data)
     }
 
-    private func validate(response: URLResponse) throws {
+    public func login(baseURL: URL, email: String, password: String, studioSubdomain: String) async throws -> NativeLoginResponse {
+        let requestURL = baseURL.appending(path: "/api/mobile/auth/login")
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(LoginPayload(email: email, password: password, studioSubdomain: studioSubdomain))
+
+        let (data, response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+        return try decoder.decode(NativeLoginResponse.self, from: data)
+    }
+
+    public func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser {
+        let requestURL = baseURL.appending(path: "/api/mobile/auth/me")
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+        return try decoder.decode(MobileSessionUser.self, from: data)
+    }
+
+    private func validate(response: URLResponse, data: Data? = nil) throws {
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NativeBootstrapClientError.invalidResponse
         }
@@ -92,7 +120,27 @@ public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
         case 401:
             throw NativeBootstrapClientError.unauthorized
         default:
+            if
+                let data,
+                let payload = try? decoder.decode(ErrorPayload.self, from: data),
+                let message = payload.error,
+                !message.isEmpty
+            {
+                throw NativeBootstrapClientError.message(message)
+            }
             throw NativeBootstrapClientError.serverError(httpResponse.statusCode)
         }
+    }
+}
+
+private extension NativeBootstrapClient {
+    struct LoginPayload: Encodable {
+        let email: String
+        let password: String
+        let studioSubdomain: String
+    }
+
+    struct ErrorPayload: Decodable {
+        let error: String?
     }
 }

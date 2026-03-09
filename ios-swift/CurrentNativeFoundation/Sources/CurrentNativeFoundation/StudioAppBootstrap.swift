@@ -123,3 +123,51 @@ public struct AppLinks: Codable, Equatable, Sendable {
         self.embedUrl = embedUrl
     }
 }
+
+public struct MobileSessionUser: Codable, Equatable, Sendable {
+    public let id: String
+    public let role: AppRole
+    public let email: String
+    public let firstName: String
+    public let lastName: String
+    public let teacherId: String?
+    public let clientId: String?
+    public let credits: Int?
+    public let studio: StudioSessionStudio
+
+    public init(
+        id: String,
+        role: AppRole,
+        email: String,
+        firstName: String,
+        lastName: String,
+        teacherId: String? = nil,
+        clientId: String? = nil,
+        credits: Int? = nil,
+        studio: StudioSessionStudio
+    ) {
+        self.id = id
+        self.role = role
+        self.email = email
+        self.firstName = firstName
+        self.lastName = lastName
+        self.teacherId = teacherId
+        self.clientId = clientId
+        self.credits = credits
+        self.studio = studio
+    }
+}
+
+public struct StudioSessionStudio: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let subdomain: String
+    public let primaryColor: String?
+    public let currency: String?
+}
+
+public struct NativeLoginResponse: Codable, Equatable, Sendable {
+    public let token: String
+    public let expiresIn: Int
+    public let user: MobileSessionUser
+}

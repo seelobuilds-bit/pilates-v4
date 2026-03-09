@@ -1,0 +1,37 @@
+name: CurrentNativeApp
+options:
+  bundleIdPrefix: app.thecurrent
+  deploymentTarget:
+    iOS: '18.0'
+packages:
+  CurrentNativeFoundation:
+    path: ./CurrentNativeFoundation
+configs:
+  Debug: debug
+  Release: release
+targets:
+  CurrentNativeApp:
+    type: application
+    platform: iOS
+    deploymentTarget: '18.0'
+    sources:
+      - path: CurrentNativeApp/Sources
+      - path: CurrentNativeApp/Resources
+        type: folder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.thecurrent.native
+        PRODUCT_NAME: CURRENT
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: CURRENT
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleDarkContent
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: '6.0'
+        DEVELOPMENT_TEAM: ''
+    dependencies:
+      - package: CurrentNativeFoundation
+        product: CurrentNativeFoundation
+    scheme:
+      testTargets: []

@@ -87,26 +87,66 @@ public final class StudioAppConfigStore: ObservableObject {
     public func resetSession() {
         authenticatedBootstrap = nil
     }
+
+    public func clearPublicConfig() {
+        publicBootstrap = nil
+    }
 }
 
 @MainActor
 public final class SessionStore: ObservableObject {
     @Published public private(set) var role: AppRole?
     @Published public private(set) var token: String?
+    @Published public private(set) var user: MobileSessionUser?
+    @Published public private(set) var studioSubdomain: String?
 
-    public init(role: AppRole? = nil, token: String? = nil) {
-        self.role = role
-        self.token = token
+    private let defaults: UserDefaults
+    private let tokenKey = "CurrentNative.session.token"
+    private let subdomainKey = "CurrentNative.session.subdomain"
+
+    public init(role: AppRole? = nil, token: String? = nil, user: MobileSessionUser? = nil, studioSubdomain: String? = nil, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let token {
+            self.role = role
+            self.token = token
+            self.user = user
+            self.studioSubdomain = studioSubdomain
+        } else {
+            let storedToken = defaults.string(forKey: tokenKey)
+            let storedSubdomain = defaults.string(forKey: subdomainKey)
+            self.token = storedToken
+            self.studioSubdomain = studioSubdomain ?? storedSubdomain
+            self.role = role
+            self.user = user
+        }
     }
 
-    public func startSession(role: AppRole, token: String) {
-        self.role = role
+    public func startSession(user: MobileSessionUser, token: String) {
+        self.role = user.role
         self.token = token
+        self.user = user
+        self.studioSubdomain = user.studio.subdomain
+        defaults.set(token, forKey: tokenKey)
+        defaults.set(user.studio.subdomain, forKey: subdomainKey)
+    }
+
+    public func updateUser(_ user: MobileSessionUser) {
+        self.user = user
+        self.role = user.role
+        self.studioSubdomain = user.studio.subdomain
+        defaults.set(user.studio.subdomain, forKey: subdomainKey)
     }
 
     public func endSession() {
         role = nil
         token = nil
+        user = nil
+        defaults.removeObject(forKey: tokenKey)
+    }
+
+    public func setStudioSubdomain(_ subdomain: String) {
+        studioSubdomain = subdomain
+        defaults.set(subdomain, forKey: subdomainKey)
     }
 }
 
@@ -114,6 +154,9 @@ public struct NativeAppHostView: View {
     @StateObject private var configStore: StudioAppConfigStore
     @StateObject private var sessionStore: SessionStore
     @State private var studioSubdomain: String
+    @State private var isAuthenticating = false
+    @State private var authErrorMessage: String?
+    private let authClient: NativeBootstrapClientProtocol
 
     public init(
         baseURL: URL,
@@ -125,6 +168,7 @@ public struct NativeAppHostView: View {
         _configStore = StateObject(wrappedValue: StudioAppConfigStore(baseURL: baseURL, client: client))
         _sessionStore = StateObject(wrappedValue: SessionStore(role: sessionRole, token: token))
         _studioSubdomain = State(initialValue: studioSubdomain)
+        self.authClient = client
     }
 
     public var body: some View {
@@ -137,19 +181,78 @@ public struct NativeAppHostView: View {
                         }
                     }
             } else {
-                NativePreloginBootstrapView(
-                    subdomain: $studioSubdomain,
-                    store: configStore
-                )
+                if configStore.publicBootstrap != nil {
+                    NativeLoginView(
+                        subdomain: $studioSubdomain,
+                        theme: configStore.theme,
+                        typography: configStore.typography,
+                        isLoading: isAuthenticating,
+                        errorMessage: authErrorMessage,
+                        onBack: {
+                            configStore.clearPublicConfig()
+                            authErrorMessage = nil
+                        },
+                        onSignIn: { email, password in
+                            await signIn(email: email, password: password)
+                        }
+                    )
+                } else {
+                    NativePreloginBootstrapView(
+                        subdomain: $studioSubdomain,
+                        store: configStore,
+                        onSelectSubdomain: {
+                            sessionStore.setStudioSubdomain(studioSubdomain)
+                        }
+                    )
+                }
             }
         }
         .background(Color(studioHex: configStore.theme.canvasColorHex).ignoresSafeArea())
+        .task {
+            if sessionStore.token != nil {
+                if let storedSubdomain = sessionStore.studioSubdomain, !storedSubdomain.isEmpty {
+                    studioSubdomain = storedSubdomain
+                }
+                await restoreSessionIfPossible()
+            }
+        }
+    }
+
+    private func restoreSessionIfPossible() async {
+        guard let token = sessionStore.token else { return }
+        do {
+            let user = try await authClient.fetchCurrentSession(baseURL: configStore.baseURL, bearerToken: token)
+            sessionStore.updateUser(user)
+            await configStore.loadAuthenticatedConfig(token: token)
+        } catch {
+            sessionStore.endSession()
+            authErrorMessage = nil
+        }
+    }
+
+    private func signIn(email: String, password: String) async {
+        isAuthenticating = true
+        authErrorMessage = nil
+        do {
+            let response = try await authClient.login(
+                baseURL: configStore.baseURL,
+                email: email,
+                password: password,
+                studioSubdomain: studioSubdomain
+            )
+            sessionStore.startSession(user: response.user, token: response.token)
+            await configStore.loadAuthenticatedConfig(token: response.token)
+        } catch {
+            authErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        isAuthenticating = false
     }
 }
 
 struct NativePreloginBootstrapView: View {
     @Binding var subdomain: String
     @ObservedObject var store: StudioAppConfigStore
+    let onSelectSubdomain: () -> Void
 
     var body: some View {
         VStack(spacing: 18) {
@@ -173,6 +276,7 @@ struct NativePreloginBootstrapView: View {
 
                 Button {
                     Task {
+                        onSelectSubdomain()
                         await store.loadPublicConfig(subdomain: subdomain)
                     }
                 } label: {
@@ -207,6 +311,120 @@ struct NativePreloginBootstrapView: View {
             )
             .padding(.horizontal, 20)
         }
+    }
+}
+
+struct NativeLoginView: View {
+    @Binding var subdomain: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let isLoading: Bool
+    let errorMessage: String?
+    let onBack: () -> Void
+    let onSignIn: (_ email: String, _ password: String) async -> Void
+
+    @State private var email = ""
+    @State private var password = ""
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Button(action: onBack) {
+                    Label("Back", systemImage: "chevron.left")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                Spacer()
+
+                Text(subdomain)
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
+            .padding(.horizontal, 20)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Sign in")
+                    .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                Text("Use the same login you already use on the web app.")
+                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+
+            VStack(spacing: 12) {
+                TextField("Email", text: $email)
+                    .modifier(NativeEmailFieldBehavior())
+                    .padding(14)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                    )
+
+                SecureField("Password", text: $password)
+                    .padding(14)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                    )
+
+                Button {
+                    Task {
+                        await onSignIn(email.trimmingCharacters(in: .whitespacesAndNewlines), password)
+                    }
+                } label: {
+                    Text(isLoading ? "Signing in..." : "Continue")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(studioHex: theme.primaryColorHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isLoading || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+                .opacity(isLoading || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty ? 0.6 : 1)
+
+                if let errorMessage, !errorMessage.isEmpty {
+                    Text(errorMessage)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(20)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+            )
+            .padding(.horizontal, 20)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 20)
+    }
+}
+
+private struct NativeEmailFieldBehavior: ViewModifier {
+    func body(content: Content) -> some View {
+#if os(iOS)
+        content
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.emailAddress)
+#else
+        content
+#endif
     }
 }
 

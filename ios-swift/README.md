@@ -24,15 +24,28 @@ Once Xcode is available for use on this machine, you will be able to:
 2. run the app in iPhone Simulator
 3. use SwiftUI previews for individual screens
 
-## Current blocker
+## Open it now
 
-Full Xcode is installed, but the machine is still using Command Line Tools and the Xcode license has not been accepted yet.
+1. Open Xcode
+2. `File` -> `Open...`
+3. Select:
+   - `ios-swift/CurrentNativeApp.xcodeproj` to run the app in Simulator
+   - or `ios-swift/CurrentNativeFoundation/Package.swift` to inspect package previews
 
-To fully run SwiftUI previews / Simulator locally, the Mac needs:
+## Build from Terminal
 
 ```bash
-sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-sudo xcodebuild -license
+cd ios-swift
+xcodebuild -scheme CurrentNativeApp -project CurrentNativeApp.xcodeproj -destination 'generic/platform=iOS Simulator' build
 ```
 
-I can continue scaffolding the native app foundation without that, but real SwiftUI preview/runtime work depends on it.
+## What currently works
+
+- shared native foundation package
+- real iOS app target
+- floating translucent root tab bar
+- role-aware shell
+- public studio bootstrap
+- authenticated bootstrap/session loading
+
+The next phase is replacing preview data in the first core tabs with live API-backed state.
