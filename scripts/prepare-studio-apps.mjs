@@ -37,10 +37,12 @@ if (!manifestPath) {
 const resolvedManifest = path.resolve(process.cwd(), manifestPath)
 const dryRun = hasFlag("dry-run")
 
+const assetArgs = ["scripts/materialize-studio-app-assets.mjs", "--manifest", resolvedManifest]
 const mobileArgs = ["mobile/scripts/create-studio-variant.mjs", "--manifest", resolvedManifest]
 const iosArgs = ["ios-swift/scripts/create-studio-native-config.mjs", "--manifest", resolvedManifest]
 
 if (dryRun) {
+  assetArgs.push("--dry-run")
   mobileArgs.push("--dry-run")
   iosArgs.push("--dry-run")
 }
@@ -49,10 +51,12 @@ if (hasFlag("apply-ios-config")) {
   iosArgs.push("--apply")
 }
 
+run("node", assetArgs)
 run("node", mobileArgs)
 run("node", iosArgs)
 
 console.log("\nStudio app prep complete.")
 console.log(`- Manifest: ${resolvedManifest}`)
+console.log("- Mobile app source assets materialized from shared config")
 console.log("- React Android variant prepared from shared config")
 console.log("- Swift iOS config plist prepared from shared config")

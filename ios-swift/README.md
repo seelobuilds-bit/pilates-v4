@@ -49,6 +49,12 @@ xcodebuild -scheme CurrentNativeApp -project CurrentNativeApp.xcodeproj -destina
 pnpm onboarding:ios-config -- --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json --apply
 ```
 
+- Materialize the shared icon/splash source assets with:
+
+```bash
+pnpm onboarding:app-assets -- --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json
+```
+
 - `--apply` copies the generated plist into the live app target resources for the current build
 - Or prepare both app variants from one manifest:
 
