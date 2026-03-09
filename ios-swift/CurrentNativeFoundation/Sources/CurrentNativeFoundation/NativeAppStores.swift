@@ -174,7 +174,13 @@ public struct NativeAppHostView: View {
     public var body: some View {
         Group {
             if let role = sessionStore.role {
-                SwiftUIAppShell(role: role, theme: configStore.theme, typography: configStore.typography, features: configStore.features)
+                SwiftUIAppShell(
+                    role: role,
+                    theme: configStore.theme,
+                    typography: configStore.typography,
+                    context: sessionStore.token.map { NativeAuthenticatedContext(baseURL: configStore.baseURL, token: $0) },
+                    features: configStore.features
+                )
                     .task(id: sessionStore.token) {
                         if let token = sessionStore.token {
                             await configStore.loadAuthenticatedConfig(token: token)

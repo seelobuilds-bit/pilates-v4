@@ -6,12 +6,14 @@ public struct SwiftUIAppShell: View {
     private let theme: StudioTheme
     private let typography: StudioTypography
     private let features: FeatureAvailability
+    private let context: NativeAuthenticatedContext?
     @State private var selectedTab: RootTab
 
     public init(
         role: AppRole,
         theme: StudioTheme = .currentDefault,
         typography: StudioTypography = .currentDefault,
+        context: NativeAuthenticatedContext? = nil,
         features: FeatureAvailability = FeatureAvailability(
             invoicesEnabled: true,
             employeesEnabled: false,
@@ -25,6 +27,7 @@ public struct SwiftUIAppShell: View {
         self.role = role
         self.theme = theme
         self.typography = typography
+        self.context = context
         self.features = features
         let tabs = RoleWorkspaceFactory.make(role: role).tabs
         _selectedTab = State(initialValue: tabs.first ?? .workspace)
@@ -37,7 +40,7 @@ public struct SwiftUIAppShell: View {
             Color(studioHex: theme.canvasColorHex)
                 .ignoresSafeArea()
 
-            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, features: features)
+            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features)
                 .padding(.bottom, 110)
 
             FloatingTabBar(
@@ -57,30 +60,48 @@ public struct CurrentRootScreen: View {
     public let tab: RootTab
     public let theme: StudioTheme
     public let typography: StudioTypography
+    public let context: NativeAuthenticatedContext?
     public let features: FeatureAvailability
 
-    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, features: FeatureAvailability) {
+    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability) {
         self.role = role
         self.tab = tab
         self.theme = theme
         self.typography = typography
+        self.context = context
         self.features = features
     }
 
     public var body: some View {
         switch (role, tab) {
         case (.owner, .schedule):
-            OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme, typography: typography)
+            if let context {
+                OwnerScheduleLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme, typography: typography)
+            }
         case (.owner, .reports):
-            OwnerReportsRootScreen(snapshot: NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
+            if let context {
+                OwnerReportsLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                OwnerReportsRootScreen(snapshot: NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
+            }
         case (.owner, .inbox):
-            InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme, typography: typography)
+            if let context {
+                InboxLiveScreen(context: context, theme: theme, typography: typography, title: "Inbox", summary: "Unread and most recent conversations first.")
+            } else {
+                InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme, typography: typography)
+            }
         case (.owner, .workspace):
             WorkspaceRootScreen(snapshot: NativeWorkspaceFactory.snapshot(for: .owner, features: features), theme: theme, typography: typography)
         case (.owner, .profile):
             ProfileRootScreen(snapshot: NativePreviewDataFactory.ownerProfile(), theme: theme, typography: typography)
         case (.teacher, .schedule):
-            TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography)
+            if let context {
+                TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography)
+            }
         case (.teacher, .growthAcademy):
             GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography)
         case (.teacher, .classFlows):
@@ -90,24 +111,36 @@ public struct CurrentRootScreen: View {
         case (.teacher, .profile):
             ProfileRootScreen(snapshot: NativePreviewDataFactory.teacherProfile(), theme: theme, typography: typography)
         case (.client, .bookings):
-            ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme, typography: typography)
+            if let context {
+                ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme, typography: typography)
+            }
         case (.client, .vault):
             VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme, typography: typography)
         case (.client, .inbox):
-            InboxRootScreen(
-                snapshot: InboxSnapshot(
-                    title: "Inbox",
-                    summary: "Messages with your studio in one simple thread list.",
-                    threads: [
-                        .init(id: "client-thread-1", title: "Current", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
-                        .init(id: "client-thread-2", title: "Mia Turner", preview: "Bring your long loop band for today’s session.", timestampLabel: "1h", unreadCount: 0),
-                    ]
-                ),
-                theme: theme,
-                typography: typography
-            )
+            if let context {
+                InboxLiveScreen(context: context, theme: theme, typography: typography, title: "Inbox", summary: "Messages with your studio in one simple thread list.")
+            } else {
+                InboxRootScreen(
+                    snapshot: InboxSnapshot(
+                        title: "Inbox",
+                        summary: "Messages with your studio in one simple thread list.",
+                        threads: [
+                            .init(id: "client-thread-1", title: "Current", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
+                            .init(id: "client-thread-2", title: "Mia Turner", preview: "Bring your long loop band for today’s session.", timestampLabel: "1h", unreadCount: 0),
+                        ]
+                    ),
+                    theme: theme,
+                    typography: typography
+                )
+            }
         case (.client, .plans):
-            PlansRootScreen(snapshot: NativePreviewDataFactory.clientPlans(), theme: theme, typography: typography)
+            if let context {
+                ClientPlansLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                PlansRootScreen(snapshot: NativePreviewDataFactory.clientPlans(), theme: theme, typography: typography)
+            }
         case (.client, .profile):
             ProfileRootScreen(snapshot: NativePreviewDataFactory.clientProfile(), theme: theme, typography: typography)
         default:
