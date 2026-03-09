@@ -914,6 +914,95 @@ private extension NativeLiveMapper {
         }
         return NativeEntityListSnapshot(title: "Locations", summary: "Studios, rooms, and where classes are running.", rows: Array(rows))
     }
+
+    static func workspaceMarketing(from response: MobileMarketingResponse) -> NativeEntityListSnapshot {
+        let campaignRows = response.campaigns.prefix(10).map {
+            NativeEntityListRow(
+                id: "campaign-\($0.id)",
+                title: $0.name,
+                subtitle: "\($0.channel.capitalized) campaign",
+                detail: "\($0.sentCount)/\($0.totalRecipients) sent • \($0.clickedCount) clicks",
+                badge: $0.status.capitalized
+            )
+        }
+        let automationRows = response.automations.prefix(10).map {
+            let triggerLabel = $0.trigger.replacingOccurrences(of: "_", with: " ").capitalized
+            return NativeEntityListRow(
+                id: "automation-\($0.id)",
+                title: $0.name,
+                subtitle: "\($0.channel.capitalized) • \(triggerLabel)",
+                detail: "\($0.stepCount) steps • \($0.totalSent) sent",
+                badge: $0.status.capitalized
+            )
+        }
+        return NativeEntityListSnapshot(
+            title: "Marketing",
+            summary: "Campaigns \(response.stats.campaignsTotal) • Automations \(response.stats.automationsTotal)",
+            rows: Array((campaignRows + automationRows).prefix(20))
+        )
+    }
+
+    static func workspaceLeaderboards(from response: MobileLeaderboardSummaryResponse) -> NativeEntityListSnapshot {
+        let rows = response.leaderboards.prefix(20).map { leaderboard in
+            let myRank = response.myRanks[leaderboard.id] ?? nil
+            let periodLabel = leaderboard.currentPeriod?.name ?? leaderboard.timeframe.capitalized
+            let detail: String
+            if let myRank {
+                detail = "\(periodLabel) • Rank #\(myRank.rank)"
+            } else if let currentPeriod = leaderboard.currentPeriod {
+                detail = "\(periodLabel) • \(currentPeriod.totalEntries) entries"
+            } else {
+                detail = periodLabel
+            }
+
+            return NativeEntityListRow(
+                id: leaderboard.id,
+                title: leaderboard.name,
+                subtitle: leaderboard.metricName,
+                detail: detail,
+                badge: leaderboard.category.capitalized
+            )
+        }
+        return NativeEntityListSnapshot(
+            title: "Leaderboards",
+            summary: "\(response.participantType.capitalized) competitions and rankings.",
+            rows: Array(rows)
+        )
+    }
+
+    static func workspaceStore(from response: MobileStoreOverviewResponse) -> NativeEntityListSnapshot {
+        let productRows = response.store.products.prefix(16).map { product in
+            NativeEntityListRow(
+                id: product.id,
+                title: product.customTitle ?? product.product.name,
+                subtitle: product.product.category.capitalized,
+                detail: invoiceAmountLabel(amount: product.price, currency: "USD"),
+                badge: product.isActive ? "Active" : "Inactive"
+            )
+        }
+        return NativeEntityListSnapshot(
+            title: response.store.storeName,
+            summary: "Products \(response.stats.totalProducts) • Pending orders \(response.stats.pendingOrders)",
+            rows: Array(productRows)
+        )
+    }
+
+    static func workspaceInbox(from response: MobileInboxResponse) -> NativeEntityListSnapshot {
+        let rows = (response.conversations ?? []).prefix(20).map { thread in
+            NativeEntityListRow(
+                id: thread.id,
+                title: thread.clientName,
+                subtitle: thread.lastMessage?.body ?? thread.clientEmail,
+                detail: "\(thread.messageCount) messages • \(thread.unreadCount) unread",
+                badge: thread.unreadCount > 0 ? "\(thread.unreadCount)" : nil
+            )
+        }
+        return NativeEntityListSnapshot(
+            title: "Inbox",
+            summary: "Recent client conversations and unread threads.",
+            rows: Array(rows)
+        )
+    }
 }
 
 private extension NativeLiveMapper {
@@ -952,6 +1041,39 @@ private extension NativeLiveMapper {
         }
         return NativeEntityListSnapshot(title: "Invoices", summary: "Pending: \(response.stats.pending) • Paid: \(response.stats.paid)", rows: Array(rows))
     }
+
+    static func ownerInvoices(from response: MobileInvoicesResponse) -> NativeEntityListSnapshot {
+        let rows = response.invoices.prefix(30).map { invoice in
+            let teacherName = [invoice.teacher?.firstName, invoice.teacher?.lastName]
+                .compactMap { $0 }
+                .joined(separator: " ")
+            return NativeEntityListRow(
+                id: invoice.id,
+                title: invoice.invoiceNumber,
+                subtitle: teacherName.isEmpty ? invoiceAmountLabel(amount: invoice.total, currency: invoice.currency) : "\(teacherName) • \(invoiceAmountLabel(amount: invoice.total, currency: invoice.currency))",
+                detail: "\(invoice.status.capitalized) • \(relativeTime(invoice.createdAt))",
+                badge: invoice.status.capitalized
+            )
+        }
+        return NativeEntityListSnapshot(title: "Invoices", summary: "Pending: \(response.stats.pending) • Paid: \(response.stats.paid)", rows: Array(rows))
+    }
+
+    static func ownerVault(from response: MobileVaultCatalogResponse) -> NativeEntityListSnapshot {
+        let rows = response.courses.prefix(24).map { course in
+            NativeEntityListRow(
+                id: course.id,
+                title: course.title,
+                subtitle: course.category ?? course.audience,
+                detail: "\(course.moduleCount) modules • \(course.enrollmentCount) enrollments",
+                badge: course.isPublished ? "Published" : "Draft"
+            )
+        }
+        return NativeEntityListSnapshot(
+            title: "Vault",
+            summary: "Courses \(response.stats.totalCourses) • Enrollments \(response.stats.totalEnrollments)",
+            rows: Array(rows)
+        )
+    }
 }
 
 @MainActor
@@ -989,6 +1111,24 @@ final class WorkspaceEntityListStore: ObservableObject {
             case "locations":
                 let response = try await client.fetchLocations(baseURL: baseURL, bearerToken: token)
                 snapshot = NativeLiveMapper.workspaceLocations(from: response)
+            case "marketing":
+                let response = try await client.fetchMarketing(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.workspaceMarketing(from: response)
+            case "leaderboards":
+                let response = try await client.fetchLeaderboards(baseURL: baseURL, bearerToken: token, type: nil)
+                snapshot = NativeLiveMapper.workspaceLeaderboards(from: response)
+            case "store":
+                let response = try await client.fetchStore(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.workspaceStore(from: response)
+            case "invoices":
+                let response = try await client.fetchInvoices(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.ownerInvoices(from: response)
+            case "vault":
+                let response = try await client.fetchVaultCatalog(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.ownerVault(from: response)
+            case "teacher-inbox":
+                let response = try await client.fetchInbox(baseURL: baseURL, bearerToken: token)
+                snapshot = NativeLiveMapper.workspaceInbox(from: response)
             default:
                 snapshot = nil
             }

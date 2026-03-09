@@ -690,6 +690,154 @@ public struct MobileVaultFilters: Codable, Sendable {
     public let status: String
 }
 
+public struct MobileMarketingResponse: Codable, Sendable {
+    public struct Stats: Codable, Sendable {
+        public let campaignsTotal: Int
+        public let campaignsScheduled: Int
+        public let campaignsSent: Int
+        public let automationsTotal: Int
+        public let automationsActive: Int
+        public let automationsDraft: Int
+    }
+
+    public struct Campaign: Codable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public let channel: String
+        public let status: String
+        public let scheduledAt: String?
+        public let sentAt: String?
+        public let totalRecipients: Int
+        public let sentCount: Int
+        public let deliveredCount: Int
+        public let openedCount: Int
+        public let clickedCount: Int
+        public let failedCount: Int
+        public let createdAt: String
+    }
+
+    public struct Automation: Codable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public let trigger: String
+        public let channel: String
+        public let status: String
+        public let totalSent: Int
+        public let totalDelivered: Int
+        public let totalOpened: Int
+        public let totalClicked: Int
+        public let stepCount: Int
+        public let updatedAt: String
+    }
+
+    public struct Filters: Codable, Sendable {
+        public let search: String
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let filters: Filters
+    public let stats: Stats
+    public let campaigns: [Campaign]
+    public let automations: [Automation]
+}
+
+public struct MobileLeaderboardPeriodSummary: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let startDate: String
+    public let endDate: String
+    public let totalEntries: Int
+}
+
+public struct MobileLeaderboardSummaryResponse: Codable, Sendable {
+    public struct Leaderboard: Codable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public let description: String?
+        public let category: String
+        public let participantType: String
+        public let timeframe: String
+        public let metricName: String
+        public let metricUnit: String?
+        public let color: String?
+        public let icon: String?
+        public let isFeatured: Bool
+        public let currentPeriod: MobileLeaderboardPeriodSummary?
+    }
+
+    public struct MyRank: Codable, Sendable {
+        public let rank: Int
+        public let score: Double
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let participantType: String
+    public let leaderboards: [Leaderboard]
+    public let myRanks: [String: MyRank?]
+}
+
+public struct MobileStoreOverviewResponse: Codable, Sendable {
+    public struct Filters: Codable, Sendable {
+        public let search: String
+        public let status: String
+    }
+
+    public struct Stats: Codable, Sendable {
+        public let totalProducts: Int
+        public let activeProducts: Int
+        public let pendingOrders: Int
+        public let totalRevenue: Double
+    }
+
+    public struct Store: Codable, Sendable {
+        public struct Product: Codable, Sendable, Identifiable {
+            public struct Catalog: Codable, Sendable {
+                public let id: String
+                public let name: String
+                public let category: String
+                public let images: [String]
+                public let suggestedRetail: Double
+                public let inStock: Bool
+            }
+
+            public let id: String
+            public let price: Double
+            public let compareAtPrice: Double?
+            public let isActive: Bool
+            public let hasCustomLogo: Bool
+            public let customTitle: String?
+            public let displayOrder: Int
+            public let product: Catalog
+        }
+
+        public struct Order: Codable, Sendable, Identifiable {
+            public let id: String
+            public let orderNumber: String
+            public let status: String
+            public let paymentStatus: String
+            public let total: Double
+            public let customerName: String
+            public let createdAt: String
+        }
+
+        public let isEnabled: Bool
+        public let storeName: String
+        public let storeDescription: String?
+        public let accentColor: String?
+        public let products: [Product]
+        public let orders: [Order]
+    }
+
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let subdomain: String
+    public let filters: Filters
+    public let store: Store
+    public let stats: Stats
+}
+
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
@@ -712,6 +860,9 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchLocations(baseURL: URL, bearerToken: String) async throws -> MobileLocationsResponse
     func fetchInvoices(baseURL: URL, bearerToken: String) async throws -> MobileInvoicesResponse
     func fetchVaultCatalog(baseURL: URL, bearerToken: String) async throws -> MobileVaultCatalogResponse
+    func fetchMarketing(baseURL: URL, bearerToken: String) async throws -> MobileMarketingResponse
+    func fetchLeaderboards(baseURL: URL, bearerToken: String, type: String?) async throws -> MobileLeaderboardSummaryResponse
+    func fetchStore(baseURL: URL, bearerToken: String) async throws -> MobileStoreOverviewResponse
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -843,6 +994,23 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchVaultCatalog(baseURL: URL, bearerToken: String) async throws -> MobileVaultCatalogResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/vault"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchMarketing(baseURL: URL, bearerToken: String) async throws -> MobileMarketingResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/marketing"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchLeaderboards(baseURL: URL, bearerToken: String, type: String?) async throws -> MobileLeaderboardSummaryResponse {
+        var components = URLComponents(url: baseURL.appending(path: "/api/mobile/leaderboards"), resolvingAgainstBaseURL: false)
+        if let type, !type.isEmpty {
+            components?.queryItems = [URLQueryItem(name: "type", value: type)]
+        }
+        guard let url = components?.url else { throw NativeBootstrapClientError.invalidBaseURL }
+        return try await send(url: url, method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchStore(baseURL: URL, bearerToken: String) async throws -> MobileStoreOverviewResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/store"), method: "GET", bearerToken: bearerToken)
     }
 
     private func send<T: Decodable>(url: URL, method: String, bearerToken: String, body: Data? = nil) async throws -> T {

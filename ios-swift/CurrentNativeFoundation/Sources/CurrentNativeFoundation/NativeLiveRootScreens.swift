@@ -501,7 +501,12 @@ private struct WorkspaceModuleLiveScreen: View {
 
     var body: some View {
         if let context, let liveMode = liveMode {
-            WorkspaceEntityListLiveScreen(context: context, module: module, mode: liveMode, theme: theme, typography: typography)
+            switch liveMode {
+            case .teacherInbox:
+                InboxLiveScreen(context: context, role: .teacher, theme: theme, typography: typography, title: "Inbox", summary: "Unread and most recent conversations first.")
+            default:
+                WorkspaceEntityListLiveScreen(context: context, module: module, mode: liveMode, theme: theme, typography: typography)
+            }
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -541,6 +546,13 @@ private struct WorkspaceModuleLiveScreen: View {
         case (.owner, "teachers"): return .teachers
         case (.owner, "classes"): return .classes
         case (.owner, "locations"): return .locations
+        case (.owner, "marketing"): return .marketing
+        case (.owner, "leaderboards"): return .leaderboards
+        case (.owner, "store"): return .store
+        case (.owner, "invoices"): return .invoices
+        case (.owner, "vault"): return .vault
+        case (.teacher, "teacher-inbox"): return .teacherInbox
+        case (.teacher, "leaderboards"): return .leaderboards
         case (.teacher, "teacher-vault"): return .teacherVault
         case (.teacher, "teacher-invoices"): return .teacherInvoices
         default: return nil
@@ -558,7 +570,7 @@ private struct WorkspaceModuleLiveScreen: View {
 
 private struct WorkspaceEntityListLiveScreen: View {
     enum Mode {
-        case clients, teachers, classes, locations, teacherVault, teacherInvoices
+        case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, teacherInbox, teacherVault, teacherInvoices
     }
 
     let context: NativeAuthenticatedContext
@@ -670,10 +682,8 @@ private struct WorkspaceEntityListLiveScreen: View {
             if vaultStore.snapshot == nil { await vaultStore.load() }
         case .teacherInvoices:
             if invoiceStore.snapshot == nil { await invoiceStore.load() }
-        case .clients, .teachers, .classes, .locations:
+        case .clients, .teachers, .classes, .locations, .marketing, .leaderboards, .store, .invoices, .vault, .teacherInbox:
             if entityStore.snapshot == nil { await entityStore.load() }
-        default:
-            break
         }
     }
 
@@ -684,6 +694,7 @@ private struct WorkspaceEntityListLiveScreen: View {
     private var sectionTitle: String {
         switch mode {
         case .teacherVault: return "Courses"
+        case .teacherInbox: return "Threads"
         default: return "Directory"
         }
     }
@@ -694,6 +705,12 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teachers: return count == 1 ? "1 teacher" : "\(count) teachers"
         case .classes: return count == 1 ? "1 type" : "\(count) types"
         case .locations: return count == 1 ? "1 location" : "\(count) locations"
+        case .marketing: return count == 1 ? "1 item" : "\(count) items"
+        case .leaderboards: return count == 1 ? "1 leaderboard" : "\(count) leaderboards"
+        case .store: return count == 1 ? "1 product" : "\(count) products"
+        case .invoices: return count == 1 ? "1 invoice" : "\(count) invoices"
+        case .vault: return count == 1 ? "1 course" : "\(count) courses"
+        case .teacherInbox: return count == 1 ? "1 thread" : "\(count) threads"
         case .teacherVault: return count == 1 ? "1 course" : "\(count) courses"
         case .teacherInvoices: return count == 1 ? "1 invoice" : "\(count) invoices"
         }
