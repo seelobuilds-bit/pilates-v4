@@ -3,11 +3,13 @@ import CurrentNativeFoundation
 
 @main
 struct CurrentNativeApp: App {
+    private let config = StudioNativeAppConfig.load()
+
     var body: some Scene {
         WindowGroup {
             NativeAppHostView(
-                baseURL: URL(string: "https://www.thecurrent.app")!,
-                studioSubdomain: "current-demo-admin"
+                baseURL: config.baseURL,
+                studioSubdomain: config.studioSubdomain
             )
         }
     }

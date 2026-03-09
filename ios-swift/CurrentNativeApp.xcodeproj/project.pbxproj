@@ -10,9 +10,11 @@
 		2BEF95800DBBB48AC8F8E16E /* CurrentNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */; };
 		3D37244634A515D448722898 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = 5B49BB73E0A0F8B967DC3576 /* Resources */; };
 		3E66FBE38C71CB0CE7FEF427 /* CurrentNativeFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = E523CB1DE56997D4895FF493 /* CurrentNativeFoundation */; };
+		4F436CA54C8A4D9DEF2C320B /* StudioNativeAppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioNativeAppConfig.swift; sourceTree = "<group>"; };
 		35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentNativeApp.swift; sourceTree = "<group>"; };
 		5B49BB73E0A0F8B967DC3576 /* Resources */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Resources; path = CurrentNativeApp/Resources; sourceTree = SOURCE_ROOT; };
 		A8408BF56441D66EE17D3AD2 /* CurrentNativeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CurrentNativeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -43,6 +45,7 @@
 			isa = PBXGroup;
 			children = (
 				35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */,
+				222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */,
 			);
 			name = Sources;
 			path = CurrentNativeApp/Sources;
@@ -142,6 +145,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2BEF95800DBBB48AC8F8E16E /* CurrentNativeApp.swift in Sources */,
+				4F436CA54C8A4D9DEF2C320B /* StudioNativeAppConfig.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

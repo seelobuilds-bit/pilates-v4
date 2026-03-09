@@ -39,6 +39,17 @@ cd ios-swift
 xcodebuild -scheme CurrentNativeApp -project CurrentNativeApp.xcodeproj -destination 'generic/platform=iOS Simulator' build
 ```
 
+## Studio Runtime Config
+
+- The native app reads `ios-swift/CurrentNativeApp/Resources/StudioNativeConfig.plist`
+- Generate it from the shared onboarding manifest with:
+
+```bash
+pnpm onboarding:ios-config -- --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json --apply
+```
+
+- `--apply` copies the generated plist into the live app target resources for the current build
+
 ## What currently works
 
 - shared native foundation package

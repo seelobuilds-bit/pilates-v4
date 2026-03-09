@@ -27,6 +27,7 @@
     "seed:synthetic:cleanup": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/cleanup-synthetic-studios.ts",
     "seed:demo:studio": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/seed-demo-studio.ts",
     "onboarding:manifest": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/export-studio-onboarding-manifest.ts",
+    "onboarding:ios-config": "node ios-swift/scripts/create-studio-native-config.mjs",
     "test:integration": "pnpm test:authz && pnpm test:booking && pnpm test:smoke && pnpm test:smoke:reporting",
     "build": "pnpm demo:sync && prisma generate && next build",
     "demo:sync": "node scripts/sync-demo-mirrors.mjs",
