@@ -19,8 +19,8 @@ targets:
       Release: CurrentNativeApp/Config/StudioNativeBuild.xcconfig
     sources:
       - path: CurrentNativeApp/Sources
+    resources:
       - path: CurrentNativeApp/Resources
-        type: folder
     settings:
       base:
         PRODUCT_NAME: CURRENT

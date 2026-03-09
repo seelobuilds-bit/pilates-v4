@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		2BEF95800DBBB48AC8F8E16E /* CurrentNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */; };
-		3D37244634A515D448722898 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = 5B49BB73E0A0F8B967DC3576 /* Resources */; };
 		3E66FBE38C71CB0CE7FEF427 /* CurrentNativeFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = E523CB1DE56997D4895FF493 /* CurrentNativeFoundation */; };
 		4F436CA54C8A4D9DEF2C320B /* StudioNativeAppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */; };
 /* End PBXBuildFile section */
@@ -16,7 +15,6 @@
 /* Begin PBXFileReference section */
 		222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioNativeAppConfig.swift; sourceTree = "<group>"; };
 		35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentNativeApp.swift; sourceTree = "<group>"; };
-		5B49BB73E0A0F8B967DC3576 /* Resources */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Resources; path = CurrentNativeApp/Resources; sourceTree = SOURCE_ROOT; };
 		A8408BF56441D66EE17D3AD2 /* CurrentNativeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CurrentNativeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = StudioNativeBuild.xcconfig; sourceTree = "<group>"; };
 		F6B7EE330EEB1DE30DCAF84A /* CurrentNativeFoundation */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CurrentNativeFoundation; path = CurrentNativeFoundation; sourceTree = SOURCE_ROOT; };
@@ -72,7 +70,6 @@
 		FA62CE1B774B2253934C0372 = {
 			isa = PBXGroup;
 			children = (
-				5B49BB73E0A0F8B967DC3576 /* Resources */,
 				8F764D9A035AA71AEAA8D5F5 /* Config */,
 				843B60012B8F5DA73B54DCF8 /* Packages */,
 				B5E63109BFF02C2BC4ABB466 /* Sources */,
@@ -88,7 +85,6 @@
 			buildConfigurationList = CB287302AA2E5DD440E9D47C /* Build configuration list for PBXNativeTarget "CurrentNativeApp" */;
 			buildPhases = (
 				1ED37833BB26187A6C6BF72B /* Sources */,
-				6AB676EC15B7676A653CAF17 /* Resources */,
 				2922A809178C685935276A0A /* Frameworks */,
 			);
 			buildRules = (
@@ -138,17 +134,6 @@
 			);
 		};
 /* End PBXProject section */
-
-/* Begin PBXResourcesBuildPhase section */
-		6AB676EC15B7676A653CAF17 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				3D37244634A515D448722898 /* Resources in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		1ED37833BB26187A6C6BF72B /* Sources */ = {
