@@ -62,7 +62,8 @@ public struct SwiftUIAppShell: View {
                 .ignoresSafeArea()
 
             CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
-                .padding(.bottom, keyboardVisible ? 12 : 96)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .safeAreaPadding(.bottom, keyboardVisible ? 8 : 92)
 
             if !keyboardVisible {
                 FloatingTabBar(
@@ -325,7 +326,7 @@ private struct FloatingTabBar: View {
     let typography: StudioTypography
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(items, id: \.tab) { item in
                 FloatingTabBarItem(
                     item: item,
@@ -337,46 +338,36 @@ private struct FloatingTabBar: View {
                 )
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: shellMaxWidth)
         .background(barBackground)
-        .shadow(color: .black.opacity(0.10), radius: 18, x: 0, y: 10)
+        .shadow(color: .black.opacity(0.08), radius: 14, x: 0, y: 8)
     }
 
     private var itemWidth: CGFloat {
         switch items.count {
         case 5:
-            return 66
+            return 60
         case 4:
-            return 78
+            return 72
         default:
-            return 70
+            return 64
         }
     }
 
     private var shellMaxWidth: CGFloat {
-        let horizontalPadding: CGFloat = 20
-        let baseWidth = CGFloat(items.count) * itemWidth + CGFloat(max(items.count - 1, 0)) * 8 + horizontalPadding
-        return min(baseWidth, 392)
-    }
-
-    @ViewBuilder
-    private func tabBackground(isSelected: Bool) -> some View {
-        if isSelected {
-            Capsule(style: .continuous)
-                .fill(Color(studioHex: theme.accentSoftHex).opacity(0.92))
-        } else {
-            Color.clear
-        }
+        let horizontalPadding: CGFloat = 16
+        let baseWidth = CGFloat(items.count) * itemWidth + CGFloat(max(items.count - 1, 0)) * 4 + horizontalPadding
+        return min(baseWidth, 344)
     }
 
     private var barBackground: some View {
         let chrome = Capsule(style: .continuous)
         return chrome
-            .fill(.ultraThinMaterial)
-            .overlay(chrome.fill(Color.white.opacity(0.12)))
-            .overlay(chrome.stroke(Color.white.opacity(0.34), lineWidth: 0.8))
+            .fill(.regularMaterial)
+            .overlay(chrome.fill(Color.white.opacity(0.08)))
+            .overlay(chrome.stroke(Color.white.opacity(0.26), lineWidth: 0.7))
     }
 }
 
@@ -390,16 +381,16 @@ private struct FloatingTabBarItem: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 5) {
+            VStack(spacing: 3) {
                 Image(systemName: item.systemImage)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 18, weight: .medium))
                 Text(item.title)
-                    .font(NativeTypographyResolver.font(for: .tabLabel, typography: typography))
+                    .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
             }
             .foregroundStyle(isSelected ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
             .frame(width: itemWidth)
-            .frame(minHeight: 58)
+            .frame(height: 50)
             .background(tabBackground)
         }
         .buttonStyle(.plain)
@@ -409,7 +400,11 @@ private struct FloatingTabBarItem: View {
     private var tabBackground: some View {
         if isSelected {
             Capsule(style: .continuous)
-                .fill(Color(studioHex: theme.accentSoftHex).opacity(0.92))
+                .fill(Color.white.opacity(0.52))
+                .overlay(
+                    Capsule(style: .continuous)
+                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.78))
+                )
         } else {
             Color.clear
         }
