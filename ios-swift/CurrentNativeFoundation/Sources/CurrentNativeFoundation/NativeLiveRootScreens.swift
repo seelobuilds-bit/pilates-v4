@@ -499,6 +499,7 @@ struct ClientVaultLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientVaultStore
     @State private var selectedCourse: NativeLibraryCard?
+    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -513,9 +514,10 @@ struct ClientVaultLiveScreen: View {
                 await store.load()
             }) {
                 VaultRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientVault(),
+                    snapshot: filteredVaultSnapshot,
                     theme: theme,
                     typography: typography,
+                    searchText: $searchText,
                     onOpenCourse: { selectedCourse = $0 }
                 )
                 .navigationDestination(item: $selectedCourse) { course in
@@ -532,6 +534,26 @@ struct ClientVaultLiveScreen: View {
             }
         }
         .task { if store.snapshot == nil { await store.load() } }
+    }
+
+    private var filteredVaultSnapshot: VaultSnapshot {
+        let base = store.snapshot ?? NativePreviewDataFactory.clientVault()
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return base }
+
+        let matches: (NativeLibraryCard) -> Bool = { card in
+            [card.title, card.subtitle, card.category, card.progressLabel ?? ""]
+                .joined(separator: " ")
+                .lowercased()
+                .contains(query)
+        }
+
+        return VaultSnapshot(
+            continueTitle: base.continueTitle,
+            continueSubtitle: base.continueSubtitle,
+            featured: base.featured.filter(matches),
+            library: base.library.filter(matches)
+        )
     }
 }
 
@@ -1666,6 +1688,7 @@ struct TeacherClassFlowsLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: TeacherClassFlowsStore
     @State private var selectedFlow: NativeLibraryCard?
+    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -1680,9 +1703,10 @@ struct TeacherClassFlowsLiveScreen: View {
                 await store.load()
             }) {
                 ClassFlowsRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.teacherClassFlows(),
+                    snapshot: filteredClassFlowsSnapshot,
                     theme: theme,
                     typography: typography,
+                    searchText: $searchText,
                     onOpenFlow: { selectedFlow = $0 }
                 )
                 .navigationDestination(item: $selectedFlow) { flow in
@@ -1700,6 +1724,27 @@ struct TeacherClassFlowsLiveScreen: View {
             }
         }
         .task { if store.snapshot == nil { await store.load() } }
+    }
+
+    private var filteredClassFlowsSnapshot: ClassFlowsSnapshot {
+        let base = store.snapshot ?? NativePreviewDataFactory.teacherClassFlows()
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return base }
+
+        let flows = base.flows.filter { flow in
+            [flow.title, flow.subtitle, flow.category, flow.progressLabel ?? ""]
+                .joined(separator: " ")
+                .lowercased()
+                .contains(query)
+        }
+
+        let categories = Array(Set(flows.map(\.category))).sorted()
+
+        return ClassFlowsSnapshot(
+            searchHint: base.searchHint,
+            categories: categories,
+            flows: flows
+        )
     }
 }
 

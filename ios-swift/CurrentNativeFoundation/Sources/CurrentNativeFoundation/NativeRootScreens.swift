@@ -343,7 +343,22 @@ struct ClassFlowsRootScreen: View {
     let snapshot: ClassFlowsSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let searchText: Binding<String>?
     let onOpenFlow: ((NativeLibraryCard) -> Void)?
+
+    init(
+        snapshot: ClassFlowsSnapshot,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        searchText: Binding<String>? = nil,
+        onOpenFlow: ((NativeLibraryCard) -> Void)?
+    ) {
+        self.snapshot = snapshot
+        self.theme = theme
+        self.typography = typography
+        self.searchText = searchText
+        self.onOpenFlow = onOpenFlow
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -356,6 +371,15 @@ struct ClassFlowsRootScreen: View {
                     typography: typography,
                     trailingDetail: nil
                 )
+
+                if let searchText {
+                    NativeSearchField(
+                        placeholder: "Search flows",
+                        text: searchText,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
 
                 NativeSection(title: "Categories", theme: theme) {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -391,7 +415,22 @@ struct VaultRootScreen: View {
     let snapshot: VaultSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let searchText: Binding<String>?
     let onOpenCourse: ((NativeLibraryCard) -> Void)?
+
+    init(
+        snapshot: VaultSnapshot,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        searchText: Binding<String>? = nil,
+        onOpenCourse: ((NativeLibraryCard) -> Void)?
+    ) {
+        self.snapshot = snapshot
+        self.theme = theme
+        self.typography = typography
+        self.searchText = searchText
+        self.onOpenCourse = onOpenCourse
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -404,6 +443,15 @@ struct VaultRootScreen: View {
                     typography: typography,
                     trailingDetail: "Continue and featured first"
                 )
+
+                if let searchText {
+                    NativeSearchField(
+                        placeholder: "Search the vault",
+                        text: searchText,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
 
                 NativeSection(title: "Featured", theme: theme) {
                     VStack(spacing: 12) {
@@ -448,6 +496,43 @@ private struct NativeLibraryCardButton: View {
                     .environment(\.nativeTypography, typography)
             }
         }
+    }
+}
+
+private struct NativeSearchField: View {
+    let placeholder: String
+    @Binding var text: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
     }
 }
 
