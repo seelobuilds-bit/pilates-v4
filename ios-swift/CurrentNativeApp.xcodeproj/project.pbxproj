@@ -18,6 +18,7 @@
 		35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentNativeApp.swift; sourceTree = "<group>"; };
 		5B49BB73E0A0F8B967DC3576 /* Resources */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Resources; path = CurrentNativeApp/Resources; sourceTree = SOURCE_ROOT; };
 		A8408BF56441D66EE17D3AD2 /* CurrentNativeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CurrentNativeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = StudioNativeBuild.xcconfig; sourceTree = "<group>"; };
 		F6B7EE330EEB1DE30DCAF84A /* CurrentNativeFoundation */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CurrentNativeFoundation; path = CurrentNativeFoundation; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -39,6 +40,15 @@
 				F6B7EE330EEB1DE30DCAF84A /* CurrentNativeFoundation */,
 			);
 			name = Packages;
+			sourceTree = "<group>";
+		};
+		8F764D9A035AA71AEAA8D5F5 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */,
+			);
+			name = Config;
+			path = CurrentNativeApp/Config;
 			sourceTree = "<group>";
 		};
 		B5E63109BFF02C2BC4ABB466 /* Sources */ = {
@@ -63,6 +73,7 @@
 			isa = PBXGroup;
 			children = (
 				5B49BB73E0A0F8B967DC3576 /* Resources */,
+				8F764D9A035AA71AEAA8D5F5 /* Config */,
 				843B60012B8F5DA73B54DCF8 /* Packages */,
 				B5E63109BFF02C2BC4ABB466 /* Sources */,
 				B8096B7697A1EDB62594F3E4 /* Products */,
@@ -154,12 +165,12 @@
 /* Begin XCBuildConfiguration section */
 		1F99BB7236C49A480DE8F217 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = CURRENT;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
@@ -168,7 +179,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.thecurrent.native;
 				PRODUCT_NAME = CURRENT;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
@@ -241,12 +251,12 @@
 		};
 		77BE96C5BCC838B411C9440E /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = CURRENT;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
@@ -255,7 +265,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.thecurrent.native;
 				PRODUCT_NAME = CURRENT;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;

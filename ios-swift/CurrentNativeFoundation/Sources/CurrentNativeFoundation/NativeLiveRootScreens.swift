@@ -17,6 +17,7 @@ struct OwnerScheduleLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: OwnerScheduleStore
     @State private var selectedSession: NativeScheduleBlock?
+    @State private var selectedDate = Date()
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -28,27 +29,38 @@ struct OwnerScheduleLiveScreen: View {
     var body: some View {
         NavigationStack {
             NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-                await store.load()
+                await store.load(date: selectedDate)
             }) {
-                OwnerScheduleRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.ownerSchedule(),
-                    theme: theme,
-                    typography: typography,
-                    onOpenSession: { selectedSession = $0 }
-                )
-                .navigationDestination(item: $selectedSession) { block in
-                    ScheduleDetailLiveScreen(
-                        context: context,
-                        role: .owner,
-                        sessionId: block.id,
-                        titleFallback: block.title,
+                VStack(spacing: 0) {
+                    NativeDayNavigator(
+                        selectedDate: $selectedDate,
                         theme: theme,
-                        typography: typography
+                        typography: typography,
+                        onSelectDate: { date in
+                            await store.load(date: date)
+                        }
                     )
+
+                    OwnerScheduleRootScreen(
+                        snapshot: store.snapshot ?? NativePreviewDataFactory.ownerSchedule(),
+                        theme: theme,
+                        typography: typography,
+                        onOpenSession: { selectedSession = $0 }
+                    )
+                    .navigationDestination(item: $selectedSession) { block in
+                        ScheduleDetailLiveScreen(
+                            context: context,
+                            role: .owner,
+                            sessionId: block.id,
+                            titleFallback: block.title,
+                            theme: theme,
+                            typography: typography
+                        )
+                    }
                 }
             }
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task { if store.snapshot == nil { await store.load(date: selectedDate) } }
     }
 }
 
@@ -58,6 +70,7 @@ struct TeacherScheduleLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: TeacherScheduleStore
     @State private var selectedSession: NativeScheduleBlock?
+    @State private var selectedDate = Date()
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -69,27 +82,38 @@ struct TeacherScheduleLiveScreen: View {
     var body: some View {
         NavigationStack {
             NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-                await store.load()
+                await store.load(date: selectedDate)
             }) {
-                TeacherScheduleRootScreen(
-                    snapshot: store.snapshot ?? NativePreviewDataFactory.teacherSchedule(),
-                    theme: theme,
-                    typography: typography,
-                    onOpenSession: { selectedSession = $0 }
-                )
-                .navigationDestination(item: $selectedSession) { block in
-                    ScheduleDetailLiveScreen(
-                        context: context,
-                        role: .teacher,
-                        sessionId: block.id,
-                        titleFallback: block.title,
+                VStack(spacing: 0) {
+                    NativeDayNavigator(
+                        selectedDate: $selectedDate,
                         theme: theme,
-                        typography: typography
+                        typography: typography,
+                        onSelectDate: { date in
+                            await store.load(date: date)
+                        }
                     )
+
+                    TeacherScheduleRootScreen(
+                        snapshot: store.snapshot ?? NativePreviewDataFactory.teacherSchedule(),
+                        theme: theme,
+                        typography: typography,
+                        onOpenSession: { selectedSession = $0 }
+                    )
+                    .navigationDestination(item: $selectedSession) { block in
+                        ScheduleDetailLiveScreen(
+                            context: context,
+                            role: .teacher,
+                            sessionId: block.id,
+                            titleFallback: block.title,
+                            theme: theme,
+                            typography: typography
+                        )
+                    }
                 }
             }
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task { if store.snapshot == nil { await store.load(date: selectedDate) } }
     }
 }
 
@@ -1949,6 +1973,150 @@ private struct NativeThreadMessageBubble: View {
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
         }
         .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
+    }
+}
+
+private struct NativeDayNavigator: View {
+    @Binding var selectedDate: Date
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSelectDate: @Sendable (Date) async -> Void
+
+    private var calendar: Calendar { .current }
+
+    private var visibleDates: [Date] {
+        (-2...2).compactMap { calendar.date(byAdding: .day, value: $0, to: selectedDate) }
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Button {
+                    shift(by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .frame(width: 38, height: 38)
+                        .background(
+                            Circle()
+                                .fill(Color(studioHex: theme.surfaceColorHex))
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                )
+                        )
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                VStack(spacing: 2) {
+                    Text(monthLabel(for: selectedDate))
+                        .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Text(daySummaryLabel(for: selectedDate))
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+
+                Spacer()
+
+                Button {
+                    shift(by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .frame(width: 38, height: 38)
+                        .background(
+                            Circle()
+                                .fill(Color(studioHex: theme.surfaceColorHex))
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                )
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(visibleDates, id: \.self) { date in
+                        Button {
+                            select(date)
+                        } label: {
+                            VStack(spacing: 4) {
+                                Text(shortWeekdayLabel(for: date))
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                Text(dayNumberLabel(for: date))
+                                    .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                            }
+                            .foregroundStyle(isSelected(date) ? Color.white : Color(studioHex: theme.textPrimaryHex))
+                            .frame(width: 60, height: 64)
+                            .background(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .fill(isSelected(date) ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.surfaceColorHex))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .stroke(isSelected(date) ? .clear : Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 12)
+    }
+
+    private func shift(by days: Int) {
+        guard let next = calendar.date(byAdding: .day, value: days, to: selectedDate) else { return }
+        select(next)
+    }
+
+    private func select(_ date: Date) {
+        selectedDate = date
+        Task { await onSelectDate(date) }
+    }
+
+    private func isSelected(_ date: Date) -> Bool {
+        calendar.isDate(date, inSameDayAs: selectedDate)
+    }
+
+    private func monthLabel(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "LLLL yyyy"
+        return formatter.string(from: date)
+    }
+
+    private func daySummaryLabel(for date: Date) -> String {
+        if calendar.isDateInToday(date) {
+            return "Today"
+        }
+        if calendar.isDateInTomorrow(date) {
+            return "Tomorrow"
+        }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEEE"
+        return formatter.string(from: date)
+    }
+
+    private func shortWeekdayLabel(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEE"
+        return formatter.string(from: date)
+    }
+
+    private func dayNumberLabel(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d"
+        return formatter.string(from: date)
     }
 }
 

@@ -14,16 +14,17 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: '18.0'
+    configFiles:
+      Debug: CurrentNativeApp/Config/StudioNativeBuild.xcconfig
+      Release: CurrentNativeApp/Config/StudioNativeBuild.xcconfig
     sources:
       - path: CurrentNativeApp/Sources
       - path: CurrentNativeApp/Resources
         type: folder
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.thecurrent.native
         PRODUCT_NAME: CURRENT
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: CURRENT
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleDarkContent

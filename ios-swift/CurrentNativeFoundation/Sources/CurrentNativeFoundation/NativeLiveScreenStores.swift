@@ -16,16 +16,30 @@ public final class OwnerScheduleStore: ObservableObject {
         self.client = client
     }
 
-    public func load() async {
+    public func load(date: Date = Date()) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            let response = try await client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: nil, to: nil, mode: nil)
+            let bounds = Self.dayBounds(for: date)
+            let response = try await client.fetchSchedule(
+                baseURL: baseURL,
+                bearerToken: token,
+                from: bounds.start,
+                to: bounds.end,
+                mode: nil
+            )
             snapshot = NativeLiveMapper.ownerSchedule(from: response)
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    private static func dayBounds(for date: Date) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(60 * 60 * 24)
+        return (start, end)
     }
 }
 
@@ -45,16 +59,30 @@ public final class TeacherScheduleStore: ObservableObject {
         self.client = client
     }
 
-    public func load() async {
+    public func load(date: Date = Date()) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            let response = try await client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: nil, to: nil, mode: nil)
+            let bounds = Self.dayBounds(for: date)
+            let response = try await client.fetchSchedule(
+                baseURL: baseURL,
+                bearerToken: token,
+                from: bounds.start,
+                to: bounds.end,
+                mode: nil
+            )
             snapshot = NativeLiveMapper.teacherSchedule(from: response)
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    private static func dayBounds(for date: Date) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(60 * 60 * 24)
+        return (start, end)
     }
 }
 

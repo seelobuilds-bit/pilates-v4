@@ -47,6 +47,13 @@ function buildPlist({ baseURL, studioSubdomain, appDisplayName }) {
 `
 }
 
+function buildXCConfig({ appDisplayName, bundleIdentifier }) {
+  return `PRODUCT_BUNDLE_IDENTIFIER = ${bundleIdentifier}
+INFOPLIST_KEY_CFBundleDisplayName = ${appDisplayName}
+PRODUCT_NAME = ${appDisplayName}
+`
+}
+
 const manifestPath = getArg("manifest")
 if (!manifestPath) {
   console.error("Usage: node ios-swift/scripts/create-studio-native-config.mjs --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json [--out ios-swift/releases/<slug>/StudioNativeConfig.plist] [--apply] [--baseURL https://www.thecurrent.app]")
@@ -58,6 +65,7 @@ const studioSubdomain = manifest?.studio?.subdomain || ""
 const appDisplayName = manifest?.appRelease?.appDisplayName || manifest?.studio?.name || "CURRENT"
 const baseURL = getArg("baseURL") || manifest?.links?.appBaseUrl || "https://www.thecurrent.app"
 const dryRun = hasFlag("dry-run")
+const bundleIdentifier = manifest?.appRelease?.iosBundleIdentifier || "app.thecurrent.native"
 
 if (!studioSubdomain) {
   console.error("Manifest is missing studio.subdomain")
@@ -67,24 +75,36 @@ if (!studioSubdomain) {
 const out =
   getArg("out") ||
   path.join(process.cwd(), "ios-swift", "releases", studioSubdomain, "StudioNativeConfig.plist")
+const xcconfigOut =
+  getArg("xcconfigOut") ||
+  path.join(process.cwd(), "ios-swift", "releases", studioSubdomain, "StudioNativeBuild.xcconfig")
 
 const plist = buildPlist({
   baseURL,
   studioSubdomain,
   appDisplayName,
 })
+const xcconfig = buildXCConfig({
+  appDisplayName,
+  bundleIdentifier,
+})
 
 if (dryRun) {
   console.log(`[dry-run] Would create ${out}`)
+  console.log(`[dry-run] Would create ${xcconfigOut}`)
 } else {
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, plist)
   console.log(`Created ${out}`)
+  fs.mkdirSync(path.dirname(xcconfigOut), { recursive: true })
+  fs.writeFileSync(xcconfigOut, xcconfig)
+  console.log(`Created ${xcconfigOut}`)
 }
 
 if (hasFlag("apply")) {
   if (dryRun) {
     console.log("[dry-run] Would apply ios-swift/CurrentNativeApp/Resources/StudioNativeConfig.plist")
+    console.log("[dry-run] Would apply ios-swift/CurrentNativeApp/Config/StudioNativeBuild.xcconfig")
     process.exit(0)
   }
 
@@ -97,4 +117,14 @@ if (hasFlag("apply")) {
   )
   fs.copyFileSync(out, targetPath)
   console.log(`Applied ${targetPath}`)
+
+  const buildConfigTargetPath = path.join(
+    process.cwd(),
+    "ios-swift",
+    "CurrentNativeApp",
+    "Config",
+    "StudioNativeBuild.xcconfig",
+  )
+  fs.copyFileSync(xcconfigOut, buildConfigTargetPath)
+  console.log(`Applied ${buildConfigTargetPath}`)
 }

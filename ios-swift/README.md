@@ -42,6 +42,7 @@ xcodebuild -scheme CurrentNativeApp -project CurrentNativeApp.xcodeproj -destina
 ## Studio Runtime Config
 
 - The native app reads `ios-swift/CurrentNativeApp/Resources/StudioNativeConfig.plist`
+- Build identity comes from `ios-swift/CurrentNativeApp/Config/StudioNativeBuild.xcconfig`
 - Generate it from the shared onboarding manifest with:
 
 ```bash
