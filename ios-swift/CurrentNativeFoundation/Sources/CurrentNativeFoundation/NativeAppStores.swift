@@ -179,7 +179,13 @@ public struct NativeAppHostView: View {
                     theme: configStore.theme,
                     typography: configStore.typography,
                     context: sessionStore.token.map { NativeAuthenticatedContext(baseURL: configStore.baseURL, token: $0) },
-                    features: configStore.features
+                    features: configStore.features,
+                    sessionUser: sessionStore.user,
+                    appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,
+                    onSignOut: {
+                        configStore.resetSession()
+                        sessionStore.endSession()
+                    }
                 )
                     .task(id: sessionStore.token) {
                         if let token = sessionStore.token {

@@ -64,9 +64,10 @@ public struct MobileReportMetric: Codable, Sendable, Identifiable {
 }
 
 public struct MobileReportHighlight: Codable, Sendable, Identifiable {
-    public let id = UUID()
     public let label: String
     public let value: String
+
+    public var id: String { "\(label)-\(value)" }
 }
 
 public struct MobileInboxResponse: Codable, Sendable {
@@ -107,6 +108,120 @@ public struct MobileInboxMessage: Codable, Sendable, Identifiable {
     public let createdAt: String
 }
 
+public struct MobileSocialResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let stats: MobileSocialStats
+    public let homework: MobileSocialHomework
+    public let training: MobileSocialTraining
+    public let trending: [MobileSocialTrendingItem]
+}
+
+public struct MobileSocialStats: Codable, Sendable {
+    public let totalAccounts: Int
+    public let activeFlows: Int
+    public let unreadMessages: Int
+    public let unreadConversations: Int
+    public let totalTrackingClicks: Int
+    public let totalTrackingConversions: Int
+    public let totalTrackingRevenue: Double
+}
+
+public struct MobileSocialHomework: Codable, Sendable {
+    public let active: MobileSocialHomeworkActive?
+    public let totals: MobileSocialHomeworkTotals
+}
+
+public struct MobileSocialHomeworkActive: Codable, Sendable {
+    public let id: String
+    public let status: String
+    public let isCompleted: Bool
+    public let startedAt: String
+    public let completedAt: String?
+    public let progress: [String: Double]
+    public let trackingCode: String?
+    public let fullTrackingUrl: String?
+    public let homework: MobileSocialHomeworkDetail
+}
+
+public struct MobileSocialHomeworkDetail: Codable, Sendable {
+    public let id: String
+    public let title: String
+    public let points: Int
+    public let moduleTitle: String
+    public let categoryName: String
+}
+
+public struct MobileSocialHomeworkTotals: Codable, Sendable {
+    public let submissions: Int
+    public let active: Int
+    public let completed: Int
+}
+
+public struct MobileSocialTraining: Codable, Sendable {
+    public let totalModules: Int
+    public let completedModules: Int
+    public let averageWatchedPercent: Int
+}
+
+public struct MobileSocialTrendingItem: Codable, Sendable, Identifiable {
+    public let id: String
+    public let platform: String
+    public let creatorUsername: String
+    public let category: String?
+    public let contentStyle: String?
+    public let viewCount: Int
+    public let engagementRate: Double
+    public let postUrl: String
+}
+
+public struct MobileClassFlowsResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let stats: MobileClassFlowStats
+    public let categories: [MobileClassFlowCategory]
+    public let featured: [MobileClassFlowContent]
+}
+
+public struct MobileClassFlowStats: Codable, Sendable {
+    public let categories: Int
+    public let totalContent: Int
+    public let featuredContent: Int
+    public let completedContent: Int
+    public let pendingTrainingRequests: Int
+}
+
+public struct MobileClassFlowCategory: Codable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let description: String?
+    public let icon: String?
+    public let color: String?
+    public let contentCount: Int
+    public let contents: [MobileClassFlowContent]
+}
+
+public struct MobileClassFlowContent: Codable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let description: String?
+    public let type: String
+    public let difficulty: String
+    public let duration: Int?
+    public let thumbnailUrl: String?
+    public let isFeatured: Bool
+    public let tags: [String]
+    public let progress: MobileClassFlowProgress?
+}
+
+public struct MobileClassFlowProgress: Codable, Sendable {
+    public let isCompleted: Bool
+    public let progressPercent: Int
+    public let lastViewedAt: String?
+    public let completedAt: String?
+    public let notes: String?
+}
+
 public struct MobileClientPlansResponse: Codable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
@@ -136,6 +251,8 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
+    func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
+    func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
 }
 
 public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
@@ -176,6 +293,14 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/client-plans"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/social"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/class-flows"), method: "GET", bearerToken: bearerToken)
     }
 
     private func send<T: Decodable>(url: URL, method: String, bearerToken: String, body: Data? = nil) async throws -> T {

@@ -176,6 +176,64 @@ public final class ClientPlansStore: ObservableObject {
     }
 }
 
+@MainActor
+public final class TeacherGrowthStore: ObservableObject {
+    @Published public private(set) var snapshot: GrowthAcademySnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchSocial(baseURL: baseURL, bearerToken: token)
+            snapshot = NativeLiveMapper.teacherGrowth(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class TeacherClassFlowsStore: ObservableObject {
+    @Published public private(set) var snapshot: ClassFlowsSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchClassFlows(baseURL: baseURL, bearerToken: token)
+            snapshot = NativeLiveMapper.teacherClassFlows(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
 enum NativeLiveMapper {
     static func ownerSchedule(from response: MobileScheduleResponse) -> OwnerScheduleSnapshot {
         let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
@@ -292,6 +350,69 @@ enum NativeLiveMapper {
         )
     }
 
+    static func teacherGrowth(from response: MobileSocialResponse) -> GrowthAcademySnapshot {
+        let continueTitle = response.homework.active?.homework.title ?? "Continue your growth work"
+        let continueSubtitle: String
+        if let active = response.homework.active {
+            let progress = active.progress.values.max().map { Int($0.rounded()) } ?? 0
+            continueSubtitle = progress > 0
+                ? "\(progress)% complete • \(active.homework.categoryName)"
+                : "\(active.homework.categoryName) • in progress"
+        } else if response.training.totalModules > 0 {
+            continueSubtitle = "\(response.training.completedModules)/\(response.training.totalModules) modules complete"
+        } else {
+            continueSubtitle = "Keep building reach, bookings, and confidence."
+        }
+
+        let trendingTracks = response.trending.prefix(3).enumerated().map { index, item in
+            NativeLibraryCard(
+                id: item.id,
+                category: item.platform.capitalized,
+                title: item.creatorUsername,
+                subtitle: item.contentStyle ?? item.category ?? "Trending content",
+                progressLabel: index == 0 ? "Trending now" : "\(Int(item.engagementRate.rounded()))% engagement"
+            )
+        }
+
+        return GrowthAcademySnapshot(
+            continueTitle: continueTitle,
+            continueSubtitle: continueSubtitle,
+            tracks: Array(trendingTracks)
+        )
+    }
+
+    static func teacherClassFlows(from response: MobileClassFlowsResponse) -> ClassFlowsSnapshot {
+        let categories = response.categories.map(\.name)
+        let featured = response.featured.prefix(5).map { item in
+            NativeLibraryCard(
+                id: item.id,
+                category: item.difficulty.capitalized,
+                title: item.title,
+                subtitle: item.description ?? item.type.capitalized,
+                progressLabel: progressLabel(for: item.progress)
+            )
+        }
+
+        let fallback = response.categories
+            .flatMap(\.contents)
+            .prefix(5)
+            .map { item in
+                NativeLibraryCard(
+                    id: item.id,
+                    category: item.difficulty.capitalized,
+                    title: item.title,
+                    subtitle: item.description ?? item.type.capitalized,
+                    progressLabel: progressLabel(for: item.progress)
+                )
+            }
+
+        return ClassFlowsSnapshot(
+            searchHint: "Search flows, drills, categories",
+            categories: categories,
+            flows: Array(featured.isEmpty ? fallback : featured)
+        )
+    }
+
     private static func mapScheduleBlock(_ item: MobileScheduleItem) -> NativeScheduleBlock {
         let booked = item.bookedCount
         let capacity = max(item.capacity, 1)
@@ -307,6 +428,17 @@ enum NativeLiveMapper {
             statusTone: statusTone,
             occupancyLabel: "\(booked)/\(capacity)"
         )
+    }
+
+    private static func progressLabel(for progress: MobileClassFlowProgress?) -> String? {
+        guard let progress else { return nil }
+        if progress.isCompleted {
+            return "Completed"
+        }
+        if progress.progressPercent > 0 {
+            return "\(progress.progressPercent)% complete"
+        }
+        return nil
     }
 
     private static func formatMetricValue(_ metric: MobileReportMetric) -> String {

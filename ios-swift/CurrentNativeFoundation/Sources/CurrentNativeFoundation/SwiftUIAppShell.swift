@@ -7,6 +7,9 @@ public struct SwiftUIAppShell: View {
     private let typography: StudioTypography
     private let features: FeatureAvailability
     private let context: NativeAuthenticatedContext?
+    private let sessionUser: MobileSessionUser?
+    private let appMetadata: BrandingFoundation.AppMetadata?
+    private let onSignOut: (() -> Void)?
     @State private var selectedTab: RootTab
 
     public init(
@@ -22,13 +25,19 @@ public struct SwiftUIAppShell: View {
             vaultEnabled: true,
             storeEnabled: false,
             leaderboardsEnabled: true
-        )
+        ),
+        sessionUser: MobileSessionUser? = nil,
+        appMetadata: BrandingFoundation.AppMetadata? = nil,
+        onSignOut: (() -> Void)? = nil
     ) {
         self.role = role
         self.theme = theme
         self.typography = typography
         self.context = context
         self.features = features
+        self.sessionUser = sessionUser
+        self.appMetadata = appMetadata
+        self.onSignOut = onSignOut
         let tabs = RoleWorkspaceFactory.make(role: role).tabs
         _selectedTab = State(initialValue: tabs.first ?? .workspace)
     }
@@ -40,7 +49,7 @@ public struct SwiftUIAppShell: View {
             Color(studioHex: theme.canvasColorHex)
                 .ignoresSafeArea()
 
-            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features)
+            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, onSignOut: onSignOut)
                 .padding(.bottom, 110)
 
             FloatingTabBar(
@@ -62,14 +71,20 @@ public struct CurrentRootScreen: View {
     public let typography: StudioTypography
     public let context: NativeAuthenticatedContext?
     public let features: FeatureAvailability
+    public let sessionUser: MobileSessionUser?
+    public let appMetadata: BrandingFoundation.AppMetadata?
+    public let onSignOut: (() -> Void)?
 
-    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability) {
+    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, onSignOut: (() -> Void)?) {
         self.role = role
         self.tab = tab
         self.theme = theme
         self.typography = typography
         self.context = context
         self.features = features
+        self.sessionUser = sessionUser
+        self.appMetadata = appMetadata
+        self.onSignOut = onSignOut
     }
 
     public var body: some View {
@@ -95,7 +110,7 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceRootScreen(snapshot: NativeWorkspaceFactory.snapshot(for: .owner, features: features), theme: theme, typography: typography)
         case (.owner, .profile):
-            ProfileRootScreen(snapshot: NativePreviewDataFactory.ownerProfile(), theme: theme, typography: typography)
+            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
@@ -103,13 +118,21 @@ public struct CurrentRootScreen: View {
                 TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography)
             }
         case (.teacher, .growthAcademy):
-            GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography)
+            if let context {
+                TeacherGrowthLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography)
+            }
         case (.teacher, .classFlows):
-            ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography)
+            if let context {
+                TeacherClassFlowsLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography)
+            }
         case (.teacher, .workspace):
             WorkspaceRootScreen(snapshot: NativeWorkspaceFactory.snapshot(for: .teacher, features: features), theme: theme, typography: typography)
         case (.teacher, .profile):
-            ProfileRootScreen(snapshot: NativePreviewDataFactory.teacherProfile(), theme: theme, typography: typography)
+            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
@@ -142,7 +165,7 @@ public struct CurrentRootScreen: View {
                 PlansRootScreen(snapshot: NativePreviewDataFactory.clientPlans(), theme: theme, typography: typography)
             }
         case (.client, .profile):
-            ProfileRootScreen(snapshot: NativePreviewDataFactory.clientProfile(), theme: theme, typography: typography)
+            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {
