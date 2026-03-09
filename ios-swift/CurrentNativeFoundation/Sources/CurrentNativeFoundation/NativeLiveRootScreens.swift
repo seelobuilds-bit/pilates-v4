@@ -214,6 +214,7 @@ struct OwnerReportsLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: OwnerReportsStore
+    @State private var selectedDays = 1
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -224,11 +225,23 @@ struct OwnerReportsLiveScreen: View {
 
     var body: some View {
         NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
+            await store.load(days: selectedDays)
         }) {
-            OwnerReportsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
+            VStack(spacing: 0) {
+                NativeQuickRangeSelector(
+                    selectedDays: $selectedDays,
+                    theme: theme,
+                    typography: typography,
+                    options: [1, 7, 30],
+                    onSelect: { days in
+                        await store.load(days: days)
+                    }
+                )
+
+                OwnerReportsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
+            }
         }
-        .task { if store.snapshot == nil { await store.load() } }
+        .task { if store.snapshot == nil { await store.load(days: selectedDays) } }
     }
 }
 
@@ -2127,6 +2140,54 @@ struct NativeDayNavigator: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "d"
         return formatter.string(from: date)
+    }
+}
+
+struct NativeQuickRangeSelector: View {
+    @Binding var selectedDays: Int
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let options: [Int]
+    let onSelect: (Int) async -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(options, id: \.self) { days in
+                    Button {
+                        selectedDays = days
+                        Task { await onSelect(days) }
+                    } label: {
+                        Text(label(for: days))
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(selectedDays == days ? Color.white : Color(studioHex: theme.textPrimaryHex))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(selectedDays == days ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.surfaceColorHex))
+                                    .overlay(
+                                        Capsule(style: .continuous)
+                                            .stroke(selectedDays == days ? .clear : Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 8)
+    }
+
+    private func label(for days: Int) -> String {
+        switch days {
+        case 1: return "Today"
+        case 7: return "7d"
+        case 30: return "30d"
+        default: return "\(days)d"
+        }
     }
 }
 

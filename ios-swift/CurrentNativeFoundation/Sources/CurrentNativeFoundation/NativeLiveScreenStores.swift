@@ -132,17 +132,25 @@ public final class OwnerReportsStore: ObservableObject {
         self.client = client
     }
 
-    public func load() async {
+    public func load(days: Int = 1) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            async let reports = client.fetchReports(baseURL: baseURL, bearerToken: token, days: 1)
-            async let schedule = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: nil, to: nil, mode: nil)
-            snapshot = try await NativeLiveMapper.ownerReports(from: reports, schedule: schedule)
+            let bounds = Self.dayBounds(for: Date())
+            async let reports = client.fetchReports(baseURL: baseURL, bearerToken: token, days: days)
+            async let schedule = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: bounds.start, to: bounds.end, mode: nil)
+            snapshot = try await NativeLiveMapper.ownerReports(from: reports, schedule: schedule, days: days)
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    private static func dayBounds(for date: Date) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(60 * 60 * 24)
+        return (start, end)
     }
 }
 
@@ -845,7 +853,7 @@ enum NativeLiveMapper {
         )
     }
 
-    static func ownerReports(from response: MobileReportsResponse, schedule: MobileScheduleResponse) -> OwnerReportsSnapshot {
+    static func ownerReports(from response: MobileReportsResponse, schedule: MobileScheduleResponse, days: Int) -> OwnerReportsSnapshot {
         let metricTones: [String: NativeStatusTone] = [
             "today_revenue": .active,
             "today_bookings": .active,
@@ -863,7 +871,20 @@ enum NativeLiveMapper {
             )
         }
         let upcoming = schedule.items.prefix(4).map { mapScheduleBlock($0) }
-        return OwnerReportsSnapshot(dateLabel: "Today", metrics: Array(metrics), upcomingClassesSummary: Array(upcoming))
+        return OwnerReportsSnapshot(dateLabel: reportWindowLabel(for: days), metrics: Array(metrics), upcomingClassesSummary: Array(upcoming))
+    }
+
+    private static func reportWindowLabel(for days: Int) -> String {
+        switch days {
+        case 1:
+            return "Today"
+        case 7:
+            return "Last 7 days"
+        case 30:
+            return "Last 30 days"
+        default:
+            return "Last \(days) days"
+        }
     }
 
     static func inbox(from response: MobileInboxResponse, title: String, summary: String) -> InboxSnapshot {
