@@ -182,6 +182,7 @@ public struct NativeAppHostView: View {
                     features: configStore.features,
                     sessionUser: sessionStore.user,
                     appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,
+                    appLinks: configStore.authenticatedBootstrap?.links ?? configStore.publicBootstrap?.links,
                     onSignOut: {
                         configStore.resetSession()
                         sessionStore.endSession()

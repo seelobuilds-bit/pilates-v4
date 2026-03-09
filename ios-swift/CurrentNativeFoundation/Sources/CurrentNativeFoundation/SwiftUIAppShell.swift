@@ -9,6 +9,7 @@ public struct SwiftUIAppShell: View {
     private let context: NativeAuthenticatedContext?
     private let sessionUser: MobileSessionUser?
     private let appMetadata: BrandingFoundation.AppMetadata?
+    private let appLinks: AppLinks?
     private let onSignOut: (() -> Void)?
     @State private var selectedTab: RootTab
 
@@ -28,6 +29,7 @@ public struct SwiftUIAppShell: View {
         ),
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,
+        appLinks: AppLinks? = nil,
         onSignOut: (() -> Void)? = nil
     ) {
         self.role = role
@@ -37,6 +39,7 @@ public struct SwiftUIAppShell: View {
         self.features = features
         self.sessionUser = sessionUser
         self.appMetadata = appMetadata
+        self.appLinks = appLinks
         self.onSignOut = onSignOut
         let tabs = RoleWorkspaceFactory.make(role: role).tabs
         _selectedTab = State(initialValue: tabs.first ?? .workspace)
@@ -49,7 +52,7 @@ public struct SwiftUIAppShell: View {
             Color(studioHex: theme.canvasColorHex)
                 .ignoresSafeArea()
 
-            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, onSignOut: onSignOut)
+            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
                 .padding(.bottom, 110)
 
             FloatingTabBar(
@@ -73,9 +76,10 @@ public struct CurrentRootScreen: View {
     public let features: FeatureAvailability
     public let sessionUser: MobileSessionUser?
     public let appMetadata: BrandingFoundation.AppMetadata?
+    public let appLinks: AppLinks?
     public let onSignOut: (() -> Void)?
 
-    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, onSignOut: (() -> Void)?) {
+    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?) {
         self.role = role
         self.tab = tab
         self.theme = theme
@@ -84,6 +88,7 @@ public struct CurrentRootScreen: View {
         self.features = features
         self.sessionUser = sessionUser
         self.appMetadata = appMetadata
+        self.appLinks = appLinks
         self.onSignOut = onSignOut
     }
 
@@ -110,7 +115,7 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceLiveScreen(role: .owner, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
-            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
@@ -132,7 +137,7 @@ public struct CurrentRootScreen: View {
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
-            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
@@ -181,7 +186,7 @@ public struct CurrentRootScreen: View {
                 )
             }
         case (.client, .profile):
-            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {

@@ -757,6 +757,7 @@ struct LiveProfileScreen: View {
     let role: AppRole
     let user: MobileSessionUser?
     let appMetadata: BrandingFoundation.AppMetadata?
+    let appLinks: AppLinks?
     let theme: StudioTheme
     let typography: StudioTypography
     let onSignOut: (() -> Void)?
@@ -769,6 +770,40 @@ struct LiveProfileScreen: View {
                     theme: theme,
                     typography: typography
                 )
+
+                if let supportSectionItems, !supportSectionItems.isEmpty {
+                    NativeSection(title: "Support & policies", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(supportSectionItems) { item in
+                                if let url = URL(string: item.url) {
+                                    Link(destination: url) {
+                                        NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
+                                            .environment(\.nativeTypography, typography)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+
+                if let webSectionItems, !webSectionItems.isEmpty {
+                    NativeSection(title: "Open on web", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(webSectionItems) { item in
+                                if let url = URL(string: item.url) {
+                                    Link(destination: url) {
+                                        NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
+                                            .environment(\.nativeTypography, typography)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
 
                 if let onSignOut {
                     Button(action: onSignOut) {
@@ -844,6 +879,46 @@ struct LiveProfileScreen: View {
             )
         }
     }
+
+    private var supportSectionItems: [ProfileLinkItem]? {
+        var items: [ProfileLinkItem] = []
+        if let supportEmail = appMetadata?.supportEmail, !supportEmail.isEmpty {
+            items.append(.init(id: "support-email", label: "Email support", value: supportEmail, url: "mailto:\(supportEmail)"))
+        }
+        if let supportURL = appMetadata?.supportUrl, !supportURL.isEmpty {
+            items.append(.init(id: "support-url", label: "Support centre", value: supportURL, url: supportURL))
+        }
+        if let privacyURL = appMetadata?.privacyPolicyUrl, !privacyURL.isEmpty {
+            items.append(.init(id: "privacy-url", label: "Privacy policy", value: "View policy", url: privacyURL))
+        }
+        if let termsURL = appMetadata?.termsUrl, !termsURL.isEmpty {
+            items.append(.init(id: "terms-url", label: "Terms", value: "View terms", url: termsURL))
+        }
+        return items.isEmpty ? nil : items
+    }
+
+    private var webSectionItems: [ProfileLinkItem]? {
+        guard let appLinks else { return nil }
+        switch role {
+        case .client:
+            return [
+                .init(id: "web-account", label: "Account", value: "Open your account on web", url: appLinks.accountUrl),
+                .init(id: "web-booking", label: "Booking", value: "Book through the web app", url: appLinks.bookingUrl),
+            ]
+        case .owner, .teacher:
+            return [
+                .init(id: "web-booking", label: "Booking flow", value: "Open the public booking flow", url: appLinks.bookingUrl),
+                .init(id: "web-account", label: "Client account", value: "Open the account experience", url: appLinks.accountUrl),
+            ]
+        }
+    }
+}
+
+private struct ProfileLinkItem: Identifiable {
+    let id: String
+    let label: String
+    let value: String
+    let url: String
 }
 
 struct TeacherGrowthLiveScreen: View {
