@@ -88,7 +88,7 @@ export function buildStudioAppBootstrap(args: {
   appBaseUrl: string
 }): StudioAppBootstrapPayload {
   const { studio, appBaseUrl } = args
-  const normalizedBaseUrl = appBaseUrl.replace(/\/+$/, "")
+  const normalizedBaseUrl = appBaseUrl.trim().replace(/\/+$/, "")
   const bookingBase = `${normalizedBaseUrl}/${studio.subdomain}`
 
   return {

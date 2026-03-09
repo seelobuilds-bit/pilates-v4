@@ -1,6 +1,6 @@
 import Foundation
 
-public struct AuthenticatedStudioBootstrap: Codable, Equatable, Sendable {
+public struct AuthenticatedStudioBootstrap: Decodable, Equatable, Sendable {
     public let role: AppRole
     public let studio: StudioIdentity
     public let brandingFoundation: BrandingFoundation

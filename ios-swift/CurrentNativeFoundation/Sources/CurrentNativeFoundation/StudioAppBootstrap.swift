@@ -1,6 +1,6 @@
 import Foundation
 
-public struct StudioAppBootstrap: Codable, Equatable, Sendable {
+public struct StudioAppBootstrap: Decodable, Equatable, Sendable {
     public let studio: StudioIdentity
     public let brandingFoundation: BrandingFoundation
     public let features: FeatureAvailability
@@ -19,7 +19,7 @@ public struct StudioAppBootstrap: Codable, Equatable, Sendable {
     }
 }
 
-public struct StudioIdentity: Codable, Equatable, Sendable {
+public struct StudioIdentity: Decodable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let subdomain: String
@@ -35,7 +35,7 @@ public struct StudioIdentity: Codable, Equatable, Sendable {
     }
 }
 
-public struct BrandingFoundation: Codable, Equatable, Sendable {
+public struct BrandingFoundation: Decodable, Equatable, Sendable {
     public let branding: Branding
     public let typography: Typography
     public let app: AppMetadata
@@ -46,7 +46,7 @@ public struct BrandingFoundation: Codable, Equatable, Sendable {
         self.app = app
     }
 
-    public struct Branding: Codable, Equatable, Sendable {
+    public struct Branding: Decodable, Equatable, Sendable {
         public let primaryColor: String
         public let primaryStrong: String
         public let accentSoft: String
@@ -58,9 +58,41 @@ public struct BrandingFoundation: Codable, Equatable, Sendable {
         public let logoUrl: String?
         public let logoInverseUrl: String?
         public let logoScale: Int
+
+        enum CodingKeys: String, CodingKey {
+            case primaryColor
+            case primaryStrong
+            case primaryColorStrong
+            case accentSoft
+            case canvasColor
+            case surfaceColor
+            case subtleColor
+            case textPrimary
+            case textMuted
+            case logoUrl
+            case logoInverseUrl
+            case logoScale
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            primaryColor = try container.decode(String.self, forKey: .primaryColor)
+            primaryStrong =
+                try container.decodeIfPresent(String.self, forKey: .primaryStrong) ??
+                container.decode(String.self, forKey: .primaryColorStrong)
+            accentSoft = try container.decode(String.self, forKey: .accentSoft)
+            canvasColor = try container.decode(String.self, forKey: .canvasColor)
+            surfaceColor = try container.decode(String.self, forKey: .surfaceColor)
+            subtleColor = try container.decode(String.self, forKey: .subtleColor)
+            textPrimary = try container.decode(String.self, forKey: .textPrimary)
+            textMuted = try container.decode(String.self, forKey: .textMuted)
+            logoUrl = try container.decodeIfPresent(String.self, forKey: .logoUrl)
+            logoInverseUrl = try container.decodeIfPresent(String.self, forKey: .logoInverseUrl)
+            logoScale = try container.decode(Int.self, forKey: .logoScale)
+        }
     }
 
-    public struct Typography: Codable, Equatable, Sendable {
+    public struct Typography: Decodable, Equatable, Sendable {
         public let displayFontKey: String
         public let bodyFontKey: String
         public let displayFontFamily: String?
@@ -69,7 +101,7 @@ public struct BrandingFoundation: Codable, Equatable, Sendable {
         public let bodyFontSourceUrl: String?
     }
 
-    public struct AppMetadata: Codable, Equatable, Sendable {
+    public struct AppMetadata: Decodable, Equatable, Sendable {
         public let appDisplayName: String
         public let appStoreSubtitle: String?
         public let supportEmail: String?
@@ -81,10 +113,42 @@ public struct BrandingFoundation: Codable, Equatable, Sendable {
         public let splashBackgroundColor: String?
         public let iosBundleIdentifier: String?
         public let androidPackageName: String?
+
+        enum CodingKeys: String, CodingKey {
+            case appDisplayName
+            case appStoreSubtitle
+            case supportEmail
+            case supportUrl
+            case privacyPolicyUrl
+            case termsUrl
+            case appIconUrl
+            case iconUrl
+            case splashImageUrl
+            case splashBackgroundColor
+            case iosBundleIdentifier
+            case androidPackageName
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            appDisplayName = try container.decode(String.self, forKey: .appDisplayName)
+            appStoreSubtitle = try container.decodeIfPresent(String.self, forKey: .appStoreSubtitle)
+            supportEmail = try container.decodeIfPresent(String.self, forKey: .supportEmail)
+            supportUrl = try container.decodeIfPresent(String.self, forKey: .supportUrl)
+            privacyPolicyUrl = try container.decodeIfPresent(String.self, forKey: .privacyPolicyUrl)
+            termsUrl = try container.decodeIfPresent(String.self, forKey: .termsUrl)
+            appIconUrl =
+                try container.decodeIfPresent(String.self, forKey: .appIconUrl) ??
+                container.decodeIfPresent(String.self, forKey: .iconUrl)
+            splashImageUrl = try container.decodeIfPresent(String.self, forKey: .splashImageUrl)
+            splashBackgroundColor = try container.decodeIfPresent(String.self, forKey: .splashBackgroundColor)
+            iosBundleIdentifier = try container.decodeIfPresent(String.self, forKey: .iosBundleIdentifier)
+            androidPackageName = try container.decodeIfPresent(String.self, forKey: .androidPackageName)
+        }
     }
 }
 
-public struct FeatureAvailability: Codable, Equatable, Sendable {
+public struct FeatureAvailability: Decodable, Equatable, Sendable {
     public let invoicesEnabled: Bool
     public let employeesEnabled: Bool
     public let timeOffEnabled: Bool
@@ -112,7 +176,7 @@ public struct FeatureAvailability: Codable, Equatable, Sendable {
     }
 }
 
-public struct AppLinks: Codable, Equatable, Sendable {
+public struct AppLinks: Decodable, Equatable, Sendable {
     public let bookingUrl: String
     public let accountUrl: String
     public let embedUrl: String
@@ -124,7 +188,7 @@ public struct AppLinks: Codable, Equatable, Sendable {
     }
 }
 
-public struct MobileSessionUser: Codable, Equatable, Sendable {
+public struct MobileSessionUser: Decodable, Equatable, Sendable {
     public let id: String
     public let role: AppRole
     public let email: String
@@ -158,7 +222,7 @@ public struct MobileSessionUser: Codable, Equatable, Sendable {
     }
 }
 
-public struct StudioSessionStudio: Codable, Equatable, Sendable {
+public struct StudioSessionStudio: Decodable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let subdomain: String
@@ -166,7 +230,7 @@ public struct StudioSessionStudio: Codable, Equatable, Sendable {
     public let currency: String?
 }
 
-public struct NativeLoginResponse: Codable, Equatable, Sendable {
+public struct NativeLoginResponse: Decodable, Equatable, Sendable {
     public let token: String
     public let expiresIn: Int
     public let user: MobileSessionUser

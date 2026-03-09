@@ -1,6 +1,6 @@
 import Foundation
 
-public struct MobileScheduleResponse: Codable, Sendable {
+public struct MobileScheduleResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let from: String
@@ -9,7 +9,7 @@ public struct MobileScheduleResponse: Codable, Sendable {
     public let items: [MobileScheduleItem]
 }
 
-public struct MobileScheduleItem: Codable, Sendable, Identifiable {
+public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let id: String
     public let bookingId: String?
     public let bookingStatus: String?
@@ -22,24 +22,24 @@ public struct MobileScheduleItem: Codable, Sendable, Identifiable {
     public let location: MobileScheduleLocation
 }
 
-public struct MobileScheduleClassType: Codable, Sendable {
+public struct MobileScheduleClassType: Decodable, Sendable {
     public let id: String
     public let name: String
     public let price: Double
 }
 
-public struct MobileScheduleTeacher: Codable, Sendable {
+public struct MobileScheduleTeacher: Decodable, Sendable {
     public let id: String
     public let firstName: String
     public let lastName: String
 }
 
-public struct MobileScheduleLocation: Codable, Sendable {
+public struct MobileScheduleLocation: Decodable, Sendable {
     public let id: String
     public let name: String
 }
 
-public struct MobileScheduleDetailResponse: Codable, Sendable {
+public struct MobileScheduleDetailResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let session: MobileScheduleDetailSession
@@ -49,7 +49,7 @@ public struct MobileScheduleDetailResponse: Codable, Sendable {
     public let recentBookings: [MobileScheduleDetailRecentBooking]?
 }
 
-public struct MobileScheduleDetailSession: Codable, Sendable {
+public struct MobileScheduleDetailSession: Decodable, Sendable {
     public let id: String
     public let startTime: String
     public let endTime: String
@@ -64,7 +64,7 @@ public struct MobileScheduleDetailSession: Codable, Sendable {
     public let bookingSummary: MobileScheduleDetailBookingSummary
 }
 
-public struct MobileScheduleDetailClassType: Codable, Sendable {
+public struct MobileScheduleDetailClassType: Decodable, Sendable {
     public let id: String
     public let name: String
     public let description: String?
@@ -72,14 +72,14 @@ public struct MobileScheduleDetailClassType: Codable, Sendable {
     public let price: Double
 }
 
-public struct MobileScheduleDetailTeacher: Codable, Sendable {
+public struct MobileScheduleDetailTeacher: Decodable, Sendable {
     public let id: String
     public let firstName: String
     public let lastName: String
     public let email: String
 }
 
-public struct MobileScheduleDetailLocation: Codable, Sendable {
+public struct MobileScheduleDetailLocation: Decodable, Sendable {
     public let id: String
     public let name: String
     public let address: String
@@ -88,7 +88,7 @@ public struct MobileScheduleDetailLocation: Codable, Sendable {
     public let zipCode: String
 }
 
-public struct MobileScheduleDetailBookingSummary: Codable, Sendable {
+public struct MobileScheduleDetailBookingSummary: Decodable, Sendable {
     public let pending: Int
     public let confirmed: Int
     public let completed: Int
@@ -96,7 +96,7 @@ public struct MobileScheduleDetailBookingSummary: Codable, Sendable {
     public let noShow: Int
 }
 
-public struct MobileScheduleDetailClientBooking: Codable, Sendable {
+public struct MobileScheduleDetailClientBooking: Decodable, Sendable {
     public let id: String
     public let status: String
     public let paidAmount: Double?
@@ -104,7 +104,7 @@ public struct MobileScheduleDetailClientBooking: Codable, Sendable {
     public let cancelledAt: String?
 }
 
-public struct MobileScheduleDetailRecentBooking: Codable, Sendable, Identifiable {
+public struct MobileScheduleDetailRecentBooking: Decodable, Sendable, Identifiable {
     public let id: String
     public let status: String
     public let paidAmount: Double?
@@ -113,13 +113,13 @@ public struct MobileScheduleDetailRecentBooking: Codable, Sendable, Identifiable
     public let client: MobileScheduleDetailRecentBookingClient
 }
 
-public struct MobileScheduleDetailRecentBookingClient: Codable, Sendable {
+public struct MobileScheduleDetailRecentBookingClient: Decodable, Sendable {
     public let firstName: String
     public let lastName: String
     public let email: String
 }
 
-public struct MobileReportsResponse: Codable, Sendable {
+public struct MobileReportsResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let periodDays: Int
@@ -129,12 +129,12 @@ public struct MobileReportsResponse: Codable, Sendable {
     public let highlights: [MobileReportHighlight]
 }
 
-public struct MobileReportRange: Codable, Sendable {
+public struct MobileReportRange: Decodable, Sendable {
     public let start: String
     public let end: String
 }
 
-public struct MobileReportMetric: Codable, Sendable, Identifiable {
+public struct MobileReportMetric: Decodable, Sendable, Identifiable {
     public let id: String
     public let label: String
     public let value: Double
@@ -143,46 +143,46 @@ public struct MobileReportMetric: Codable, Sendable, Identifiable {
     public let format: String
 }
 
-public struct MobileReportHighlight: Codable, Sendable, Identifiable {
+public struct MobileReportHighlight: Decodable, Sendable, Identifiable {
     public let label: String
     public let value: String
 
     public var id: String { "\(label)-\(value)" }
 }
 
-public struct MobileInboxResponse: Codable, Sendable {
+public struct MobileInboxResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let conversations: [MobileConversationSummary]?
     public let messages: [MobileInboxMessage]?
 }
 
-public struct MobileInboxThreadResponse: Codable, Sendable {
+public struct MobileInboxThreadResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let client: MobileInboxClient
     public let messages: [MobileInboxMessage]
 }
 
-public struct MobileInboxSendResponse: Codable, Sendable {
+public struct MobileInboxSendResponse: Decodable, Sendable {
     public let success: Bool
     public let messageId: String?
 }
 
-public struct MobileBookingMutationResponse: Codable, Sendable {
+public struct MobileBookingMutationResponse: Decodable, Sendable {
     public let success: Bool
     public let bookingId: String
     public let status: String
 }
 
-public struct MobileClientPlanCancelMutationResponse: Codable, Sendable {
+public struct MobileClientPlanCancelMutationResponse: Decodable, Sendable {
     public let success: Bool
     public let alreadyCancelled: Bool?
     public let message: String?
     public let accessUntil: String?
 }
 
-public struct MobileInboxClient: Codable, Sendable {
+public struct MobileInboxClient: Decodable, Sendable {
     public let id: String
     public let firstName: String
     public let lastName: String
@@ -190,7 +190,7 @@ public struct MobileInboxClient: Codable, Sendable {
     public let phone: String?
 }
 
-public struct MobileConversationSummary: Codable, Sendable, Identifiable {
+public struct MobileConversationSummary: Decodable, Sendable, Identifiable {
     public let clientId: String
     public let clientName: String
     public let clientEmail: String
@@ -202,7 +202,7 @@ public struct MobileConversationSummary: Codable, Sendable, Identifiable {
     public var id: String { clientId }
 }
 
-public struct MobileInboxMessageSummary: Codable, Sendable {
+public struct MobileInboxMessageSummary: Decodable, Sendable {
     public let id: String
     public let direction: String
     public let channel: String
@@ -210,7 +210,7 @@ public struct MobileInboxMessageSummary: Codable, Sendable {
     public let createdAt: String
 }
 
-public struct MobileInboxMessage: Codable, Sendable, Identifiable {
+public struct MobileInboxMessage: Decodable, Sendable, Identifiable {
     public let id: String
     public let channel: String
     public let direction: String
@@ -221,7 +221,7 @@ public struct MobileInboxMessage: Codable, Sendable, Identifiable {
     public let createdAt: String
 }
 
-public struct MobileSocialResponse: Codable, Sendable {
+public struct MobileSocialResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let stats: MobileSocialStats
@@ -230,7 +230,7 @@ public struct MobileSocialResponse: Codable, Sendable {
     public let trending: [MobileSocialTrendingItem]
 }
 
-public struct MobileSocialStats: Codable, Sendable {
+public struct MobileSocialStats: Decodable, Sendable {
     public let totalAccounts: Int
     public let activeFlows: Int
     public let unreadMessages: Int
@@ -240,12 +240,12 @@ public struct MobileSocialStats: Codable, Sendable {
     public let totalTrackingRevenue: Double
 }
 
-public struct MobileSocialHomework: Codable, Sendable {
+public struct MobileSocialHomework: Decodable, Sendable {
     public let active: MobileSocialHomeworkActive?
     public let totals: MobileSocialHomeworkTotals
 }
 
-public struct MobileSocialHomeworkActive: Codable, Sendable {
+public struct MobileSocialHomeworkActive: Decodable, Sendable {
     public let id: String
     public let status: String
     public let isCompleted: Bool
@@ -257,7 +257,7 @@ public struct MobileSocialHomeworkActive: Codable, Sendable {
     public let homework: MobileSocialHomeworkDetail
 }
 
-public struct MobileSocialHomeworkDetail: Codable, Sendable {
+public struct MobileSocialHomeworkDetail: Decodable, Sendable {
     public let id: String
     public let title: String
     public let points: Int
@@ -265,19 +265,19 @@ public struct MobileSocialHomeworkDetail: Codable, Sendable {
     public let categoryName: String
 }
 
-public struct MobileSocialHomeworkTotals: Codable, Sendable {
+public struct MobileSocialHomeworkTotals: Decodable, Sendable {
     public let submissions: Int
     public let active: Int
     public let completed: Int
 }
 
-public struct MobileSocialTraining: Codable, Sendable {
+public struct MobileSocialTraining: Decodable, Sendable {
     public let totalModules: Int
     public let completedModules: Int
     public let averageWatchedPercent: Int
 }
 
-public struct MobileSocialTrendingItem: Codable, Sendable, Identifiable {
+public struct MobileSocialTrendingItem: Decodable, Sendable, Identifiable {
     public let id: String
     public let platform: String
     public let creatorUsername: String
@@ -288,7 +288,7 @@ public struct MobileSocialTrendingItem: Codable, Sendable, Identifiable {
     public let postUrl: String
 }
 
-public struct MobileClassFlowsResponse: Codable, Sendable {
+public struct MobileClassFlowsResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let stats: MobileClassFlowStats
@@ -296,7 +296,7 @@ public struct MobileClassFlowsResponse: Codable, Sendable {
     public let featured: [MobileClassFlowContent]
 }
 
-public struct MobileClassFlowDetailResponse: Codable, Sendable {
+public struct MobileClassFlowDetailResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let content: MobileClassFlowDetailContent
@@ -307,7 +307,7 @@ public struct MobileClassFlowDetailResponse: Codable, Sendable {
     public let permissions: MobileClassFlowPermissions
 }
 
-public struct MobileClassFlowStats: Codable, Sendable {
+public struct MobileClassFlowStats: Decodable, Sendable {
     public let categories: Int
     public let totalContent: Int
     public let featuredContent: Int
@@ -315,7 +315,7 @@ public struct MobileClassFlowStats: Codable, Sendable {
     public let pendingTrainingRequests: Int
 }
 
-public struct MobileClassFlowCategory: Codable, Sendable, Identifiable {
+public struct MobileClassFlowCategory: Decodable, Sendable, Identifiable {
     public let id: String
     public let name: String
     public let description: String?
@@ -325,7 +325,7 @@ public struct MobileClassFlowCategory: Codable, Sendable, Identifiable {
     public let contents: [MobileClassFlowContent]
 }
 
-public struct MobileClassFlowContent: Codable, Sendable, Identifiable {
+public struct MobileClassFlowContent: Decodable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let description: String?
@@ -338,7 +338,7 @@ public struct MobileClassFlowContent: Codable, Sendable, Identifiable {
     public let progress: MobileClassFlowProgress?
 }
 
-public struct MobileClassFlowDetailContent: Codable, Sendable {
+public struct MobileClassFlowDetailContent: Decodable, Sendable {
     public let id: String
     public let title: String
     public let description: String?
@@ -357,7 +357,7 @@ public struct MobileClassFlowDetailContent: Codable, Sendable {
     public let resourceAvailability: MobileClassFlowResourceAvailability
 }
 
-public struct MobileClassFlowDetailCategory: Codable, Sendable {
+public struct MobileClassFlowDetailCategory: Decodable, Sendable {
     public let id: String
     public let name: String
     public let description: String?
@@ -365,13 +365,13 @@ public struct MobileClassFlowDetailCategory: Codable, Sendable {
     public let color: String?
 }
 
-public struct MobileClassFlowResourceAvailability: Codable, Sendable {
+public struct MobileClassFlowResourceAvailability: Decodable, Sendable {
     public let video: Bool
     public let pdf: Bool
     public let article: Bool
 }
 
-public struct MobileClassFlowProgress: Codable, Sendable {
+public struct MobileClassFlowProgress: Decodable, Sendable {
     public let isCompleted: Bool
     public let progressPercent: Int
     public let lastViewedAt: String?
@@ -379,7 +379,7 @@ public struct MobileClassFlowProgress: Codable, Sendable {
     public let notes: String?
 }
 
-public struct MobileClassFlowTrainingRequest: Codable, Sendable, Identifiable {
+public struct MobileClassFlowTrainingRequest: Decodable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let status: String
@@ -388,36 +388,36 @@ public struct MobileClassFlowTrainingRequest: Codable, Sendable, Identifiable {
     public let scheduledDate: String?
 }
 
-public struct MobileClassFlowDetailStats: Codable, Sendable {
+public struct MobileClassFlowDetailStats: Decodable, Sendable {
     public let categoryContentCount: Int
     public let relatedContentCount: Int
     public let requestCount: Int
 }
 
-public struct MobileClassFlowPermissions: Codable, Sendable {
+public struct MobileClassFlowPermissions: Decodable, Sendable {
     public let canUpdateProgress: Bool
 }
 
-public struct MobileClientPlansResponse: Codable, Sendable {
+public struct MobileClientPlansResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let plans: [MobileClientPlan]
 }
 
-public struct MobileClientVaultResponse: Codable, Sendable {
+public struct MobileClientVaultResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let stats: MobileClientVaultStats
     public let courses: [MobileClientVaultCourse]
 }
 
-public struct MobileClientVaultStats: Codable, Sendable {
+public struct MobileClientVaultStats: Decodable, Sendable {
     public let totalCourses: Int
     public let inProgressCourses: Int
     public let completedCourses: Int
 }
 
-public struct MobileClientVaultCourse: Codable, Sendable, Identifiable {
+public struct MobileClientVaultCourse: Decodable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let subtitle: String?
@@ -429,7 +429,7 @@ public struct MobileClientVaultCourse: Codable, Sendable, Identifiable {
     public let progressPercent: Int
 }
 
-public struct MobileClientVaultCourseDetailResponse: Codable, Sendable {
+public struct MobileClientVaultCourseDetailResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let course: MobileClientVaultCourseDetail
@@ -438,7 +438,7 @@ public struct MobileClientVaultCourseDetailResponse: Codable, Sendable {
     public let modules: [MobileClientVaultModule]
 }
 
-public struct MobileClientVaultCourseDetail: Codable, Sendable {
+public struct MobileClientVaultCourseDetail: Decodable, Sendable {
     public let id: String
     public let title: String
     public let slug: String
@@ -452,7 +452,7 @@ public struct MobileClientVaultCourseDetail: Codable, Sendable {
     public let updatedAt: String
 }
 
-public struct MobileClientVaultCourseStats: Codable, Sendable {
+public struct MobileClientVaultCourseStats: Decodable, Sendable {
     public let totalModules: Int
     public let totalLessons: Int
     public let completedLessons: Int
@@ -460,7 +460,7 @@ public struct MobileClientVaultCourseStats: Codable, Sendable {
     public let lastAccessedAt: String?
 }
 
-public struct MobileClientVaultContinueLesson: Codable, Sendable {
+public struct MobileClientVaultContinueLesson: Decodable, Sendable {
     public let moduleId: String
     public let moduleTitle: String
     public let lessonId: String
@@ -468,7 +468,7 @@ public struct MobileClientVaultContinueLesson: Codable, Sendable {
     public let contentType: String
 }
 
-public struct MobileClientVaultModule: Codable, Sendable, Identifiable {
+public struct MobileClientVaultModule: Decodable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let description: String?
@@ -477,7 +477,7 @@ public struct MobileClientVaultModule: Codable, Sendable, Identifiable {
     public let lessons: [MobileClientVaultLesson]
 }
 
-public struct MobileClientVaultLesson: Codable, Sendable, Identifiable {
+public struct MobileClientVaultLesson: Decodable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let description: String?
@@ -493,14 +493,14 @@ public struct MobileClientVaultLesson: Codable, Sendable, Identifiable {
     public let resources: [MobileClientVaultLessonResource]
 }
 
-public struct MobileClientVaultLessonResource: Codable, Sendable, Identifiable {
+public struct MobileClientVaultLessonResource: Decodable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let type: String
     public let url: String
 }
 
-public struct MobileClientPlan: Codable, Sendable, Identifiable {
+public struct MobileClientPlan: Decodable, Sendable, Identifiable {
     public let id: String
     public let kind: String
     public let status: String
@@ -518,13 +518,13 @@ public struct MobileClientPlan: Codable, Sendable, Identifiable {
     public let updatedAt: String
 }
 
-public struct MobileClientsResponse: Codable, Sendable {
+public struct MobileClientsResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let clients: [MobileClientSummary]
 }
 
-public struct MobileClientSummary: Codable, Sendable, Identifiable {
+public struct MobileClientSummary: Decodable, Sendable, Identifiable {
     public let id: String
     public let firstName: String
     public let lastName: String
@@ -536,15 +536,15 @@ public struct MobileClientSummary: Codable, Sendable, Identifiable {
     public let createdAt: String
 }
 
-public struct MobileTeachersResponse: Codable, Sendable {
+public struct MobileTeachersResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let status: String
     public let teachers: [MobileTeacherSummary]
 }
 
-public struct MobileTeacherSummary: Codable, Sendable, Identifiable {
-    public struct PayRate: Codable, Sendable {
+public struct MobileTeacherSummary: Decodable, Sendable, Identifiable {
+    public struct PayRate: Decodable, Sendable {
         public let type: String
         public let rate: Double
         public let currency: String
@@ -563,14 +563,14 @@ public struct MobileTeacherSummary: Codable, Sendable, Identifiable {
     public let payRate: PayRate?
 }
 
-public struct MobileClassTypesResponse: Codable, Sendable {
+public struct MobileClassTypesResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let status: String
     public let classTypes: [MobileClassTypeSummary]
 }
 
-public struct MobileClassTypeSummary: Codable, Sendable, Identifiable {
+public struct MobileClassTypeSummary: Decodable, Sendable, Identifiable {
     public let id: String
     public let name: String
     public let description: String?
@@ -583,14 +583,14 @@ public struct MobileClassTypeSummary: Codable, Sendable, Identifiable {
     public let totalSessions: Int
 }
 
-public struct MobileLocationsResponse: Codable, Sendable {
+public struct MobileLocationsResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
     public let status: String
     public let locations: [MobileLocationSummary]
 }
 
-public struct MobileLocationSummary: Codable, Sendable, Identifiable {
+public struct MobileLocationSummary: Decodable, Sendable, Identifiable {
     public let id: String
     public let name: String
     public let address: String
@@ -604,8 +604,8 @@ public struct MobileLocationSummary: Codable, Sendable, Identifiable {
     public let totalSessions: Int
 }
 
-public struct MobileInvoicesResponse: Codable, Sendable {
-    public struct Stats: Codable, Sendable {
+public struct MobileInvoicesResponse: Decodable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let total: Int
         public let pending: Int
         public let paid: Int
@@ -613,8 +613,8 @@ public struct MobileInvoicesResponse: Codable, Sendable {
         public let totalPaid: Double
     }
 
-    public struct Invoice: Codable, Sendable, Identifiable {
-        public struct Teacher: Codable, Sendable {
+    public struct Invoice: Decodable, Sendable, Identifiable {
+        public struct Teacher: Decodable, Sendable {
             public let id: String
             public let firstName: String
             public let lastName: String
@@ -644,15 +644,15 @@ public struct MobileInvoicesResponse: Codable, Sendable {
     public let invoices: [Invoice]
 }
 
-public struct MobileVaultCatalogResponse: Codable, Sendable {
-    public struct Stats: Codable, Sendable {
+public struct MobileVaultCatalogResponse: Decodable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let totalCourses: Int
         public let publishedCourses: Int
         public let featuredCourses: Int
         public let totalEnrollments: Int
     }
 
-    public struct Course: Codable, Sendable, Identifiable {
+    public struct Course: Decodable, Sendable, Identifiable {
         public let id: String
         public let title: String
         public let slug: String
@@ -684,14 +684,14 @@ public struct MobileVaultCatalogResponse: Codable, Sendable {
     public let stats: Stats
 }
 
-public struct MobileVaultFilters: Codable, Sendable {
+public struct MobileVaultFilters: Decodable, Sendable {
     public let search: String
     public let audience: String
     public let status: String
 }
 
-public struct MobileMarketingResponse: Codable, Sendable {
-    public struct Stats: Codable, Sendable {
+public struct MobileMarketingResponse: Decodable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let campaignsTotal: Int
         public let campaignsScheduled: Int
         public let campaignsSent: Int
@@ -700,7 +700,7 @@ public struct MobileMarketingResponse: Codable, Sendable {
         public let automationsDraft: Int
     }
 
-    public struct Campaign: Codable, Sendable, Identifiable {
+    public struct Campaign: Decodable, Sendable, Identifiable {
         public let id: String
         public let name: String
         public let channel: String
@@ -716,7 +716,7 @@ public struct MobileMarketingResponse: Codable, Sendable {
         public let createdAt: String
     }
 
-    public struct Automation: Codable, Sendable, Identifiable {
+    public struct Automation: Decodable, Sendable, Identifiable {
         public let id: String
         public let name: String
         public let trigger: String
@@ -730,7 +730,7 @@ public struct MobileMarketingResponse: Codable, Sendable {
         public let updatedAt: String
     }
 
-    public struct Filters: Codable, Sendable {
+    public struct Filters: Decodable, Sendable {
         public let search: String
     }
 
@@ -742,7 +742,7 @@ public struct MobileMarketingResponse: Codable, Sendable {
     public let automations: [Automation]
 }
 
-public struct MobileLeaderboardPeriodSummary: Codable, Sendable {
+public struct MobileLeaderboardPeriodSummary: Decodable, Sendable {
     public let id: String
     public let name: String
     public let startDate: String
@@ -750,8 +750,8 @@ public struct MobileLeaderboardPeriodSummary: Codable, Sendable {
     public let totalEntries: Int
 }
 
-public struct MobileLeaderboardSummaryResponse: Codable, Sendable {
-    public struct Leaderboard: Codable, Sendable, Identifiable {
+public struct MobileLeaderboardSummaryResponse: Decodable, Sendable {
+    public struct Leaderboard: Decodable, Sendable, Identifiable {
         public let id: String
         public let name: String
         public let description: String?
@@ -766,7 +766,7 @@ public struct MobileLeaderboardSummaryResponse: Codable, Sendable {
         public let currentPeriod: MobileLeaderboardPeriodSummary?
     }
 
-    public struct MyRank: Codable, Sendable {
+    public struct MyRank: Decodable, Sendable {
         public let rank: Int
         public let score: Double
     }
@@ -778,22 +778,22 @@ public struct MobileLeaderboardSummaryResponse: Codable, Sendable {
     public let myRanks: [String: MyRank?]
 }
 
-public struct MobileStoreOverviewResponse: Codable, Sendable {
-    public struct Filters: Codable, Sendable {
+public struct MobileStoreOverviewResponse: Decodable, Sendable {
+    public struct Filters: Decodable, Sendable {
         public let search: String
         public let status: String
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let totalProducts: Int
         public let activeProducts: Int
         public let pendingOrders: Int
         public let totalRevenue: Double
     }
 
-    public struct Store: Codable, Sendable {
-        public struct Product: Codable, Sendable, Identifiable {
-            public struct Catalog: Codable, Sendable {
+    public struct Store: Decodable, Sendable {
+        public struct Product: Decodable, Sendable, Identifiable {
+            public struct Catalog: Decodable, Sendable {
                 public let id: String
                 public let name: String
                 public let category: String
@@ -812,7 +812,7 @@ public struct MobileStoreOverviewResponse: Codable, Sendable {
             public let product: Catalog
         }
 
-        public struct Order: Codable, Sendable, Identifiable {
+        public struct Order: Decodable, Sendable, Identifiable {
             public let id: String
             public let orderNumber: String
             public let status: String
@@ -838,9 +838,9 @@ public struct MobileStoreOverviewResponse: Codable, Sendable {
     public let stats: Stats
 }
 
-public struct MobileClientDetailResponse: Codable, Sendable {
-    public struct Client: Codable, Sendable {
-        public struct Stats: Codable, Sendable {
+public struct MobileClientDetailResponse: Decodable, Sendable {
+    public struct Client: Decodable, Sendable {
+        public struct Stats: Decodable, Sendable {
             public let totalBookings: Int
             public let completedBookings: Int
             public let cancelledBookings: Int
@@ -860,20 +860,20 @@ public struct MobileClientDetailResponse: Codable, Sendable {
         public let stats: Stats
     }
 
-    public struct RecentBooking: Codable, Sendable, Identifiable {
-        public struct ClassSession: Codable, Sendable {
-            public struct ClassType: Codable, Sendable {
+    public struct RecentBooking: Decodable, Sendable, Identifiable {
+        public struct ClassSession: Decodable, Sendable {
+            public struct ClassType: Decodable, Sendable {
                 public let id: String
                 public let name: String
             }
 
-            public struct Teacher: Codable, Sendable {
+            public struct Teacher: Decodable, Sendable {
                 public let id: String
                 public let firstName: String
                 public let lastName: String
             }
 
-            public struct Location: Codable, Sendable {
+            public struct Location: Decodable, Sendable {
                 public let id: String
                 public let name: String
             }
@@ -898,9 +898,9 @@ public struct MobileClientDetailResponse: Codable, Sendable {
     public let recentBookings: [RecentBooking]
 }
 
-public struct MobileTeacherDetailResponse: Codable, Sendable {
-    public struct Teacher: Codable, Sendable {
-        public struct PayRate: Codable, Sendable {
+public struct MobileTeacherDetailResponse: Decodable, Sendable {
+    public struct Teacher: Decodable, Sendable {
+        public struct PayRate: Decodable, Sendable {
             public let type: String
             public let rate: Double
             public let currency: String
@@ -917,7 +917,7 @@ public struct MobileTeacherDetailResponse: Codable, Sendable {
         public let payRate: PayRate?
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let totalSessions: Int
         public let upcomingSessions: Int
         public let totalBookings: Int
@@ -928,19 +928,19 @@ public struct MobileTeacherDetailResponse: Codable, Sendable {
         public let averageRevenuePerSession: Double
     }
 
-    public struct TopClassType: Codable, Sendable, Identifiable {
+    public struct TopClassType: Decodable, Sendable, Identifiable {
         public var id: String { classType }
         public let classType: String
         public let count: Int
     }
 
-    public struct RecentSession: Codable, Sendable, Identifiable {
-        public struct ClassType: Codable, Sendable {
+    public struct RecentSession: Decodable, Sendable, Identifiable {
+        public struct ClassType: Decodable, Sendable {
             public let id: String
             public let name: String
         }
 
-        public struct Location: Codable, Sendable {
+        public struct Location: Decodable, Sendable {
             public let id: String
             public let name: String
         }
@@ -962,8 +962,8 @@ public struct MobileTeacherDetailResponse: Codable, Sendable {
     public let recentSessions: [RecentSession]
 }
 
-public struct MobileClassTypeDetailResponse: Codable, Sendable {
-    public struct ClassType: Codable, Sendable {
+public struct MobileClassTypeDetailResponse: Decodable, Sendable {
+    public struct ClassType: Decodable, Sendable {
         public let id: String
         public let name: String
         public let description: String?
@@ -974,7 +974,7 @@ public struct MobileClassTypeDetailResponse: Codable, Sendable {
         public let createdAt: String
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let totalSessions: Int
         public let upcomingSessions: Int
         public let totalBookings: Int
@@ -985,20 +985,20 @@ public struct MobileClassTypeDetailResponse: Codable, Sendable {
         public let averageRevenuePerSession: Double
     }
 
-    public struct TopLocation: Codable, Sendable, Identifiable {
+    public struct TopLocation: Decodable, Sendable, Identifiable {
         public var id: String { location }
         public let location: String
         public let count: Int
     }
 
-    public struct RecentSession: Codable, Sendable, Identifiable {
-        public struct Teacher: Codable, Sendable {
+    public struct RecentSession: Decodable, Sendable, Identifiable {
+        public struct Teacher: Decodable, Sendable {
             public let id: String
             public let firstName: String
             public let lastName: String
         }
 
-        public struct Location: Codable, Sendable {
+        public struct Location: Decodable, Sendable {
             public let id: String
             public let name: String
         }
@@ -1020,8 +1020,8 @@ public struct MobileClassTypeDetailResponse: Codable, Sendable {
     public let recentSessions: [RecentSession]
 }
 
-public struct MobileLocationDetailResponse: Codable, Sendable {
-    public struct Location: Codable, Sendable {
+public struct MobileLocationDetailResponse: Decodable, Sendable {
+    public struct Location: Decodable, Sendable {
         public let id: String
         public let name: String
         public let address: String?
@@ -1033,7 +1033,7 @@ public struct MobileLocationDetailResponse: Codable, Sendable {
         public let createdAt: String
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let totalSessions: Int
         public let upcomingSessions: Int
         public let totalBookings: Int
@@ -1044,19 +1044,19 @@ public struct MobileLocationDetailResponse: Codable, Sendable {
         public let averageRevenuePerSession: Double
     }
 
-    public struct TopClassType: Codable, Sendable, Identifiable {
+    public struct TopClassType: Decodable, Sendable, Identifiable {
         public var id: String { classType }
         public let classType: String
         public let count: Int
     }
 
-    public struct RecentSession: Codable, Sendable, Identifiable {
-        public struct ClassType: Codable, Sendable {
+    public struct RecentSession: Decodable, Sendable, Identifiable {
+        public struct ClassType: Decodable, Sendable {
             public let id: String
             public let name: String
         }
 
-        public struct Teacher: Codable, Sendable {
+        public struct Teacher: Decodable, Sendable {
             public let id: String
             public let firstName: String
             public let lastName: String
@@ -1079,16 +1079,16 @@ public struct MobileLocationDetailResponse: Codable, Sendable {
     public let recentSessions: [RecentSession]
 }
 
-public struct MobileInvoiceDetailResponse: Codable, Sendable {
-    public struct Invoice: Codable, Sendable {
-        public struct Teacher: Codable, Sendable {
+public struct MobileInvoiceDetailResponse: Decodable, Sendable {
+    public struct Invoice: Decodable, Sendable {
+        public struct Teacher: Decodable, Sendable {
             public let id: String
             public let firstName: String
             public let lastName: String
             public let email: String
         }
 
-        public struct LineItem: Codable, Sendable, Identifiable {
+        public struct LineItem: Decodable, Sendable, Identifiable {
             public var id: String { (description ?? "line-item") + "-\(amount ?? 0)" }
             public let description: String?
             public let classId: String?
@@ -1124,9 +1124,9 @@ public struct MobileInvoiceDetailResponse: Codable, Sendable {
     public let invoice: Invoice
 }
 
-public struct MobileStoreProductDetailResponse: Codable, Sendable {
-    public struct Product: Codable, Sendable {
-        public struct Catalog: Codable, Sendable {
+public struct MobileStoreProductDetailResponse: Decodable, Sendable {
+    public struct Product: Decodable, Sendable {
+        public struct Catalog: Decodable, Sendable {
             public let id: String
             public let name: String
             public let slug: String
@@ -1142,8 +1142,8 @@ public struct MobileStoreProductDetailResponse: Codable, Sendable {
             public let careInstructions: String?
         }
 
-        public struct VariantRow: Codable, Sendable, Identifiable {
-            public struct Variant: Codable, Sendable {
+        public struct VariantRow: Decodable, Sendable, Identifiable {
+            public struct Variant: Decodable, Sendable {
                 public let id: String
                 public let name: String
                 public let sku: String
@@ -1174,14 +1174,14 @@ public struct MobileStoreProductDetailResponse: Codable, Sendable {
         public let variants: [VariantRow]
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let unitsSold: Int
         public let grossSales: Double
         public let pendingFulfillmentUnits: Int
     }
 
-    public struct RecentOrder: Codable, Sendable, Identifiable {
-        public struct Order: Codable, Sendable {
+    public struct RecentOrder: Decodable, Sendable, Identifiable {
+        public struct Order: Decodable, Sendable {
             public let id: String
             public let orderNumber: String
             public let status: String
@@ -1209,9 +1209,9 @@ public struct MobileStoreProductDetailResponse: Codable, Sendable {
     public let recentOrders: [RecentOrder]
 }
 
-public struct MobileVaultCourseDetailResponse: Codable, Sendable {
-    public struct Course: Codable, Sendable {
-        public struct Creator: Codable, Sendable {
+public struct MobileVaultCourseDetailResponse: Decodable, Sendable {
+    public struct Course: Decodable, Sendable {
+        public struct Creator: Decodable, Sendable {
             public let id: String
             public let firstName: String
             public let lastName: String
@@ -1251,7 +1251,7 @@ public struct MobileVaultCourseDetailResponse: Codable, Sendable {
         public let creator: Creator?
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let totalEnrollments: Int
         public let activeEnrollments: Int
         public let completedEnrollments: Int
@@ -1263,8 +1263,8 @@ public struct MobileVaultCourseDetailResponse: Codable, Sendable {
         public let publishedLessons: Int
     }
 
-    public struct RecentEnrollment: Codable, Sendable, Identifiable {
-        public struct Participant: Codable, Sendable {
+    public struct RecentEnrollment: Decodable, Sendable, Identifiable {
+        public struct Participant: Decodable, Sendable {
             public let type: String
             public let firstName: String
             public let lastName: String
@@ -1290,19 +1290,19 @@ public struct MobileVaultCourseDetailResponse: Codable, Sendable {
     public let recentEnrollments: [RecentEnrollment]
 }
 
-public struct MobileMarketingCampaignDetailResponse: Codable, Sendable {
-    public struct Campaign: Codable, Sendable {
-        public struct SegmentRef: Codable, Sendable {
+public struct MobileMarketingCampaignDetailResponse: Decodable, Sendable {
+    public struct Campaign: Decodable, Sendable {
+        public struct SegmentRef: Decodable, Sendable {
             public let id: String
             public let name: String
         }
 
-        public struct LocationRef: Codable, Sendable {
+        public struct LocationRef: Decodable, Sendable {
             public let id: String
             public let name: String
         }
 
-        public struct TemplateRef: Codable, Sendable {
+        public struct TemplateRef: Decodable, Sendable {
             public let id: String
             public let name: String
             public let type: String
@@ -1331,14 +1331,14 @@ public struct MobileMarketingCampaignDetailResponse: Codable, Sendable {
         public let template: TemplateRef?
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let deliveryRate: Double
         public let openRate: Double
         public let clickRate: Double
         public let failureRate: Double
     }
 
-    public struct RecentMessage: Codable, Sendable, Identifiable {
+    public struct RecentMessage: Decodable, Sendable, Identifiable {
         public let id: String
         public let channel: String
         public let direction: String
@@ -1360,14 +1360,14 @@ public struct MobileMarketingCampaignDetailResponse: Codable, Sendable {
     public let recentMessages: [RecentMessage]
 }
 
-public struct MobileMarketingAutomationDetailResponse: Codable, Sendable {
-    public struct Automation: Codable, Sendable {
-        public struct LocationRef: Codable, Sendable {
+public struct MobileMarketingAutomationDetailResponse: Decodable, Sendable {
+    public struct Automation: Decodable, Sendable {
+        public struct LocationRef: Decodable, Sendable {
             public let id: String
             public let name: String
         }
 
-        public struct TemplateRef: Codable, Sendable {
+        public struct TemplateRef: Decodable, Sendable {
             public let id: String
             public let name: String
             public let type: String
@@ -1395,14 +1395,14 @@ public struct MobileMarketingAutomationDetailResponse: Codable, Sendable {
         public let template: TemplateRef?
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let deliveryRate: Double
         public let openRate: Double
         public let clickRate: Double
         public let failureRate: Double
     }
 
-    public struct Step: Codable, Sendable, Identifiable {
+    public struct Step: Decodable, Sendable, Identifiable {
         public let id: String
         public let stepId: String
         public let stepOrder: Int
@@ -1415,7 +1415,7 @@ public struct MobileMarketingAutomationDetailResponse: Codable, Sendable {
         public let updatedAt: String
     }
 
-    public struct RecentMessage: Codable, Sendable, Identifiable {
+    public struct RecentMessage: Decodable, Sendable, Identifiable {
         public let id: String
         public let channel: String
         public let direction: String
@@ -1438,8 +1438,8 @@ public struct MobileMarketingAutomationDetailResponse: Codable, Sendable {
     public let recentMessages: [RecentMessage]
 }
 
-public struct MobileLeaderboardDetailResponse: Codable, Sendable {
-    public struct Prize: Codable, Sendable, Identifiable {
+public struct MobileLeaderboardDetailResponse: Decodable, Sendable {
+    public struct Prize: Decodable, Sendable, Identifiable {
         public let id: String
         public let position: Int
         public let name: String
@@ -1451,7 +1451,7 @@ public struct MobileLeaderboardDetailResponse: Codable, Sendable {
         public let sponsorName: String?
     }
 
-    public struct Leaderboard: Codable, Sendable {
+    public struct Leaderboard: Decodable, Sendable {
         public let id: String
         public let name: String
         public let slug: String
@@ -1470,14 +1470,14 @@ public struct MobileLeaderboardDetailResponse: Codable, Sendable {
         public let prizes: [Prize]
     }
 
-    public struct EntryParticipant: Codable, Sendable {
+    public struct EntryParticipant: Decodable, Sendable {
         public let id: String
         public let name: String
         public let avatarUrl: String?
         public let subtitle: String?
     }
 
-    public struct Entry: Codable, Sendable, Identifiable {
+    public struct Entry: Decodable, Sendable, Identifiable {
         public let id: String
         public let score: Double
         public let rank: Int?
@@ -1486,7 +1486,7 @@ public struct MobileLeaderboardDetailResponse: Codable, Sendable {
         public let participant: EntryParticipant?
     }
 
-    public struct Period: Codable, Sendable {
+    public struct Period: Decodable, Sendable {
         public let id: String
         public let name: String
         public let status: String
@@ -1496,7 +1496,7 @@ public struct MobileLeaderboardDetailResponse: Codable, Sendable {
         public let entries: [Entry]
     }
 
-    public struct Stats: Codable, Sendable {
+    public struct Stats: Decodable, Sendable {
         public let trackedPeriods: Int
         public let activeTopScore: Double?
         public let activeAverageScore: Double?
