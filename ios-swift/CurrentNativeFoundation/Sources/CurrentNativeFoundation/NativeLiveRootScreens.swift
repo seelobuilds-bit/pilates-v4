@@ -58,6 +58,9 @@ struct OwnerScheduleLiveScreen: View {
                         )
                     }
                 }
+                .refreshable {
+                    await store.load(date: selectedDate)
+                }
             }
         }
         .task { if store.snapshot == nil { await store.load(date: selectedDate) } }
@@ -110,6 +113,9 @@ struct TeacherScheduleLiveScreen: View {
                             typography: typography
                         )
                     }
+                }
+                .refreshable {
+                    await store.load(date: selectedDate)
                 }
             }
         }
@@ -240,6 +246,9 @@ struct OwnerReportsLiveScreen: View {
 
                 OwnerReportsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
             }
+            .refreshable {
+                await store.load(days: selectedDays)
+            }
         }
         .task { if store.snapshot == nil { await store.load(days: selectedDays) } }
     }
@@ -284,6 +293,9 @@ struct InboxLiveScreen: View {
                         theme: theme,
                         typography: typography
                     )
+                }
+                .refreshable {
+                    await store.load(title: title, summary: summary)
                 }
             }
         }
@@ -436,6 +448,9 @@ struct ClientBookingsLiveScreen: View {
                     }
                 )
             }
+            .refreshable {
+                await store.load(availableDate: selectedDate)
+            }
         }
         .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
     }
@@ -470,6 +485,9 @@ struct ClientPlansLiveScreen: View {
                     }
                 }
             )
+            .refreshable {
+                await store.load()
+            }
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -507,6 +525,9 @@ struct ClientVaultLiveScreen: View {
                         theme: theme,
                         typography: typography
                     )
+                }
+                .refreshable {
+                    await store.load()
                 }
             }
         }
@@ -1631,6 +1652,9 @@ struct TeacherGrowthLiveScreen: View {
                     GrowthAcademyRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography, onOpenTrack: { selectedTrack = $0 })
                 }
             }
+            .refreshable {
+                await store.load()
+            }
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -1669,6 +1693,9 @@ struct TeacherClassFlowsLiveScreen: View {
                         theme: theme,
                         typography: typography
                     )
+                }
+                .refreshable {
+                    await store.load()
                 }
             }
         }
@@ -1860,6 +1887,9 @@ private struct TeacherClassFlowDetailLiveScreen: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
+            }
+            .refreshable {
+                await store.load()
             }
         }
         .navigationTitle(store.response?.content.title ?? titleFallback)

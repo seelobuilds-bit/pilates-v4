@@ -148,6 +148,11 @@ public final class SessionStore: ObservableObject {
         studioSubdomain = subdomain
         defaults.set(subdomain, forKey: subdomainKey)
     }
+
+    public func clearStudioSubdomain() {
+        studioSubdomain = nil
+        defaults.removeObject(forKey: subdomainKey)
+    }
 }
 
 public struct NativeAppHostView: View {
@@ -230,6 +235,13 @@ public struct NativeAppHostView: View {
                     studioSubdomain = storedSubdomain
                 }
                 await restoreSessionIfPossible()
+            } else if configStore.publicBootstrap == nil {
+                let candidate = (sessionStore.studioSubdomain?.isEmpty == false ? sessionStore.studioSubdomain : studioSubdomain)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let candidate, !candidate.isEmpty {
+                    studioSubdomain = candidate
+                    await configStore.loadPublicConfig(subdomain: candidate)
+                }
             }
         }
     }
@@ -285,6 +297,7 @@ struct NativePreloginBootstrapView: View {
                     .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
 
                 TextField("coastal-motion", text: $subdomain)
+                    .modifier(NativeSubdomainFieldBehavior())
                     .padding(14)
                     .background(Color(studioHex: store.theme.surfaceColorHex))
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -485,6 +498,21 @@ private struct NativeEmailFieldBehavior: ViewModifier {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .keyboardType(.emailAddress)
+#else
+        content
+#endif
+    }
+}
+
+private struct NativeSubdomainFieldBehavior: ViewModifier {
+    func body(content: Content) -> some View {
+#if os(iOS)
+        content
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+            .textContentType(.URL)
+            .submitLabel(.go)
 #else
         content
 #endif
