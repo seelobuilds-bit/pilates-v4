@@ -82,6 +82,57 @@ public struct InboxSnapshot: Equatable, Sendable {
     }
 }
 
+public enum NativeInboxChannel: String, CaseIterable, Equatable, Sendable, Identifiable {
+    case chat = "CHAT"
+    case email = "EMAIL"
+    case sms = "SMS"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .chat:
+            return "Chat"
+        case .email:
+            return "Email"
+        case .sms:
+            return "SMS"
+        }
+    }
+}
+
+public struct NativeThreadMessage: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let body: String
+    public let timestampLabel: String
+    public let channelLabel: String
+    public let isOutgoing: Bool
+    public let senderLabel: String
+
+    public init(id: String, body: String, timestampLabel: String, channelLabel: String, isOutgoing: Bool, senderLabel: String) {
+        self.id = id
+        self.body = body
+        self.timestampLabel = timestampLabel
+        self.channelLabel = channelLabel
+        self.isOutgoing = isOutgoing
+        self.senderLabel = senderLabel
+    }
+}
+
+public struct InboxThreadSnapshot: Equatable, Sendable {
+    public let threadTitle: String
+    public let threadSummary: String
+    public let availableChannels: [NativeInboxChannel]
+    public let messages: [NativeThreadMessage]
+
+    public init(threadTitle: String, threadSummary: String, availableChannels: [NativeInboxChannel], messages: [NativeThreadMessage]) {
+        self.threadTitle = threadTitle
+        self.threadSummary = threadSummary
+        self.availableChannels = availableChannels
+        self.messages = messages
+    }
+}
+
 public struct WorkspaceSnapshot: Equatable, Sendable {
     public let title: String
     public let summary: String

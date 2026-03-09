@@ -118,6 +118,66 @@ public final class InboxStore: ObservableObject {
 }
 
 @MainActor
+public final class InboxThreadStore: ObservableObject {
+    @Published public private(set) var snapshot: InboxThreadSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var isSending = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let role: AppRole
+    private let clientId: String?
+
+    public init(baseURL: URL, token: String, role: AppRole, clientId: String?, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.role = role
+        self.clientId = clientId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchInboxThread(baseURL: baseURL, bearerToken: token, clientId: clientId)
+            snapshot = NativeLiveMapper.inboxThread(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func send(message: String, channel: NativeInboxChannel, subject: String?) async -> Bool {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            errorMessage = "Message cannot be empty."
+            return false
+        }
+        isSending = true
+        defer { isSending = false }
+        do {
+            _ = try await client.sendInboxMessage(
+                baseURL: baseURL,
+                bearerToken: token,
+                clientId: role == .client ? nil : clientId,
+                channel: channel.rawValue,
+                message: trimmed,
+                subject: subject?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            )
+            errorMessage = nil
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+}
+
+@MainActor
 public final class ClientBookingsStore: ObservableObject {
     @Published public private(set) var snapshot: ClientBookingsSnapshot?
     @Published public private(set) var isLoading = false
@@ -169,6 +229,35 @@ public final class ClientPlansStore: ObservableObject {
         do {
             let response = try await client.fetchClientPlans(baseURL: baseURL, bearerToken: token)
             snapshot = NativeLiveMapper.clientPlans(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+public final class ClientVaultStore: ObservableObject {
+    @Published public private(set) var snapshot: VaultSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchClientVault(baseURL: baseURL, bearerToken: token)
+            snapshot = NativeLiveMapper.clientVault(from: response)
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -315,6 +404,35 @@ enum NativeLiveMapper {
         return InboxSnapshot(title: title, summary: summary, threads: threads)
     }
 
+    static func inboxThread(from response: MobileInboxThreadResponse) -> InboxThreadSnapshot {
+        let fullName = [response.client.firstName, response.client.lastName]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let title = response.role == .client ? response.studio.name : (fullName.isEmpty ? "Client" : fullName)
+        let summarySource = response.role == .client
+            ? response.studio.subdomain
+            : [response.client.email, response.client.phone].compactMap { $0 }.joined(separator: " • ")
+        let summary = summarySource.isEmpty ? "Conversation" : summarySource
+        let availableChannels: [NativeInboxChannel] = response.role == .client ? [.chat] : [.chat, .email, .sms]
+        let messages = response.messages.map { message in
+            NativeThreadMessage(
+                id: message.id,
+                body: message.body,
+                timestampLabel: relativeTime(message.createdAt),
+                channelLabel: message.channel.capitalized,
+                isOutgoing: message.direction == "OUTBOUND",
+                senderLabel: message.fromName ?? (message.direction == "OUTBOUND" ? response.studio.name : title)
+            )
+        }
+        return InboxThreadSnapshot(
+            threadTitle: title,
+            threadSummary: summary,
+            availableChannels: availableChannels,
+            messages: messages
+        )
+    }
+
     static func clientBookings(upcoming: MobileScheduleResponse, available: MobileScheduleResponse) -> ClientBookingsSnapshot {
         let upcomingCards = upcoming.items.prefix(4).map {
             NativeBookingCard(
@@ -363,6 +481,40 @@ enum NativeLiveMapper {
             creditSummary: credits > 0 ? "\(credits) credits across active plans" : "No credit plans yet",
             statusSummary: "\(activeCount) active plan\(activeCount == 1 ? "" : "s")",
             plans: plans
+        )
+    }
+
+    static func clientVault(from response: MobileClientVaultResponse) -> VaultSnapshot {
+        let featured = response.courses
+            .filter { $0.progressPercent > 0 }
+            .prefix(2)
+            .map { course in
+                NativeLibraryCard(
+                    id: course.id,
+                    category: course.category ?? "Vault",
+                    title: course.title,
+                    subtitle: course.subtitle ?? "\(course.moduleCount) modules",
+                    progressLabel: course.progressPercent >= 100 ? "Completed" : "\(course.progressPercent)% complete"
+                )
+            }
+
+        let library = response.courses.map { course in
+            NativeLibraryCard(
+                id: course.id,
+                category: course.category ?? "Vault",
+                title: course.title,
+                subtitle: course.subtitle ?? "\(course.moduleCount) modules",
+                progressLabel: course.progressPercent > 0 ? "\(course.progressPercent)% complete" : nil
+            )
+        }
+
+        return VaultSnapshot(
+            continueTitle: featured.first?.title ?? "Your library",
+            continueSubtitle: response.stats.inProgressCourses > 0
+                ? "\(response.stats.inProgressCourses) courses in progress"
+                : "\(response.stats.totalCourses) courses ready",
+            featured: Array(featured),
+            library: library
         )
     }
 
@@ -500,5 +652,11 @@ enum NativeLiveMapper {
         if interval < 3600 { return "\(max(interval / 60, 1))m" }
         if interval < 86_400 { return "\(interval / 3600)h" }
         return "\(interval / 86_400)d"
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }

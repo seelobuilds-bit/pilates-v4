@@ -34,7 +34,7 @@ public struct NativeScheduleBlock: Equatable, Sendable, Identifiable {
     }
 }
 
-public struct NativeConversationPreview: Equatable, Sendable, Identifiable {
+public struct NativeConversationPreview: Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let preview: String

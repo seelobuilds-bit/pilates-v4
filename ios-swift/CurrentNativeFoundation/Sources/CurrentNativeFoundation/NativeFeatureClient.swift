@@ -84,6 +84,11 @@ public struct MobileInboxThreadResponse: Codable, Sendable {
     public let messages: [MobileInboxMessage]
 }
 
+public struct MobileInboxSendResponse: Codable, Sendable {
+    public let success: Bool
+    public let messageId: String?
+}
+
 public struct MobileInboxClient: Codable, Sendable {
     public let id: String
     public let firstName: String
@@ -243,6 +248,31 @@ public struct MobileClientPlansResponse: Codable, Sendable {
     public let plans: [MobileClientPlan]
 }
 
+public struct MobileClientVaultResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let stats: MobileClientVaultStats
+    public let courses: [MobileClientVaultCourse]
+}
+
+public struct MobileClientVaultStats: Codable, Sendable {
+    public let totalCourses: Int
+    public let inProgressCourses: Int
+    public let completedCourses: Int
+}
+
+public struct MobileClientVaultCourse: Codable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let subtitle: String?
+    public let slug: String
+    public let category: String?
+    public let thumbnailUrl: String?
+    public let updatedAt: String
+    public let moduleCount: Int
+    public let progressPercent: Int
+}
+
 public struct MobileClientPlan: Codable, Sendable, Identifiable {
     public let id: String
     public let kind: String
@@ -266,7 +296,9 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
+    func sendInboxMessage(baseURL: URL, bearerToken: String, clientId: String?, channel: String, message: String, subject: String?) async throws -> MobileInboxSendResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
+    func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
 }
@@ -316,8 +348,24 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return try await send(url: url, method: "GET", bearerToken: bearerToken)
     }
 
+    public func sendInboxMessage(baseURL: URL, bearerToken: String, clientId: String?, channel: String, message: String, subject: String?) async throws -> MobileInboxSendResponse {
+        let url = baseURL.appending(path: "/api/mobile/inbox/send")
+        let payload = InboxSendPayload(
+            clientId: clientId,
+            channel: channel,
+            message: message,
+            subject: subject
+        )
+        let body = try JSONEncoder().encode(payload)
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
     public func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/client-plans"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/client-vault"), method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse {
@@ -367,5 +415,12 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     private struct ErrorPayload: Decodable {
         let error: String?
+    }
+
+    private struct InboxSendPayload: Encodable {
+        let clientId: String?
+        let channel: String
+        let message: String
+        let subject: String?
     }
 }

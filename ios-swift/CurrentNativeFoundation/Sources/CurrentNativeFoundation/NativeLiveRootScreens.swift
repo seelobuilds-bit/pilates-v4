@@ -82,14 +82,17 @@ struct OwnerReportsLiveScreen: View {
 
 struct InboxLiveScreen: View {
     let context: NativeAuthenticatedContext
+    let role: AppRole
     let theme: StudioTheme
     let typography: StudioTypography
     let title: String
     let summary: String
     @StateObject private var store: InboxStore
+    @State private var selectedThread: NativeConversationPreview?
 
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography, title: String, summary: String) {
+    init(context: NativeAuthenticatedContext, role: AppRole, theme: StudioTheme, typography: StudioTypography, title: String, summary: String) {
         self.context = context
+        self.role = role
         self.theme = theme
         self.typography = typography
         self.title = title
@@ -98,12 +101,126 @@ struct InboxLiveScreen: View {
     }
 
     var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load(title: title, summary: summary)
-        }) {
-            InboxRootScreen(snapshot: store.snapshot ?? InboxSnapshot(title: title, summary: summary, threads: []), theme: theme, typography: typography)
+        NavigationStack {
+            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                await store.load(title: title, summary: summary)
+            }) {
+                InboxThreadListScreen(
+                    snapshot: store.snapshot ?? InboxSnapshot(title: title, summary: summary, threads: []),
+                    theme: theme,
+                    typography: typography,
+                    onOpenThread: { selectedThread = $0 }
+                )
+                .navigationDestination(item: $selectedThread) { thread in
+                    InboxThreadLiveScreen(
+                        context: context,
+                        role: role,
+                        initialThread: thread,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+            }
         }
         .task { if store.snapshot == nil { await store.load(title: title, summary: summary) } }
+    }
+}
+
+struct InboxThreadLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let role: AppRole
+    let initialThread: NativeConversationPreview
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: InboxThreadStore
+    @State private var composerText = ""
+    @State private var selectedChannel: NativeInboxChannel
+    @State private var subject = ""
+
+    init(context: NativeAuthenticatedContext, role: AppRole, initialThread: NativeConversationPreview, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.role = role
+        self.initialThread = initialThread
+        self.theme = theme
+        self.typography = typography
+        let availableChannels: [NativeInboxChannel] = role == .client ? [.chat] : [.chat, .email, .sms]
+        _selectedChannel = State(initialValue: availableChannels.first ?? .chat)
+        _store = StateObject(
+            wrappedValue: InboxThreadStore(
+                baseURL: context.baseURL,
+                token: context.token,
+                role: role,
+                clientId: role == .client ? nil : initialThread.id
+            )
+        )
+    }
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            await store.load()
+        }) {
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            NativeHeroCard(
+                                eyebrow: "Thread",
+                                title: store.snapshot?.threadTitle ?? initialThread.title,
+                                summary: store.snapshot?.threadSummary ?? initialThread.preview,
+                                theme: theme,
+                                typography: typography,
+                                trailingDetail: role == .client ? "Chat with your studio" : "Chat, email, or SMS"
+                            )
+
+                            VStack(spacing: 12) {
+                                ForEach(store.snapshot?.messages ?? []) { message in
+                                    NativeThreadMessageBubble(message: message, theme: theme, typography: typography)
+                                        .id(message.id)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 20)
+                        .padding(.bottom, 12)
+                    }
+                    .onChange(of: store.snapshot?.messages.last?.id) { _, latestId in
+                        guard let latestId else { return }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(latestId, anchor: .bottom)
+                        }
+                    }
+                }
+
+                NativeComposerBar(
+                    role: role,
+                    availableChannels: store.snapshot?.availableChannels ?? (role == .client ? [.chat] : [.chat, .email, .sms]),
+                    selectedChannel: $selectedChannel,
+                    subject: $subject,
+                    message: $composerText,
+                    isSending: store.isSending,
+                    theme: theme,
+                    typography: typography,
+                    onSend: {
+                        let succeeded = await store.send(
+                            message: composerText,
+                            channel: selectedChannel,
+                            subject: selectedChannel == .email ? subject : nil
+                        )
+                        if succeeded {
+                            composerText = ""
+                            if selectedChannel != .email {
+                                subject = ""
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        .navigationTitle(store.snapshot?.threadTitle ?? initialThread.title)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+        .task { if store.snapshot == nil { await store.load() } }
     }
 }
 
@@ -148,6 +265,29 @@ struct ClientPlansLiveScreen: View {
             await store.load()
         }) {
             PlansRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.clientPlans(), theme: theme, typography: typography)
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+struct ClientVaultLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: ClientVaultStore
+
+    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: ClientVaultStore(baseURL: context.baseURL, token: context.token))
+    }
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            await store.load()
+        }) {
+            VaultRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.clientVault(), theme: theme, typography: typography)
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -333,6 +473,156 @@ private struct NativeLoadableContainer<Content: View>: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
             }
+        }
+    }
+}
+
+private struct InboxThreadListScreen: View {
+    let snapshot: InboxSnapshot
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onOpenThread: (NativeConversationPreview) -> Void
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Inbox",
+                    title: snapshot.title,
+                    summary: snapshot.summary,
+                    theme: theme,
+                    typography: typography,
+                    trailingDetail: nil
+                )
+
+                NativeSection(title: "Threads", theme: theme) {
+                    VStack(spacing: 12) {
+                        ForEach(snapshot.threads) { thread in
+                            Button {
+                                onOpenThread(thread)
+                            } label: {
+                                NativeConversationCard(thread: thread, theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+}
+
+private struct NativeThreadMessageBubble: View {
+    let message: NativeThreadMessage
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 6) {
+            Text(message.senderLabel)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Text(message.body)
+                .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                .foregroundStyle(message.isOutgoing ? .white : Color(studioHex: theme.textPrimaryHex))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(message.isOutgoing ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(message.isOutgoing ? .clear : Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                )
+            Text("\(message.channelLabel) • \(message.timestampLabel)")
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+        }
+        .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
+    }
+}
+
+private struct NativeComposerBar: View {
+    let role: AppRole
+    let availableChannels: [NativeInboxChannel]
+    @Binding var selectedChannel: NativeInboxChannel
+    @Binding var subject: String
+    @Binding var message: String
+    let isSending: Bool
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSend: () async -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if availableChannels.count > 1 {
+                Picker("Channel", selection: $selectedChannel) {
+                    ForEach(availableChannels) { channel in
+                        Text(channel.title).tag(channel)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            if selectedChannel == .email && role != .client {
+                TextField("Subject", text: $subject)
+                    .textFieldStyle(.plain)
+                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                    )
+            }
+
+            HStack(alignment: .bottom, spacing: 12) {
+                TextField(role == .client ? "Message your studio" : "Write a message", text: $message, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                    .lineLimit(1 ... 5)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Color(studioHex: theme.surfaceColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                    )
+
+                Button {
+                    Task { await onSend() }
+                } label: {
+                    if isSending {
+                        ProgressView()
+                            .tint(.white)
+                            .frame(width: 52, height: 52)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 52, height: 52)
+                    }
+                }
+                .buttonStyle(.plain)
+                .background(Color(studioHex: theme.primaryColorHex))
+                .clipShape(Circle())
+                .disabled(isSending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(isSending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 24)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color(studioHex: theme.subtleColorHex))
+                .frame(height: 1)
         }
     }
 }

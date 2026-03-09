@@ -103,7 +103,7 @@ public struct CurrentRootScreen: View {
             }
         case (.owner, .inbox):
             if let context {
-                InboxLiveScreen(context: context, theme: theme, typography: typography, title: "Inbox", summary: "Unread and most recent conversations first.")
+                InboxLiveScreen(context: context, role: .owner, theme: theme, typography: typography, title: "Inbox", summary: "Unread and most recent conversations first.")
             } else {
                 InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme, typography: typography)
             }
@@ -140,10 +140,14 @@ public struct CurrentRootScreen: View {
                 ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme, typography: typography)
             }
         case (.client, .vault):
-            VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme, typography: typography)
+            if let context {
+                ClientVaultLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme, typography: typography)
+            }
         case (.client, .inbox):
             if let context {
-                InboxLiveScreen(context: context, theme: theme, typography: typography, title: "Inbox", summary: "Messages with your studio in one simple thread list.")
+                InboxLiveScreen(context: context, role: .client, theme: theme, typography: typography, title: "Inbox", summary: "Messages with your studio in one simple thread list.")
             } else {
                 InboxRootScreen(
                     snapshot: InboxSnapshot(

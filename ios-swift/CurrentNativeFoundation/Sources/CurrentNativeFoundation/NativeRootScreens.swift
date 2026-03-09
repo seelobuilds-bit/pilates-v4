@@ -824,7 +824,7 @@ private struct NativeTypographyEnvironmentKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    fileprivate var nativeTypography: StudioTypography {
+    var nativeTypography: StudioTypography {
         get { self[NativeTypographyEnvironmentKey.self] }
         set { self[NativeTypographyEnvironmentKey.self] = newValue }
     }
