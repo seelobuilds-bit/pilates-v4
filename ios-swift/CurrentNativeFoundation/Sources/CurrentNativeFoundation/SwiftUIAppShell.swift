@@ -325,37 +325,94 @@ private struct FloatingTabBar: View {
     let typography: StudioTypography
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(items, id: \.tab) { item in
-                Button {
-                    selectedTab = item.tab
-                } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: item.systemImage)
-                            .font(.system(size: 16, weight: .semibold))
-                        Text(item.title)
-                            .font(NativeTypographyResolver.font(for: .tabLabel, typography: typography))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(selectedTab == item.tab ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(selectedTab == item.tab ? Color(studioHex: theme.accentSoftHex) : .clear)
-                    )
-                }
-                .buttonStyle(.plain)
+                FloatingTabBarItem(
+                    item: item,
+                    isSelected: selectedTab == item.tab,
+                    itemWidth: itemWidth,
+                    theme: theme,
+                    typography: typography,
+                    action: { selectedTab = item.tab }
+                )
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-        .overlay(
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: shellMaxWidth)
+        .background(barBackground)
+        .shadow(color: .black.opacity(0.10), radius: 18, x: 0, y: 10)
+    }
+
+    private var itemWidth: CGFloat {
+        switch items.count {
+        case 5:
+            return 66
+        case 4:
+            return 78
+        default:
+            return 70
+        }
+    }
+
+    private var shellMaxWidth: CGFloat {
+        let horizontalPadding: CGFloat = 20
+        let baseWidth = CGFloat(items.count) * itemWidth + CGFloat(max(items.count - 1, 0)) * 8 + horizontalPadding
+        return min(baseWidth, 392)
+    }
+
+    @ViewBuilder
+    private func tabBackground(isSelected: Bool) -> some View {
+        if isSelected {
             Capsule(style: .continuous)
-                .stroke(Color.white.opacity(0.28), lineWidth: 0.8)
-        )
-        .shadow(color: .black.opacity(0.14), radius: 26, x: 0, y: 14)
+                .fill(Color(studioHex: theme.accentSoftHex).opacity(0.92))
+        } else {
+            Color.clear
+        }
+    }
+
+    private var barBackground: some View {
+        let chrome = Capsule(style: .continuous)
+        return chrome
+            .fill(.ultraThinMaterial)
+            .overlay(chrome.fill(Color.white.opacity(0.12)))
+            .overlay(chrome.stroke(Color.white.opacity(0.34), lineWidth: 0.8))
+    }
+}
+
+private struct FloatingTabBarItem: View {
+    let item: RoleTabMetadata
+    let isSelected: Bool
+    let itemWidth: CGFloat
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: item.systemImage)
+                    .font(.system(size: 16, weight: .semibold))
+                Text(item.title)
+                    .font(NativeTypographyResolver.font(for: .tabLabel, typography: typography))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isSelected ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
+            .frame(width: itemWidth)
+            .frame(minHeight: 58)
+            .background(tabBackground)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var tabBackground: some View {
+        if isSelected {
+            Capsule(style: .continuous)
+                .fill(Color(studioHex: theme.accentSoftHex).opacity(0.92))
+        } else {
+            Color.clear
+        }
     }
 }
 
