@@ -77,6 +77,21 @@ public struct MobileInboxResponse: Codable, Sendable {
     public let messages: [MobileInboxMessage]?
 }
 
+public struct MobileInboxThreadResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let client: MobileInboxClient
+    public let messages: [MobileInboxMessage]
+}
+
+public struct MobileInboxClient: Codable, Sendable {
+    public let id: String
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+    public let phone: String?
+}
+
 public struct MobileConversationSummary: Codable, Sendable, Identifiable {
     public let clientId: String
     public let clientName: String
@@ -250,6 +265,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
+    func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
@@ -289,6 +305,15 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/inbox"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse {
+        var components = URLComponents(url: baseURL.appending(path: "/api/mobile/inbox/thread"), resolvingAgainstBaseURL: false)
+        if let clientId, !clientId.isEmpty {
+            components?.queryItems = [URLQueryItem(name: "clientId", value: clientId)]
+        }
+        guard let url = components?.url else { throw NativeBootstrapClientError.invalidBaseURL }
+        return try await send(url: url, method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse {

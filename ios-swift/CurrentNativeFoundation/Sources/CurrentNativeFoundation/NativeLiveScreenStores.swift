@@ -287,14 +287,30 @@ enum NativeLiveMapper {
     }
 
     static func inbox(from response: MobileInboxResponse, title: String, summary: String) -> InboxSnapshot {
-        let threads = (response.conversations ?? []).map {
-            NativeConversationPreview(
-                id: $0.id,
-                title: $0.clientName,
-                preview: $0.lastMessage?.body ?? "No messages yet",
-                timestampLabel: relativeTime($0.lastMessage?.createdAt),
-                unreadCount: $0.unreadCount
-            )
+        let threads: [NativeConversationPreview]
+        if let conversations = response.conversations {
+            threads = conversations.map {
+                NativeConversationPreview(
+                    id: $0.id,
+                    title: $0.clientName,
+                    preview: $0.lastMessage?.body ?? "No messages yet",
+                    timestampLabel: relativeTime($0.lastMessage?.createdAt),
+                    unreadCount: $0.unreadCount
+                )
+            }
+        } else if let messages = response.messages {
+            let latest = messages.max { $0.createdAt < $1.createdAt }
+            threads = [
+                NativeConversationPreview(
+                    id: "client-thread",
+                    title: response.studio.name,
+                    preview: latest?.body ?? "No messages yet",
+                    timestampLabel: relativeTime(latest?.createdAt),
+                    unreadCount: messages.filter { $0.direction == "INBOUND" }.count
+                )
+            ]
+        } else {
+            threads = []
         }
         return InboxSnapshot(title: title, summary: summary, threads: threads)
     }
