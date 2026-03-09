@@ -197,6 +197,9 @@ public struct NativeAppHostView: View {
                 if configStore.publicBootstrap != nil {
                     NativeLoginView(
                         subdomain: $studioSubdomain,
+                        studioName: configStore.publicBootstrap?.studio.name,
+                        appDisplayName: configStore.publicBootstrap?.brandingFoundation.app.appDisplayName,
+                        logoURL: configStore.theme.logoURL,
                         theme: configStore.theme,
                         typography: configStore.typography,
                         isLoading: isAuthenticating,
@@ -269,13 +272,16 @@ struct NativePreloginBootstrapView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Text("CURRENT")
-                .font(.system(size: 28, weight: .black))
-                .foregroundStyle(Color(studioHex: store.theme.textPrimaryHex))
+            NativeBrandMark(
+                displayName: store.publicBootstrap?.brandingFoundation.app.appDisplayName ?? "CURRENT",
+                logoURL: store.theme.logoURL,
+                theme: store.theme,
+                typography: store.typography
+            )
 
             VStack(alignment: .leading, spacing: 12) {
                 Text("Studio subdomain")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
                     .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
 
                 TextField("coastal-motion", text: $subdomain)
@@ -305,13 +311,13 @@ struct NativePreloginBootstrapView: View {
 
                 if let studio = store.publicBootstrap?.studio {
                     Text("Loaded \(studio.name)")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
                         .foregroundStyle(Color(studioHex: store.theme.primaryColorHex))
                 }
 
                 if let errorMessage = store.errorMessage {
                     Text(errorMessage)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
                         .foregroundStyle(.red)
                 }
             }
@@ -329,6 +335,9 @@ struct NativePreloginBootstrapView: View {
 
 struct NativeLoginView: View {
     @Binding var subdomain: String
+    let studioName: String?
+    let appDisplayName: String?
+    let logoURL: URL?
     let theme: StudioTheme
     let typography: StudioTypography
     let isLoading: Bool
@@ -341,6 +350,15 @@ struct NativeLoginView: View {
 
     var body: some View {
         VStack(spacing: 20) {
+            NativeBrandMark(
+                displayName: appDisplayName ?? studioName ?? "CURRENT",
+                logoURL: logoURL,
+                theme: theme,
+                typography: typography
+            )
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+
             HStack {
                 Button(action: onBack) {
                     Label("Back", systemImage: "chevron.left")
@@ -351,7 +369,7 @@ struct NativeLoginView: View {
 
                 Spacer()
 
-                Text(subdomain)
+                Text(studioName ?? subdomain)
                     .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
@@ -425,6 +443,38 @@ struct NativeLoginView: View {
             Spacer(minLength: 0)
         }
         .padding(.top, 20)
+    }
+}
+
+private struct NativeBrandMark: View {
+    let displayName: String
+    let logoURL: URL?
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let logoURL {
+                AsyncImage(url: logoURL) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 150, maxHeight: 64)
+                    default:
+                        Text(displayName)
+                            .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    }
+                }
+            } else {
+                Text(displayName)
+                    .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

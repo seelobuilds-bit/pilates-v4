@@ -29,6 +29,7 @@
     "onboarding:manifest": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/export-studio-onboarding-manifest.ts",
     "onboarding:ios-config": "node ios-swift/scripts/create-studio-native-config.mjs",
     "onboarding:app-assets": "node scripts/materialize-studio-app-assets.mjs",
+    "onboarding:release-brief": "node scripts/generate-studio-release-brief.mjs",
     "onboarding:apps": "node scripts/prepare-studio-apps.mjs",
     "test:integration": "pnpm test:authz && pnpm test:booking && pnpm test:smoke && pnpm test:smoke:reporting",
     "build": "pnpm demo:sync && prisma generate && next build",
