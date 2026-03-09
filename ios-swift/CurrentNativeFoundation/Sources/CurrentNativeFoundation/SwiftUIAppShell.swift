@@ -46,49 +46,57 @@ public struct CurrentRootScreen: View {
     }
 
     public var body: some View {
-        let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
+        switch (role, tab) {
+        case (.owner, .schedule):
+            OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme)
+        case (.teacher, .schedule):
+            TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme)
+        case (.client, .bookings):
+            ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme)
+        default:
+            let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(blueprint.eyebrow.uppercased())
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                            .tracking(1.1)
 
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(blueprint.eyebrow.uppercased())
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                        .tracking(1.1)
+                        Text(blueprint.title)
+                            .font(.system(size: 34, weight: .bold, design: .default))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
 
-                    Text(blueprint.title)
-                        .font(.system(size: 34, weight: .bold, design: .default))
-                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        Text(blueprint.summary)
+                            .font(.system(size: 16, weight: .regular, design: .default))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
-                    Text(blueprint.summary)
-                        .font(.system(size: 16, weight: .regular, design: .default))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if !blueprint.metrics.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(Array(blueprint.metrics.enumerated()), id: \.offset) { _, metric in
-                                MetricCard(metric: metric, theme: theme)
+                    if !blueprint.metrics.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(Array(blueprint.metrics.enumerated()), id: \.offset) { _, metric in
+                                    MetricCard(metric: metric, theme: theme)
+                                }
                             }
                         }
                     }
-                }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(blueprint.actions.enumerated()), id: \.offset) { _, item in
-                        ActionCard(item: item, theme: theme)
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(Array(blueprint.actions.enumerated()), id: \.offset) { _, item in
+                            ActionCard(item: item, theme: theme)
+                        }
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 32)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 32)
         }
     }
 }
 
-private struct MetricCard: View {
+struct MetricCard: View {
     let metric: ScreenHeroMetric
     let theme: StudioTheme
 
@@ -115,7 +123,7 @@ private struct MetricCard: View {
     }
 }
 
-private struct ActionCard: View {
+struct ActionCard: View {
     let item: ScreenActionItem
     let theme: StudioTheme
 
