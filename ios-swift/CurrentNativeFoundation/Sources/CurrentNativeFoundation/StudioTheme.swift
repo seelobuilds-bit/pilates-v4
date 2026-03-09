@@ -64,3 +64,14 @@ public struct StudioTypography: Equatable, Sendable {
         self.bodyFontSourceURL = bodyFontSourceURL
     }
 }
+
+public extension StudioTypography {
+    static let currentDefault = StudioTypography(
+        displayFontKey: "instrument-serif",
+        bodyFontKey: "dm-sans",
+        displayFontFamily: nil,
+        bodyFontFamily: nil,
+        displayFontSourceURL: nil,
+        bodyFontSourceURL: nil
+    )
+}

@@ -38,6 +38,30 @@ public final class StudioAppConfigStore: ObservableObject {
         )
     }
 
+    public var typography: StudioTypography {
+        let typography = authenticatedBootstrap?.brandingFoundation.typography ?? publicBootstrap?.brandingFoundation.typography
+        return StudioTypography(
+            displayFontKey: typography?.displayFontKey ?? StudioTypography.currentDefault.displayFontKey,
+            bodyFontKey: typography?.bodyFontKey ?? StudioTypography.currentDefault.bodyFontKey,
+            displayFontFamily: typography?.displayFontFamily,
+            bodyFontFamily: typography?.bodyFontFamily,
+            displayFontSourceURL: URL(string: typography?.displayFontSourceUrl ?? ""),
+            bodyFontSourceURL: URL(string: typography?.bodyFontSourceUrl ?? "")
+        )
+    }
+
+    public var features: FeatureAvailability {
+        authenticatedBootstrap?.features ?? publicBootstrap?.features ?? FeatureAvailability(
+            invoicesEnabled: true,
+            employeesEnabled: false,
+            timeOffEnabled: true,
+            marketingEnabled: true,
+            vaultEnabled: true,
+            storeEnabled: false,
+            leaderboardsEnabled: true
+        )
+    }
+
     public func loadPublicConfig(subdomain: String) async {
         isLoading = true
         errorMessage = nil
@@ -106,7 +130,7 @@ public struct NativeAppHostView: View {
     public var body: some View {
         Group {
             if let role = sessionStore.role {
-                SwiftUIAppShell(role: role, theme: configStore.theme)
+                SwiftUIAppShell(role: role, theme: configStore.theme, typography: configStore.typography, features: configStore.features)
                     .task(id: sessionStore.token) {
                         if let token = sessionStore.token {
                             await configStore.loadAuthenticatedConfig(token: token)

@@ -4,6 +4,7 @@ import SwiftUI
 struct OwnerScheduleRootScreen: View {
     let snapshot: OwnerScheduleSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -13,6 +14,7 @@ struct OwnerScheduleRootScreen: View {
                     title: snapshot.dayLabel,
                     summary: snapshot.nowSummary,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: snapshot.nextSummary
                 )
 
@@ -21,6 +23,7 @@ struct OwnerScheduleRootScreen: View {
                         HStack(spacing: 12) {
                             ForEach(Array(snapshot.quickActions.enumerated()), id: \.offset) { _, action in
                                 NativeMiniActionCard(item: action, theme: theme)
+                                    .environment(\.nativeTypography, typography)
                             }
                         }
                     }
@@ -30,6 +33,7 @@ struct OwnerScheduleRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.timeline) { block in
                             NativeTimelineCard(block: block, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -38,6 +42,7 @@ struct OwnerScheduleRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.inboxHighlights) { thread in
                             NativeConversationCard(thread: thread, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -51,6 +56,7 @@ struct OwnerScheduleRootScreen: View {
 struct TeacherScheduleRootScreen: View {
     let snapshot: TeacherScheduleSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -60,6 +66,7 @@ struct TeacherScheduleRootScreen: View {
                     title: snapshot.dayLabel,
                     summary: snapshot.teachingFocus,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: nil
                 )
 
@@ -67,6 +74,7 @@ struct TeacherScheduleRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.timeline) { block in
                             NativeTimelineCard(block: block, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -74,7 +82,7 @@ struct TeacherScheduleRootScreen: View {
                 NativeSection(title: "Prep", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(Array(snapshot.prepActions.enumerated()), id: \.offset) { _, action in
-                            ActionCard(item: action, theme: theme)
+                            ActionCard(item: action, theme: theme, typography: typography)
                         }
                     }
                 }
@@ -88,6 +96,7 @@ struct TeacherScheduleRootScreen: View {
 struct ClientBookingsRootScreen: View {
     let snapshot: ClientBookingsSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -97,6 +106,7 @@ struct ClientBookingsRootScreen: View {
                     title: "Your schedule",
                     summary: snapshot.creditSummary,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: "Upcoming first. Book next below."
                 )
 
@@ -104,6 +114,7 @@ struct ClientBookingsRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.upcoming) { booking in
                             NativeBookingCardView(card: booking, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -112,6 +123,7 @@ struct ClientBookingsRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.bookNext) { booking in
                             NativeBookingCardView(card: booking, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -125,6 +137,7 @@ struct ClientBookingsRootScreen: View {
 struct OwnerReportsRootScreen: View {
     let snapshot: OwnerReportsSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -134,13 +147,14 @@ struct OwnerReportsRootScreen: View {
                     title: snapshot.dateLabel,
                     summary: "Core business numbers first.",
                     theme: theme,
+                    typography: typography,
                     trailingDetail: "Revenue, bookings, occupancy, cancellations, upcoming classes"
                 )
 
                 NativeSection(title: "At a glance", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(snapshot.metrics) { metric in
-                            NativeMetricPanelCard(metric: metric, theme: theme)
+                            NativeMetricPanelCard(metric: metric, theme: theme, typography: typography)
                         }
                     }
                 }
@@ -149,6 +163,7 @@ struct OwnerReportsRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.upcomingClassesSummary) { block in
                             NativeTimelineCard(block: block, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -162,6 +177,7 @@ struct OwnerReportsRootScreen: View {
 struct InboxRootScreen: View {
     let snapshot: InboxSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -171,6 +187,7 @@ struct InboxRootScreen: View {
                     title: snapshot.title,
                     summary: snapshot.summary,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: nil
                 )
 
@@ -178,6 +195,7 @@ struct InboxRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.threads) { thread in
                             NativeConversationCard(thread: thread, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -191,6 +209,7 @@ struct InboxRootScreen: View {
 struct WorkspaceRootScreen: View {
     let snapshot: WorkspaceSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -200,6 +219,7 @@ struct WorkspaceRootScreen: View {
                     title: snapshot.title,
                     summary: snapshot.summary,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: nil
                 )
 
@@ -207,6 +227,7 @@ struct WorkspaceRootScreen: View {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(snapshot.modules) { module in
                             NativeModuleCardView(module: module, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -220,6 +241,7 @@ struct WorkspaceRootScreen: View {
 struct GrowthAcademyRootScreen: View {
     let snapshot: GrowthAcademySnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -229,6 +251,7 @@ struct GrowthAcademyRootScreen: View {
                     title: snapshot.continueTitle,
                     summary: snapshot.continueSubtitle,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: "Continue first, then content"
                 )
 
@@ -236,6 +259,7 @@ struct GrowthAcademyRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.tracks) { track in
                             NativeLibraryCardView(item: track, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -249,6 +273,7 @@ struct GrowthAcademyRootScreen: View {
 struct ClassFlowsRootScreen: View {
     let snapshot: ClassFlowsSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -258,6 +283,7 @@ struct ClassFlowsRootScreen: View {
                     title: "Browse the library",
                     summary: snapshot.searchHint,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: nil
                 )
 
@@ -266,7 +292,7 @@ struct ClassFlowsRootScreen: View {
                         HStack(spacing: 10) {
                             ForEach(snapshot.categories, id: \.self) { category in
                                 Text(category)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                                     .foregroundStyle(Color(studioHex: theme.primaryColorHex))
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 10)
@@ -281,6 +307,7 @@ struct ClassFlowsRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.flows) { flow in
                             NativeLibraryCardView(item: flow, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -294,6 +321,7 @@ struct ClassFlowsRootScreen: View {
 struct VaultRootScreen: View {
     let snapshot: VaultSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -303,6 +331,7 @@ struct VaultRootScreen: View {
                     title: snapshot.continueTitle,
                     summary: snapshot.continueSubtitle,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: "Continue and featured first"
                 )
 
@@ -310,6 +339,7 @@ struct VaultRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.featured) { item in
                             NativeLibraryCardView(item: item, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -318,6 +348,7 @@ struct VaultRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.library) { item in
                             NativeLibraryCardView(item: item, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -331,6 +362,7 @@ struct VaultRootScreen: View {
 struct PlansRootScreen: View {
     let snapshot: PlansSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -340,6 +372,7 @@ struct PlansRootScreen: View {
                     title: snapshot.creditSummary,
                     summary: snapshot.statusSummary,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: nil
                 )
 
@@ -347,6 +380,7 @@ struct PlansRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.plans) { plan in
                             NativeBookingCardView(card: plan, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -360,6 +394,7 @@ struct PlansRootScreen: View {
 struct ProfileRootScreen: View {
     let snapshot: ProfileSnapshot
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -369,6 +404,7 @@ struct ProfileRootScreen: View {
                     title: snapshot.title,
                     summary: snapshot.summary,
                     theme: theme,
+                    typography: typography,
                     trailingDetail: nil
                 )
 
@@ -376,6 +412,7 @@ struct ProfileRootScreen: View {
                     VStack(spacing: 12) {
                         ForEach(snapshot.items) { item in
                             NativeProfileItemCard(item: item, theme: theme)
+                                .environment(\.nativeTypography, typography)
                         }
                     }
                 }
@@ -383,7 +420,7 @@ struct ProfileRootScreen: View {
                 NativeSection(title: "Actions", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(Array(snapshot.actions.enumerated()), id: \.offset) { _, action in
-                            ActionCard(item: action, theme: theme)
+                            ActionCard(item: action, theme: theme, typography: typography)
                         }
                     }
                 }
@@ -399,26 +436,27 @@ struct NativeHeroCard: View {
     let title: String
     let summary: String
     let theme: StudioTheme
+    let typography: StudioTypography
     let trailingDetail: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(eyebrow.uppercased())
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(NativeTypographyResolver.font(for: .heroEyebrow, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
                 .tracking(1.1)
 
             Text(title)
-                .font(.system(size: 34, weight: .bold))
+                .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
 
             Text(summary)
-                .font(.system(size: 16, weight: .regular))
+                .font(NativeTypographyResolver.font(for: .body, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
 
             if let trailingDetail, !trailingDetail.isEmpty {
                 Text(trailingDetail)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.primaryColorHex))
             }
         }
@@ -437,11 +475,12 @@ struct NativeSection<Content: View>: View {
     let title: String
     let theme: StudioTheme
     @ViewBuilder let content: Content
+    @Environment(\.nativeTypography) private var typography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.system(size: 21, weight: .bold))
+                .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
             content
         }
@@ -451,14 +490,15 @@ struct NativeSection<Content: View>: View {
 struct NativeMiniActionCard: View {
     let item: ScreenActionItem
     let theme: StudioTheme
+    @Environment(\.nativeTypography) private var typography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(item.title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
             Text(item.subtitle)
-                .font(.system(size: 13, weight: .medium))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
         }
         .frame(width: 190, alignment: .leading)
@@ -475,6 +515,7 @@ struct NativeMiniActionCard: View {
 struct NativeTimelineCard: View {
     let block: NativeScheduleBlock
     let theme: StudioTheme
+    @Environment(\.nativeTypography) private var typography
 
     var statusColor: Color {
         switch block.statusTone {
@@ -503,10 +544,10 @@ struct NativeTimelineCard: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(block.title)
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
                             .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                         Text(block.subtitle)
-                            .font(.system(size: 14, weight: .regular))
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                             .foregroundStyle(Color(studioHex: theme.textMutedHex))
                     }
                     Spacer(minLength: 0)
@@ -540,6 +581,7 @@ struct NativeTimelineCard: View {
 struct NativeConversationCard: View {
     let thread: NativeConversationPreview
     let theme: StudioTheme
+    @Environment(\.nativeTypography) private var typography
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -555,7 +597,7 @@ struct NativeConversationCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(thread.title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                         .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                     Spacer(minLength: 0)
                     Text(thread.timestampLabel)
@@ -564,7 +606,7 @@ struct NativeConversationCard: View {
                 }
 
                 Text(thread.preview)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
                     .lineLimit(2)
 
@@ -588,6 +630,7 @@ struct NativeConversationCard: View {
 struct NativeBookingCardView: View {
     let card: NativeBookingCard
     let theme: StudioTheme
+    @Environment(\.nativeTypography) private var typography
 
     var actionColor: Color {
         switch card.tone {
@@ -604,10 +647,10 @@ struct NativeBookingCardView: View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(card.title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                 Text(card.scheduleLabel)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.primaryColorHex))
 
                 HStack(spacing: 10) {
@@ -641,6 +684,7 @@ struct NativeBookingCardView: View {
 struct NativeMetricPanelCard: View {
     let metric: NativeMetricPanel
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var accentColor: Color {
         switch metric.tone {
@@ -656,13 +700,13 @@ struct NativeMetricPanelCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(metric.title)
-                .font(.system(size: 13, weight: .medium))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
             Text(metric.value)
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
             Text(metric.detail)
-                .font(.system(size: 13, weight: .medium))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(accentColor)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -679,6 +723,7 @@ struct NativeMetricPanelCard: View {
 struct NativeModuleCardView: View {
     let module: NativeModuleCard
     let theme: StudioTheme
+    @Environment(\.nativeTypography) private var typography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -690,11 +735,11 @@ struct NativeModuleCardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             Text(module.title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
 
             Text(module.subtitle)
-                .font(.system(size: 13, weight: .regular))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -712,28 +757,29 @@ struct NativeModuleCardView: View {
 struct NativeLibraryCardView: View {
     let item: NativeLibraryCard
     let theme: StudioTheme
+    @Environment(\.nativeTypography) private var typography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(item.category.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(NativeTypographyResolver.font(for: .caption, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.primaryColorHex))
                     .tracking(0.8)
                 Spacer(minLength: 0)
                 if let progress = item.progressLabel, !progress.isEmpty {
                     Text(progress)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(NativeTypographyResolver.font(for: .caption, typography: typography))
                         .foregroundStyle(Color(studioHex: theme.textMutedHex))
                 }
             }
 
             Text(item.title)
-                .font(.system(size: 17, weight: .semibold))
+                .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
 
             Text(item.subtitle)
-                .font(.system(size: 14, weight: .regular))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -750,15 +796,16 @@ struct NativeLibraryCardView: View {
 struct NativeProfileItemCard: View {
     let item: NativeProfileItem
     let theme: StudioTheme
+    @Environment(\.nativeTypography) private var typography
 
     var body: some View {
         HStack(alignment: .top) {
             Text(item.label)
-                .font(.system(size: 14, weight: .medium))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
             Spacer(minLength: 16)
             Text(item.value)
-                .font(.system(size: 15, weight: .semibold))
+                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                 .multilineTextAlignment(.trailing)
         }
@@ -769,6 +816,17 @@ struct NativeProfileItemCard: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
         )
+    }
+}
+
+private struct NativeTypographyEnvironmentKey: EnvironmentKey {
+    static let defaultValue: StudioTypography = .currentDefault
+}
+
+extension EnvironmentValues {
+    fileprivate var nativeTypography: StudioTypography {
+        get { self[NativeTypographyEnvironmentKey.self] }
+        set { self[NativeTypographyEnvironmentKey.self] = newValue }
     }
 }
 #endif

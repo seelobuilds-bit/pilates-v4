@@ -4,11 +4,28 @@ import SwiftUI
 public struct SwiftUIAppShell: View {
     private let role: AppRole
     private let theme: StudioTheme
+    private let typography: StudioTypography
+    private let features: FeatureAvailability
     @State private var selectedTab: RootTab
 
-    public init(role: AppRole, theme: StudioTheme = .currentDefault) {
+    public init(
+        role: AppRole,
+        theme: StudioTheme = .currentDefault,
+        typography: StudioTypography = .currentDefault,
+        features: FeatureAvailability = FeatureAvailability(
+            invoicesEnabled: true,
+            employeesEnabled: false,
+            timeOffEnabled: true,
+            marketingEnabled: true,
+            vaultEnabled: true,
+            storeEnabled: false,
+            leaderboardsEnabled: true
+        )
+    ) {
         self.role = role
         self.theme = theme
+        self.typography = typography
+        self.features = features
         let tabs = RoleWorkspaceFactory.make(role: role).tabs
         _selectedTab = State(initialValue: tabs.first ?? .workspace)
     }
@@ -20,13 +37,14 @@ public struct SwiftUIAppShell: View {
             Color(studioHex: theme.canvasColorHex)
                 .ignoresSafeArea()
 
-            CurrentRootScreen(role: role, tab: selectedTab, theme: theme)
+            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, features: features)
                 .padding(.bottom, 110)
 
             FloatingTabBar(
                 items: metadata,
                 selectedTab: $selectedTab,
-                theme: theme
+                theme: theme,
+                typography: typography
             )
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
@@ -38,51 +56,43 @@ public struct CurrentRootScreen: View {
     public let role: AppRole
     public let tab: RootTab
     public let theme: StudioTheme
+    public let typography: StudioTypography
+    public let features: FeatureAvailability
 
-    public init(role: AppRole, tab: RootTab, theme: StudioTheme) {
+    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, features: FeatureAvailability) {
         self.role = role
         self.tab = tab
         self.theme = theme
+        self.typography = typography
+        self.features = features
     }
 
     public var body: some View {
         switch (role, tab) {
         case (.owner, .schedule):
-            OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme)
+            OwnerScheduleRootScreen(snapshot: NativePreviewDataFactory.ownerSchedule(), theme: theme, typography: typography)
         case (.owner, .reports):
-            OwnerReportsRootScreen(snapshot: NativePreviewDataFactory.ownerReports(), theme: theme)
+            OwnerReportsRootScreen(snapshot: NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
         case (.owner, .inbox):
-            InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme)
+            InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme, typography: typography)
         case (.owner, .workspace):
-            WorkspaceRootScreen(snapshot: NativePreviewDataFactory.ownerWorkspace(), theme: theme)
+            WorkspaceRootScreen(snapshot: NativeWorkspaceFactory.snapshot(for: .owner, features: features), theme: theme, typography: typography)
         case (.owner, .profile):
-            ProfileRootScreen(snapshot: NativePreviewDataFactory.ownerProfile(), theme: theme)
+            ProfileRootScreen(snapshot: NativePreviewDataFactory.ownerProfile(), theme: theme, typography: typography)
         case (.teacher, .schedule):
-            TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme)
+            TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography)
         case (.teacher, .growthAcademy):
-            GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme)
+            GrowthAcademyRootScreen(snapshot: NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography)
         case (.teacher, .classFlows):
-            ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme)
+            ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography)
         case (.teacher, .workspace):
-            WorkspaceRootScreen(
-                snapshot: WorkspaceSnapshot(
-                    title: "Workspace",
-                    summary: "Secondary tools live here for teachers.",
-                    modules: [
-                        .init(id: "teacher-inbox", title: "Inbox", subtitle: "Messages and conversations", systemImage: "bubble.left.and.bubble.right.fill"),
-                        .init(id: "teacher-leaderboards", title: "Leaderboards", subtitle: "Performance and competitions", systemImage: "trophy.fill"),
-                        .init(id: "teacher-vault", title: "Vault", subtitle: "Teacher-only content access", systemImage: "rectangle.stack.fill"),
-                        .init(id: "teacher-payments", title: "Invoices", subtitle: "Earnings and billing", systemImage: "creditcard.fill"),
-                    ]
-                ),
-                theme: theme
-            )
+            WorkspaceRootScreen(snapshot: NativeWorkspaceFactory.snapshot(for: .teacher, features: features), theme: theme, typography: typography)
         case (.teacher, .profile):
-            ProfileRootScreen(snapshot: NativePreviewDataFactory.teacherProfile(), theme: theme)
+            ProfileRootScreen(snapshot: NativePreviewDataFactory.teacherProfile(), theme: theme, typography: typography)
         case (.client, .bookings):
-            ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme)
+            ClientBookingsRootScreen(snapshot: NativePreviewDataFactory.clientBookings(), theme: theme, typography: typography)
         case (.client, .vault):
-            VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme)
+            VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme, typography: typography)
         case (.client, .inbox):
             InboxRootScreen(
                 snapshot: InboxSnapshot(
@@ -93,28 +103,29 @@ public struct CurrentRootScreen: View {
                         .init(id: "client-thread-2", title: "Mia Turner", preview: "Bring your long loop band for today’s session.", timestampLabel: "1h", unreadCount: 0),
                     ]
                 ),
-                theme: theme
+                theme: theme,
+                typography: typography
             )
         case (.client, .plans):
-            PlansRootScreen(snapshot: NativePreviewDataFactory.clientPlans(), theme: theme)
+            PlansRootScreen(snapshot: NativePreviewDataFactory.clientPlans(), theme: theme, typography: typography)
         case (.client, .profile):
-            ProfileRootScreen(snapshot: NativePreviewDataFactory.clientProfile(), theme: theme)
+            ProfileRootScreen(snapshot: NativePreviewDataFactory.clientProfile(), theme: theme, typography: typography)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(blueprint.eyebrow.uppercased())
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .font(NativeTypographyResolver.font(for: .heroEyebrow, typography: typography))
                             .foregroundStyle(Color(studioHex: theme.textMutedHex))
                             .tracking(1.1)
 
                         Text(blueprint.title)
-                            .font(.system(size: 34, weight: .bold, design: .default))
+                            .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
                             .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
 
                         Text(blueprint.summary)
-                            .font(.system(size: 16, weight: .regular, design: .default))
+                            .font(NativeTypographyResolver.font(for: .body, typography: typography))
                             .foregroundStyle(Color(studioHex: theme.textMutedHex))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -123,7 +134,7 @@ public struct CurrentRootScreen: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
                                 ForEach(Array(blueprint.metrics.enumerated()), id: \.offset) { _, metric in
-                                    MetricCard(metric: metric, theme: theme)
+                                    MetricCard(metric: metric, theme: theme, typography: typography)
                                 }
                             }
                         }
@@ -131,7 +142,7 @@ public struct CurrentRootScreen: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(Array(blueprint.actions.enumerated()), id: \.offset) { _, item in
-                            ActionCard(item: item, theme: theme)
+                            ActionCard(item: item, theme: theme, typography: typography)
                         }
                     }
                 }
@@ -145,17 +156,18 @@ public struct CurrentRootScreen: View {
 struct MetricCard: View {
     let metric: ScreenHeroMetric
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(metric.title)
-                .font(.system(size: 13, weight: .medium))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
             Text(metric.value)
-                .font(.system(size: 24, weight: .bold))
+                .font(.system(size: 24, weight: .bold, design: NativeTypographyCatalog.isSerif(typography.displayFontKey) ? .serif : .default))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
             Text(metric.detail)
-                .font(.system(size: 13, weight: .medium))
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
         }
         .frame(width: 170, alignment: .leading)
@@ -172,6 +184,7 @@ struct MetricCard: View {
 struct ActionCard: View {
     let item: ScreenActionItem
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -186,10 +199,10 @@ struct ActionCard: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                 Text(item.subtitle)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
 
@@ -209,6 +222,7 @@ private struct FloatingTabBar: View {
     let items: [RoleTabMetadata]
     @Binding var selectedTab: RootTab
     let theme: StudioTheme
+    let typography: StudioTypography
 
     var body: some View {
         HStack(spacing: 6) {
@@ -220,7 +234,7 @@ private struct FloatingTabBar: View {
                         Image(systemName: item.systemImage)
                             .font(.system(size: 16, weight: .semibold))
                         Text(item.title)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(NativeTypographyResolver.font(for: .tabLabel, typography: typography))
                             .lineLimit(1)
                     }
                     .foregroundStyle(selectedTab == item.tab ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
