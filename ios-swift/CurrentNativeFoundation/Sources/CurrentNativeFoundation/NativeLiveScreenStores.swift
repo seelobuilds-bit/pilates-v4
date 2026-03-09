@@ -2038,10 +2038,10 @@ final class WorkspaceEntityListStore: ObservableObject {
             case "marketing":
                 let response = try await client.fetchMarketing(baseURL: baseURL, bearerToken: token)
                 snapshot = NativeLiveMapper.workspaceMarketing(from: response)
-            case "leaderboards":
+            case "leaderboards", "client-leaderboards":
                 let response = try await client.fetchLeaderboards(baseURL: baseURL, bearerToken: token, type: nil)
                 snapshot = NativeLiveMapper.workspaceLeaderboards(from: response)
-            case "store":
+            case "store", "client-store":
                 let response = try await client.fetchStore(baseURL: baseURL, bearerToken: token)
                 snapshot = NativeLiveMapper.workspaceStore(from: response)
             case "invoices":

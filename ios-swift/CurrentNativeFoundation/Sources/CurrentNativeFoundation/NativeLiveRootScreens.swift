@@ -649,6 +649,9 @@ private struct WorkspaceModuleLiveScreen: View {
         case (.teacher, "teacher-vault"): return .teacherVault
         case (.teacher, "teacher-invoices"): return .teacherInvoices
         case (.teacher, "teacher-timeoff"): return .teacherTimeOff
+        case (.client, "client-vault"): return .clientVault
+        case (.client, "client-store"): return .store
+        case (.client, "client-leaderboards"): return .leaderboards
         default: return nil
         }
     }
@@ -664,7 +667,7 @@ private struct WorkspaceModuleLiveScreen: View {
 
 private struct WorkspaceEntityListLiveScreen: View {
     enum Mode {
-        case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, employees, teacherInbox, teacherVault, teacherInvoices, teacherTimeOff
+        case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, clientVault, employees, teacherInbox, teacherVault, teacherInvoices, teacherTimeOff
     }
 
     private enum DetailRoute: Hashable, Identifiable {
@@ -729,6 +732,8 @@ private struct WorkspaceEntityListLiveScreen: View {
         }) {
             if mode == .employees {
                 OwnerEmployeesLiveScreen(context: context, theme: theme, typography: typography)
+            } else if mode == .clientVault {
+                ClientVaultLiveScreen(context: context, theme: theme, typography: typography)
             } else if mode == .teacherTimeOff {
                 TeacherTimeOffLiveScreen(context: context, theme: theme, typography: typography)
             } else {
@@ -822,7 +827,7 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var isLoading: Bool {
         switch mode {
-        case .employees, .teacherTimeOff:
+        case .clientVault, .employees, .teacherTimeOff:
             return false
         case .teacherVault: return vaultStore.isLoading
         case .teacherInvoices: return invoiceStore.isLoading
@@ -832,7 +837,7 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var errorMessage: String? {
         switch mode {
-        case .employees, .teacherTimeOff:
+        case .clientVault, .employees, .teacherTimeOff:
             return nil
         case .teacherVault: return vaultStore.errorMessage
         case .teacherInvoices: return invoiceStore.errorMessage
@@ -842,7 +847,7 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private func load() async {
         switch mode {
-        case .employees, .teacherTimeOff:
+        case .clientVault, .employees, .teacherTimeOff:
             break
         case .teacherVault:
             await vaultStore.load()
@@ -855,7 +860,7 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private func loadIfNeeded() async {
         switch mode {
-        case .employees, .teacherTimeOff:
+        case .clientVault, .employees, .teacherTimeOff:
             break
         case .teacherVault:
             if vaultStore.snapshot == nil { await vaultStore.load() }
@@ -872,6 +877,7 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var sectionTitle: String {
         switch mode {
+        case .clientVault: return "Courses"
         case .teacherVault: return "Courses"
         case .teacherInbox: return "Threads"
         default: return "Directory"
@@ -889,6 +895,7 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .store: return count == 1 ? "1 product" : "\(count) products"
         case .invoices: return count == 1 ? "1 invoice" : "\(count) invoices"
         case .vault: return count == 1 ? "1 course" : "\(count) courses"
+        case .clientVault: return count == 1 ? "1 course" : "\(count) courses"
         case .employees: return count == 1 ? "1 request" : "\(count) requests"
         case .teacherInbox: return count == 1 ? "1 thread" : "\(count) threads"
         case .teacherVault: return count == 1 ? "1 course" : "\(count) courses"
