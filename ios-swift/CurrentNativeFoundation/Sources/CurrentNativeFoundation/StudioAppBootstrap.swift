@@ -1,0 +1,125 @@
+import Foundation
+
+public struct StudioAppBootstrap: Codable, Equatable, Sendable {
+    public let studio: StudioIdentity
+    public let brandingFoundation: BrandingFoundation
+    public let features: FeatureAvailability
+    public let links: AppLinks
+
+    public init(
+        studio: StudioIdentity,
+        brandingFoundation: BrandingFoundation,
+        features: FeatureAvailability,
+        links: AppLinks
+    ) {
+        self.studio = studio
+        self.brandingFoundation = brandingFoundation
+        self.features = features
+        self.links = links
+    }
+}
+
+public struct StudioIdentity: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let subdomain: String
+    public let country: String?
+    public let currency: String?
+
+    public init(id: String, name: String, subdomain: String, country: String? = nil, currency: String? = nil) {
+        self.id = id
+        self.name = name
+        self.subdomain = subdomain
+        self.country = country
+        self.currency = currency
+    }
+}
+
+public struct BrandingFoundation: Codable, Equatable, Sendable {
+    public let branding: Branding
+    public let typography: Typography
+    public let app: AppMetadata
+
+    public init(branding: Branding, typography: Typography, app: AppMetadata) {
+        self.branding = branding
+        self.typography = typography
+        self.app = app
+    }
+
+    public struct Branding: Codable, Equatable, Sendable {
+        public let primaryColor: String
+        public let primaryStrong: String
+        public let accentSoft: String
+        public let canvasColor: String
+        public let surfaceColor: String
+        public let subtleColor: String
+        public let textPrimary: String
+        public let textMuted: String
+        public let logoUrl: String?
+        public let logoInverseUrl: String?
+        public let logoScale: Int
+    }
+
+    public struct Typography: Codable, Equatable, Sendable {
+        public let displayFontKey: String
+        public let bodyFontKey: String
+        public let displayFontFamily: String?
+        public let bodyFontFamily: String?
+        public let displayFontSourceUrl: String?
+        public let bodyFontSourceUrl: String?
+    }
+
+    public struct AppMetadata: Codable, Equatable, Sendable {
+        public let appDisplayName: String
+        public let appStoreSubtitle: String?
+        public let supportEmail: String?
+        public let supportUrl: String?
+        public let privacyPolicyUrl: String?
+        public let termsUrl: String?
+        public let appIconUrl: String?
+        public let splashImageUrl: String?
+        public let splashBackgroundColor: String?
+        public let iosBundleIdentifier: String?
+        public let androidPackageName: String?
+    }
+}
+
+public struct FeatureAvailability: Codable, Equatable, Sendable {
+    public let invoicesEnabled: Bool
+    public let employeesEnabled: Bool
+    public let timeOffEnabled: Bool
+    public let marketingEnabled: Bool
+    public let vaultEnabled: Bool
+    public let storeEnabled: Bool
+    public let leaderboardsEnabled: Bool
+
+    public init(
+        invoicesEnabled: Bool,
+        employeesEnabled: Bool,
+        timeOffEnabled: Bool,
+        marketingEnabled: Bool,
+        vaultEnabled: Bool,
+        storeEnabled: Bool,
+        leaderboardsEnabled: Bool
+    ) {
+        self.invoicesEnabled = invoicesEnabled
+        self.employeesEnabled = employeesEnabled
+        self.timeOffEnabled = timeOffEnabled
+        self.marketingEnabled = marketingEnabled
+        self.vaultEnabled = vaultEnabled
+        self.storeEnabled = storeEnabled
+        self.leaderboardsEnabled = leaderboardsEnabled
+    }
+}
+
+public struct AppLinks: Codable, Equatable, Sendable {
+    public let bookingUrl: String
+    public let accountUrl: String
+    public let embedUrl: String
+
+    public init(bookingUrl: String, accountUrl: String, embedUrl: String) {
+        self.bookingUrl = bookingUrl
+        self.accountUrl = accountUrl
+        self.embedUrl = embedUrl
+    }
+}
