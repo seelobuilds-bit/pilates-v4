@@ -1721,6 +1721,65 @@ export interface MobileVaultCourseDetailResponse {
   }[]
 }
 
+export interface MobileClientVaultCourseDetailResponse {
+  role: "CLIENT"
+  studio: StudioSummary
+  course: {
+    id: string
+    title: string
+    slug: string
+    subtitle: string | null
+    description: string | null
+    thumbnailUrl: string | null
+    promoVideoUrl: string | null
+    audience: string
+    category: string | null
+    difficulty: string | null
+    updatedAt: string
+  }
+  stats: {
+    totalModules: number
+    totalLessons: number
+    completedLessons: number
+    progressPercent: number
+    lastAccessedAt: string | null
+  }
+  continueLesson: {
+    moduleId: string
+    moduleTitle: string
+    lessonId: string
+    lessonTitle: string
+    contentType: string
+  } | null
+  modules: {
+    id: string
+    title: string
+    description: string | null
+    order: number
+    lessonCount: number
+    lessons: {
+      id: string
+      title: string
+      description: string | null
+      order: number
+      contentType: string
+      isPreview: boolean
+      videoDuration: number | null
+      hasTextContent: boolean
+      hasPdf: boolean
+      hasVideo: boolean
+      isCompleted: boolean
+      lastPosition: number
+      resources: {
+        id: string
+        title: string
+        type: string
+        url: string
+      }[]
+    }[]
+  }[]
+}
+
 export interface MobileVaultCoursePublishActionResponse {
   success: boolean
   course: {

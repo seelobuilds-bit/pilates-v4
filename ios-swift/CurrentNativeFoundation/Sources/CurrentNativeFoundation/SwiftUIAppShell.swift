@@ -108,7 +108,7 @@ public struct CurrentRootScreen: View {
                 InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme, typography: typography)
             }
         case (.owner, .workspace):
-            WorkspaceRootScreen(snapshot: NativeWorkspaceFactory.snapshot(for: .owner, features: features), theme: theme, typography: typography)
+            WorkspaceLiveScreen(role: .owner, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
             LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.teacher, .schedule):
@@ -130,7 +130,7 @@ public struct CurrentRootScreen: View {
                 ClassFlowsRootScreen(snapshot: NativePreviewDataFactory.teacherClassFlows(), theme: theme, typography: typography)
             }
         case (.teacher, .workspace):
-            WorkspaceRootScreen(snapshot: NativeWorkspaceFactory.snapshot(for: .teacher, features: features), theme: theme, typography: typography)
+            WorkspaceLiveScreen(role: .teacher, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
             LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):
@@ -149,7 +149,7 @@ public struct CurrentRootScreen: View {
             if let context {
                 ClientVaultLiveScreen(context: context, theme: theme, typography: typography)
             } else {
-                VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme, typography: typography)
+                VaultRootScreen(snapshot: NativePreviewDataFactory.clientVault(), theme: theme, typography: typography, onOpenCourse: nil)
             }
         case (.client, .inbox):
             if let context {

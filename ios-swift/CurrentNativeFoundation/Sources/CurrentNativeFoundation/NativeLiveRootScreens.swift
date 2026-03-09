@@ -431,6 +431,7 @@ struct ClientVaultLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ClientVaultStore
+    @State private var selectedCourse: NativeLibraryCard?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -440,12 +441,315 @@ struct ClientVaultLiveScreen: View {
     }
 
     var body: some View {
+        NavigationStack {
+            NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+                await store.load()
+            }) {
+                VaultRootScreen(
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientVault(),
+                    theme: theme,
+                    typography: typography,
+                    onOpenCourse: { selectedCourse = $0 }
+                )
+                .navigationDestination(item: $selectedCourse) { course in
+                    ClientVaultDetailLiveScreen(
+                        context: context,
+                        course: course,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+            }
+        }
+        .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+struct WorkspaceLiveScreen: View {
+    let role: AppRole
+    let features: FeatureAvailability
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @State private var selectedModule: NativeModuleCard?
+
+    private var snapshot: WorkspaceSnapshot {
+        NativeWorkspaceFactory.snapshot(for: role, features: features)
+    }
+
+    var body: some View {
+        NavigationStack {
+            WorkspaceRootScreen(
+                snapshot: snapshot,
+                theme: theme,
+                typography: typography,
+                onOpenModule: { selectedModule = $0 }
+            )
+            .navigationDestination(item: $selectedModule) { module in
+                WorkspaceModuleLiveScreen(role: role, module: module, theme: theme, typography: typography)
+            }
+        }
+    }
+}
+
+private struct WorkspaceModuleLiveScreen: View {
+    let role: AppRole
+    let module: NativeModuleCard
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Workspace",
+                    title: module.title,
+                    summary: module.subtitle,
+                    theme: theme,
+                    typography: typography,
+                    trailingDetail: module.systemImage.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " ")
+                )
+
+                NativeSection(title: "What lives here", theme: theme) {
+                    VStack(spacing: 12) {
+                        NativeProfileItemCard(item: .init(id: "module-role", label: "Role", value: roleLabel), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                        NativeProfileItemCard(item: .init(id: "module-focus", label: "Focus", value: module.subtitle), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                        NativeProfileItemCard(item: .init(id: "module-status", label: "Status", value: "Ready for deeper native build"), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                    }
+                }
+
+                NativeSection(title: "Next native slice", theme: theme) {
+                    ActionCard(
+                        item: .init(
+                            title: "Build out \(module.title)",
+                            subtitle: "Use the shared backend contract and keep behavior consistent with web."
+                        ),
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+        }
+        .navigationTitle(module.title)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+    }
+
+    private var roleLabel: String {
+        switch role {
+        case .owner: return "Studio owner"
+        case .teacher: return "Teacher"
+        case .client: return "Client"
+        }
+    }
+}
+
+struct ClientVaultDetailLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let course: NativeLibraryCard
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: ClientVaultDetailStore
+    @State private var selectedLesson: ClientVaultLessonSnapshot?
+
+    init(context: NativeAuthenticatedContext, course: NativeLibraryCard, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.course = course
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: ClientVaultDetailStore(baseURL: context.baseURL, token: context.token, courseId: course.id))
+    }
+
+    var body: some View {
         NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
             await store.load()
         }) {
-            VaultRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.clientVault(), theme: theme, typography: typography)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    let snapshot = store.snapshot
+                    NativeHeroCard(
+                        eyebrow: "Vault course",
+                        title: snapshot?.title ?? course.title,
+                        summary: snapshot?.summary ?? course.subtitle,
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: snapshot?.progressSummary ?? course.progressLabel
+                    )
+
+                    if let continueLabel = snapshot?.continueLabel, !continueLabel.isEmpty {
+                        NativeSection(title: "Continue", theme: theme) {
+                            NativeProfileItemCard(
+                                item: .init(id: "continue-lesson", label: "Next lesson", value: continueLabel),
+                                theme: theme
+                            )
+                            .environment(\.nativeTypography, typography)
+                        }
+                    }
+
+                    if let modules = snapshot?.modules, !modules.isEmpty {
+                        NativeSection(title: "Modules", theme: theme) {
+                            VStack(spacing: 12) {
+                                ForEach(modules) { module in
+                                    ClientVaultModuleCard(
+                                        module: module,
+                                        theme: theme,
+                                        typography: typography,
+                                        onOpenLesson: { selectedLesson = $0 }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+            }
+            .navigationDestination(item: $selectedLesson) { lesson in
+                ClientVaultLessonDetailScreen(lesson: lesson, theme: theme, typography: typography)
+            }
         }
+        .navigationTitle(store.snapshot?.title ?? course.title)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
         .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct ClientVaultModuleCard: View {
+    let module: ClientVaultModuleSnapshot
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onOpenLesson: ((ClientVaultLessonSnapshot) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(module.title)
+                .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+            Text(module.subtitle)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            VStack(spacing: 10) {
+                ForEach(module.lessons) { lesson in
+                    Button {
+                        onOpenLesson?(lesson)
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            Circle()
+                                .fill(Color(studioHex: lesson.isCompleted ? theme.primaryColorHex : theme.subtleColorHex))
+                                .frame(width: 10, height: 10)
+                                .padding(.top, 6)
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(lesson.title)
+                                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                                Text(lesson.subtitle)
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                                if let stateLabel = lesson.stateLabel, !stateLabel.isEmpty {
+                                    Text(stateLabel)
+                                        .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(Color(studioHex: theme.canvasColorHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
+    }
+}
+
+private struct ClientVaultLessonDetailScreen: View {
+    let lesson: ClientVaultLessonSnapshot
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Lesson",
+                    title: lesson.title,
+                    summary: lesson.description ?? lesson.subtitle,
+                    theme: theme,
+                    typography: typography,
+                    trailingDetail: lesson.stateLabel
+                )
+
+                NativeSection(title: "Content", theme: theme) {
+                    VStack(spacing: 12) {
+                        NativeProfileItemCard(item: .init(id: "content-type", label: "Type", value: lesson.contentType.capitalized), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                        if let videoDuration = lesson.videoDuration {
+                            NativeProfileItemCard(item: .init(id: "duration", label: "Duration", value: "\(videoDuration / 60) min"), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                        }
+                        NativeProfileItemCard(item: .init(id: "available", label: "Available", value: contentSummary), theme: theme)
+                            .environment(\.nativeTypography, typography)
+                    }
+                }
+
+                if !lesson.resources.isEmpty {
+                    NativeSection(title: "Resources", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(lesson.resources) { resource in
+                                if let url = URL(string: resource.url) {
+                                    Link(destination: url) {
+                                        NativeProfileItemCard(
+                                            item: .init(id: resource.id, label: resource.type.capitalized, value: resource.title),
+                                            theme: theme
+                                        )
+                                        .environment(\.nativeTypography, typography)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+        }
+        .navigationTitle(lesson.title)
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+    }
+
+    private var contentSummary: String {
+        var parts: [String] = []
+        if lesson.hasVideo { parts.append("Video") }
+        if lesson.hasTextContent { parts.append("Text") }
+        if lesson.hasPdf { parts.append("PDF") }
+        if parts.isEmpty { return "Lesson details available" }
+        return parts.joined(separator: " • ")
     }
 }
 

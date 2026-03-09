@@ -10,6 +10,8 @@ type MobileStudioSummary = {
 
 type MobileRole = "OWNER" | "TEACHER"
 
+type MobileClientRole = "CLIENT"
+
 type VaultCourseListRow = {
   id: string
   title: string
@@ -148,6 +150,58 @@ type VaultCourseDetailRow = {
     }[]
   }[]
   enrollments: VaultCourseEnrollmentRow[]
+}
+
+type ClientVaultCourseDetailRow = {
+  id: string
+  title: string
+  slug: string
+  subtitle: string | null
+  description: string | null
+  thumbnailUrl: string | null
+  promoVideoUrl: string | null
+  audience: string
+  category: string | null
+  difficulty: string | null
+  updatedAt: Date
+  modules: {
+    id: string
+    title: string
+    description: string | null
+    order: number
+    lessons: {
+      id: string
+      title: string
+      description: string | null
+      order: number
+      contentType: string
+      isPreview: boolean
+      videoDuration: number | null
+      textContent: string | null
+      pdfUrl: string | null
+      videoUrl: string | null
+      resources: {
+        id: string
+        title: string
+        type: string
+        url: string
+      }[]
+    }[]
+  }[]
+}
+
+type ClientVaultEnrollmentDetail = {
+  id: string
+  status: string
+  progressPercent: number | null
+  lessonsCompleted: number | null
+  lastAccessedAt: Date | null
+  progress: {
+    lessonId: string
+    isCompleted: boolean
+    lastPosition: number
+    updatedAt: Date
+  }[]
 }
 
 function firstName(value: string | null | undefined) {
@@ -358,6 +412,88 @@ export function buildMobileVaultCourseDetailResponse(args: {
       lastAccessedAt: enrollment.lastAccessedAt?.toISOString() || null,
       paidAmount: enrollment.paidAmount,
       participant: toParticipant(enrollment),
+    })),
+  }
+}
+
+export function buildMobileClientVaultCourseDetailResponse(args: {
+  role: MobileClientRole
+  studio: MobileStudioSummary
+  course: ClientVaultCourseDetailRow
+  enrollment: ClientVaultEnrollmentDetail | null
+}) {
+  const lessonProgress = new Map(args.enrollment?.progress.map((item) => [item.lessonId, item]) || [])
+  const totalLessons = args.course.modules.reduce((sum, module) => sum + module.lessons.length, 0)
+  const completedLessons = Array.from(lessonProgress.values()).filter((item) => item.isCompleted).length
+  const continueLesson =
+    args.course.modules
+      .flatMap((module) => module.lessons.map((lesson) => ({ module, lesson })))
+      .find(({ lesson }) => {
+        const progress = lessonProgress.get(lesson.id)
+        return !progress?.isCompleted
+      }) || null
+
+  return {
+    role: args.role,
+    studio: args.studio,
+    course: {
+      id: args.course.id,
+      title: args.course.title,
+      slug: args.course.slug,
+      subtitle: args.course.subtitle,
+      description: args.course.description,
+      thumbnailUrl: args.course.thumbnailUrl,
+      promoVideoUrl: args.course.promoVideoUrl,
+      audience: args.course.audience,
+      category: args.course.category,
+      difficulty: args.course.difficulty,
+      updatedAt: args.course.updatedAt.toISOString(),
+    },
+    stats: {
+      totalModules: args.course.modules.length,
+      totalLessons,
+      completedLessons,
+      progressPercent: args.enrollment?.progressPercent ?? 0,
+      lastAccessedAt: args.enrollment?.lastAccessedAt?.toISOString() || null,
+    },
+    continueLesson: continueLesson
+      ? {
+          moduleId: continueLesson.module.id,
+          moduleTitle: continueLesson.module.title,
+          lessonId: continueLesson.lesson.id,
+          lessonTitle: continueLesson.lesson.title,
+          contentType: continueLesson.lesson.contentType,
+        }
+      : null,
+    modules: args.course.modules.map((module) => ({
+      id: module.id,
+      title: module.title,
+      description: module.description,
+      order: module.order,
+      lessonCount: module.lessons.length,
+      lessons: module.lessons.map((lesson) => {
+        const progress = lessonProgress.get(lesson.id)
+        return {
+          id: lesson.id,
+          title: lesson.title,
+          description: lesson.description,
+          order: lesson.order,
+          contentType: lesson.contentType,
+          isPreview: lesson.isPreview,
+          videoDuration: lesson.videoDuration,
+          hasTextContent: Boolean(lesson.textContent),
+          hasPdf: Boolean(lesson.pdfUrl),
+          hasVideo: Boolean(lesson.videoUrl),
+          isCompleted: progress?.isCompleted ?? false,
+          lastPosition: progress?.lastPosition ?? 0,
+          resources: lesson.resources.map((resource) => ({
+            id: resource.id,
+            title: resource.title,
+            type: resource.type,
+            url: resource.url,
+          })),
+        }
+      }),
     })),
   }
 }

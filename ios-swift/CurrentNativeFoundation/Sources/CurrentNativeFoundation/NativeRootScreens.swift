@@ -244,6 +244,7 @@ struct WorkspaceRootScreen: View {
     let snapshot: WorkspaceSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let onOpenModule: ((NativeModuleCard) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -260,14 +261,37 @@ struct WorkspaceRootScreen: View {
                 NativeSection(title: "Modules", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(snapshot.modules) { module in
-                            NativeModuleCardView(module: module, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                            NativeModuleCardButton(module: module, theme: theme, typography: typography, action: onOpenModule)
                         }
                     }
                 }
             }
             .padding(.horizontal, 20)
             .padding(.top, 28)
+        }
+    }
+}
+
+private struct NativeModuleCardButton: View {
+    let module: NativeModuleCard
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let action: ((NativeModuleCard) -> Void)?
+
+    var body: some View {
+        Group {
+            if let action {
+                Button {
+                    action(module)
+                } label: {
+                    NativeModuleCardView(module: module, theme: theme)
+                        .environment(\.nativeTypography, typography)
+                }
+                .buttonStyle(.plain)
+            } else {
+                NativeModuleCardView(module: module, theme: theme)
+                    .environment(\.nativeTypography, typography)
+            }
         }
     }
 }
@@ -356,6 +380,7 @@ struct VaultRootScreen: View {
     let snapshot: VaultSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let onOpenCourse: ((NativeLibraryCard) -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -372,8 +397,7 @@ struct VaultRootScreen: View {
                 NativeSection(title: "Featured", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.featured) { item in
-                            NativeLibraryCardView(item: item, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                            NativeLibraryCardButton(item: item, theme: theme, typography: typography, action: onOpenCourse)
                         }
                     }
                 }
@@ -381,14 +405,37 @@ struct VaultRootScreen: View {
                 NativeSection(title: "Library", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.library) { item in
-                            NativeLibraryCardView(item: item, theme: theme)
-                                .environment(\.nativeTypography, typography)
+                            NativeLibraryCardButton(item: item, theme: theme, typography: typography, action: onOpenCourse)
                         }
                     }
                 }
             }
             .padding(.horizontal, 20)
             .padding(.top, 28)
+        }
+    }
+}
+
+private struct NativeLibraryCardButton: View {
+    let item: NativeLibraryCard
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let action: ((NativeLibraryCard) -> Void)?
+
+    var body: some View {
+        Group {
+            if let action {
+                Button {
+                    action(item)
+                } label: {
+                    NativeLibraryCardView(item: item, theme: theme)
+                        .environment(\.nativeTypography, typography)
+                }
+                .buttonStyle(.plain)
+            } else {
+                NativeLibraryCardView(item: item, theme: theme)
+                    .environment(\.nativeTypography, typography)
+            }
         }
     }
 }

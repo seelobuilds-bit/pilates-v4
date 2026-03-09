@@ -366,6 +366,77 @@ public struct MobileClientVaultCourse: Codable, Sendable, Identifiable {
     public let progressPercent: Int
 }
 
+public struct MobileClientVaultCourseDetailResponse: Codable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let course: MobileClientVaultCourseDetail
+    public let stats: MobileClientVaultCourseStats
+    public let continueLesson: MobileClientVaultContinueLesson?
+    public let modules: [MobileClientVaultModule]
+}
+
+public struct MobileClientVaultCourseDetail: Codable, Sendable {
+    public let id: String
+    public let title: String
+    public let slug: String
+    public let subtitle: String?
+    public let description: String?
+    public let thumbnailUrl: String?
+    public let promoVideoUrl: String?
+    public let audience: String
+    public let category: String?
+    public let difficulty: String?
+    public let updatedAt: String
+}
+
+public struct MobileClientVaultCourseStats: Codable, Sendable {
+    public let totalModules: Int
+    public let totalLessons: Int
+    public let completedLessons: Int
+    public let progressPercent: Int
+    public let lastAccessedAt: String?
+}
+
+public struct MobileClientVaultContinueLesson: Codable, Sendable {
+    public let moduleId: String
+    public let moduleTitle: String
+    public let lessonId: String
+    public let lessonTitle: String
+    public let contentType: String
+}
+
+public struct MobileClientVaultModule: Codable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let description: String?
+    public let order: Int
+    public let lessonCount: Int
+    public let lessons: [MobileClientVaultLesson]
+}
+
+public struct MobileClientVaultLesson: Codable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let description: String?
+    public let order: Int
+    public let contentType: String
+    public let isPreview: Bool
+    public let videoDuration: Int?
+    public let hasTextContent: Bool
+    public let hasPdf: Bool
+    public let hasVideo: Bool
+    public let isCompleted: Bool
+    public let lastPosition: Int
+    public let resources: [MobileClientVaultLessonResource]
+}
+
+public struct MobileClientVaultLessonResource: Codable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let type: String
+    public let url: String
+}
+
 public struct MobileClientPlan: Codable, Sendable, Identifiable {
     public let id: String
     public let kind: String
@@ -396,6 +467,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
     func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
     func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse
+    func fetchClientVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileClientVaultCourseDetailResponse
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
 }
@@ -487,6 +559,10 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/client-vault"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchClientVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileClientVaultCourseDetailResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/client-vault/\(courseId)"), method: "GET", bearerToken: bearerToken)
     }
 
     public func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse {

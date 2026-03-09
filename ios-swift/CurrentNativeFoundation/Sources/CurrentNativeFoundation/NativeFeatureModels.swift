@@ -16,7 +16,7 @@ public struct NativeMetricPanel: Equatable, Sendable, Identifiable {
     }
 }
 
-public struct NativeModuleCard: Equatable, Sendable, Identifiable {
+public struct NativeModuleCard: Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let subtitle: String
@@ -30,7 +30,7 @@ public struct NativeModuleCard: Equatable, Sendable, Identifiable {
     }
 }
 
-public struct NativeLibraryCard: Equatable, Sendable, Identifiable {
+public struct NativeLibraryCard: Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let category: String
     public let title: String
@@ -180,6 +180,80 @@ public struct VaultSnapshot: Equatable, Sendable {
         self.continueSubtitle = continueSubtitle
         self.featured = featured
         self.library = library
+    }
+}
+
+public struct ClientVaultLessonSnapshot: Equatable, Hashable, Sendable, Identifiable {
+    public struct Resource: Equatable, Hashable, Sendable, Identifiable {
+        public let id: String
+        public let title: String
+        public let type: String
+        public let url: String
+
+        public init(id: String, title: String, type: String, url: String) {
+            self.id = id
+            self.title = title
+            self.type = type
+            self.url = url
+        }
+    }
+
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let stateLabel: String?
+    public let isCompleted: Bool
+    public let description: String?
+    public let contentType: String
+    public let videoDuration: Int?
+    public let hasTextContent: Bool
+    public let hasPdf: Bool
+    public let hasVideo: Bool
+    public let resources: [Resource]
+
+    public init(id: String, title: String, subtitle: String, stateLabel: String?, isCompleted: Bool, description: String?, contentType: String, videoDuration: Int?, hasTextContent: Bool, hasPdf: Bool, hasVideo: Bool, resources: [Resource]) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.stateLabel = stateLabel
+        self.isCompleted = isCompleted
+        self.description = description
+        self.contentType = contentType
+        self.videoDuration = videoDuration
+        self.hasTextContent = hasTextContent
+        self.hasPdf = hasPdf
+        self.hasVideo = hasVideo
+        self.resources = resources
+    }
+}
+
+public struct ClientVaultModuleSnapshot: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let lessons: [ClientVaultLessonSnapshot]
+
+    public init(id: String, title: String, subtitle: String, lessons: [ClientVaultLessonSnapshot]) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.lessons = lessons
+    }
+}
+
+public struct ClientVaultDetailSnapshot: Equatable, Sendable {
+    public let title: String
+    public let summary: String
+    public let progressSummary: String
+    public let continueLabel: String?
+    public let modules: [ClientVaultModuleSnapshot]
+
+    public init(title: String, summary: String, progressSummary: String, continueLabel: String?, modules: [ClientVaultModuleSnapshot]) {
+        self.title = title
+        self.summary = summary
+        self.progressSummary = progressSummary
+        self.continueLabel = continueLabel
+        self.modules = modules
     }
 }
 

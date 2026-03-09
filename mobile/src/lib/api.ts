@@ -53,6 +53,7 @@ import type {
   MobileVaultCoursePublishAction,
   MobileVaultCoursePublishActionResponse,
   MobileVaultCourseDetailResponse,
+  MobileClientVaultCourseDetailResponse,
   MobileVaultResponse,
   PublicStudioAppConfigResponse,
 } from "@/src/types/mobile"
@@ -523,6 +524,13 @@ export const mobileApi = {
 
   vaultCourseDetail(token: string, courseId: string) {
     return request<MobileVaultCourseDetailResponse>(`/api/mobile/vault/courses/${courseId}`, {
+      method: "GET",
+      token,
+    })
+  },
+
+  clientVaultCourseDetail(token: string, courseId: string) {
+    return request<MobileClientVaultCourseDetailResponse>(`/api/mobile/client-vault/${courseId}`, {
       method: "GET",
       token,
     })

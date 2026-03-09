@@ -340,6 +340,37 @@ public final class ClientVaultStore: ObservableObject {
 }
 
 @MainActor
+public final class ClientVaultDetailStore: ObservableObject {
+    @Published public private(set) var snapshot: ClientVaultDetailSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+    private let courseId: String
+
+    public init(baseURL: URL, token: String, courseId: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.courseId = courseId
+        self.client = client
+    }
+
+    public func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await client.fetchClientVaultCourseDetail(baseURL: baseURL, bearerToken: token, courseId: courseId)
+            snapshot = NativeLiveMapper.clientVaultDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+@MainActor
 public final class TeacherGrowthStore: ObservableObject {
     @Published public private(set) var snapshot: GrowthAcademySnapshot?
     @Published public private(set) var isLoading = false
@@ -594,6 +625,63 @@ enum NativeLiveMapper {
                 : "\(response.stats.totalCourses) courses ready",
             featured: Array(featured),
             library: library
+        )
+    }
+
+    static func clientVaultDetail(from response: MobileClientVaultCourseDetailResponse) -> ClientVaultDetailSnapshot {
+        let modules = response.modules.map { module in
+            ClientVaultModuleSnapshot(
+                id: module.id,
+                title: module.title,
+                subtitle: module.description ?? "\(module.lessonCount) lessons",
+                lessons: module.lessons.map { lesson in
+                    let details = [
+                        lesson.contentType.capitalized,
+                        lesson.videoDuration.map { "\($0 / 60)m" },
+                        lesson.resources.isEmpty ? nil : "\(lesson.resources.count) resources",
+                    ]
+                        .compactMap { $0 }
+                        .joined(separator: " • ")
+                    return ClientVaultLessonSnapshot(
+                        id: lesson.id,
+                        title: lesson.title,
+                        subtitle: details.isEmpty ? "Lesson" : details,
+                        stateLabel: lesson.isCompleted ? "Completed" : (lesson.isPreview ? "Preview" : nil),
+                        isCompleted: lesson.isCompleted,
+                        description: lesson.description,
+                        contentType: lesson.contentType,
+                        videoDuration: lesson.videoDuration,
+                        hasTextContent: lesson.hasTextContent,
+                        hasPdf: lesson.hasPdf,
+                        hasVideo: lesson.hasVideo,
+                        resources: lesson.resources.map {
+                            .init(id: $0.id, title: $0.title, type: $0.type, url: $0.url)
+                        }
+                    )
+                }
+            )
+        }
+
+        let continueLabel = response.continueLesson.map {
+            "Continue with \($0.lessonTitle) in \($0.moduleTitle)"
+        }
+
+        let summary = response.course.subtitle ?? response.course.description ?? "\(response.stats.totalModules) modules • \(response.stats.totalLessons) lessons"
+        let progressSummary: String
+        if response.stats.progressPercent >= 100 {
+            progressSummary = "Completed"
+        } else if response.stats.progressPercent > 0 {
+            progressSummary = "\(response.stats.progressPercent)% complete • \(response.stats.completedLessons)/\(response.stats.totalLessons) lessons"
+        } else {
+            progressSummary = "\(response.stats.totalLessons) lessons ready"
+        }
+
+        return ClientVaultDetailSnapshot(
+            title: response.course.title,
+            summary: summary,
+            progressSummary: progressSummary,
+            continueLabel: continueLabel,
+            modules: modules
         )
     }
 
