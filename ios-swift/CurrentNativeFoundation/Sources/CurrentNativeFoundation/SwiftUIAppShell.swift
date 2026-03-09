@@ -338,36 +338,36 @@ private struct FloatingTabBar: View {
                 )
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: shellMaxWidth)
         .background(barBackground)
-        .shadow(color: .black.opacity(0.08), radius: 14, x: 0, y: 8)
+        .shadow(color: .black.opacity(0.10), radius: 18, x: 0, y: 10)
     }
 
     private var itemWidth: CGFloat {
         switch items.count {
         case 5:
-            return 60
+            return 68
         case 4:
-            return 72
+            return 82
         default:
-            return 64
+            return 72
         }
     }
 
     private var shellMaxWidth: CGFloat {
-        let horizontalPadding: CGFloat = 16
+        let horizontalPadding: CGFloat = 24
         let baseWidth = CGFloat(items.count) * itemWidth + CGFloat(max(items.count - 1, 0)) * 4 + horizontalPadding
-        return min(baseWidth, 344)
+        return min(baseWidth, 390)
     }
 
     private var barBackground: some View {
         let chrome = Capsule(style: .continuous)
         return chrome
-            .fill(.regularMaterial)
-            .overlay(chrome.fill(Color.white.opacity(0.08)))
-            .overlay(chrome.stroke(Color.white.opacity(0.26), lineWidth: 0.7))
+            .fill(.ultraThinMaterial)
+            .overlay(chrome.fill(Color.white.opacity(0.03)))
+            .overlay(chrome.stroke(Color.white.opacity(0.18), lineWidth: 0.65))
     }
 }
 
@@ -390,7 +390,7 @@ private struct FloatingTabBarItem: View {
             }
             .foregroundStyle(isSelected ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
             .frame(width: itemWidth)
-            .frame(height: 50)
+            .frame(height: 58)
             .background(tabBackground)
         }
         .buttonStyle(.plain)
@@ -400,10 +400,10 @@ private struct FloatingTabBarItem: View {
     private var tabBackground: some View {
         if isSelected {
             Capsule(style: .continuous)
-                .fill(Color.white.opacity(0.52))
+                .fill(Color.white.opacity(0.26))
                 .overlay(
                     Capsule(style: .continuous)
-                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.78))
+                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.68))
                 )
         } else {
             Color.clear
