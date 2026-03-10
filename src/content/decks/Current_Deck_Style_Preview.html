@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Current — Deck Style Preview</title>
+<title>Current — Homepage Deck Preview</title>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -21,102 +21,249 @@
     --white: #fff;
     --serif: 'Instrument Serif', Georgia, serif;
     --sans: 'DM Sans', system-ui, sans-serif;
+    --line: rgba(212, 206, 196, 0.72);
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-snap-type: y mandatory; overflow-x: clip; }
+  html { scroll-behavior: smooth; overflow-x: clip; }
   body {
     font-family: var(--sans);
-    background: var(--dark);
-    color: var(--white);
+    background: linear-gradient(180deg, #f9f9f9 0%, #f2f2f2 44%, #ebebeb 100%);
+    color: var(--ink);
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
   }
 
-  .slide {
-    width: 100vw;
-    height: 100vh;
-    min-height: 100svh;
-    scroll-snap-align: start;
+  .shell {
     position: relative;
-    overflow: hidden;
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 12% 18%, rgba(212, 206, 196, 0.32), transparent 26%),
+      radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.10), transparent 22%),
+      linear-gradient(180deg, #f9f9f9 0%, #f2f2f2 44%, #ebebeb 100%);
+  }
+
+  .header-wrap {
+    position: fixed;
+    top: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(960px, calc(100% - 1.5rem));
+    z-index: 100;
+  }
+
+  .header {
+    height: 72px;
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: 6vh 8vw;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2rem;
+    border-radius: 1.1rem;
+    border: 1px solid var(--line);
+    background: linear-gradient(145deg, rgba(242,242,242,0.78), rgba(235,235,235,0.72));
+    box-shadow: 0 14px 34px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.5);
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
   }
 
-  .slide--dark { background: var(--dark); color: var(--white); }
-  .slide--light { background: var(--bg); color: var(--ink); }
-  .slide--surface { background: var(--surface1); color: var(--ink); }
-
-  .label {
-    font-size: 0.7rem;
-    font-weight: 500;
-    letter-spacing: 0.25em;
-    text-transform: uppercase;
-    color: var(--red);
-    margin-bottom: 2rem;
+  .header a {
+    color: rgba(26,26,26,0.78);
+    text-decoration: none;
+    font-size: 0.95rem;
   }
-
-  h1, h2 {
-    font-family: var(--serif);
-    font-weight: 400;
-    font-style: italic;
-    line-height: 1.05;
-    letter-spacing: -0.03em;
-  }
-
-  h1 { font-size: clamp(2.9rem, 5.8vw, 5.3rem); }
-  h2 { font-size: clamp(2.2rem, 4vw, 3.8rem); }
 
   .wordmark {
     font-family: var(--serif);
     font-style: italic;
+    font-weight: 400;
     letter-spacing: -0.08em;
-    font-size: clamp(2rem, 3vw, 2.8rem);
+    font-size: clamp(1.7rem, 2.4vw, 2.4rem);
+    color: var(--ink);
   }
 
-  .bold-red {
+  .container {
+    width: min(1180px, calc(100% - 2rem));
+    margin: 0 auto;
+  }
+
+  .hero {
+    padding: 9.5rem 0 6rem;
+    text-align: center;
+  }
+
+  .eyebrow-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.72rem 1.35rem;
+    border-radius: 999px;
+    border: 1px solid rgba(212,206,196,0.8);
+    background: rgba(255,255,255,0.72);
+    color: var(--ink);
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 2rem;
+  }
+
+  .spark { color: var(--red); font-size: 1rem; }
+
+  h1, h2, h3 {
+    font-family: var(--serif);
+    font-weight: 400;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+
+  h1 { font-size: clamp(3rem, 6vw, 5.9rem); }
+  h2 { font-size: clamp(2.2rem, 4vw, 4rem); }
+  h3 { font-size: 1.25rem; }
+
+  .hero-accent {
     color: var(--red);
-    font-weight: 700;
     font-style: italic;
+    font-weight: 700;
   }
-
-  .dim { color: var(--muted); }
 
   .sub {
-    font-size: clamp(0.9rem, 1.15vw, 1.08rem);
+    max-width: 780px;
+    margin: 1.8rem auto 0;
+    font-size: clamp(1rem, 1.45vw, 1.45rem);
+    line-height: 1.55;
     color: var(--muted);
-    line-height: 1.7;
-    max-width: 640px;
-    margin-top: 1.6rem;
     font-weight: 300;
   }
 
-  .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 2rem; }
+  .sub strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .cta-row {
+    display: flex;
+    justify-content: center;
+    gap: 1rem;
+    margin-top: 2.2rem;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 220px;
+    height: 56px;
+    padding: 0 1.6rem;
+    border-radius: 4px;
+    text-decoration: none;
+    font-size: 1rem;
+    font-weight: 500;
+    transition: 0.2s ease;
+  }
+
+  .btn--primary {
+    background: var(--red);
+    color: var(--white);
+  }
+
+  .btn--primary:hover { background: var(--dark-red); }
+
+  .btn--secondary {
+    background: rgba(255,255,255,0.75);
+    border: 1px solid var(--line);
+    color: var(--ink);
+  }
+
+  .trust-row {
+    margin-top: 2rem;
+    display: flex;
+    justify-content: center;
+    gap: 2rem;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .trust-item { display: flex; align-items: center; gap: 0.6rem; }
+  .trust-dot { color: var(--red); }
+
+  .section {
+    padding: 5rem 0;
+  }
+
+  .section--light {
+    background: transparent;
+  }
+
+  .section--soft {
+    background: rgba(255,255,255,0.45);
+    border-top: 1px solid rgba(255,255,255,0.45);
+    border-bottom: 1px solid rgba(212,206,196,0.55);
+  }
+
+  .section-head {
+    text-align: center;
+    margin-bottom: 3rem;
+  }
+
+  .badge {
+    display: inline-block;
+    margin-bottom: 1rem;
+    padding: 0.45rem 1rem;
+    border-radius: 3px;
+    background: rgba(255,255,255,0.86);
+    border: 1px solid var(--line);
+    color: var(--red);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+
+  .section-copy {
+    max-width: 760px;
+    margin: 1rem auto 0;
+    font-size: 1.02rem;
+    line-height: 1.7;
+    color: var(--muted);
+    font-weight: 300;
+  }
+
   .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.4rem; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.4rem; }
+  .grid-6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; }
 
   .card {
     padding: 2rem 1.8rem;
     border-radius: 2px;
+    min-height: 100%;
+  }
+
+  .card--light {
+    background: rgba(255,255,255,0.88);
+    border: 1px solid rgba(212,206,196,0.68);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
   }
 
   .card--dark {
     background: #141414;
     border: 1px solid #1e1e1e;
+    color: var(--white);
   }
 
-  .card--light {
-    background: var(--white);
-    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  .card__dash {
+    width: 28px;
+    height: 2px;
+    background: var(--red);
+    margin-bottom: 1rem;
   }
 
   .card__title {
     font-family: var(--serif);
     font-style: italic;
-    font-size: 1.12rem;
-    margin-bottom: 0.55rem;
+    font-size: 1.15rem;
+    margin-bottom: 0.6rem;
   }
 
   .card__desc {
@@ -126,249 +273,267 @@
     font-weight: 300;
   }
 
-  .card__red-dash {
-    width: 28px;
-    height: 2px;
-    background: var(--red);
-    margin-bottom: 1rem;
-  }
+  .card--dark .card__desc,
+  .card--dark .card__title { color: var(--white); }
 
-  .pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-    margin-top: 1.8rem;
-  }
-
-  .pill {
-    padding: 0.5rem 1.1rem;
-    font-size: 0.78rem;
-    border-radius: 3px;
-    white-space: nowrap;
-  }
-
-  .pill--dark {
-    background: #171717;
-    color: var(--white);
-    border: 1px solid #2a2a2a;
-  }
-
-  .pill--default {
-    background: var(--white);
-    color: var(--ink);
-    border: 1px solid var(--surface2);
-  }
-
-  .pill--accent {
-    background: var(--red);
-    color: var(--white);
-    font-weight: 500;
-  }
-
-  .eyebrow {
-    font-size: 0.75rem;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    color: var(--muted);
-    margin-bottom: 1rem;
-  }
-
-  .stat {
-    border-top: 1px solid rgba(255,255,255,0.12);
-    padding-top: 1.2rem;
-    margin-top: 1.2rem;
-  }
-
-  .slide--light .stat {
-    border-top-color: rgba(0,0,0,0.08);
-  }
-
-  .stat__num {
-    font-family: var(--serif);
-    font-style: italic;
-    font-size: clamp(2.4rem, 4vw, 3.8rem);
+  .feature-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 2px;
+    background: var(--soft);
     color: var(--red);
-    line-height: 1;
-    margin-bottom: 0.45rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    margin-bottom: 1rem;
   }
 
-  .stat__label {
-    font-size: 0.82rem;
+  .checklist {
+    display: grid;
+    gap: 0.9rem;
+  }
+
+  .checklist li {
+    list-style: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.8rem;
     color: var(--muted);
-    line-height: 1.55;
+    line-height: 1.6;
+    font-size: 0.92rem;
     font-weight: 300;
   }
 
-  .cta-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.55rem;
-    background: var(--red);
-    color: var(--white);
-    padding: 0.95rem 2.15rem;
-    font-size: 0.92rem;
-    font-weight: 500;
-    border-radius: 4px;
-    text-decoration: none;
-    margin-top: 2rem;
+  .checkmark {
+    color: var(--red);
+    flex-shrink: 0;
+    margin-top: 0.05rem;
   }
 
-  .footer-strip {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 36px;
-    background: var(--red);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.6rem;
-    font-weight: 500;
-    letter-spacing: 0.3em;
-    color: var(--white);
+  .stat-box {
+    display: grid;
+    gap: 1rem;
   }
 
-  .nav-dots {
-    position: fixed;
-    right: 1.5vw;
-    top: 50%;
-    transform: translateY(-50%);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    z-index: 100;
+  .mini-stat {
+    padding-top: 1rem;
+    border-top: 1px solid rgba(0,0,0,0.08);
   }
 
-  .nav-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #333;
-    border: none;
-    cursor: pointer;
-    transition: all 0.3s;
-    padding: 0;
+  .mini-stat__num {
+    font-family: var(--serif);
+    font-style: italic;
+    color: var(--red);
+    font-size: clamp(2rem, 3vw, 3rem);
+    line-height: 1;
+    margin-bottom: 0.35rem;
   }
 
-  .nav-dot.active {
-    background: var(--red);
-    transform: scale(1.4);
+  .mini-stat__label {
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.5;
+    font-weight: 300;
   }
 
-  @keyframes fadeUp {
-    from { opacity: 0; transform: translateY(30px); }
-    to { opacity: 1; transform: translateY(0); }
+  .footer {
+    padding: 4rem 0 5rem;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.9rem;
   }
 
-  .slide > * {
-    animation: fadeUp 0.6s ease-out both;
-  }
-
-  .slide > *:nth-child(1) { animation-delay: 0s; }
-  .slide > *:nth-child(2) { animation-delay: 0.1s; }
-  .slide > *:nth-child(3) { animation-delay: 0.2s; }
-  .slide > *:nth-child(4) { animation-delay: 0.3s; }
-
-  @media (max-width: 768px) {
-    .slide { padding: 8vw 6vw; height: auto; min-height: 100svh; }
-    .grid-2, .grid-3 { grid-template-columns: 1fr; }
-    .nav-dots { display: none; }
+  @media (max-width: 900px) {
+    .header-wrap { width: calc(100% - 1rem); }
+    .header { padding: 0 1.2rem; height: 68px; }
+    .grid-2, .grid-3, .grid-6 { grid-template-columns: 1fr; }
+    .hero { padding: 8rem 0 4.5rem; }
+    .cta-row { flex-direction: column; align-items: center; }
+    .btn { width: min(100%, 360px); }
+    .header a { font-size: 0.88rem; }
   }
 </style>
 </head>
 <body>
-<nav class="nav-dots" id="navDots"></nav>
-
-<section class="slide slide--dark" style="text-align:center;align-items:center;">
-  <div class="wordmark">CURRENT</div>
-  <div style="margin-top:2.8rem;">
-    <div class="eyebrow" style="color:var(--muted);">Deck Style Preview</div>
-    <h1>a throwaway page<br>to preview the <span class="bold-red">deck aesthetic.</span></h1>
-  </div>
-  <div class="sub" style="text-align:center;max-width:740px;">
-    This page is intentionally random. It exists only to let you inspect the standalone HTML styling language used by the sales deck and pitch deck without touching the homepage or any live product surface.
-  </div>
-  <a class="cta-btn" href="/pitch-deck">Open Pitch Deck</a>
-  <div class="footer-strip">CURRENT DECK SYSTEM PREVIEW</div>
-</section>
-
-<section class="slide slide--light">
-  <div class="label">Visual System</div>
-  <div class="grid-2">
-    <div>
-      <h2>same typography,<br>same surfaces,<br><span class="bold-red">new dummy content.</span></h2>
-      <div class="sub">
-        The point of this page is to isolate the deck design language: serif hero typography, muted support copy, clean slide composition, hard red accents, and minimal structured cards.
-      </div>
-      <div class="pills">
-        <div class="pill pill--default">Instrument Serif</div>
-        <div class="pill pill--default">DM Sans</div>
-        <div class="pill pill--accent">Accent Red</div>
-        <div class="pill pill--default">Slide Snap</div>
-      </div>
-    </div>
-    <div class="card card--light">
-      <div class="card__red-dash"></div>
-      <div class="card__title">Why this exists</div>
-      <div class="card__desc">
-        You asked for a random page in the exact sales/pitch styling so you could inspect the feel in isolation. This uses the same standalone HTML delivery model and does not affect the homepage or either existing deck route.
-      </div>
-      <div class="stat">
-        <div class="stat__num">3</div>
-        <div class="stat__label">active deck-style routes after this test:<br>/pitch-deck · /sales-deck · /deck-style-preview</div>
-      </div>
+<div class="shell">
+  <div class="header-wrap">
+    <div class="header">
+      <a href="/login">Sign In</a>
+      <div class="wordmark">CURRENT</div>
+      <a href="/book-demo">Book a Demo</a>
     </div>
   </div>
-</section>
 
-<section class="slide slide--dark">
-  <div class="label">Random Content</div>
-  <h2>what if the next chapter<br>looked like <span class="bold-red">this?</span></h2>
-  <div class="grid-3" style="margin-top:2.4rem;">
-    <div class="card card--dark">
-      <div class="card__red-dash"></div>
-      <div class="card__title">Operator mode</div>
-      <div class="card__desc">One view for studio owners that feels calm, editorial, and decisive rather than software-heavy.</div>
-    </div>
-    <div class="card card--dark">
-      <div class="card__red-dash"></div>
-      <div class="card__title">Investor polish</div>
-      <div class="card__desc">A clear test bed for how your brand reads in a high-context narrative format outside the product itself.</div>
-    </div>
-    <div class="card card--dark">
-      <div class="card__red-dash"></div>
-      <div class="card__title">Launch collateral</div>
-      <div class="card__desc">A quick way to test whether the deck styling system has enough range for microsites, one-pagers, and temporary campaign pages.</div>
-    </div>
-  </div>
-</section>
+  <main>
+    <section class="hero container">
+      <div class="eyebrow-pill"><span class="spark">✦</span><span>The studio platform built for growth</span></div>
+      <h1>Stop managing software.<br><span class="hero-accent">Start growing your studio.</span></h1>
+      <p class="sub">Bookings, payments, marketing, and reporting — all handled. <strong>You focus on teaching. We focus on everything else.</strong></p>
+      <div class="cta-row">
+        <a class="btn btn--primary" href="/book-demo">Book a Demo</a>
+        <a class="btn btn--secondary" href="/demo/access?next=/studio">See It in Action</a>
+      </div>
+      <div class="trust-row">
+        <div class="trust-item"><span class="trust-dot">◌</span><span>Set up in 48 hours</span></div>
+        <div class="trust-item"><span class="trust-dot">◌</span><span>Free migration from Mindbody</span></div>
+        <div class="trust-item"><span class="trust-dot">◌</span><span>No credit card required</span></div>
+      </div>
+    </section>
 
-<script>
-  const slides = [...document.querySelectorAll('.slide')]
-  const navDots = document.getElementById('navDots')
+    <section id="features" class="section section--light">
+      <div class="container">
+        <div class="section-head">
+          <div class="badge">Features</div>
+          <h2>Everything you need. Nothing you don't.</h2>
+          <p class="section-copy">No bloat. No complexity. Just the tools that actually move the needle for your studio.</p>
+        </div>
+        <div class="grid-6">
+          <div class="card card--light"><div class="feature-icon">⌘</div><div class="card__title">Clean Embed Booking</div><div class="card__desc">Seamless booking inside your site. No redirects. No third-party feel. Fully branded to you.</div></div>
+          <div class="card card--light"><div class="feature-icon">↗</div><div class="card__title">Invoicing on Autopilot</div><div class="card__desc">Teachers pick a date range. Current generates a perfect itemised invoice. You approve. You pay. Done.</div></div>
+          <div class="card card--light"><div class="feature-icon">◫</div><div class="card__title">Custom App</div><div class="card__desc">A fully custom app for your studio on the App Store and Google Play. Your name. Your brand. Your clients connected to everything.</div></div>
+          <div class="card card--light"><div class="feature-icon">▣</div><div class="card__title">Easy Reporting</div><div class="card__desc">Revenue. Retention. Teacher performance. All in one clean, readable view built for studio owners.</div></div>
+          <div class="card card--light"><div class="feature-icon">✉</div><div class="card__title">Email & SMS Marketing</div><div class="card__desc">Simple flows. Real engagement. Clients who come back. Or let us manage it completely for you.</div></div>
+          <div class="card card--light"><div class="feature-icon">∞</div><div class="card__title">24/7 Support</div><div class="card__desc">Not “24/7” with an asterisk. Actually 24/7. We’re always on because your studio never really stops.</div></div>
+        </div>
+      </div>
+    </section>
 
-  slides.forEach((_, index) => {
-    const dot = document.createElement('button')
-    dot.className = 'nav-dot'
-    dot.addEventListener('click', () => {
-      slides[index].scrollIntoView({ behavior: 'smooth' })
-    })
-    navDots.appendChild(dot)
-  })
+    <section id="why" class="section section--soft">
+      <div class="container">
+        <div class="section-head">
+          <div class="badge">Why CURRENT</div>
+          <h2>Built for studios. Not for software companies.</h2>
+          <p class="section-copy">We've talked to hundreds of studio owners. The problem isn't finding software - It's finding software that doesn't create more work.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card card--light"><div class="card__dash"></div><div class="card__title">Booking that feels like you</div><div class="card__desc">Your booking lives inside your site. Same fonts. Same colours. Same vibe. Clients book seamlessly without ever knowing we're behind it. Because the best technology is invisible.</div></div>
+          <div class="card card--light"><div class="card__dash"></div><div class="card__title">Reporting that actually makes sense</div><div class="card__desc">Clean, visual and built for studio owners — not accountants. See what's working, act on it immediately, and spend less time decoding spreadsheets.</div></div>
+          <div class="card card--light"><div class="card__dash"></div><div class="card__title">Your software, your way</div><div class="card__desc">Want to strip it back to bare essentials? Done. Want every metric front and centre? Also done. Current molds around how you work — not the other way around.</div></div>
+        </div>
+      </div>
+    </section>
 
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      if (!entry.isIntersecting) return
-      const index = slides.indexOf(entry.target)
-      ;[...navDots.children].forEach((dot, dotIndex) => {
-        dot.classList.toggle('active', dotIndex === index)
-      })
-    })
-  }, { threshold: 0.55 })
+    <section class="section section--light">
+      <div class="container grid-2">
+        <div>
+          <div class="badge">Marketing</div>
+          <h2>Social media. Finally figured out.</h2>
+          <p class="section-copy" style="margin-left:0;margin-right:0;max-width:100%;text-align:left;">TikTok and Instagram are the most powerful tools your studio has right now — most studios just don't know how to use them yet. Current changes that.</p>
+          <ul class="checklist" style="margin-top:1.8rem;">
+            <li><span class="checkmark">—</span><span><strong style="color:var(--ink);font-weight:500;">Growth Academy</strong> — Structured courses teaching you and your teachers to fill classes and grow a real following</span></li>
+            <li><span class="checkmark">—</span><span><strong style="color:var(--ink);font-weight:500;">Daily Inspiration</strong> — Constantly refreshing trend library and daily hook list so you can plug in and post</span></li>
+            <li><span class="checkmark">—</span><span><strong style="color:var(--ink);font-weight:500;">Tools & Automation</strong> — Set up TikTok and Instagram campaigns inside Current, linked directly to your studio and teacher accounts</span></li>
+            <li><span class="checkmark">—</span><span><strong style="color:var(--ink);font-weight:500;">Tracking & Attribution</strong> — Know exactly where every sale came from so you can double down on what works</span></li>
+            <li><span class="checkmark">—</span><span><strong style="color:var(--ink);font-weight:500;">Teacher Commissions</strong> — Teachers earn on every subscription or product they sell. A win for them. A win for you.</span></li>
+            <li><span class="checkmark">—</span><span><strong style="color:var(--ink);font-weight:500;">Live Weekly Q&As</strong> — With pilates influencers from around the world for tips, tricks and class inspiration</span></li>
+          </ul>
+        </div>
+        <div class="card card--light stat-box">
+          <div>
+            <div class="card__title">Classes filled</div>
+            <div class="mini-stat__num">+340</div>
+            <div class="mini-stat__label">this month</div>
+          </div>
+          <div class="mini-stat">
+            <div class="card__title">Teacher posts made</div>
+            <div class="mini-stat__label">Via Growth Academy</div>
+          </div>
+          <div class="mini-stat">
+            <div class="card__title">New followers</div>
+            <div class="mini-stat__label">Across all teachers</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  slides.forEach((slide) => observer.observe(slide))
-</script>
+    <section class="section section--dark">
+      <div class="container grid-2">
+        <div>
+          <div class="badge" style="background:rgba(255,255,255,0.08);border-color:#242424;color:var(--red);">Reporting</div>
+          <h2 style="color:var(--white);">Reports that tell you what to do. Not just what happened.</h2>
+          <p class="section-copy" style="margin-left:0;margin-right:0;max-width:100%;text-align:left;color:var(--muted);">Most dashboards give you charts. We give you recommendations. Every insight comes with a clear next step.</p>
+          <ul class="checklist" style="margin-top:1.8rem;">
+            <li><span class="checkmark">—</span><span>Spot at-risk clients before they churn</span></li>
+            <li><span class="checkmark">—</span><span>See which classes and teachers drive the most revenue</span></li>
+            <li><span class="checkmark">—</span><span>Get weekly summaries with specific action items</span></li>
+            <li><span class="checkmark">—</span><span>Customise your dashboard to only show what matters to you</span></li>
+          </ul>
+        </div>
+        <div class="grid-3" style="grid-template-columns:1fr;gap:1rem;">
+          <div class="card card--dark"><div class="card__dash"></div><div class="card__title">The Vault has 3 courses ready to publish</div><div class="card__desc">Start earning → Publish now</div></div>
+          <div class="card card--dark"><div class="card__dash"></div><div class="card__title">Thursday 7am is your most profitable slot</div><div class="card__desc">Consider adding another class → View schedule</div></div>
+          <div class="card card--dark"><div class="card__dash"></div><div class="card__title">Your store made 12 sales this week</div><div class="card__desc">Top seller this month → See details</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--light">
+      <div class="container">
+        <div class="section-head">
+          <div class="badge">For Teachers</div>
+          <h2>When teachers grow, your studio grows.</h2>
+          <p class="section-copy">Give your teachers the tools, the motivation and the rewards to show up, grow and perform at their best.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card card--light"><div class="card__dash"></div><div class="card__title">Class Flows</div><div class="card__desc">An internal content library packed with new class styles, formats and flows. Fresh inspiration always on hand.</div></div>
+          <div class="card card--light"><div class="card__dash"></div><div class="card__title">Leaderboards & Prizes</div><div class="card__desc">Compete across all studios on Current. Trips to Bali. Cash prizes. Lululemon sets. Real rewards for real growth.</div></div>
+          <div class="card card--light"><div class="card__dash"></div><div class="card__title">Request Training</div><div class="card__desc">One-on-one training with expert pilates instructors or growth specialists. Any problem, solved fast.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--soft">
+      <div class="container grid-2">
+        <div>
+          <div class="badge">The Vault</div>
+          <h2>Your knowledge. Your empire.</h2>
+          <p class="section-copy" style="margin-left:0;margin-right:0;max-width:100%;text-align:left;">You've spent years building expertise — The Vault turns it into a platform that earns while you sleep.</p>
+          <ul class="checklist" style="margin-top:1.8rem;">
+            <li><span class="checkmark">—</span><span>Build courses and sell them individually or as subscriptions</span></li>
+            <li><span class="checkmark">—</span><span>Sell to your clients, independent teachers or the wider pilates community</span></li>
+            <li><span class="checkmark">—</span><span>Built-in community chat for every tier — clients, teachers and studio owners</span></li>
+            <li><span class="checkmark">—</span><span>Your own platform, inside Current, completely under your brand</span></li>
+            <li><span class="checkmark">—</span><span>A brand new revenue stream that runs 24/7</span></li>
+          </ul>
+        </div>
+        <div class="card card--light stat-box">
+          <div>
+            <div class="card__title">Active subscribers</div>
+            <div class="mini-stat__num">Growing</div>
+            <div class="mini-stat__label">monthly</div>
+          </div>
+          <div class="mini-stat">
+            <div class="card__title">Courses published</div>
+            <div class="mini-stat__label">Earning passively</div>
+          </div>
+          <div class="mini-stat">
+            <div class="card__title">Community members</div>
+            <div class="mini-stat__label">And counting</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--dark">
+      <div class="container">
+        <div class="section-head">
+          <div class="badge" style="background:rgba(255,255,255,0.08);border-color:#242424;color:var(--red);">Grow & Earn</div>
+          <h2 style="color:var(--white);">More revenue streams. Zero extra work.</h2>
+          <p class="section-copy" style="color:var(--muted);">Current isn't just software — it's an entire ecosystem built to make your studio more profitable from every angle.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card card--dark"><div class="card__dash"></div><div class="card__title">Your Branded Store</div><div class="card__desc">We source the products — reformers, sets, socks — brand them in your identity and set up your shop on your website and TikTok Shop. Your teachers post. Someone orders. We fulfil from our warehouse. You earn. Zero logistics.</div></div>
+          <div class="card card--dark"><div class="card__dash"></div><div class="card__title">We Run Your Ads</div><div class="card__desc">Want us to run your social media ads too? We've got you. And the organic content your teachers create through Growth Academy almost always makes the best ad creative anyway. Less spend. Better results.</div></div>
+          <div class="card card--dark"><div class="card__dash"></div><div class="card__title">Free Custom Website</div><div class="card__desc">When you join Current we build you a full custom website — designed exactly how you want it, matched perfectly to your studio's vision. No templates. No compromises. Consider it our welcome gift.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer container">
+      Homepage layout previewed in the deck visual system only. Live homepage remains untouched.
+    </footer>
+  </main>
+</div>
 </body>
 </html>
