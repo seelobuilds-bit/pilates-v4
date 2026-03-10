@@ -343,8 +343,8 @@ private struct FloatingTabBar: View {
                 )
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 15)
         .frame(maxWidth: shellMaxWidth)
         .background(barBackground)
         .shadow(color: .black.opacity(0.08), radius: 24, x: 0, y: 12)
@@ -353,26 +353,27 @@ private struct FloatingTabBar: View {
     private var itemWidth: CGFloat {
         switch items.count {
         case 5:
-            return 72
+            return 82
         case 4:
-            return 86
+            return 96
         default:
-            return 76
+            return 86
         }
     }
 
     private var shellMaxWidth: CGFloat {
-        let horizontalPadding: CGFloat = 28
+        let horizontalPadding: CGFloat = 36
         let baseWidth = CGFloat(items.count) * itemWidth + CGFloat(max(items.count - 1, 0)) * 4 + horizontalPadding
-        return min(baseWidth, 414)
+        return min(baseWidth, 430)
     }
 
     private var barBackground: some View {
         let chrome = Capsule(style: .continuous)
         return chrome
-            .fill(.thinMaterial)
-            .overlay(chrome.fill(Color.black.opacity(0.02)))
-            .overlay(chrome.stroke(Color.white.opacity(0.22), lineWidth: 0.75))
+            .fill(.ultraThinMaterial)
+            .overlay(chrome.fill(Color.white.opacity(0.035)))
+            .overlay(chrome.stroke(Color.white.opacity(0.28), lineWidth: 0.7))
+            .overlay(chrome.stroke(Color.black.opacity(0.04), lineWidth: 0.35))
     }
 }
 
@@ -395,7 +396,7 @@ private struct FloatingTabBarItem: View {
             }
             .foregroundStyle(isSelected ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
             .frame(width: itemWidth)
-            .frame(height: 64)
+            .frame(height: 74)
             .background(tabBackground)
         }
         .buttonStyle(.plain)
@@ -405,10 +406,10 @@ private struct FloatingTabBarItem: View {
     private var tabBackground: some View {
         if isSelected {
             Capsule(style: .continuous)
-                .fill(Color.white.opacity(0.16))
+                .fill(Color.white.opacity(0.08))
                 .overlay(
                     Capsule(style: .continuous)
-                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.56))
+                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.42))
                 )
         } else {
             Color.clear
