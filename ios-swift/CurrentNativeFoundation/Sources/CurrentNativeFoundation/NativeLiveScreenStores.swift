@@ -451,6 +451,7 @@ public final class ClientVaultStore: ObservableObject {
 public final class ClientVaultDetailStore: ObservableObject {
     @Published public private(set) var snapshot: ClientVaultDetailSnapshot?
     @Published public private(set) var isLoading = false
+    @Published public private(set) var isUpdatingLesson = false
     @Published public private(set) var errorMessage: String?
 
     private let client: NativeFeatureClientProtocol
@@ -469,6 +470,25 @@ public final class ClientVaultDetailStore: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
+            let response = try await client.fetchClientVaultCourseDetail(baseURL: baseURL, bearerToken: token, courseId: courseId)
+            snapshot = NativeLiveMapper.clientVaultDetail(from: response)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func completeLesson(_ lessonId: String) async {
+        guard !lessonId.isEmpty else { return }
+        isUpdatingLesson = true
+        defer { isUpdatingLesson = false }
+        do {
+            _ = try await client.completeClientVaultLesson(
+                baseURL: baseURL,
+                bearerToken: token,
+                courseId: courseId,
+                lessonId: lessonId
+            )
             let response = try await client.fetchClientVaultCourseDetail(baseURL: baseURL, bearerToken: token, courseId: courseId)
             snapshot = NativeLiveMapper.clientVaultDetail(from: response)
             errorMessage = nil

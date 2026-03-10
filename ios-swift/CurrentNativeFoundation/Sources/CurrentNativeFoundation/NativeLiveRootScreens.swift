@@ -1498,7 +1498,15 @@ struct ClientVaultDetailLiveScreen: View {
                 .padding(.top, 20)
             }
             .navigationDestination(item: $selectedLesson) { lesson in
-                ClientVaultLessonDetailScreen(lesson: lesson, theme: theme, typography: typography)
+                ClientVaultLessonDetailScreen(
+                    lesson: lesson,
+                    theme: theme,
+                    typography: typography,
+                    isUpdating: store.isUpdatingLesson,
+                    onMarkComplete: {
+                        await store.completeLesson(lesson.id)
+                    }
+                )
             }
         }
         .navigationTitle(store.snapshot?.title ?? course.title)
@@ -1577,6 +1585,8 @@ private struct ClientVaultLessonDetailScreen: View {
     let lesson: ClientVaultLessonSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let isUpdating: Bool
+    let onMarkComplete: (() async -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1620,6 +1630,23 @@ private struct ClientVaultLessonDetailScreen: View {
                             }
                         }
                     }
+                }
+
+                if !lesson.isCompleted, let onMarkComplete {
+                    Button {
+                        Task { await onMarkComplete() }
+                    } label: {
+                        Text(isUpdating ? "Updating..." : "Mark as complete")
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(Color(studioHex: theme.primaryColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isUpdating)
+                    .opacity(isUpdating ? 0.7 : 1)
                 }
             }
             .padding(.horizontal, 20)

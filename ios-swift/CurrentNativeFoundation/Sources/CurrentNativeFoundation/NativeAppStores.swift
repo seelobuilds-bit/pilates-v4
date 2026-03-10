@@ -99,18 +99,24 @@ public final class SessionStore: ObservableObject {
     @Published public private(set) var token: String?
     @Published public private(set) var user: MobileSessionUser?
     @Published public private(set) var studioSubdomain: String?
+    @Published public private(set) var recentSubdomains: [String]
 
     private let defaults: UserDefaults
     private let tokenKey = "CurrentNative.session.token"
     private let subdomainKey = "CurrentNative.session.subdomain"
+    private let recentSubdomainsKey = "CurrentNative.session.recentSubdomains"
 
     public init(role: AppRole? = nil, token: String? = nil, user: MobileSessionUser? = nil, studioSubdomain: String? = nil, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.recentSubdomains = defaults.stringArray(forKey: recentSubdomainsKey) ?? []
         if let token {
             self.role = role
             self.token = token
             self.user = user
             self.studioSubdomain = studioSubdomain
+            if let currentSubdomain = studioSubdomain, !currentSubdomain.isEmpty {
+                rememberSubdomain(currentSubdomain)
+            }
         } else {
             let storedToken = defaults.string(forKey: tokenKey)
             let storedSubdomain = defaults.string(forKey: subdomainKey)
@@ -118,6 +124,9 @@ public final class SessionStore: ObservableObject {
             self.studioSubdomain = studioSubdomain ?? storedSubdomain
             self.role = role
             self.user = user
+            if let currentSubdomain = self.studioSubdomain, !currentSubdomain.isEmpty {
+                rememberSubdomain(currentSubdomain)
+            }
         }
     }
 
@@ -128,6 +137,7 @@ public final class SessionStore: ObservableObject {
         self.studioSubdomain = user.studio.subdomain
         defaults.set(token, forKey: tokenKey)
         defaults.set(user.studio.subdomain, forKey: subdomainKey)
+        rememberSubdomain(user.studio.subdomain)
     }
 
     public func updateUser(_ user: MobileSessionUser) {
@@ -135,6 +145,7 @@ public final class SessionStore: ObservableObject {
         self.role = user.role
         self.studioSubdomain = user.studio.subdomain
         defaults.set(user.studio.subdomain, forKey: subdomainKey)
+        rememberSubdomain(user.studio.subdomain)
     }
 
     public func endSession() {
@@ -150,13 +161,33 @@ public final class SessionStore: ObservableObject {
     }
 
     public func setStudioSubdomain(_ subdomain: String) {
-        studioSubdomain = subdomain
-        defaults.set(subdomain, forKey: subdomainKey)
+        let normalized = subdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        studioSubdomain = normalized
+        defaults.set(normalized, forKey: subdomainKey)
+        if !normalized.isEmpty {
+            rememberSubdomain(normalized)
+        }
     }
 
     public func clearStudioSubdomain() {
         studioSubdomain = nil
         defaults.removeObject(forKey: subdomainKey)
+    }
+
+    public func removeRecentSubdomain(_ subdomain: String) {
+        recentSubdomains.removeAll { $0.caseInsensitiveCompare(subdomain) == .orderedSame }
+        defaults.set(recentSubdomains, forKey: recentSubdomainsKey)
+    }
+
+    private func rememberSubdomain(_ subdomain: String) {
+        let normalized = subdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return }
+        recentSubdomains.removeAll { $0.caseInsensitiveCompare(normalized) == .orderedSame }
+        recentSubdomains.insert(normalized, at: 0)
+        if recentSubdomains.count > 5 {
+            recentSubdomains = Array(recentSubdomains.prefix(5))
+        }
+        defaults.set(recentSubdomains, forKey: recentSubdomainsKey)
     }
 }
 
@@ -233,6 +264,15 @@ public struct NativeAppHostView: View {
                     NativePreloginBootstrapView(
                         subdomain: $studioSubdomain,
                         store: configStore,
+                        recentSubdomains: sessionStore.recentSubdomains,
+                        onPickRecent: { picked in
+                            sessionStore.setStudioSubdomain(picked)
+                            studioSubdomain = picked
+                            authErrorMessage = nil
+                        },
+                        onRemoveRecent: { picked in
+                            sessionStore.removeRecentSubdomain(picked)
+                        },
                         onSelectSubdomain: {
                             sessionStore.setStudioSubdomain(studioSubdomain)
                         }
@@ -292,6 +332,9 @@ public struct NativeAppHostView: View {
 struct NativePreloginBootstrapView: View {
     @Binding var subdomain: String
     @ObservedObject var store: StudioAppConfigStore
+    let recentSubdomains: [String]
+    let onPickRecent: (String) -> Void
+    let onRemoveRecent: (String) -> Void
     let onSelectSubdomain: () -> Void
 
     var body: some View {
@@ -344,6 +387,52 @@ struct NativePreloginBootstrapView: View {
                     Text(errorMessage)
                         .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
                         .foregroundStyle(.red)
+                }
+
+                if !recentSubdomains.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Recent studios")
+                            .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
+                            .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
+
+                        ForEach(recentSubdomains, id: \.self) { recent in
+                            HStack(spacing: 10) {
+                                Button {
+                                    onPickRecent(recent)
+                                    Task {
+                                        await store.loadPublicConfig(subdomain: recent)
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(recent)
+                                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: store.typography))
+                                            .foregroundStyle(Color(studioHex: store.theme.textPrimaryHex))
+                                        Spacer()
+                                        Image(systemName: "arrow.up.right")
+                                            .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .background(Color(studioHex: store.theme.canvasColorHex).opacity(0.6))
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    onRemoveRecent(recent)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
+                                        .frame(width: 34, height: 34)
+                                        .background(Color(studioHex: store.theme.canvasColorHex).opacity(0.6))
+                                        .clipShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.top, 4)
                 }
             }
             .padding(20)

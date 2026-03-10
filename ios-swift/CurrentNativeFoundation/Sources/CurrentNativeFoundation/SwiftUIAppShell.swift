@@ -343,36 +343,36 @@ private struct FloatingTabBar: View {
                 )
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: shellMaxWidth)
         .background(barBackground)
-        .shadow(color: .black.opacity(0.10), radius: 18, x: 0, y: 10)
+        .shadow(color: .black.opacity(0.08), radius: 24, x: 0, y: 12)
     }
 
     private var itemWidth: CGFloat {
         switch items.count {
         case 5:
-            return 68
-        case 4:
-            return 82
-        default:
             return 72
+        case 4:
+            return 86
+        default:
+            return 76
         }
     }
 
     private var shellMaxWidth: CGFloat {
-        let horizontalPadding: CGFloat = 24
+        let horizontalPadding: CGFloat = 28
         let baseWidth = CGFloat(items.count) * itemWidth + CGFloat(max(items.count - 1, 0)) * 4 + horizontalPadding
-        return min(baseWidth, 390)
+        return min(baseWidth, 414)
     }
 
     private var barBackground: some View {
         let chrome = Capsule(style: .continuous)
         return chrome
-            .fill(.ultraThinMaterial)
-            .overlay(chrome.fill(Color.white.opacity(0.03)))
-            .overlay(chrome.stroke(Color.white.opacity(0.18), lineWidth: 0.65))
+            .fill(.thinMaterial)
+            .overlay(chrome.fill(Color.black.opacity(0.02)))
+            .overlay(chrome.stroke(Color.white.opacity(0.22), lineWidth: 0.75))
     }
 }
 
@@ -388,14 +388,14 @@ private struct FloatingTabBarItem: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: item.systemImage)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 19, weight: .medium))
                 Text(item.title)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
             }
             .foregroundStyle(isSelected ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
             .frame(width: itemWidth)
-            .frame(height: 58)
+            .frame(height: 64)
             .background(tabBackground)
         }
         .buttonStyle(.plain)
@@ -405,10 +405,10 @@ private struct FloatingTabBarItem: View {
     private var tabBackground: some View {
         if isSelected {
             Capsule(style: .continuous)
-                .fill(Color.white.opacity(0.26))
+                .fill(Color.white.opacity(0.16))
                 .overlay(
                     Capsule(style: .continuous)
-                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.68))
+                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.56))
                 )
         } else {
             Color.clear

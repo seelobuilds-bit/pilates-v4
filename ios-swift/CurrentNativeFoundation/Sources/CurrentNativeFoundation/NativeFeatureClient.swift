@@ -567,6 +567,13 @@ public struct MobileClientVaultLessonResource: Decodable, Sendable, Identifiable
     public let url: String
 }
 
+public struct MobileVaultProgressMutationResponse: Decodable, Sendable {
+    public let success: Bool
+    public let progressPercent: Int?
+    public let lessonsCompleted: Int?
+    public let isCompleted: Bool?
+}
+
 public struct MobileClientPlan: Decodable, Sendable, Identifiable {
     public let id: String
     public let kind: String
@@ -1595,6 +1602,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
     func fetchClientVault(baseURL: URL, bearerToken: String) async throws -> MobileClientVaultResponse
     func fetchClientVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileClientVaultCourseDetailResponse
+    func completeClientVaultLesson(baseURL: URL, bearerToken: String, courseId: String, lessonId: String) async throws -> MobileVaultProgressMutationResponse
     func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse
     func fetchClassFlows(baseURL: URL, bearerToken: String) async throws -> MobileClassFlowsResponse
     func fetchClassFlowDetail(baseURL: URL, bearerToken: String, contentId: String) async throws -> MobileClassFlowDetailResponse
@@ -1718,6 +1726,15 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchClientVaultCourseDetail(baseURL: URL, bearerToken: String, courseId: String) async throws -> MobileClientVaultCourseDetailResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/client-vault/\(courseId)"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func completeClientVaultLesson(baseURL: URL, bearerToken: String, courseId: String, lessonId: String) async throws -> MobileVaultProgressMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/client-vault/\(courseId)/progress")
+        let body = try JSONEncoder().encode([
+            "action": "completeLesson",
+            "lessonId": lessonId,
+        ])
+        return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
     }
 
     public func fetchSocial(baseURL: URL, bearerToken: String) async throws -> MobileSocialResponse {
