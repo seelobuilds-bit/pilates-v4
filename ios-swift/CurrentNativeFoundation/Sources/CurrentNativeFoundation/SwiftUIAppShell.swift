@@ -324,21 +324,29 @@ private struct FloatingTabBar: View {
     @Binding var selectedTab: RootTab
     let theme: StudioTheme
     let typography: StudioTypography
-    @GestureState private var dragOffset: CGFloat = 0
+    @GestureState private var dragLocationX: CGFloat? = nil
 
     var body: some View {
         GeometryReader { proxy in
-            let horizontalInset: CGFloat = 10
-            let verticalInset: CGFloat = 7
-            let shellHeight: CGFloat = 82
-            let tabWidth = max((proxy.size.width - (horizontalInset * 2)) / CGFloat(max(items.count, 1)), 0)
+            let horizontalInset: CGFloat = 8
+            let verticalInset: CGFloat = 6
+            let shellHeight: CGFloat = 72
+            let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
+            let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorWidth = max(tabWidth + 8, 0)
-            let indicatorHeight = shellHeight + 20
-            let baseOffset = horizontalInset + ((tabWidth - indicatorWidth) / 2) + (selectedIndex * tabWidth)
-            let clampedOffset = min(
-                max(baseOffset + dragOffset, horizontalInset - 8),
-                proxy.size.width - horizontalInset - indicatorWidth + 8
+            let indicatorWidth = max(tabWidth - 6, 0)
+            let indicatorHeight = shellHeight + 16
+            let minCenterX = horizontalInset + (indicatorWidth / 2)
+            let maxCenterX = proxy.size.width - horizontalInset - (indicatorWidth / 2)
+            let restingCenterX = horizontalInset + (tabWidth * selectedIndex) + (tabWidth / 2)
+            let activeCenterX = min(
+                max(dragLocationX ?? restingCenterX, minCenterX),
+                maxCenterX
+            )
+            let clampedOffset = activeCenterX - (indicatorWidth / 2)
+            let highlightedIndex = min(
+                max(Int(round((activeCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
+                max(items.count - 1, 0)
             )
 
             ZStack(alignment: .leading) {
@@ -346,20 +354,21 @@ private struct FloatingTabBar: View {
                     .fill(.ultraThinMaterial)
                     .overlay(
                         Capsule(style: .continuous)
-                            .fill(shellTint.opacity(0.96))
+                            .fill(shellTint)
                     )
                     .overlay(
                         Capsule(style: .continuous)
-                            .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                            .stroke(Color.white.opacity(0.12), lineWidth: 0.7)
                     )
                     .overlay(
                         Capsule(style: .continuous)
-                            .stroke(Color.black.opacity(0.18), lineWidth: 0.35)
+                            .stroke(Color.black.opacity(0.3), lineWidth: 0.4)
                     )
 
                 PrismaticSlidingPill(
                     isDark: true,
-                    accentSoftHex: theme.accentSoftHex
+                    accentSoftHex: theme.accentSoftHex,
+                    isDragging: dragLocationX != nil
                 )
                 .frame(width: indicatorWidth, height: indicatorHeight)
                 .offset(x: clampedOffset, y: (shellHeight - indicatorHeight) / 2)
@@ -374,12 +383,12 @@ private struct FloatingTabBar: View {
                         } label: {
                             VStack(spacing: 4) {
                                 Image(systemName: selectedTab == item.tab ? item.activeSystemImage : item.inactiveSystemImage)
-                                    .font(.system(size: 21, weight: selectedTab == item.tab ? .semibold : .medium))
+                                    .font(.system(size: 20, weight: selectedTab == item.tab ? .semibold : .medium))
                                 Text(item.title)
-                                    .font(.system(size: 11.5, weight: selectedTab == item.tab ? .semibold : .medium))
+                                    .font(.system(size: 11, weight: selectedTab == item.tab ? .semibold : .medium))
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(selectedTab == item.tab ? Color.white : Color.white.opacity(0.88))
+                            .foregroundStyle(activeTab(for: highlightedIndex) == item.tab ? Color.white : Color.white.opacity(0.78))
                             .frame(width: tabWidth, height: shellHeight - (verticalInset * 2))
                             .contentShape(Rectangle())
                         }
@@ -392,22 +401,23 @@ private struct FloatingTabBar: View {
             .frame(height: shellHeight)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 8, coordinateSpace: .local)
-                    .updating($dragOffset) { value, state, _ in
-                        state = value.translation.width
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .updating($dragLocationX) { value, state, _ in
+                        state = value.location.x
                     }
                     .onEnded { value in
-                        let rawIndex = Int(round((baseOffset + value.translation.width - horizontalInset) / max(tabWidth, 1)))
+                        let clampedX = min(max(value.location.x, minCenterX), maxCenterX)
+                        let rawIndex = Int(round((clampedX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1)))
                         let nextIndex = min(max(rawIndex, 0), max(items.count - 1, 0))
                         guard items.indices.contains(nextIndex) else { return }
-                        withAnimation(.interactiveSpring(response: 0.32, dampingFraction: 0.82)) {
+                        withAnimation(.interactiveSpring(response: 0.28, dampingFraction: 0.82)) {
                             selectedTab = items[nextIndex].tab
                         }
                     }
             )
         }
-        .frame(height: 92)
-        .shadow(color: .black.opacity(0.16), radius: 30, x: 0, y: 12)
+        .frame(height: 94)
+        .shadow(color: .black.opacity(0.2), radius: 24, x: 0, y: 10)
     }
 
     private var shellIsDark: Bool {
@@ -415,7 +425,17 @@ private struct FloatingTabBar: View {
     }
 
     private var shellTint: Color {
-        shellIsDark ? Color.black.opacity(0.38) : Color.black.opacity(0.28)
+        shellIsDark ? Color.black.opacity(0.2) : Color.black.opacity(0.14)
+    }
+
+    private func activeTab(for highlightedIndex: Int) -> RootTab {
+        if dragLocationX == nil {
+            return selectedTab
+        }
+        guard items.indices.contains(highlightedIndex) else {
+            return selectedTab
+        }
+        return items[highlightedIndex].tab
     }
 
     private func perceivedLuminance(hex: String) -> Double {
@@ -434,6 +454,7 @@ private struct FloatingTabBar: View {
 private struct PrismaticSlidingPill: View {
     let isDark: Bool
     let accentSoftHex: String
+    let isDragging: Bool
     @State private var shimmerAngle: Double = -18
 
     var body: some View {
@@ -442,15 +463,15 @@ private struct PrismaticSlidingPill: View {
         capsule
             .fill(.ultraThinMaterial)
             .overlay(
-                capsule.fill(Color.white.opacity(isDark ? 0.04 : 0.08))
+                capsule.fill(Color.white.opacity(isDark ? 0.02 : 0.06))
             )
             .overlay(
                 capsule.fill(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(isDark ? 0.16 : 0.22),
-                            Color.white.opacity(0.02),
-                            Color.black.opacity(isDark ? 0.1 : 0.04)
+                            Color.white.opacity(isDark ? 0.1 : 0.18),
+                            Color.white.opacity(0.01),
+                            Color.black.opacity(isDark ? 0.05 : 0.03)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -461,7 +482,7 @@ private struct PrismaticSlidingPill: View {
                 capsule.fill(
                     RadialGradient(
                         colors: [
-                            Color.white.opacity(isDark ? 0.16 : 0.22),
+                            Color.white.opacity(isDark ? 0.12 : 0.2),
                             Color.clear
                         ],
                         center: .center,
@@ -474,25 +495,42 @@ private struct PrismaticSlidingPill: View {
                 capsule.strokeBorder(
                     AngularGradient(
                         colors: [
-                            .cyan.opacity(0.92),
-                            .blue.opacity(0.9),
+                            .cyan.opacity(0.98),
+                            .blue.opacity(0.94),
                             .purple.opacity(0.9),
-                            .pink.opacity(0.86),
-                            .yellow.opacity(0.82),
-                            .cyan.opacity(0.92),
+                            .pink.opacity(0.88),
+                            .orange.opacity(0.86),
+                            .yellow.opacity(0.9),
+                            .cyan.opacity(0.98),
                         ],
                         center: .center,
                         angle: .degrees(shimmerAngle)
                     ),
-                    lineWidth: 1.4
+                    lineWidth: 1.9
                 )
-                .opacity(0.88)
+                .opacity(isDragging ? 1 : 0.92)
             )
             .overlay(
-                capsule.stroke(Color.white.opacity(isDark ? 0.18 : 0.22), lineWidth: 0.7)
+                capsule.stroke(Color.white.opacity(isDark ? 0.14 : 0.18), lineWidth: 0.65)
             )
-            .shadow(color: Color.white.opacity(0.1), radius: 8, x: 0, y: -2)
-            .shadow(color: Color(studioHex: accentSoftHex).opacity(0.14), radius: 14, x: 0, y: 4)
+            .overlay(
+                capsule.stroke(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.45),
+                            Color.clear,
+                            Color.white.opacity(0.16)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.8
+                )
+                .blendMode(.screen)
+            )
+            .scaleEffect(isDragging ? 1.02 : 1)
+            .shadow(color: Color.white.opacity(0.06), radius: 6, x: 0, y: -1)
+            .shadow(color: Color(studioHex: accentSoftHex).opacity(isDragging ? 0.18 : 0.1), radius: 16, x: 0, y: 5)
             .onAppear {
                 withAnimation(.linear(duration: 4.8).repeatForever(autoreverses: false)) {
                     shimmerAngle = 330
