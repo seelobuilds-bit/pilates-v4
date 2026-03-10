@@ -101,6 +101,21 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
+        name="reports"
+        options={{
+          title: "Reports",
+          href: isOwner(role) ? undefined : null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="bar-chart" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="reports/[metricId]"
+        options={{
+          title: "Metric",
+          href: null,
+        }}
+      />
+      <Tabs.Screen
         name="inbox"
         options={{
           title: "Inbox",
@@ -114,21 +129,6 @@ export default function AppLayout() {
           title: "Workspace",
           href: isOwner(role) || isTeacher(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="grid" color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="reports"
-        options={{
-          title: "Reports",
-          href: isOwner(role) ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="bar-chart" color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="reports/[metricId]"
-        options={{
-          title: "Metric",
-          href: null,
         }}
       />
       <Tabs.Screen
@@ -162,6 +162,21 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
+        name="social"
+        options={{
+          title: "Growth",
+          href: isTeacher(role) ? undefined : null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="images" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="social/flows/[flowId]"
+        options={{
+          title: "Social Flow",
+          href: null,
+        }}
+      />
+      <Tabs.Screen
         name="class-flows"
         options={{
           title: "Class Flows",
@@ -173,21 +188,6 @@ export default function AppLayout() {
         name="class-flows/[contentId]"
         options={{
           title: "Flow Content",
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="teachers"
-        options={{
-          title: "Teachers",
-          href: null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="school" color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="teachers/[teacherId]"
-        options={{
-          title: "Teacher",
           href: null,
         }}
       />
@@ -252,17 +252,17 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
-        name="vault"
+        name="teachers"
         options={{
-          title: "Vault",
-          href: isClient(role) ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="folder-open" color={color} size={size} />,
+          title: "Teachers",
+          href: null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="school" color={color} size={size} />,
         }}
       />
       <Tabs.Screen
-        name="vault/[courseId]"
+        name="teachers/[teacherId]"
         options={{
-          title: "Vault Course",
+          title: "Teacher",
           href: null,
         }}
       />
@@ -297,32 +297,17 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
-        name="social"
+        name="vault"
         options={{
-          title: "Growth",
-          href: isTeacher(role) ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="images" color={color} size={size} />,
+          title: "Vault",
+          href: isClient(role) ? undefined : null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="folder-open" color={color} size={size} />,
         }}
       />
       <Tabs.Screen
-        name="social/flows/[flowId]"
+        name="vault/[courseId]"
         options={{
-          title: "Social Flow",
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="leaderboards"
-        options={{
-          title: "Leaderboards",
-          href: null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="trophy" color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="leaderboards/[leaderboardId]"
-        options={{
-          title: "Leaderboard",
+          title: "Vault Course",
           href: null,
         }}
       />
@@ -340,6 +325,21 @@ export default function AppLayout() {
           title: "Profile",
           href: isOwner(role) || isTeacher(role) || isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="person" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="leaderboards"
+        options={{
+          title: "Leaderboards",
+          href: null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="trophy" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="leaderboards/[leaderboardId]"
+        options={{
+          title: "Leaderboard",
+          href: null,
         }}
       />
     </Tabs>
