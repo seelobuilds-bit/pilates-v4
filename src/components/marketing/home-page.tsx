@@ -455,7 +455,7 @@ export default function HomePage() {
               Book a Demo
               <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
-            <Link href="/demo/access?next=/studio">
+            <Link href="/demo/access?next=/studio" className="w-full sm:w-auto">
               <Button 
                 size="lg" 
                 variant="outline" 

@@ -405,8 +405,8 @@ export default function LiveHomePage() {
           .live-home-shell header .max-w-7xl {
             max-width: calc(100% - 1rem) !important;
             border-radius: 1rem !important;
-            padding-left: 0.75rem !important;
-            padding-right: 0.75rem !important;
+            padding-left: 1rem !important;
+            padding-right: 1rem !important;
           }
 
           .live-home-shell header .flex.items-center.justify-between.h-16 {
@@ -426,6 +426,7 @@ export default function LiveHomePage() {
             left: auto !important;
             transform: none !important;
             margin-right: auto !important;
+            padding-left: 0.55rem !important;
           }
 
           .live-home-shell header .md\:hidden.p-2 {
@@ -433,7 +434,7 @@ export default function LiveHomePage() {
           }
 
           .live-home-shell section:first-of-type {
-            padding-top: 6.5rem !important;
+            padding-top: 7.5rem !important;
             padding-bottom: 1.5rem !important;
             min-height: auto !important;
           }
@@ -453,6 +454,17 @@ export default function LiveHomePage() {
 
           .live-home-shell section:first-of-type .flex.flex-col.sm\:flex-row.items-center.justify-center.gap-4 > * {
             width: 100% !important;
+          }
+
+          .live-home-shell section:first-of-type .flex.flex-col.sm\:flex-row.items-center.justify-center.gap-4 > a {
+            width: 100% !important;
+            display: block !important;
+          }
+
+          .live-home-shell section:first-of-type .flex.flex-col.sm\:flex-row.items-center.justify-center.gap-4 button {
+            width: 100% !important;
+            min-height: 3.5rem !important;
+            justify-content: center !important;
           }
         }
 
