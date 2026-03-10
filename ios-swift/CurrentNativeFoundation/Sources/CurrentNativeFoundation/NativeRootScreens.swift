@@ -255,7 +255,22 @@ struct WorkspaceRootScreen: View {
     let snapshot: WorkspaceSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let searchText: Binding<String>?
     let onOpenModule: ((NativeModuleCard) -> Void)?
+
+    init(
+        snapshot: WorkspaceSnapshot,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        searchText: Binding<String>? = nil,
+        onOpenModule: ((NativeModuleCard) -> Void)?
+    ) {
+        self.snapshot = snapshot
+        self.theme = theme
+        self.typography = typography
+        self.searchText = searchText
+        self.onOpenModule = onOpenModule
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -268,6 +283,15 @@ struct WorkspaceRootScreen: View {
                     typography: typography,
                     trailingDetail: nil
                 )
+
+                if let searchText {
+                    NativeSearchField(
+                        placeholder: "Search modules",
+                        text: searchText,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
 
                 NativeSection(title: "Modules", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -499,7 +523,7 @@ private struct NativeLibraryCardButton: View {
     }
 }
 
-private struct NativeSearchField: View {
+struct NativeSearchField: View {
     let placeholder: String
     @Binding var text: String
     let theme: StudioTheme

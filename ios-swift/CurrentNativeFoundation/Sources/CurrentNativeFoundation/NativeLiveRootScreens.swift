@@ -564,9 +564,25 @@ struct WorkspaceLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @State private var selectedModule: NativeModuleCard?
+    @State private var searchText = ""
 
     private var snapshot: WorkspaceSnapshot {
-        NativeWorkspaceFactory.snapshot(for: role, features: features)
+        let base = NativeWorkspaceFactory.snapshot(for: role, features: features)
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return base }
+
+        let filteredModules = base.modules.filter { module in
+            [module.title, module.subtitle]
+                .joined(separator: " ")
+                .lowercased()
+                .contains(query)
+        }
+
+        return WorkspaceSnapshot(
+            title: base.title,
+            summary: base.summary,
+            modules: filteredModules
+        )
     }
 
     var body: some View {
@@ -575,6 +591,7 @@ struct WorkspaceLiveScreen: View {
                 snapshot: snapshot,
                 theme: theme,
                 typography: typography,
+                searchText: $searchText,
                 onOpenModule: { selectedModule = $0 }
             )
             .navigationDestination(item: $selectedModule) { module in
@@ -714,6 +731,7 @@ private struct WorkspaceEntityListLiveScreen: View {
     @StateObject private var vaultStore: TeacherVaultStore
     @StateObject private var invoiceStore: TeacherInvoicesStore
     @State private var selectedDetail: DetailRoute?
+    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, module: NativeModuleCard, mode: Mode, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -764,7 +782,7 @@ private struct WorkspaceEntityListLiveScreen: View {
                             }
                         }
                     } else {
-                        let snapshot = invoiceStore.snapshot ?? entityStore.snapshot ?? fallbackSnapshot
+                        let snapshot = filteredSnapshot(invoiceStore.snapshot ?? entityStore.snapshot ?? fallbackSnapshot)
                         NativeHeroCard(
                             eyebrow: "Workspace",
                             title: snapshot.title,
@@ -772,6 +790,13 @@ private struct WorkspaceEntityListLiveScreen: View {
                             theme: theme,
                             typography: typography,
                             trailingDetail: countLabel(for: snapshot.rows.count)
+                        )
+
+                        NativeSearchField(
+                            placeholder: searchPlaceholder,
+                            text: $searchText,
+                            theme: theme,
+                            typography: typography
                         )
 
                         NativeSection(title: sectionTitle, theme: theme) {
@@ -882,6 +907,41 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teacherInbox: return "Threads"
         default: return "Directory"
         }
+    }
+
+    private var searchPlaceholder: String {
+        switch mode {
+        case .clients: return "Search clients"
+        case .teachers: return "Search teachers"
+        case .classes: return "Search classes"
+        case .locations: return "Search locations"
+        case .marketing: return "Search campaigns"
+        case .leaderboards: return "Search leaderboards"
+        case .store: return "Search products"
+        case .invoices, .teacherInvoices: return "Search invoices"
+        case .vault, .clientVault, .teacherVault: return "Search courses"
+        case .teacherInbox: return "Search conversations"
+        case .employees: return "Search requests"
+        case .teacherTimeOff: return "Search requests"
+        }
+    }
+
+    private func filteredSnapshot(_ snapshot: NativeEntityListSnapshot) -> NativeEntityListSnapshot {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return snapshot }
+
+        let filteredRows = snapshot.rows.filter { row in
+            [row.title, row.subtitle, row.detail, row.badge ?? ""]
+                .joined(separator: " ")
+                .lowercased()
+                .contains(query)
+        }
+
+        return NativeEntityListSnapshot(
+            title: snapshot.title,
+            summary: snapshot.summary,
+            rows: filteredRows
+        )
     }
 
     private func countLabel(for count: Int) -> String {
