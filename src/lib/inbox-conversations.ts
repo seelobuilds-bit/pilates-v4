@@ -10,14 +10,23 @@ export type InboxConversationSummary = {
   clientName: string
   clientEmail: string
   clientPhone: string | null
+  client: {
+    id: string
+    firstName: string
+    lastName: string
+    email: string
+    phone: string | null
+  } | null
   messageCount: number
   unreadCount: number
   lastMessage: {
     id: string
     direction: "INBOUND" | "OUTBOUND"
     channel: "CHAT" | "EMAIL" | "SMS"
+    subject?: string | null
     body: string
     createdAt: string
+    sentAt?: string | null
   } | null
 }
 
@@ -73,8 +82,10 @@ export async function loadInboxConversationSummaries(
         clientId: true,
         direction: true,
         channel: true,
+        subject: true,
         body: true,
         createdAt: true,
+        sentAt: true,
         client: {
           select: {
             id: true,
@@ -112,14 +123,23 @@ export async function loadInboxConversationSummaries(
         clientName: `${latestMessage.client.firstName} ${latestMessage.client.lastName}`.trim(),
         clientEmail: latestMessage.client.email,
         clientPhone: latestMessage.client.phone,
+        client: {
+          id: latestMessage.client.id,
+          firstName: latestMessage.client.firstName,
+          lastName: latestMessage.client.lastName,
+          email: latestMessage.client.email,
+          phone: latestMessage.client.phone,
+        },
         messageCount: row._count._all,
         unreadCount: unreadCountByClientId.get(row.clientId) ?? 0,
         lastMessage: {
           id: latestMessage.id,
           direction: latestMessage.direction,
           channel: latestMessage.channel,
+          subject: latestMessage.subject,
           body: latestMessage.body,
           createdAt: latestMessage.createdAt.toISOString(),
+          sentAt: latestMessage.sentAt?.toISOString() ?? null,
         },
       } satisfies InboxConversationSummary
     })
