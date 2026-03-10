@@ -1855,6 +1855,34 @@ private struct ClientVaultLessonDetailScreen: View {
                     }
                 }
 
+                if lesson.videoUrl != nil || lesson.pdfUrl != nil {
+                    NativeSection(title: "Open lesson", theme: theme) {
+                        VStack(spacing: 12) {
+                            if let videoUrl = lesson.videoUrl, let url = URL(string: videoUrl) {
+                                Link(destination: url) {
+                                    NativeProfileItemCard(
+                                        item: .init(id: "lesson-video", label: "Video", value: "Open lesson video"),
+                                        theme: theme
+                                    )
+                                    .environment(\.nativeTypography, typography)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            if let pdfUrl = lesson.pdfUrl, let url = URL(string: pdfUrl) {
+                                Link(destination: url) {
+                                    NativeProfileItemCard(
+                                        item: .init(id: "lesson-pdf", label: "PDF", value: "Open lesson PDF"),
+                                        theme: theme
+                                    )
+                                    .environment(\.nativeTypography, typography)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
                 if !lesson.resources.isEmpty {
                     NativeSection(title: "Resources", theme: theme) {
                         VStack(spacing: 12) {

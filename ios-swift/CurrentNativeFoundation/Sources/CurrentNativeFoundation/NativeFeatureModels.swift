@@ -262,9 +262,11 @@ public struct ClientVaultLessonSnapshot: Equatable, Hashable, Sendable, Identifi
     public let hasTextContent: Bool
     public let hasPdf: Bool
     public let hasVideo: Bool
+    public let pdfUrl: String?
+    public let videoUrl: String?
     public let resources: [Resource]
 
-    public init(id: String, title: String, subtitle: String, stateLabel: String?, isCompleted: Bool, description: String?, contentType: String, videoDuration: Int?, hasTextContent: Bool, hasPdf: Bool, hasVideo: Bool, resources: [Resource]) {
+    public init(id: String, title: String, subtitle: String, stateLabel: String?, isCompleted: Bool, description: String?, contentType: String, videoDuration: Int?, hasTextContent: Bool, hasPdf: Bool, hasVideo: Bool, pdfUrl: String?, videoUrl: String?, resources: [Resource]) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
@@ -276,6 +278,8 @@ public struct ClientVaultLessonSnapshot: Equatable, Hashable, Sendable, Identifi
         self.hasTextContent = hasTextContent
         self.hasPdf = hasPdf
         self.hasVideo = hasVideo
+        self.pdfUrl = pdfUrl
+        self.videoUrl = videoUrl
         self.resources = resources
     }
 }

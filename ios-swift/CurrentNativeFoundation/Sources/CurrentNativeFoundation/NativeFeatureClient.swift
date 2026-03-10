@@ -559,6 +559,8 @@ public struct MobileClientVaultLesson: Decodable, Sendable, Identifiable {
     public let hasTextContent: Bool
     public let hasPdf: Bool
     public let hasVideo: Bool
+    public let pdfUrl: String?
+    public let videoUrl: String?
     public let isCompleted: Bool
     public let lastPosition: Int
     public let resources: [MobileClientVaultLessonResource]

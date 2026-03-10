@@ -1262,6 +1262,8 @@ enum NativeLiveMapper {
                         hasTextContent: lesson.hasTextContent,
                         hasPdf: lesson.hasPdf,
                         hasVideo: lesson.hasVideo,
+                        pdfUrl: lesson.pdfUrl,
+                        videoUrl: lesson.videoUrl,
                         resources: lesson.resources.map {
                             .init(id: $0.id, title: $0.title, type: $0.type, url: $0.url)
                         }

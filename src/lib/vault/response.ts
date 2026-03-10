@@ -484,6 +484,8 @@ export function buildMobileClientVaultCourseDetailResponse(args: {
           hasTextContent: Boolean(lesson.textContent),
           hasPdf: Boolean(lesson.pdfUrl),
           hasVideo: Boolean(lesson.videoUrl),
+          pdfUrl: lesson.pdfUrl,
+          videoUrl: lesson.videoUrl,
           isCompleted: progress?.isCompleted ?? false,
           lastPosition: progress?.lastPosition ?? 0,
           resources: lesson.resources.map((resource) => ({
