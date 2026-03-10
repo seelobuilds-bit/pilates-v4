@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { cookies } from "next/headers"
 import { getSession } from "@/lib/session"
 import { Sidebar } from "@/components/layout/sidebar"
+import { DemoEntryScrollReset } from "@/components/layout/demo-entry-scroll-reset"
 import { SupportWidget } from "@/components/support/support-widget"
 import { buildStudioBrandCssVariables } from "@/lib/brand-color"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
@@ -44,6 +45,7 @@ export default async function DashboardLayout({
     >
       <Sidebar initialModuleAccess={studioShellContext ?? undefined} />
       <main className="app-scrollbar min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-14 lg:pt-0">
+        <DemoEntryScrollReset />
         {children}
       </main>
       <SupportWidget />
