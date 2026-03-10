@@ -1,6 +1,7 @@
 import { db } from "@/lib/db"
 import { getDemoStudioContext } from "@/lib/demo-studio"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { unstable_cache } from "next/cache"
 
 export type StudioScopedSessionUser = {
   role?: string | null
@@ -47,6 +48,68 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   isDemoSession: false,
 }
 
+type StudioShellSnapshot = Omit<
+  StudioShellContext,
+  "currentUserFirstName" | "currentUserLastName" | "currentUserEmail" | "currentUserDisplayName" | "isDemoSession"
+>
+
+const getCachedStudioShellSnapshot = unstable_cache(
+  async (
+    studioId: string,
+    role: "OWNER" | "TEACHER",
+    teacherId: string | null,
+    isDemoSession: boolean
+  ): Promise<StudioShellSnapshot> => {
+    const [modules, demoStudioContext] = await Promise.all([
+      getStudioModuleAccess(studioId),
+      isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
+    ])
+
+    const studioLookupId = demoStudioContext?.studioId ?? studioId
+
+    const [studio, teacher] = await Promise.all([
+      db.studio.findUnique({
+        where: { id: studioLookupId },
+        select: {
+          name: true,
+          logoUrl: true,
+          logoScale: true,
+          primaryColor: true,
+        },
+      }),
+      role === "TEACHER" && teacherId
+        ? db.teacher.findFirst({
+            where: {
+              id: teacherId,
+              studioId,
+            },
+            select: {
+              engagementType: true,
+            },
+          })
+        : Promise.resolve(null),
+    ])
+
+    const isTeacherEmployee = teacher?.engagementType === "EMPLOYEE"
+
+    return {
+      primaryColor: studio?.primaryColor || null,
+      invoicesEnabled: modules.invoicesEnabled,
+      employeesEnabled: modules.employeesEnabled,
+      timeOffEnabled: modules.timeOffEnabled,
+      isTeacherEmployee,
+      canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
+      studioName: isDemoSession
+        ? studio?.name ?? demoStudioContext?.studioName ?? null
+        : studio?.name ?? null,
+      studioLogoUrl: studio?.logoUrl ?? null,
+      studioLogoScale: typeof studio?.logoScale === "number" ? studio.logoScale : 100,
+    }
+  },
+  ["studio-shell-snapshot"],
+  { revalidate: 30 }
+)
+
 export async function getStudioShellContext(
   user: StudioScopedSessionUser | null | undefined
 ): Promise<StudioShellContext> {
@@ -54,37 +117,15 @@ export async function getStudioShellContext(
     return DEFAULT_CONTEXT
   }
 
-  const [modules, demoStudioContext] = await Promise.all([
-    getStudioModuleAccess(user.studioId),
+  const [demoStudioContext, shellSnapshot] = await Promise.all([
     user.isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
+    getCachedStudioShellSnapshot(
+      user.studioId,
+      user.role,
+      user.teacherId ?? null,
+      Boolean(user.isDemoSession)
+    ),
   ])
-
-  const studioLookupId = demoStudioContext?.studioId ?? user.studioId
-
-  const [studio, teacher] = await Promise.all([
-    db.studio.findUnique({
-      where: { id: studioLookupId },
-      select: {
-        name: true,
-        logoUrl: true,
-        logoScale: true,
-        primaryColor: true,
-      },
-    }),
-    user.role === "TEACHER" && user.teacherId
-      ? db.teacher.findFirst({
-          where: {
-            id: user.teacherId,
-            studioId: user.studioId,
-          },
-          select: {
-            engagementType: true,
-          },
-        })
-      : Promise.resolve(null),
-  ])
-
-  const isTeacherEmployee = teacher?.engagementType === "EMPLOYEE"
   const currentUserFirstName = user.isDemoSession ? demoStudioContext?.ownerFirstName || "Demo" : user.firstName ?? null
   const currentUserLastName = user.isDemoSession ? demoStudioContext?.ownerLastName || null : user.lastName ?? null
   const currentUserEmail = user.isDemoSession
@@ -95,15 +136,8 @@ export async function getStudioShellContext(
     : `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || null
 
   return {
-    primaryColor: studio?.primaryColor || null,
-    invoicesEnabled: modules.invoicesEnabled,
-    employeesEnabled: modules.employeesEnabled,
-    timeOffEnabled: modules.timeOffEnabled,
-    isTeacherEmployee,
-    canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
-    studioName: user.isDemoSession ? studio?.name ?? demoStudioContext?.studioName ?? user.studioName ?? null : studio?.name ?? user.studioName ?? null,
-    studioLogoUrl: studio?.logoUrl ?? null,
-    studioLogoScale: typeof studio?.logoScale === "number" ? studio.logoScale : 100,
+    ...shellSnapshot,
+    studioName: shellSnapshot.studioName ?? user.studioName ?? null,
     currentUserFirstName,
     currentUserLastName,
     currentUserEmail,

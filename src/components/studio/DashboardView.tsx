@@ -375,7 +375,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
               switch (cardId) {
                 case "monthlyRevenue":
                   return (
-                    <Card key={cardId} className="border-0 shadow-sm">
+                    <Card key={cardId} className="border border-[#d7d2ca] shadow-sm bg-white">
                       <CardContent className="p-5">
                         <div className="flex items-start justify-between">
                           <div>
@@ -400,7 +400,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
                 case "activeClients":
                   return (
-                    <Card key={cardId} className="border-0 shadow-sm">
+                    <Card key={cardId} className="border border-[#d7d2ca] shadow-sm bg-white">
                       <CardContent className="p-5">
                         <div className="flex items-start justify-between">
                           <div>
@@ -424,7 +424,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
                 case "weekBookings":
                   return (
-                    <Card key={cardId} className="border-0 shadow-sm">
+                    <Card key={cardId} className="border border-[#d7d2ca] shadow-sm bg-white">
                       <CardContent className="p-5">
                         <div className="flex items-start justify-between">
                           <div>
@@ -446,7 +446,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
                 case "atRiskClients":
                   return (
-                    <Card key={cardId} className="border-0 shadow-sm">
+                    <Card key={cardId} className="border border-[#d7d2ca] shadow-sm bg-white">
                       <CardContent className="p-5">
                         <div className="flex items-start justify-between">
                           <div>
@@ -471,7 +471,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                   if (!reportDatapoint) return null
 
                   return (
-                    <Card key={cardId} className="border-0 shadow-sm">
+                    <Card key={cardId} className="border border-[#d7d2ca] shadow-sm bg-white">
                       <CardContent className="p-5">
                         <div className="flex items-start justify-between">
                           <div>
@@ -496,7 +496,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
         return (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Link href={`${linkPrefix}/inbox`} className="block min-w-0">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
+              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
                     <MessageSquare className="h-5 w-5 text-blue-600" />
@@ -509,7 +509,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
               </Card>
             </Link>
             <Link href={`${linkPrefix}/marketing`} className="block min-w-0">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
+              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center">
                     <Mail className="h-5 w-5 text-purple-600" />
@@ -522,7 +522,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
               </Card>
             </Link>
             <Link href={`${linkPrefix}/reports`} className="block min-w-0">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
+              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
                     <BarChart3 className="h-5 w-5 text-emerald-600" />
@@ -535,7 +535,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
               </Card>
             </Link>
             <Link href={`${linkPrefix}/settings`} className="block min-w-0">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
+              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center">
                     <Target className="h-5 w-5 text-gray-600" />
@@ -552,7 +552,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
       case "todaySchedule":
         return (
-          <Card className="border-0 shadow-sm">
+          <Card className="border border-[#d7d2ca] shadow-sm bg-white">
             <CardContent className="p-6">
               <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-center gap-3">
@@ -636,7 +636,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
       case "atRisk":
         return (
-          <Card className="border-0 shadow-sm">
+          <Card className="border border-[#d7d2ca] shadow-sm bg-white">
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <div className="flex items-center gap-3">
@@ -693,7 +693,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
       case "comingUp":
         return (
-          <Card className="border-0 shadow-sm">
+          <Card className="border border-[#d7d2ca] shadow-sm bg-white">
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <div className="flex items-center gap-3">
@@ -745,7 +745,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
       case "recentActivity":
         return (
-          <Card className="border-0 shadow-sm">
+          <Card className="border border-[#d7d2ca] shadow-sm bg-white">
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <div className="flex items-center gap-3">
@@ -800,7 +800,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
       case "studioStats":
         return (
-          <Card className="border-0 shadow-sm">
+          <Card className="border border-[#d7d2ca] shadow-sm bg-white">
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <div className="flex items-center gap-3">
@@ -883,13 +883,13 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
         <div className="flex w-full flex-col gap-3 lg:w-auto lg:items-end">
           <div className="grid min-w-0 grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:justify-end">
             <Link href={`${linkPrefix}/clients/new`} className="min-w-0">
-              <Button variant="outline" size="sm" className="w-full sm:w-auto">
+              <Button variant="outline" size="sm" className="w-full border-[#cfc8be] bg-white hover:bg-gray-50 sm:w-auto">
                 <UserPlus className="h-4 w-4 mr-2" />
                 Add Client
               </Button>
             </Link>
             <Link href={`${linkPrefix}/schedule/new`} className="min-w-0">
-              <Button variant="outline" size="sm" className="w-full sm:w-auto">
+              <Button variant="outline" size="sm" className="w-full border-[#cfc8be] bg-white hover:bg-gray-50 sm:w-auto">
                 <CalendarPlus className="h-4 w-4 mr-2" />
                 Add Class
               </Button>
@@ -913,7 +913,11 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                     key={option.key}
                     size="sm"
                     variant={selectedRangeUiKey === option.key ? "default" : "outline"}
-                    className={selectedRangeUiKey === option.key ? "bg-violet-600 hover:bg-violet-700" : ""}
+                    className={
+                      selectedRangeUiKey === option.key
+                        ? "border-violet-600 bg-violet-600 hover:bg-violet-700"
+                        : "border-[#cfc8be] bg-white text-gray-700 hover:bg-gray-50"
+                    }
                     disabled={isRangeUpdating}
                     onClick={() => handlePeriodChange(option.key)}
                   >
@@ -923,7 +927,11 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                 <Button
                   size="sm"
                   variant={selectedRangeUiKey === "custom" || showCustomDate ? "default" : "outline"}
-                  className={selectedRangeUiKey === "custom" || showCustomDate ? "bg-violet-600 hover:bg-violet-700" : ""}
+                  className={
+                    selectedRangeUiKey === "custom" || showCustomDate
+                      ? "border-violet-600 bg-violet-600 hover:bg-violet-700"
+                      : "border-[#cfc8be] bg-white text-gray-700 hover:bg-gray-50"
+                  }
                   disabled={isRangeUpdating}
                   onClick={() => handlePeriodChange("custom")}
                 >
@@ -933,7 +941,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
               <div className="relative hidden sm:block">
                 <Select value={selectedRangeUiKey === "custom" ? "custom" : selectedRangeUiKey} onValueChange={handlePeriodChange}>
-                  <SelectTrigger className="w-full bg-white sm:w-[220px]">
+                  <SelectTrigger className="w-full border-[#cfc8be] bg-white sm:w-[220px]">
                     <Calendar className="h-4 w-4 mr-2 text-gray-400" />
                     <SelectValue placeholder="Select period" />
                   </SelectTrigger>
@@ -1008,7 +1016,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
           <Button
             variant="outline"
             size="sm"
-            className="w-full sm:w-auto"
+            className="w-full border-[#cfc8be] bg-white hover:bg-gray-50 sm:w-auto"
             onClick={() => setShowLayoutControls((prev) => !prev)}
           >
             <Settings2 className="h-4 w-4 mr-2" />

@@ -4,6 +4,7 @@ import { runDbQueries } from "@/lib/db-query-mode"
 import { getSession } from "@/lib/session"
 import { DashboardView } from "@/components/studio"
 import type { DashboardData } from "@/components/studio"
+import { unstable_cache } from "next/cache"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
 const DEFAULT_DASHBOARD_PERIOD = "this_month"
@@ -18,6 +19,10 @@ type ResolvedRange = {
   endDate: Date
   startDateISO: string
   endDateISO: string
+}
+
+type CachedDashboardSnapshot = Omit<DashboardData, "greeting" | "currentDate" | "selectedRange" | "currency"> & {
+  studioCurrency: string
 }
 
 function dateOnlyISO(date: Date) {
@@ -104,6 +109,423 @@ function resolveDashboardRange(
   }
 }
 
+const getCachedStudioDashboardSnapshot = unstable_cache(
+  async (
+    studioId: string,
+    selectedRangeKey: DashboardPeriod,
+    startDateISO: string,
+    endDateISO: string,
+    currentDayISO: string
+  ): Promise<CachedDashboardSnapshot> => {
+    const now = new Date()
+    const selectedRangeStart = new Date(`${startDateISO}T00:00:00.000Z`)
+    const selectedRangeEnd = new Date(new Date(`${endDateISO}T00:00:00.000Z`).getTime() + DAY_IN_MS)
+
+    const studio = await db.studio.findUnique({
+      where: { id: studioId },
+      select: { stripeCurrency: true },
+    })
+
+    const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
+    const startOfToday = new Date(`${currentDayISO}T00:00:00`)
+    const endOfToday = new Date(startOfToday)
+    endOfToday.setHours(23, 59, 59, 999)
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * DAY_IN_MS)
+    const atRiskWindowStart = new Date(now.getTime() - 21 * DAY_IN_MS)
+
+    const [
+      clientCount,
+      totalClients,
+      bookingCount,
+      periodBookings,
+      todayBookings,
+      newClientsInPeriod,
+      locationsCount,
+      teachersCount,
+      classTypesCount,
+    ] = await runDbQueries([
+      () => db.client.count({ where: { studioId, isActive: true } }),
+      () => db.client.count({ where: { studioId } }),
+      () => db.booking.count({ where: { studioId } }),
+      () =>
+        db.booking.count({
+          where: {
+            studioId,
+            status: { not: "CANCELLED" },
+            classSession: {
+              startTime: {
+                gte: selectedRangeStart,
+                lt: selectedRangeEnd,
+              },
+            },
+          },
+        }),
+      () =>
+        db.booking.count({
+          where: {
+            studioId,
+            createdAt: { gte: startOfToday, lte: endOfToday },
+          },
+        }),
+      () =>
+        db.client.count({
+          where: {
+            studioId,
+            createdAt: {
+              gte: selectedRangeStart,
+              lt: selectedRangeEnd,
+            },
+          },
+        }),
+      () => db.location.count({ where: { studioId, isActive: true } }),
+      () => db.teacher.count({ where: { studioId, isActive: true } }),
+      () => db.classType.count({ where: { studioId } }),
+    ])
+
+    const [
+      upcomingClasses,
+      todayClasses,
+      recentBookings,
+      classSessionPeriodAggregate,
+      churnBookedClientRows,
+      recentAtRiskClientRows,
+      allBookedClientRows,
+    ] = await runDbQueries([
+      () =>
+        db.classSession.findMany({
+          where: {
+            studioId,
+            startTime: { gte: now },
+          },
+          select: {
+            id: true,
+            startTime: true,
+            endTime: true,
+            capacity: true,
+            classType: { select: { id: true, name: true } },
+            teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
+            location: { select: { id: true, name: true } },
+            _count: { select: { bookings: true } },
+          },
+          orderBy: { startTime: "asc" },
+          take: 5,
+        }),
+      () =>
+        db.classSession.findMany({
+          where: {
+            studioId,
+            startTime: { gte: startOfToday, lte: endOfToday },
+          },
+          select: {
+            id: true,
+            startTime: true,
+            endTime: true,
+            capacity: true,
+            classType: { select: { id: true, name: true } },
+            teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
+            location: { select: { id: true, name: true } },
+            _count: { select: { bookings: true } },
+          },
+          orderBy: { startTime: "asc" },
+        }),
+      () =>
+        db.booking.findMany({
+          where: { studioId },
+          select: {
+            id: true,
+            status: true,
+            createdAt: true,
+            client: { select: { firstName: true, lastName: true } },
+            classSession: {
+              select: {
+                classType: { select: { name: true } },
+                location: { select: { name: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 8,
+        }),
+      () =>
+        db.classSession.aggregate({
+          where: {
+            studioId,
+            startTime: {
+              gte: selectedRangeStart,
+              lt: selectedRangeEnd,
+            },
+          },
+          _count: { _all: true },
+          _sum: { capacity: true },
+        }),
+      () =>
+        db.booking.findMany({
+          where: {
+            studioId,
+            status: { not: "CANCELLED" },
+            classSession: {
+              startTime: { gte: thirtyDaysAgo },
+            },
+          },
+          distinct: ["clientId"],
+          select: { clientId: true },
+        }),
+      () =>
+        db.booking.findMany({
+          where: {
+            studioId,
+            status: { not: "CANCELLED" },
+            classSession: {
+              startTime: { gte: atRiskWindowStart },
+            },
+          },
+          distinct: ["clientId"],
+          select: { clientId: true },
+        }),
+      () =>
+        db.booking.findMany({
+          where: {
+            studioId,
+            status: { not: "CANCELLED" },
+          },
+          distinct: ["clientId"],
+          select: { clientId: true },
+        }),
+    ])
+
+    const activeClientsWithRecentBookings = churnBookedClientRows.length
+    const churnRate =
+      totalClients > 0 ? ((totalClients - activeClientsWithRecentBookings) / totalClients * 100).toFixed(1) : "0.0"
+
+    const todayTotalCapacity = todayClasses.reduce((sum, c) => sum + c.capacity, 0)
+    const todayTotalBookings = todayClasses.reduce((sum, c) => sum + c._count.bookings, 0)
+    const todayFillRate = todayTotalCapacity > 0 ? Math.round((todayTotalBookings / todayTotalCapacity) * 100) : 0
+
+    const reportPeriodCapacity = classSessionPeriodAggregate._sum.capacity ?? 0
+    const reportPeriodBookings = periodBookings
+    const reportPeriodFillRate = reportPeriodCapacity > 0 ? Math.round((reportPeriodBookings / reportPeriodCapacity) * 100) : 0
+
+    const allBookedClientIds = new Set(allBookedClientRows.map((row) => row.clientId))
+    const recentAtRiskClientIds = new Set(recentAtRiskClientRows.map((row) => row.clientId))
+    const atRiskClientIds = Array.from(allBookedClientIds).filter((clientId) => !recentAtRiskClientIds.has(clientId))
+
+    const periodDuration = selectedRangeEnd.getTime() - selectedRangeStart.getTime()
+    const previousPeriodStart = new Date(selectedRangeStart.getTime() - periodDuration)
+    const previousPeriodEnd = selectedRangeStart
+
+    const [atRiskClients, revenueInputs] = await Promise.all([
+      atRiskClientIds.length
+        ? db.client.findMany({
+            where: {
+              studioId,
+              isActive: true,
+              id: { in: atRiskClientIds },
+            },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+              isActive: true,
+              createdAt: true,
+            },
+            take: 5,
+            orderBy: { createdAt: "desc" },
+          })
+        : Promise.resolve([]),
+      runDbQueries([
+        () =>
+          db.booking.aggregate({
+            where: {
+              studioId,
+              status: { not: "CANCELLED" },
+              paidAmount: { not: null },
+              classSession: {
+                startTime: { gte: selectedRangeStart, lt: selectedRangeEnd },
+              },
+            },
+            _sum: { paidAmount: true },
+          }),
+        () =>
+          db.booking.aggregate({
+            where: {
+              studioId,
+              status: { not: "CANCELLED" },
+              paidAmount: { not: null },
+              classSession: {
+                startTime: { gte: previousPeriodStart, lt: previousPeriodEnd },
+              },
+            },
+            _sum: { paidAmount: true },
+          }),
+        () =>
+          db.booking.findMany({
+            where: {
+              studioId,
+              status: { not: "CANCELLED" },
+              paidAmount: null,
+              classSession: {
+                startTime: { gte: selectedRangeStart, lt: selectedRangeEnd },
+              },
+            },
+            select: {
+              classSession: {
+                select: {
+                  classType: { select: { price: true } },
+                },
+              },
+            },
+          }),
+        () =>
+          db.booking.findMany({
+            where: {
+              studioId,
+              status: { not: "CANCELLED" },
+              paidAmount: null,
+              classSession: {
+                startTime: { gte: previousPeriodStart, lt: previousPeriodEnd },
+              },
+            },
+            select: {
+              classSession: {
+                select: {
+                  classType: { select: { price: true } },
+                },
+              },
+            },
+          }),
+      ]),
+    ])
+
+    const [
+      thisPeriodRevenueAggregate,
+      previousPeriodRevenueAggregate,
+      thisPeriodRevenueFallbackBookings,
+      previousPeriodRevenueFallbackBookings,
+    ] = revenueInputs
+
+    const periodRevenue =
+      (thisPeriodRevenueAggregate._sum.paidAmount ?? 0) +
+      thisPeriodRevenueFallbackBookings.reduce((sum, booking) => sum + (booking.classSession.classType.price ?? 0), 0)
+
+    const previousPeriodRevenue =
+      (previousPeriodRevenueAggregate._sum.paidAmount ?? 0) +
+      previousPeriodRevenueFallbackBookings.reduce(
+        (sum, booking) => sum + (booking.classSession.classType.price ?? 0),
+        0
+      )
+
+    const revenuePercentChange =
+      previousPeriodRevenue > 0 ? ((periodRevenue - previousPeriodRevenue) / previousPeriodRevenue) * 100 : periodRevenue > 0 ? 100 : 0
+
+    return {
+      studioCurrency,
+      stats: {
+        monthlyRevenue: periodRevenue,
+        revenueChange: Math.round(revenuePercentChange * 10) / 10,
+        activeClients: clientCount,
+        newClientsThisWeek: newClientsInPeriod,
+        weekBookings: periodBookings,
+        todayBookings,
+        atRiskClientsCount: atRiskClients.length,
+        churnRate,
+      },
+      todayOverview: {
+        classCount: todayClasses.length,
+        bookingsCount: todayTotalBookings,
+        fillRate: todayFillRate,
+      },
+      todayClasses: todayClasses.map((c) => ({
+        id: c.id,
+        startTime: c.startTime,
+        endTime: c.endTime,
+        capacity: c.capacity,
+        classType: { id: c.classType.id, name: c.classType.name, color: null },
+        teacher: { user: { firstName: c.teacher.user.firstName, lastName: c.teacher.user.lastName } },
+        location: { id: c.location.id, name: c.location.name },
+        _count: { bookings: c._count.bookings },
+      })),
+      upcomingClasses: upcomingClasses.map((c) => ({
+        id: c.id,
+        startTime: c.startTime,
+        endTime: c.endTime,
+        capacity: c.capacity,
+        classType: { id: c.classType.id, name: c.classType.name, color: null },
+        teacher: { user: { firstName: c.teacher.user.firstName, lastName: c.teacher.user.lastName } },
+        location: { id: c.location.id, name: c.location.name },
+        _count: { bookings: c._count.bookings },
+      })),
+      recentBookings: recentBookings.map((b) => ({
+        id: b.id,
+        status: b.status,
+        createdAt: b.createdAt,
+        client: { firstName: b.client.firstName, lastName: b.client.lastName },
+        classSession: {
+          classType: { name: b.classSession.classType.name },
+          location: { name: b.classSession.location.name },
+        },
+      })),
+      atRiskClients: atRiskClients.map((c) => ({
+        id: c.id,
+        firstName: c.firstName,
+        lastName: c.lastName,
+        email: c.email,
+        phone: c.phone,
+        isActive: c.isActive,
+        createdAt: c.createdAt,
+      })),
+      studioStats: {
+        locations: locationsCount,
+        teachers: teachersCount,
+        classTypes: classTypesCount,
+        totalClients,
+        totalBookings: bookingCount,
+      },
+      reportDatapoints: [
+        {
+          id: "revenueGrowth",
+          title: "Revenue Growth",
+          value: `${revenuePercentChange > 0 ? "+" : ""}${Math.round(revenuePercentChange * 10) / 10}%`,
+          description: "",
+        },
+        {
+          id: "avgFillRate",
+          title: "Avg Fill Rate",
+          value: `${reportPeriodFillRate}%`,
+          description: "",
+        },
+        {
+          id: "classesThisMonth",
+          title: "Classes in Period",
+          value: classSessionPeriodAggregate._count._all,
+          description: "Report datapoint",
+        },
+        {
+          id: "totalClients",
+          title: "Total Clients",
+          value: totalClients,
+          description: "Report datapoint",
+        },
+        {
+          id: "bookingsThisMonth",
+          title: "Bookings in Period",
+          value: reportPeriodBookings,
+          description: "Report datapoint",
+        },
+        {
+          id: "activeTeachers",
+          title: "Active Teachers",
+          value: teachersCount,
+          description: "Report datapoint",
+        },
+      ],
+    }
+  },
+  ["studio-dashboard-snapshot"],
+  { revalidate: 15 }
+)
+
 export default async function StudioDashboardPage({
   searchParams,
 }: {
@@ -117,244 +539,9 @@ export default async function StudioDashboardPage({
 
   const studioId = session.user.studioId
 
-  // Get current date info
   const now = new Date()
-  const [resolvedSearchParams, studio] = await Promise.all([
-    searchParams,
-    db.studio.findUnique({
-      where: { id: studioId },
-      select: { stripeCurrency: true },
-    }),
-  ])
-  const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
+  const resolvedSearchParams = await searchParams
   const selectedRange = resolveDashboardRange(now, resolvedSearchParams)
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
-  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
-  const atRiskWindowStart = new Date(now.getTime() - 21 * 24 * 60 * 60 * 1000)
-
-  const [
-    clientCount,
-    totalClients,
-    bookingCount,
-    periodBookings,
-    todayBookings,
-    newClientsInPeriod,
-    locationsCount,
-    teachersCount,
-    classTypesCount
-  ] = await runDbQueries([
-    () => db.client.count({ where: { studioId, isActive: true } }),
-    () => db.client.count({ where: { studioId } }),
-    () => db.booking.count({ where: { studioId } }),
-    () => db.booking.count({
-      where: {
-        studioId,
-        status: { not: "CANCELLED" },
-        classSession: {
-          startTime: {
-            gte: selectedRange.startDate,
-            lt: selectedRange.endDate,
-          },
-        },
-      }
-    }),
-    () => db.booking.count({
-      where: {
-        studioId,
-        createdAt: { gte: startOfToday, lte: endOfToday }
-      }
-    }),
-    () => db.client.count({
-      where: {
-        studioId,
-        createdAt: {
-          gte: selectedRange.startDate,
-          lt: selectedRange.endDate,
-        }
-      }
-    }),
-    () => db.location.count({ where: { studioId, isActive: true } }),
-    () => db.teacher.count({ where: { studioId, isActive: true } }),
-    () => db.classType.count({ where: { studioId } })
-  ])
-
-  const [
-    upcomingClasses,
-    todayClasses,
-    recentBookings,
-    classSessionPeriodAggregate,
-    churnBookedClientRows,
-    recentAtRiskClientRows,
-    allBookedClientRows,
-  ] = await runDbQueries([
-    () => db.classSession.findMany({
-      where: { 
-        studioId,
-        startTime: { gte: now }
-      },
-      select: {
-        id: true,
-        startTime: true,
-        endTime: true,
-        capacity: true,
-        classType: {
-          select: {
-            id: true,
-            name: true
-          }
-        },
-        teacher: {
-          select: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true
-              }
-            }
-          }
-        },
-        location: {
-          select: {
-            id: true,
-            name: true
-          }
-        },
-        _count: { select: { bookings: true } }
-      },
-      orderBy: { startTime: "asc" },
-      take: 5
-    }),
-    () => db.classSession.findMany({
-      where: {
-        studioId,
-        startTime: { gte: startOfToday, lte: endOfToday }
-      },
-      select: {
-        id: true,
-        startTime: true,
-        endTime: true,
-        capacity: true,
-        classType: {
-          select: {
-            id: true,
-            name: true
-          }
-        },
-        teacher: {
-          select: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true
-              }
-            }
-          }
-        },
-        location: {
-          select: {
-            id: true,
-            name: true
-          }
-        },
-        _count: { select: { bookings: true } }
-      },
-      orderBy: { startTime: "asc" }
-    }),
-    () => db.booking.findMany({
-      where: { studioId },
-      select: {
-        id: true,
-        status: true,
-        createdAt: true,
-        client: {
-          select: {
-            firstName: true,
-            lastName: true
-          }
-        },
-        classSession: {
-          select: {
-            classType: {
-              select: {
-                name: true
-              }
-            },
-            location: {
-              select: {
-                name: true
-              }
-            }
-          }
-        }
-      },
-      orderBy: { createdAt: "desc" },
-      take: 8
-    }),
-    () => db.classSession.aggregate({
-      where: {
-        studioId,
-        startTime: {
-          gte: selectedRange.startDate,
-          lt: selectedRange.endDate,
-        }
-      },
-      _count: { _all: true },
-      _sum: { capacity: true },
-    }),
-    () => db.booking.findMany({
-      where: {
-        studioId,
-        status: { not: "CANCELLED" },
-        classSession: {
-          startTime: { gte: thirtyDaysAgo }
-        }
-      },
-      distinct: ["clientId"],
-      select: { clientId: true },
-    }),
-    () => db.booking.findMany({
-      where: {
-        studioId,
-        status: { not: "CANCELLED" },
-        classSession: {
-          startTime: { gte: atRiskWindowStart }
-        }
-      },
-      distinct: ["clientId"],
-      select: { clientId: true },
-    }),
-    () => db.booking.findMany({
-      where: {
-        studioId,
-        status: { not: "CANCELLED" },
-      },
-      distinct: ["clientId"],
-      select: { clientId: true },
-    })
-  ])
-
-  // Calculate churn (clients who haven't booked in 30 days) from booking ids instead of nested client relation scans.
-  const activeClientsWithRecentBookings = churnBookedClientRows.length
-  const churnRate = totalClients > 0 
-    ? ((totalClients - activeClientsWithRecentBookings) / totalClients * 100).toFixed(1)
-    : "0.0"
-
-  // Calculate today's stats
-  const todayTotalCapacity = todayClasses.reduce((sum, c) => sum + c.capacity, 0)
-  const todayTotalBookings = todayClasses.reduce((sum, c) => sum + c._count.bookings, 0)
-  const todayFillRate = todayTotalCapacity > 0 ? Math.round((todayTotalBookings / todayTotalCapacity) * 100) : 0
-
-  const reportPeriodCapacity = classSessionPeriodAggregate._sum.capacity ?? 0
-  const reportPeriodBookings = periodBookings
-  const reportPeriodFillRate = reportPeriodCapacity > 0 ? Math.round((reportPeriodBookings / reportPeriodCapacity) * 100) : 0
-
-  // Get at-risk clients (haven't booked in 21+ days but were active before) via distinct booking id sets.
-  const allBookedClientIds = new Set(allBookedClientRows.map((row) => row.clientId))
-  const recentAtRiskClientIds = new Set(recentAtRiskClientRows.map((row) => row.clientId))
-  const atRiskClientIds = Array.from(allBookedClientIds).filter((clientId) => !recentAtRiskClientIds.has(clientId))
-
-  // Get greeting based on time
   const getGreeting = () => {
     const hour = now.getHours()
     if (hour < 12) return "Good morning"
@@ -362,126 +549,19 @@ export default async function StudioDashboardPage({
     return "Good evening"
   }
 
-  // ====== REVENUE CALCULATION (aligned with reports period logic) ======
-  const periodDuration = selectedRange.endDate.getTime() - selectedRange.startDate.getTime()
-  const previousPeriodStart = new Date(selectedRange.startDate.getTime() - periodDuration)
-  const previousPeriodEnd = selectedRange.startDate
+  const snapshot = await getCachedStudioDashboardSnapshot(
+    studioId,
+    selectedRange.key,
+    selectedRange.startDateISO,
+    selectedRange.endDateISO,
+    dateOnlyISO(now)
+  )
 
-  const [atRiskClients, revenueInputs] = await Promise.all([
-    atRiskClientIds.length
-      ? db.client.findMany({
-          where: {
-            studioId,
-            isActive: true,
-            id: { in: atRiskClientIds },
-          },
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-            isActive: true,
-            createdAt: true,
-          },
-          take: 5,
-          orderBy: { createdAt: "desc" },
-        })
-      : Promise.resolve([]),
-    runDbQueries([
-      () => db.booking.aggregate({
-        where: {
-          studioId,
-          status: { not: "CANCELLED" },
-          paidAmount: { not: null },
-          classSession: {
-            startTime: { gte: selectedRange.startDate, lt: selectedRange.endDate }
-          }
-        },
-        _sum: {
-          paidAmount: true,
-        },
-      }),
-      () => db.booking.aggregate({
-        where: {
-          studioId,
-          status: { not: "CANCELLED" },
-          paidAmount: { not: null },
-          classSession: {
-            startTime: { gte: previousPeriodStart, lt: previousPeriodEnd }
-          }
-        },
-        _sum: {
-          paidAmount: true,
-        },
-      }),
-      () => db.booking.findMany({
-        where: {
-          studioId,
-          status: { not: "CANCELLED" },
-          paidAmount: null,
-          classSession: {
-            startTime: { gte: selectedRange.startDate, lt: selectedRange.endDate }
-          }
-        },
-        select: {
-          classSession: {
-            select: {
-              classType: { select: { price: true } }
-            }
-          }
-        }
-      }),
-      () => db.booking.findMany({
-        where: {
-          studioId,
-          status: { not: "CANCELLED" },
-          paidAmount: null,
-          classSession: {
-            startTime: { gte: previousPeriodStart, lt: previousPeriodEnd }
-          }
-        },
-        select: {
-          classSession: {
-            select: {
-              classType: { select: { price: true } }
-            }
-          }
-        }
-      })
-    ]),
-  ])
-
-  const [
-    thisPeriodRevenueAggregate,
-    previousPeriodRevenueAggregate,
-    thisPeriodRevenueFallbackBookings,
-    previousPeriodRevenueFallbackBookings,
-  ] = revenueInputs
-
-  const periodRevenue =
-    (thisPeriodRevenueAggregate._sum.paidAmount ?? 0) +
-    thisPeriodRevenueFallbackBookings.reduce((sum, booking) => sum + (booking.classSession.classType.price ?? 0), 0)
-
-  const previousPeriodRevenue =
-    (previousPeriodRevenueAggregate._sum.paidAmount ?? 0) +
-    previousPeriodRevenueFallbackBookings.reduce((sum, booking) => sum + (booking.classSession.classType.price ?? 0), 0)
-
-  // Calculate percent change (avoid division by zero)
-  const revenuePercentChange = previousPeriodRevenue > 0 
-    ? ((periodRevenue - previousPeriodRevenue) / previousPeriodRevenue * 100)
-    : (periodRevenue > 0 ? 100 : 0)
-
-  const revenue = {
-    thisPeriod: periodRevenue,
-    percentChange: Math.round(revenuePercentChange * 10) / 10 // Round to 1 decimal
-  }
-
-  // Build the dashboard data object
   const dashboardData: DashboardData = {
+    ...snapshot,
     greeting: getGreeting(),
-    currentDate: now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }),
-    currency: studioCurrency,
+    currentDate: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+    currency: snapshot.studioCurrency,
     selectedRange: {
       key: selectedRange.key,
       label: selectedRange.label,
@@ -489,105 +569,18 @@ export default async function StudioDashboardPage({
       startDate: selectedRange.startDateISO,
       endDate: selectedRange.endDateISO,
     },
-    stats: {
-      monthlyRevenue: revenue.thisPeriod,
-      revenueChange: revenue.percentChange,
-      activeClients: clientCount,
-      newClientsThisWeek: newClientsInPeriod,
-      weekBookings: periodBookings,
-      todayBookings: todayBookings,
-      atRiskClientsCount: atRiskClients.length,
-      churnRate: churnRate
-    },
-    todayOverview: {
-      classCount: todayClasses.length,
-      bookingsCount: todayTotalBookings,
-      fillRate: todayFillRate
-    },
-    todayClasses: todayClasses.map(c => ({
-      id: c.id,
-      startTime: c.startTime,
-      endTime: c.endTime,
-      capacity: c.capacity,
-      classType: { id: c.classType.id, name: c.classType.name, color: null },
-      teacher: { user: { firstName: c.teacher.user.firstName, lastName: c.teacher.user.lastName } },
-      location: { id: c.location.id, name: c.location.name },
-      _count: { bookings: c._count.bookings }
-    })),
-    upcomingClasses: upcomingClasses.map(c => ({
-      id: c.id,
-      startTime: c.startTime,
-      endTime: c.endTime,
-      capacity: c.capacity,
-      classType: { id: c.classType.id, name: c.classType.name, color: null },
-      teacher: { user: { firstName: c.teacher.user.firstName, lastName: c.teacher.user.lastName } },
-      location: { id: c.location.id, name: c.location.name },
-      _count: { bookings: c._count.bookings }
-    })),
-    recentBookings: recentBookings.map(b => ({
-      id: b.id,
-      status: b.status,
-      createdAt: b.createdAt,
-      client: { firstName: b.client.firstName, lastName: b.client.lastName },
-      classSession: { 
-        classType: { name: b.classSession.classType.name },
-        location: { name: b.classSession.location.name }
+    reportDatapoints: snapshot.reportDatapoints.map((datapoint) => {
+      switch (datapoint.id) {
+        case "revenueGrowth":
+          return { ...datapoint, description: `vs ${selectedRange.compareLabel}` }
+        case "avgFillRate":
+        case "classesThisMonth":
+        case "bookingsThisMonth":
+          return { ...datapoint, description: selectedRange.label }
+        default:
+          return datapoint
       }
-    })),
-    atRiskClients: atRiskClients.map(c => ({
-      id: c.id,
-      firstName: c.firstName,
-      lastName: c.lastName,
-      email: c.email,
-      phone: c.phone,
-      isActive: c.isActive,
-      createdAt: c.createdAt
-    })),
-    studioStats: {
-      locations: locationsCount,
-      teachers: teachersCount,
-      classTypes: classTypesCount,
-      totalClients: totalClients,
-      totalBookings: bookingCount
-    },
-    reportDatapoints: [
-      {
-        id: "revenueGrowth",
-        title: "Revenue Growth",
-        value: `${revenue.percentChange > 0 ? "+" : ""}${revenue.percentChange}%`,
-        description: `vs ${selectedRange.compareLabel}`
-      },
-      {
-        id: "avgFillRate",
-        title: "Avg Fill Rate",
-        value: `${reportPeriodFillRate}%`,
-        description: selectedRange.label
-      },
-      {
-        id: "classesThisMonth",
-        title: "Classes in Period",
-        value: classSessionPeriodAggregate._count._all,
-        description: selectedRange.label
-      },
-      {
-        id: "totalClients",
-        title: "Total Clients",
-        value: totalClients,
-        description: "Report datapoint"
-      },
-      {
-        id: "bookingsThisMonth",
-        title: "Bookings in Period",
-        value: reportPeriodBookings,
-        description: selectedRange.label
-      },
-      {
-        id: "activeTeachers",
-        title: "Active Teachers",
-        value: teachersCount,
-        description: "Report datapoint"
-      }
-    ]
+    }),
   }
 
   return <DashboardView data={dashboardData} linkPrefix="/studio" />

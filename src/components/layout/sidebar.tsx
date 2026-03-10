@@ -315,11 +315,21 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
 
   // Keep the dashboard route warm so top-level nav feels instant.
   useEffect(() => {
+    const prefetchCandidates = new Set<string>()
     const primaryHref =
       isStudioOwner && sidebarMode === "working" ? workingPrimaryLinks[0]?.href : links[0]?.href
+
     if (primaryHref) {
-      router.prefetch(primaryHref)
+      prefetchCandidates.add(primaryHref)
     }
+
+    if (isStudioOwner && sidebarMode === "working") {
+      workingPrimaryLinks.forEach((link) => prefetchCandidates.add(link.href))
+    } else {
+      links.slice(0, 6).forEach((link) => prefetchCandidates.add(link.href))
+    }
+
+    prefetchCandidates.forEach((href) => router.prefetch(href))
   }, [isStudioOwner, links, router, sidebarMode, workingPrimaryLinks])
 
   useEffect(() => {
