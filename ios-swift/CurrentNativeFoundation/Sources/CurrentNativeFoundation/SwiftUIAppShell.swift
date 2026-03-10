@@ -62,7 +62,8 @@ public struct SwiftUIAppShell: View {
                 .ignoresSafeArea()
 
             CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
-                .padding(.bottom, keyboardVisible ? 12 : 96)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .safeAreaPadding(.bottom, keyboardVisible ? 12 : 18)
 
             if !keyboardVisible {
                 FloatingTabBar(
@@ -325,37 +326,155 @@ private struct FloatingTabBar: View {
     let typography: StudioTypography
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(items, id: \.tab) { item in
-                Button {
-                    selectedTab = item.tab
-                } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: item.systemImage)
-                            .font(.system(size: 16, weight: .semibold))
-                        Text(item.title)
-                            .font(NativeTypographyResolver.font(for: .tabLabel, typography: typography))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(selectedTab == item.tab ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(selectedTab == item.tab ? Color(studioHex: theme.accentSoftHex) : .clear)
+        GeometryReader { proxy in
+            let horizontalInset: CGFloat = 10
+            let verticalInset: CGFloat = 8
+            let shellHeight: CGFloat = 92
+            let tabWidth = max((proxy.size.width - (horizontalInset * 2)) / CGFloat(max(items.count, 1)), 0)
+            let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
+            let indicatorWidth = max(tabWidth - 8, 0)
+
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(.regularMaterial)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .fill(shellTint)
                     )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(Color.white.opacity(shellIsDark ? 0.15 : 0.26), lineWidth: 0.8)
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(Color.black.opacity(shellIsDark ? 0.2 : 0.05), lineWidth: 0.35)
+                    )
+
+                PrismaticSlidingPill(
+                    isDark: shellIsDark,
+                    accentSoftHex: theme.accentSoftHex
+                )
+                .frame(width: indicatorWidth, height: shellHeight - (verticalInset * 2))
+                .offset(x: horizontalInset + 4 + (selectedIndex * tabWidth), y: verticalInset)
+
+                HStack(spacing: 0) {
+                    ForEach(items, id: \.tab) { item in
+                        Button {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                                selectedTab = item.tab
+                            }
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: selectedTab == item.tab ? item.activeSystemImage : item.inactiveSystemImage)
+                                    .font(.system(size: 21, weight: selectedTab == item.tab ? .semibold : .medium))
+                                Text(item.title)
+                                    .font(.system(size: 11.5, weight: selectedTab == item.tab ? .semibold : .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(selectedTab == item.tab ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex).opacity(0.88))
+                            .frame(width: tabWidth, height: shellHeight - (verticalInset * 2))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, horizontalInset)
+                .padding(.vertical, verticalInset)
             }
+            .frame(height: shellHeight)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-        .overlay(
-            Capsule(style: .continuous)
-                .stroke(Color.white.opacity(0.28), lineWidth: 0.8)
-        )
-        .shadow(color: .black.opacity(0.14), radius: 26, x: 0, y: 14)
+        .frame(height: 92)
+        .shadow(color: .black.opacity(shellIsDark ? 0.24 : 0.12), radius: 28, x: 0, y: 12)
+    }
+
+    private var shellIsDark: Bool {
+        perceivedLuminance(hex: theme.canvasColorHex) < 0.42
+    }
+
+    private var shellTint: Color {
+        shellIsDark ? Color.black.opacity(0.2) : Color.white.opacity(0.08)
+    }
+
+    private func perceivedLuminance(hex: String) -> Double {
+        let sanitized = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard sanitized.count == 6, let int = UInt64(sanitized, radix: 16) else {
+            return 0.97
+        }
+
+        let red = Double((int >> 16) & 0xFF) / 255
+        let green = Double((int >> 8) & 0xFF) / 255
+        let blue = Double(int & 0xFF) / 255
+        return (0.2126 * red) + (0.7152 * green) + (0.0722 * blue)
+    }
+}
+
+private struct PrismaticSlidingPill: View {
+    let isDark: Bool
+    let accentSoftHex: String
+    @State private var shimmerAngle: Double = -18
+
+    var body: some View {
+        let capsule = Capsule(style: .continuous)
+
+        capsule
+            .fill(.ultraThinMaterial)
+            .overlay(
+                capsule.fill(isDark ? Color.white.opacity(0.06) : Color.white.opacity(0.12))
+            )
+            .overlay(
+                capsule.fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(isDark ? 0.18 : 0.28),
+                            Color.white.opacity(0.04),
+                            Color.black.opacity(isDark ? 0.08 : 0.03)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            )
+            .overlay(
+                capsule.fill(
+                    RadialGradient(
+                        colors: [
+                            Color.white.opacity(isDark ? 0.12 : 0.24),
+                            Color.clear
+                        ],
+                        center: .topLeading,
+                        startRadius: 4,
+                        endRadius: 56
+                    )
+                )
+            )
+            .overlay(
+                capsule.strokeBorder(
+                    AngularGradient(
+                        colors: [
+                            .pink.opacity(0.9),
+                            .orange.opacity(0.82),
+                            .yellow.opacity(0.78),
+                            .mint.opacity(0.7),
+                            .blue.opacity(0.82),
+                            .purple.opacity(0.86),
+                            .pink.opacity(0.9),
+                        ],
+                        center: .center,
+                        angle: .degrees(shimmerAngle)
+                    ),
+                    lineWidth: 1.2
+                )
+                .opacity(isDark ? 0.72 : 0.58)
+            )
+            .overlay(
+                capsule.stroke(Color.white.opacity(isDark ? 0.12 : 0.18), lineWidth: 0.6)
+            )
+            .shadow(color: Color(studioHex: accentSoftHex).opacity(isDark ? 0.18 : 0.1), radius: 10, x: 0, y: 4)
+            .onAppear {
+                withAnimation(.linear(duration: 5.6).repeatForever(autoreverses: false)) {
+                    shimmerAngle = 342
+                }
+            }
     }
 }
 
