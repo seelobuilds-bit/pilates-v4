@@ -150,7 +150,15 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
   const pathname = usePathname()
   const router = useRouter()
   const { data: session } = useSession()
-  const role = session?.user?.role
+  const inferredRole = pathname.startsWith("/studio")
+    ? "OWNER"
+    : pathname.startsWith("/teacher")
+      ? "TEACHER"
+      : pathname.startsWith("/hq")
+      ? "HQ_ADMIN"
+        : pathname.startsWith("/sales")
+          ? "SALES_AGENT"
+          : session?.user?.role
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("full")
   const [workingLinkHrefs, setWorkingLinkHrefs] = useState<string[]>(defaultWorkingLinkHrefs)
@@ -159,6 +167,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
   const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [moduleAccess, setModuleAccess] = useState<ModuleAccess>(initialModuleAccess ?? DEFAULT_MODULE_ACCESS)
   const [moduleAccessLoaded, setModuleAccessLoaded] = useState(Boolean(initialModuleAccess))
+  const role = moduleAccess.isDemoSession ? "OWNER" : inferredRole
 
   const filteredStudioGroups = useMemo(
     () => filterStudioLinkGroupsByModules(studioLinkGroups, moduleAccess),

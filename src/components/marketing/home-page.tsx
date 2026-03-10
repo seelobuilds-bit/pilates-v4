@@ -398,13 +398,8 @@ export default function HomePage() {
         {/* Mobile menu */}
         {mobileMenuOpen && (
           <div id="marketing-mobile-menu" className="md:hidden bg-white border-t border-gray-100 py-4 px-4 shadow-xl">
-            <nav className="flex flex-col gap-4">
-              <a href="#why" className="text-gray-600 py-2">Why CURRENT</a>
-              <a href="#features" className="text-gray-600 py-2">Features</a>
-              <a href="#testimonials" className="text-gray-600 py-2">Stories</a>
-              <a href="#faq" className="text-gray-600 py-2">FAQ</a>
-              <hr className="my-2" />
-              <Link href="/login" className="text-gray-600 py-2">Sign In</Link>
+            <nav className="flex flex-col gap-3">
+              <Link href="/login" className="text-gray-600 py-2" onClick={() => setMobileMenuOpen(false)}>Sign In</Link>
               <Button 
                 className="motion-shine bg-gradient-to-r from-pink-500 to-violet-600 w-full"
                 onClick={() => { setDemoModalOpen(true); setMobileMenuOpen(false); }}

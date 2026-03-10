@@ -29,7 +29,9 @@ export async function GET(request: NextRequest) {
   const cookieName = getNextAuthSessionCookieName(useSecureCookie)
   const alternateCookieName = getNextAuthSessionCookieName(!useSecureCookie)
   const target = sanitizeNextPath(request.nextUrl.searchParams.get("next"))
-  const response = NextResponse.redirect(new URL(target, request.url))
+  const redirectUrl = new URL(target, request.url)
+  redirectUrl.searchParams.set("demo", "1")
+  const response = NextResponse.redirect(redirectUrl)
 
   response.cookies.set({
     name: cookieName,

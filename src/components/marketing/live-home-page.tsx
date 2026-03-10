@@ -24,7 +24,7 @@ export default function LiveHomePage() {
         }
 
         html:has(.live-home-shell) {
-          font-size: 125% !important;
+          font-size: 100% !important;
         }
 
         body {
@@ -158,31 +158,12 @@ export default function LiveHomePage() {
           position: relative;
         }
 
-        .live-home-shell header .flex.items-center.select-none {
-          position: absolute !important;
-          left: 50% !important;
-          transform: translateX(-50%) !important;
-          z-index: 2;
+        .live-home-shell header .md\\:hidden.p-2 {
+          margin-left: auto;
         }
 
         .live-home-shell header .hidden.md\\:flex.items-center.gap-3 {
-          display: flex !important;
-          width: 100% !important;
-          justify-content: space-between !important;
-          align-items: center !important;
-          gap: 0 !important;
-        }
-
-        .live-home-shell header .hidden.md\\:flex.items-center.gap-3 > a:first-child {
-          margin-left: 0 !important;
-        }
-
-        .live-home-shell header .hidden.md\\:flex.items-center.gap-3 > button:last-child {
-          margin-right: 0 !important;
-        }
-
-        .live-home-shell header .md\\:hidden.p-2 {
-          margin-left: auto;
+          display: none !important;
         }
 
         .live-home-shell * {
@@ -360,7 +341,36 @@ export default function LiveHomePage() {
           transform: translateY(-32px) !important;
         }
 
+        @media (min-width: 768px) {
+          .live-home-shell header .hidden.md\\:flex.items-center.gap-3 {
+            display: flex !important;
+          }
+        }
+
         @media (min-width: 1024px) {
+          .live-home-shell header .flex.items-center.select-none {
+            position: absolute !important;
+            left: 50% !important;
+            transform: translateX(-50%) !important;
+            z-index: 2;
+          }
+
+          .live-home-shell header .hidden.md\\:flex.items-center.gap-3 {
+            display: flex !important;
+            width: 100% !important;
+            justify-content: space-between !important;
+            align-items: center !important;
+            gap: 0 !important;
+          }
+
+          .live-home-shell header .hidden.md\\:flex.items-center.gap-3 > a:first-child {
+            margin-left: 0 !important;
+          }
+
+          .live-home-shell header .hidden.md\\:flex.items-center.gap-3 > button:last-child {
+            margin-right: 0 !important;
+          }
+
           .live-home-shell section:first-of-type {
             min-height: 100svh !important;
             align-items: center !important;
@@ -382,6 +392,67 @@ export default function LiveHomePage() {
 
           .live-home-shell section:first-of-type > .max-w-4xl {
             transform: translateY(-8px) !important;
+          }
+        }
+
+        @media (min-width: 1024px) {
+          html:has(.live-home-shell) {
+            font-size: 125% !important;
+          }
+        }
+
+        @media (max-width: 767px) {
+          .live-home-shell header .max-w-7xl {
+            max-width: calc(100% - 1rem) !important;
+            border-radius: 1rem !important;
+            padding-left: 0.75rem !important;
+            padding-right: 0.75rem !important;
+          }
+
+          .live-home-shell header .flex.items-center.justify-between.h-16 {
+            height: 3.75rem !important;
+          }
+
+          .live-home-shell header .hidden.md\:flex.items-center.gap-3 {
+            display: none !important;
+          }
+
+          .live-home-shell header nav.hidden.md\:flex.items-center.gap-8 {
+            display: none !important;
+          }
+
+          .live-home-shell header .flex.items-center.select-none {
+            position: static !important;
+            left: auto !important;
+            transform: none !important;
+            margin-right: auto !important;
+          }
+
+          .live-home-shell header .md\:hidden.p-2 {
+            margin-left: 0 !important;
+          }
+
+          .live-home-shell section:first-of-type {
+            padding-top: 6.5rem !important;
+            padding-bottom: 1.5rem !important;
+            min-height: auto !important;
+          }
+
+          .live-home-shell section:first-of-type > .max-w-4xl {
+            transform: none !important;
+          }
+
+          .live-home-shell section:first-of-type h1 {
+            font-size: 3rem !important;
+            line-height: 0.98 !important;
+          }
+
+          .live-home-shell section:first-of-type p {
+            font-size: 1.05rem !important;
+          }
+
+          .live-home-shell section:first-of-type .flex.flex-col.sm\:flex-row.items-center.justify-center.gap-4 > * {
+            width: 100% !important;
           }
         }
 

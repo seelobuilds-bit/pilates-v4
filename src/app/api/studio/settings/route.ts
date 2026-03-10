@@ -5,6 +5,7 @@ import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { ensureCountryPolicy, getEffectiveTimeOffPolicy } from "@/modules/employees/time-off/policy"
 import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
 import { isEmbedFontKey } from "@/lib/embed-fonts"
+import { isDemoStudioId } from "@/lib/demo-studio"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -41,72 +42,75 @@ export async function GET() {
   }
 
   try {
-    const studio = await db.studio.findUnique({
-      where: { id: auth.studioId },
-      select: {
-        id: true,
-        name: true,
-        subdomain: true,
-        primaryColor: true,
-        logoUrl: true,
-        logoScale: true,
-        stripeCurrency: true,
-        requiresClassSwapApproval: true,
-        invoicesEnabled: true,
-        employeesEnabled: true,
-        timeOffEnabled: true,
-        country: true,
-        timeOffPolicyOverride: {
-          select: {
-            annualLeaveWeeksOverride: true,
-            paidSickDaysOverride: true,
-            workingDaysPerWeekOverride: true,
-            metadata: true,
+    const [studio, isDemoStudio] = await Promise.all([
+      db.studio.findUnique({
+        where: { id: auth.studioId },
+        select: {
+          id: true,
+          name: true,
+          subdomain: true,
+          primaryColor: true,
+          logoUrl: true,
+          logoScale: true,
+          stripeCurrency: true,
+          requiresClassSwapApproval: true,
+          invoicesEnabled: true,
+          employeesEnabled: true,
+          timeOffEnabled: true,
+          country: true,
+          timeOffPolicyOverride: {
+            select: {
+              annualLeaveWeeksOverride: true,
+              paidSickDaysOverride: true,
+              workingDaysPerWeekOverride: true,
+              metadata: true,
+            },
+          },
+          typographyConfig: {
+            select: {
+              displayFontKey: true,
+              bodyFontKey: true,
+              displayFontFamily: true,
+              bodyFontFamily: true,
+              displayFontSourceUrl: true,
+              bodyFontSourceUrl: true,
+            },
+          },
+          brandingConfig: {
+            select: {
+              primaryColor: true,
+              primaryColorStrong: true,
+              accentSoft: true,
+              canvasColor: true,
+              surfaceColor: true,
+              subtleColor: true,
+              textPrimary: true,
+              textMuted: true,
+              logoUrl: true,
+              logoInverseUrl: true,
+              logoScale: true,
+            },
+          },
+          appConfig: {
+            select: {
+              appDisplayName: true,
+              supportEmail: true,
+              supportUrl: true,
+              privacyPolicyUrl: true,
+              termsUrl: true,
+              appStoreSubtitle: true,
+              iconUrl: true,
+              splashImageUrl: true,
+              splashBackgroundColor: true,
+              iosBundleIdentifier: true,
+              androidPackageName: true,
+              expoProjectId: true,
+            },
           },
         },
-        typographyConfig: {
-          select: {
-            displayFontKey: true,
-            bodyFontKey: true,
-            displayFontFamily: true,
-            bodyFontFamily: true,
-            displayFontSourceUrl: true,
-            bodyFontSourceUrl: true,
-          },
-        },
-        brandingConfig: {
-          select: {
-            primaryColor: true,
-            primaryColorStrong: true,
-            accentSoft: true,
-            canvasColor: true,
-            surfaceColor: true,
-            subtleColor: true,
-            textPrimary: true,
-            textMuted: true,
-            logoUrl: true,
-            logoInverseUrl: true,
-            logoScale: true,
-          },
-        },
-        appConfig: {
-          select: {
-            appDisplayName: true,
-            supportEmail: true,
-            supportUrl: true,
-            privacyPolicyUrl: true,
-            termsUrl: true,
-            appStoreSubtitle: true,
-            iconUrl: true,
-            splashImageUrl: true,
-            splashBackgroundColor: true,
-            iosBundleIdentifier: true,
-            androidPackageName: true,
-            expoProjectId: true,
-          },
-        },
-      }
-    })
+      }),
+      isDemoStudioId(auth.studioId),
+    ])
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
@@ -128,6 +132,7 @@ export async function GET() {
 
     return NextResponse.json({
       ...studio,
+      employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
       timeOffPolicy: {
         annualLeaveWeeks: policy.annualLeaveWeeks,
@@ -185,10 +190,13 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Invalid country" }, { status: 400 })
     }
 
-    const currentStudio = await db.studio.findUnique({
-      where: { id: auth.studioId },
-      select: { id: true, country: true },
-    })
+    const [currentStudio, isDemoStudio] = await Promise.all([
+      db.studio.findUnique({
+        where: { id: auth.studioId },
+        select: { id: true, country: true },
+      }),
+      isDemoStudioId(auth.studioId),
+    ])
 
     if (!currentStudio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
@@ -470,6 +478,7 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({
       ...studio,
+      employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
       timeOffPolicy: {
         annualLeaveWeeks: effectivePolicy.annualLeaveWeeks,
