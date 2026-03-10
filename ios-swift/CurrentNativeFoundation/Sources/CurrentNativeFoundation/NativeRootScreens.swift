@@ -415,7 +415,22 @@ struct GrowthAcademyRootScreen: View {
     let snapshot: GrowthAcademySnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let searchText: Binding<String>?
     let onOpenTrack: ((NativeLibraryCard) -> Void)?
+
+    init(
+        snapshot: GrowthAcademySnapshot,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        searchText: Binding<String>? = nil,
+        onOpenTrack: ((NativeLibraryCard) -> Void)?
+    ) {
+        self.snapshot = snapshot
+        self.theme = theme
+        self.typography = typography
+        self.searchText = searchText
+        self.onOpenTrack = onOpenTrack
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -429,9 +444,18 @@ struct GrowthAcademyRootScreen: View {
                     trailingDetail: "Continue first, then content"
                 )
 
+                if let searchText {
+                    NativeSearchField(
+                        placeholder: "Search growth content",
+                        text: searchText,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+
                 NativeSection(title: "Recommended", theme: theme) {
                     VStack(spacing: 12) {
-                        ForEach(snapshot.tracks) { track in
+                        ForEach(filteredTracks) { track in
                             NativeLibraryCardButton(item: track, theme: theme, typography: typography, action: onOpenTrack)
                         }
                     }
@@ -439,6 +463,17 @@ struct GrowthAcademyRootScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 28)
+        }
+    }
+
+    private var filteredTracks: [NativeLibraryCard] {
+        let query = searchText?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        guard !query.isEmpty else { return snapshot.tracks }
+        return snapshot.tracks.filter { track in
+            [track.title, track.subtitle, track.category, track.progressLabel ?? ""]
+                .joined(separator: " ")
+                .lowercased()
+                .contains(query)
         }
     }
 }

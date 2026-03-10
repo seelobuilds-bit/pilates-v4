@@ -2135,6 +2135,7 @@ struct TeacherGrowthLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: TeacherGrowthStore
     @State private var selectedTrack: NativeLibraryCard?
+    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -2153,13 +2154,20 @@ struct TeacherGrowthLiveScreen: View {
                         response: response,
                         theme: theme,
                         typography: typography,
+                        searchText: $searchText,
                         onOpenTrack: { selectedTrack = $0 }
                     )
                     .navigationDestination(item: $selectedTrack) { track in
                         TeacherGrowthTrackDetailScreen(track: track, response: response, theme: theme, typography: typography)
                     }
                 } else {
-                    GrowthAcademyRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography, onOpenTrack: { selectedTrack = $0 })
+                    GrowthAcademyRootScreen(
+                        snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(),
+                        theme: theme,
+                        typography: typography,
+                        searchText: $searchText,
+                        onOpenTrack: { selectedTrack = $0 }
+                    )
                 }
             }
             .refreshable {
@@ -2240,13 +2248,20 @@ private struct TeacherGrowthContentScreen: View {
     let response: MobileSocialResponse
     let theme: StudioTheme
     let typography: StudioTypography
+    let searchText: Binding<String>
     let onOpenTrack: (NativeLibraryCard) -> Void
 
     var body: some View {
-        let snapshot = NativeLiveMapper.teacherGrowth(from: response)
+        let snapshot = filteredSnapshot
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
-                GrowthAcademyRootScreen(snapshot: snapshot, theme: theme, typography: typography, onOpenTrack: onOpenTrack)
+                GrowthAcademyRootScreen(
+                    snapshot: snapshot,
+                    theme: theme,
+                    typography: typography,
+                    searchText: searchText,
+                    onOpenTrack: onOpenTrack
+                )
 
                 NativeSection(title: "Performance", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -2274,6 +2289,23 @@ private struct TeacherGrowthContentScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 20)
         }
+    }
+
+    private var filteredSnapshot: GrowthAcademySnapshot {
+        let base = NativeLiveMapper.teacherGrowth(from: response)
+        let query = searchText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return base }
+
+        return GrowthAcademySnapshot(
+            continueTitle: base.continueTitle,
+            continueSubtitle: base.continueSubtitle,
+            tracks: base.tracks.filter { track in
+                [track.title, track.subtitle, track.category, track.progressLabel ?? ""]
+                    .joined(separator: " ")
+                    .lowercased()
+                    .contains(query)
+            }
+        )
     }
 }
 
