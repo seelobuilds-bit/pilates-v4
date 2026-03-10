@@ -17,7 +17,6 @@ public struct SwiftUIAppShell: View {
     private let appMetadata: BrandingFoundation.AppMetadata?
     private let appLinks: AppLinks?
     private let onSignOut: (() -> Void)?
-    private let onSwitchStudio: (() -> Void)?
     @State private var selectedTab: RootTab
 #if canImport(UIKit)
     @StateObject private var keyboardObserver = KeyboardObserver()
@@ -40,8 +39,7 @@ public struct SwiftUIAppShell: View {
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,
         appLinks: AppLinks? = nil,
-        onSignOut: (() -> Void)? = nil,
-        onSwitchStudio: (() -> Void)? = nil
+        onSignOut: (() -> Void)? = nil
     ) {
         self.role = role
         self.theme = theme
@@ -52,7 +50,6 @@ public struct SwiftUIAppShell: View {
         self.appMetadata = appMetadata
         self.appLinks = appLinks
         self.onSignOut = onSignOut
-        self.onSwitchStudio = onSwitchStudio
         let tabs = RoleWorkspaceFactory.make(role: role).tabs
         _selectedTab = State(initialValue: tabs.first ?? .workspace)
     }
@@ -64,9 +61,8 @@ public struct SwiftUIAppShell: View {
             Color(studioHex: theme.canvasColorHex)
                 .ignoresSafeArea()
 
-            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .safeAreaPadding(.bottom, keyboardVisible ? 8 : 92)
+            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
+                .padding(.bottom, keyboardVisible ? 12 : 96)
 
             if !keyboardVisible {
                 FloatingTabBar(
@@ -103,9 +99,8 @@ public struct CurrentRootScreen: View {
     public let appMetadata: BrandingFoundation.AppMetadata?
     public let appLinks: AppLinks?
     public let onSignOut: (() -> Void)?
-    public let onSwitchStudio: (() -> Void)?
 
-    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?, onSwitchStudio: (() -> Void)? = nil) {
+    public init(role: AppRole, tab: RootTab, theme: StudioTheme, typography: StudioTypography, context: NativeAuthenticatedContext?, features: FeatureAvailability, sessionUser: MobileSessionUser?, appMetadata: BrandingFoundation.AppMetadata?, appLinks: AppLinks? = nil, onSignOut: (() -> Void)?) {
         self.role = role
         self.tab = tab
         self.theme = theme
@@ -116,7 +111,6 @@ public struct CurrentRootScreen: View {
         self.appMetadata = appMetadata
         self.appLinks = appLinks
         self.onSignOut = onSignOut
-        self.onSwitchStudio = onSwitchStudio
     }
 
     public var body: some View {
@@ -142,7 +136,7 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceLiveScreen(role: .owner, context: context, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
-            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, logoURL: theme.logoURL, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
+            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
@@ -164,7 +158,7 @@ public struct CurrentRootScreen: View {
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, context: context, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
-            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, logoURL: theme.logoURL, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
+            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
@@ -215,7 +209,7 @@ public struct CurrentRootScreen: View {
                 )
             }
         case (.client, .profile):
-            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, logoURL: theme.logoURL, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
+            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {
@@ -331,93 +325,37 @@ private struct FloatingTabBar: View {
     let typography: StudioTypography
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             ForEach(items, id: \.tab) { item in
-                FloatingTabBarItem(
-                    item: item,
-                    isSelected: selectedTab == item.tab,
-                    itemWidth: itemWidth,
-                    theme: theme,
-                    typography: typography,
-                    action: { selectedTab = item.tab }
-                )
+                Button {
+                    selectedTab = item.tab
+                } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: item.systemImage)
+                            .font(.system(size: 16, weight: .semibold))
+                        Text(item.title)
+                            .font(NativeTypographyResolver.font(for: .tabLabel, typography: typography))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(selectedTab == item.tab ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(selectedTab == item.tab ? Color(studioHex: theme.accentSoftHex) : .clear)
+                    )
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 18)
-        .frame(maxWidth: shellMaxWidth)
-        .background(barBackground)
-        .shadow(color: .black.opacity(0.12), radius: 28, x: 0, y: 14)
-    }
-
-    private var itemWidth: CGFloat {
-        switch items.count {
-        case 5:
-            return 88
-        case 4:
-            return 102
-        default:
-            return 92
-        }
-    }
-
-    private var shellMaxWidth: CGFloat {
-        let horizontalPadding: CGFloat = 36
-        let baseWidth = CGFloat(items.count) * itemWidth + CGFloat(max(items.count - 1, 0)) * 4 + horizontalPadding
-        return min(baseWidth, 430)
-    }
-
-    private var barBackground: some View {
-        let chrome = Capsule(style: .continuous)
-        return chrome
-            .fill(.regularMaterial)
-            .overlay(chrome.fill(Color.black.opacity(0.02)))
-            .overlay(chrome.stroke(Color.white.opacity(0.18), lineWidth: 0.8))
-            .overlay(chrome.stroke(Color.black.opacity(0.05), lineWidth: 0.35))
-    }
-}
-
-private struct FloatingTabBarItem: View {
-    let item: RoleTabMetadata
-    let isSelected: Bool
-    let itemWidth: CGFloat
-    let theme: StudioTheme
-    let typography: StudioTypography
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: item.systemImage)
-                    .font(.system(size: 20, weight: .medium))
-                Text(item.title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(isSelected ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
-            .frame(width: itemWidth)
-            .frame(height: 82)
-            .background(tabBackground)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var tabBackground: some View {
-        if isSelected {
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+        .overlay(
             Capsule(style: .continuous)
-                .fill(Color.white.opacity(0.05))
-                .overlay(
-                    Capsule(style: .continuous)
-                        .fill(Color(studioHex: theme.accentSoftHex).opacity(0.26))
-                )
-                .overlay(
-                    Capsule(style: .continuous)
-                        .stroke(Color.white.opacity(0.12), lineWidth: 0.6)
-                )
-        } else {
-            Color.clear
-        }
+                .stroke(Color.white.opacity(0.28), lineWidth: 0.8)
+        )
+        .shadow(color: .black.opacity(0.14), radius: 26, x: 0, y: 14)
     }
 }
 

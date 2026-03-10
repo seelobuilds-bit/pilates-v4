@@ -227,13 +227,6 @@ public struct NativeAppHostView: View {
                     onSignOut: {
                         configStore.resetSession()
                         sessionStore.endSession()
-                    },
-                    onSwitchStudio: {
-                        configStore.resetSession()
-                        configStore.clearPublicConfig()
-                        sessionStore.resetToStudioChooser()
-                        studioSubdomain = ""
-                        authErrorMessage = nil
                     }
                 )
                     .task(id: sessionStore.token) {

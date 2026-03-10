@@ -223,22 +223,6 @@ struct InboxRootScreen: View {
     let snapshot: InboxSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
-    let searchText: Binding<String>?
-    let showUnreadOnly: Binding<Bool>?
-
-    init(
-        snapshot: InboxSnapshot,
-        theme: StudioTheme,
-        typography: StudioTypography,
-        searchText: Binding<String>? = nil,
-        showUnreadOnly: Binding<Bool>? = nil
-    ) {
-        self.snapshot = snapshot
-        self.theme = theme
-        self.typography = typography
-        self.searchText = searchText
-        self.showUnreadOnly = showUnreadOnly
-    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -252,27 +236,9 @@ struct InboxRootScreen: View {
                     trailingDetail: nil
                 )
 
-                if let searchText {
-                    NativeSearchField(
-                        placeholder: "Search threads",
-                        text: searchText,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
-
-                if let showUnreadOnly {
-                    NativeFilterToggleRow(
-                        title: "Unread only",
-                        isOn: showUnreadOnly,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
-
                 NativeSection(title: "Threads", theme: theme) {
                     VStack(spacing: 12) {
-                        ForEach(filteredThreads) { thread in
+                        ForEach(snapshot.threads) { thread in
                             NativeConversationCard(thread: thread, theme: theme)
                                 .environment(\.nativeTypography, typography)
                         }
@@ -283,74 +249,13 @@ struct InboxRootScreen: View {
             .padding(.top, 28)
         }
     }
-
-    private var filteredThreads: [NativeConversationPreview] {
-        let query = searchText?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        let unreadOnly = showUnreadOnly?.wrappedValue ?? false
-        return snapshot.threads.filter { thread in
-            let matchesUnread = !unreadOnly || thread.unreadCount > 0
-            let matchesQuery = query.isEmpty || [thread.title, thread.preview].joined(separator: " ").lowercased().contains(query)
-            return matchesUnread && matchesQuery
-        }
-    }
-}
-
-struct NativeFilterToggleRow: View {
-    let title: String
-    let isOn: Binding<Bool>
-    let theme: StudioTheme
-    let typography: StudioTypography
-
-    var body: some View {
-        HStack {
-            Button {
-                isOn.wrappedValue.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: isOn.wrappedValue ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 16, weight: .medium))
-                    Text(title)
-                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                }
-                .foregroundStyle(isOn.wrappedValue ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(isOn.wrappedValue ? Color(studioHex: theme.accentSoftHex).opacity(0.65) : Color(studioHex: theme.surfaceColorHex))
-                )
-                .overlay(
-                    Capsule(style: .continuous)
-                        .stroke(isOn.wrappedValue ? Color(studioHex: theme.primaryColorHex).opacity(0.18) : Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 0)
-        }
-    }
 }
 
 struct WorkspaceRootScreen: View {
     let snapshot: WorkspaceSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
-    let searchText: Binding<String>?
     let onOpenModule: ((NativeModuleCard) -> Void)?
-
-    init(
-        snapshot: WorkspaceSnapshot,
-        theme: StudioTheme,
-        typography: StudioTypography,
-        searchText: Binding<String>? = nil,
-        onOpenModule: ((NativeModuleCard) -> Void)?
-    ) {
-        self.snapshot = snapshot
-        self.theme = theme
-        self.typography = typography
-        self.searchText = searchText
-        self.onOpenModule = onOpenModule
-    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -363,15 +268,6 @@ struct WorkspaceRootScreen: View {
                     typography: typography,
                     trailingDetail: nil
                 )
-
-                if let searchText {
-                    NativeSearchField(
-                        placeholder: "Search modules",
-                        text: searchText,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
 
                 NativeSection(title: "Modules", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -415,22 +311,7 @@ struct GrowthAcademyRootScreen: View {
     let snapshot: GrowthAcademySnapshot
     let theme: StudioTheme
     let typography: StudioTypography
-    let searchText: Binding<String>?
     let onOpenTrack: ((NativeLibraryCard) -> Void)?
-
-    init(
-        snapshot: GrowthAcademySnapshot,
-        theme: StudioTheme,
-        typography: StudioTypography,
-        searchText: Binding<String>? = nil,
-        onOpenTrack: ((NativeLibraryCard) -> Void)?
-    ) {
-        self.snapshot = snapshot
-        self.theme = theme
-        self.typography = typography
-        self.searchText = searchText
-        self.onOpenTrack = onOpenTrack
-    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -444,18 +325,9 @@ struct GrowthAcademyRootScreen: View {
                     trailingDetail: "Continue first, then content"
                 )
 
-                if let searchText {
-                    NativeSearchField(
-                        placeholder: "Search growth content",
-                        text: searchText,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
-
                 NativeSection(title: "Recommended", theme: theme) {
                     VStack(spacing: 12) {
-                        ForEach(filteredTracks) { track in
+                        ForEach(snapshot.tracks) { track in
                             NativeLibraryCardButton(item: track, theme: theme, typography: typography, action: onOpenTrack)
                         }
                     }
@@ -465,39 +337,13 @@ struct GrowthAcademyRootScreen: View {
             .padding(.top, 28)
         }
     }
-
-    private var filteredTracks: [NativeLibraryCard] {
-        let query = searchText?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        guard !query.isEmpty else { return snapshot.tracks }
-        return snapshot.tracks.filter { track in
-            [track.title, track.subtitle, track.category, track.progressLabel ?? ""]
-                .joined(separator: " ")
-                .lowercased()
-                .contains(query)
-        }
-    }
 }
 
 struct ClassFlowsRootScreen: View {
     let snapshot: ClassFlowsSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
-    let searchText: Binding<String>?
     let onOpenFlow: ((NativeLibraryCard) -> Void)?
-
-    init(
-        snapshot: ClassFlowsSnapshot,
-        theme: StudioTheme,
-        typography: StudioTypography,
-        searchText: Binding<String>? = nil,
-        onOpenFlow: ((NativeLibraryCard) -> Void)?
-    ) {
-        self.snapshot = snapshot
-        self.theme = theme
-        self.typography = typography
-        self.searchText = searchText
-        self.onOpenFlow = onOpenFlow
-    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -510,15 +356,6 @@ struct ClassFlowsRootScreen: View {
                     typography: typography,
                     trailingDetail: nil
                 )
-
-                if let searchText {
-                    NativeSearchField(
-                        placeholder: "Search flows",
-                        text: searchText,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
 
                 NativeSection(title: "Categories", theme: theme) {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -554,22 +391,7 @@ struct VaultRootScreen: View {
     let snapshot: VaultSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
-    let searchText: Binding<String>?
     let onOpenCourse: ((NativeLibraryCard) -> Void)?
-
-    init(
-        snapshot: VaultSnapshot,
-        theme: StudioTheme,
-        typography: StudioTypography,
-        searchText: Binding<String>? = nil,
-        onOpenCourse: ((NativeLibraryCard) -> Void)?
-    ) {
-        self.snapshot = snapshot
-        self.theme = theme
-        self.typography = typography
-        self.searchText = searchText
-        self.onOpenCourse = onOpenCourse
-    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -582,15 +404,6 @@ struct VaultRootScreen: View {
                     typography: typography,
                     trailingDetail: "Continue and featured first"
                 )
-
-                if let searchText {
-                    NativeSearchField(
-                        placeholder: "Search the vault",
-                        text: searchText,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
 
                 NativeSection(title: "Featured", theme: theme) {
                     VStack(spacing: 12) {
@@ -635,43 +448,6 @@ private struct NativeLibraryCardButton: View {
                     .environment(\.nativeTypography, typography)
             }
         }
-    }
-}
-
-struct NativeSearchField: View {
-    let placeholder: String
-    @Binding var text: String
-    let theme: StudioTheme
-    let typography: StudioTypography
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
-
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 14)
-        .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
     }
 }
 

@@ -58,9 +58,6 @@ struct OwnerScheduleLiveScreen: View {
                         )
                     }
                 }
-                .refreshable {
-                    await store.load(date: selectedDate)
-                }
             }
         }
         .task { if store.snapshot == nil { await store.load(date: selectedDate) } }
@@ -113,9 +110,6 @@ struct TeacherScheduleLiveScreen: View {
                             typography: typography
                         )
                     }
-                }
-                .refreshable {
-                    await store.load(date: selectedDate)
                 }
             }
         }
@@ -246,9 +240,6 @@ struct OwnerReportsLiveScreen: View {
 
                 OwnerReportsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
             }
-            .refreshable {
-                await store.load(days: selectedDays)
-            }
         }
         .task { if store.snapshot == nil { await store.load(days: selectedDays) } }
     }
@@ -263,8 +254,6 @@ struct InboxLiveScreen: View {
     let summary: String
     @StateObject private var store: InboxStore
     @State private var selectedThread: NativeConversationPreview?
-    @State private var searchText = ""
-    @State private var unreadOnly = false
 
     init(context: NativeAuthenticatedContext, role: AppRole, theme: StudioTheme, typography: StudioTypography, title: String, summary: String) {
         self.context = context
@@ -285,8 +274,6 @@ struct InboxLiveScreen: View {
                     snapshot: store.snapshot ?? InboxSnapshot(title: title, summary: summary, threads: []),
                     theme: theme,
                     typography: typography,
-                    searchText: $searchText,
-                    showUnreadOnly: $unreadOnly,
                     onOpenThread: { selectedThread = $0 }
                 )
                 .navigationDestination(item: $selectedThread) { thread in
@@ -297,9 +284,6 @@ struct InboxLiveScreen: View {
                         theme: theme,
                         typography: typography
                     )
-                }
-                .refreshable {
-                    await store.load(title: title, summary: summary)
                 }
             }
         }
@@ -452,9 +436,6 @@ struct ClientBookingsLiveScreen: View {
                     }
                 )
             }
-            .refreshable {
-                await store.load(availableDate: selectedDate)
-            }
         }
         .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
     }
@@ -489,9 +470,6 @@ struct ClientPlansLiveScreen: View {
                     }
                 }
             )
-            .refreshable {
-                await store.load()
-            }
         }
         .task { if store.snapshot == nil { await store.load() } }
     }
@@ -503,7 +481,6 @@ struct ClientVaultLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientVaultStore
     @State private var selectedCourse: NativeLibraryCard?
-    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -518,10 +495,9 @@ struct ClientVaultLiveScreen: View {
                 await store.load()
             }) {
                 VaultRootScreen(
-                    snapshot: filteredVaultSnapshot,
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.clientVault(),
                     theme: theme,
                     typography: typography,
-                    searchText: $searchText,
                     onOpenCourse: { selectedCourse = $0 }
                 )
                 .navigationDestination(item: $selectedCourse) { course in
@@ -532,32 +508,9 @@ struct ClientVaultLiveScreen: View {
                         typography: typography
                     )
                 }
-                .refreshable {
-                    await store.load()
-                }
             }
         }
         .task { if store.snapshot == nil { await store.load() } }
-    }
-
-    private var filteredVaultSnapshot: VaultSnapshot {
-        let base = store.snapshot ?? NativePreviewDataFactory.clientVault()
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return base }
-
-        let matches: (NativeLibraryCard) -> Bool = { card in
-            [card.title, card.subtitle, card.category, card.progressLabel ?? ""]
-                .joined(separator: " ")
-                .lowercased()
-                .contains(query)
-        }
-
-        return VaultSnapshot(
-            continueTitle: base.continueTitle,
-            continueSubtitle: base.continueSubtitle,
-            featured: base.featured.filter(matches),
-            library: base.library.filter(matches)
-        )
     }
 }
 
@@ -568,25 +521,9 @@ struct WorkspaceLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @State private var selectedModule: NativeModuleCard?
-    @State private var searchText = ""
 
     private var snapshot: WorkspaceSnapshot {
-        let base = NativeWorkspaceFactory.snapshot(for: role, features: features)
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return base }
-
-        let filteredModules = base.modules.filter { module in
-            [module.title, module.subtitle]
-                .joined(separator: " ")
-                .lowercased()
-                .contains(query)
-        }
-
-        return WorkspaceSnapshot(
-            title: base.title,
-            summary: base.summary,
-            modules: filteredModules
-        )
+        NativeWorkspaceFactory.snapshot(for: role, features: features)
     }
 
     var body: some View {
@@ -595,7 +532,6 @@ struct WorkspaceLiveScreen: View {
                 snapshot: snapshot,
                 theme: theme,
                 typography: typography,
-                searchText: $searchText,
                 onOpenModule: { selectedModule = $0 }
             )
             .navigationDestination(item: $selectedModule) { module in
@@ -664,15 +600,10 @@ private struct WorkspaceModuleLiveScreen: View {
         case (.owner, "store"): return .store
         case (.owner, "invoices"): return .invoices
         case (.owner, "vault"): return .vault
-        case (.owner, "employees"): return .employees
         case (.teacher, "teacher-inbox"): return .teacherInbox
         case (.teacher, "leaderboards"): return .leaderboards
         case (.teacher, "teacher-vault"): return .teacherVault
         case (.teacher, "teacher-invoices"): return .teacherInvoices
-        case (.teacher, "teacher-timeoff"): return .teacherTimeOff
-        case (.client, "client-vault"): return .clientVault
-        case (.client, "client-store"): return .store
-        case (.client, "client-leaderboards"): return .leaderboards
         default: return nil
         }
     }
@@ -688,7 +619,7 @@ private struct WorkspaceModuleLiveScreen: View {
 
 private struct WorkspaceEntityListLiveScreen: View {
     enum Mode {
-        case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, clientVault, employees, teacherInbox, teacherVault, teacherInvoices, teacherTimeOff
+        case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, teacherInbox, teacherVault, teacherInvoices
     }
 
     private enum DetailRoute: Hashable, Identifiable {
@@ -735,7 +666,6 @@ private struct WorkspaceEntityListLiveScreen: View {
     @StateObject private var vaultStore: TeacherVaultStore
     @StateObject private var invoiceStore: TeacherInvoicesStore
     @State private var selectedDetail: DetailRoute?
-    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, module: NativeModuleCard, mode: Mode, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -752,14 +682,7 @@ private struct WorkspaceEntityListLiveScreen: View {
         NativeLoadableContainer(isLoading: isLoading, errorMessage: errorMessage, theme: theme, typography: typography, retry: {
             await load()
         }) {
-            if mode == .employees {
-                OwnerEmployeesLiveScreen(context: context, theme: theme, typography: typography)
-            } else if mode == .clientVault {
-                ClientVaultLiveScreen(context: context, theme: theme, typography: typography)
-            } else if mode == .teacherTimeOff {
-                TeacherTimeOffLiveScreen(context: context, theme: theme, typography: typography)
-            } else {
-                ScrollView(showsIndicators: false) {
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     if mode == .teacherVault {
                         let snapshot = vaultStore.snapshot ?? NativePreviewDataFactory.clientVault()
@@ -786,7 +709,7 @@ private struct WorkspaceEntityListLiveScreen: View {
                             }
                         }
                     } else {
-                        let snapshot = filteredSnapshot(invoiceStore.snapshot ?? entityStore.snapshot ?? fallbackSnapshot)
+                        let snapshot = invoiceStore.snapshot ?? entityStore.snapshot ?? fallbackSnapshot
                         NativeHeroCard(
                             eyebrow: "Workspace",
                             title: snapshot.title,
@@ -794,13 +717,6 @@ private struct WorkspaceEntityListLiveScreen: View {
                             theme: theme,
                             typography: typography,
                             trailingDetail: countLabel(for: snapshot.rows.count)
-                        )
-
-                        NativeSearchField(
-                            placeholder: searchPlaceholder,
-                            text: $searchText,
-                            theme: theme,
-                            typography: typography
                         )
 
                         NativeSection(title: sectionTitle, theme: theme) {
@@ -820,7 +736,6 @@ private struct WorkspaceEntityListLiveScreen: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
-            }
             }
         }
         .navigationTitle(module.title)
@@ -856,8 +771,6 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var isLoading: Bool {
         switch mode {
-        case .clientVault, .employees, .teacherTimeOff:
-            return false
         case .teacherVault: return vaultStore.isLoading
         case .teacherInvoices: return invoiceStore.isLoading
         default: return entityStore.isLoading
@@ -866,8 +779,6 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var errorMessage: String? {
         switch mode {
-        case .clientVault, .employees, .teacherTimeOff:
-            return nil
         case .teacherVault: return vaultStore.errorMessage
         case .teacherInvoices: return invoiceStore.errorMessage
         default: return entityStore.errorMessage
@@ -876,8 +787,6 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private func load() async {
         switch mode {
-        case .clientVault, .employees, .teacherTimeOff:
-            break
         case .teacherVault:
             await vaultStore.load()
         case .teacherInvoices:
@@ -889,8 +798,6 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private func loadIfNeeded() async {
         switch mode {
-        case .clientVault, .employees, .teacherTimeOff:
-            break
         case .teacherVault:
             if vaultStore.snapshot == nil { await vaultStore.load() }
         case .teacherInvoices:
@@ -906,46 +813,10 @@ private struct WorkspaceEntityListLiveScreen: View {
 
     private var sectionTitle: String {
         switch mode {
-        case .clientVault: return "Courses"
         case .teacherVault: return "Courses"
         case .teacherInbox: return "Threads"
         default: return "Directory"
         }
-    }
-
-    private var searchPlaceholder: String {
-        switch mode {
-        case .clients: return "Search clients"
-        case .teachers: return "Search teachers"
-        case .classes: return "Search classes"
-        case .locations: return "Search locations"
-        case .marketing: return "Search campaigns"
-        case .leaderboards: return "Search leaderboards"
-        case .store: return "Search products"
-        case .invoices, .teacherInvoices: return "Search invoices"
-        case .vault, .clientVault, .teacherVault: return "Search courses"
-        case .teacherInbox: return "Search conversations"
-        case .employees: return "Search requests"
-        case .teacherTimeOff: return "Search requests"
-        }
-    }
-
-    private func filteredSnapshot(_ snapshot: NativeEntityListSnapshot) -> NativeEntityListSnapshot {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return snapshot }
-
-        let filteredRows = snapshot.rows.filter { row in
-            [row.title, row.subtitle, row.detail, row.badge ?? ""]
-                .joined(separator: " ")
-                .lowercased()
-                .contains(query)
-        }
-
-        return NativeEntityListSnapshot(
-            title: snapshot.title,
-            summary: snapshot.summary,
-            rows: filteredRows
-        )
     }
 
     private func countLabel(for count: Int) -> String {
@@ -959,12 +830,9 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .store: return count == 1 ? "1 product" : "\(count) products"
         case .invoices: return count == 1 ? "1 invoice" : "\(count) invoices"
         case .vault: return count == 1 ? "1 course" : "\(count) courses"
-        case .clientVault: return count == 1 ? "1 course" : "\(count) courses"
-        case .employees: return count == 1 ? "1 request" : "\(count) requests"
         case .teacherInbox: return count == 1 ? "1 thread" : "\(count) threads"
         case .teacherVault: return count == 1 ? "1 course" : "\(count) courses"
         case .teacherInvoices: return count == 1 ? "1 invoice" : "\(count) invoices"
-        case .teacherTimeOff: return count == 1 ? "1 request" : "\(count) requests"
         }
     }
 
@@ -996,327 +864,6 @@ private struct WorkspaceEntityListLiveScreen: View {
             return .leaderboard(row.id, row.title)
         default:
             return nil
-        }
-    }
-}
-
-private struct OwnerEmployeesLiveScreen: View {
-    let context: NativeAuthenticatedContext
-    let theme: StudioTheme
-    let typography: StudioTypography
-    @StateObject private var store: OwnerEmployeesStore
-    @State private var processingError: String?
-
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
-        self.context = context
-        self.theme = theme
-        self.typography = typography
-        _store = StateObject(wrappedValue: OwnerEmployeesStore(baseURL: context.baseURL, token: context.token))
-    }
-
-    var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
-        }) {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
-                    let snapshot = store.snapshot ?? NativePreviewDataFactory.ownerEmployees()
-
-                    NativeHeroCard(
-                        eyebrow: "Workspace",
-                        title: snapshot.title,
-                        summary: snapshot.summary,
-                        theme: theme,
-                        typography: typography,
-                        trailingDetail: "Time off and payroll"
-                    )
-
-                    NativeSection(title: "At a glance", theme: theme) {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            ForEach(snapshot.metrics) { metric in
-                                NativeMetricPanelCard(metric: metric, theme: theme, typography: typography)
-                            }
-                        }
-                    }
-
-                    NativeSection(title: "Pending requests", theme: theme) {
-                        VStack(spacing: 12) {
-                            if snapshot.pendingRequests.isEmpty {
-                                NativeProfileItemCard(item: .init(id: "employees-none", label: "Nothing pending", value: "No time-off approvals need attention right now."), theme: theme)
-                                    .environment(\.nativeTypography, typography)
-                            } else {
-                                ForEach(snapshot.pendingRequests) { request in
-                                    VStack(spacing: 10) {
-                                        NativeEntityListRowCard(
-                                            row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
-                                            theme: theme,
-                                            typography: typography
-                                        )
-
-                                        HStack(spacing: 10) {
-                                            Button("Reject") {
-                                                Task {
-                                                    let ok = await store.updateRequest(request.id, action: "REJECT")
-                                                    if !ok { processingError = store.errorMessage }
-                                                }
-                                            }
-                                            .buttonStyle(.plain)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 12)
-                                            .background(Color(studioHex: theme.surfaceColorHex))
-                                            .clipShape(Capsule(style: .continuous))
-                                            .overlay(
-                                                Capsule(style: .continuous)
-                                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                                            )
-
-                                            Button(store.updatingRequestId == request.id ? "Approving..." : "Approve") {
-                                                Task {
-                                                    let ok = await store.updateRequest(request.id, action: "APPROVE")
-                                                    if !ok { processingError = store.errorMessage }
-                                                }
-                                            }
-                                            .disabled(store.updatingRequestId == request.id)
-                                            .buttonStyle(.plain)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 12)
-                                            .background(Color(studioHex: theme.accentSoftHex))
-                                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                                            .clipShape(Capsule(style: .continuous))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    NativeSection(title: "Upcoming approved", theme: theme) {
-                        VStack(spacing: 12) {
-                            if snapshot.upcomingApproved.isEmpty {
-                                NativeProfileItemCard(item: .init(id: "employees-approved-none", label: "No upcoming leave", value: "Approved time off will appear here for the next 30 days."), theme: theme)
-                                    .environment(\.nativeTypography, typography)
-                            } else {
-                                ForEach(snapshot.upcomingApproved) { request in
-                                    NativeEntityListRowCard(
-                                        row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
-                                        theme: theme,
-                                        typography: typography
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-            }
-        }
-        .alert("Time off update failed", isPresented: Binding(get: {
-            processingError != nil
-        }, set: { showing in
-            if !showing { processingError = nil }
-        })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(processingError ?? "Please try again.")
-        }
-        .task { if store.snapshot == nil { await store.load() } }
-    }
-}
-
-private struct TeacherTimeOffLiveScreen: View {
-    let context: NativeAuthenticatedContext
-    let theme: StudioTheme
-    let typography: StudioTypography
-    @StateObject private var store: TeacherTimeOffStore
-    @State private var showingRequestSheet = false
-    @State private var processingError: String?
-
-    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
-        self.context = context
-        self.theme = theme
-        self.typography = typography
-        _store = StateObject(wrappedValue: TeacherTimeOffStore(baseURL: context.baseURL, token: context.token))
-    }
-
-    var body: some View {
-        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load()
-        }) {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
-                    let snapshot = store.snapshot ?? NativePreviewDataFactory.teacherTimeOff()
-
-                    NativeHeroCard(
-                        eyebrow: "Workspace",
-                        title: snapshot.title,
-                        summary: snapshot.summary,
-                        theme: theme,
-                        typography: typography,
-                        trailingDetail: "Balance and requests"
-                    )
-
-                    Button {
-                        showingRequestSheet = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "plus")
-                            Text("Request time off")
-                        }
-                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color(studioHex: theme.accentSoftHex))
-                        .clipShape(Capsule(style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-
-                    NativeSection(title: "Balance", theme: theme) {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            ForEach(snapshot.metrics) { metric in
-                                NativeMetricPanelCard(metric: metric, theme: theme, typography: typography)
-                            }
-                        }
-                    }
-
-                    NativeSection(title: "Recent requests", theme: theme) {
-                        VStack(spacing: 12) {
-                            if snapshot.requests.isEmpty {
-                                NativeProfileItemCard(item: .init(id: "teacher-timeoff-none", label: "No requests yet", value: "Your recent time-off requests will appear here."), theme: theme)
-                                    .environment(\.nativeTypography, typography)
-                            } else {
-                                ForEach(snapshot.requests) { request in
-                                    VStack(spacing: 10) {
-                                        NativeEntityListRowCard(
-                                            row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
-                                            theme: theme,
-                                            typography: typography
-                                        )
-
-                                        if request.badge == "Pending" {
-                                            Button(store.updatingRequestId == request.id ? "Cancelling..." : "Cancel request") {
-                                                Task {
-                                                    let ok = await store.cancelRequest(request.id)
-                                                    if !ok { processingError = store.errorMessage }
-                                                }
-                                            }
-                                            .disabled(store.updatingRequestId == request.id)
-                                            .buttonStyle(.plain)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 12)
-                                            .background(Color(studioHex: theme.surfaceColorHex))
-                                            .clipShape(Capsule(style: .continuous))
-                                            .overlay(
-                                                Capsule(style: .continuous)
-                                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-            }
-        }
-        .sheet(isPresented: $showingRequestSheet) {
-            NativeTimeOffRequestSheet(
-                theme: theme,
-                typography: typography,
-                isSubmitting: store.isSubmitting,
-                onSubmit: { type, startDate, endDate, isHalfDayStart, isHalfDayEnd, reasonText in
-                    let ok = await store.submitRequest(
-                        type: type,
-                        startDate: startDate,
-                        endDate: endDate,
-                        isHalfDayStart: isHalfDayStart,
-                        isHalfDayEnd: isHalfDayEnd,
-                        reasonText: reasonText
-                    )
-                    if ok {
-                        showingRequestSheet = false
-                    } else {
-                        processingError = store.errorMessage
-                    }
-                }
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .alert("Time off action failed", isPresented: Binding(get: {
-            processingError != nil
-        }, set: { showing in
-            if !showing { processingError = nil }
-        })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(processingError ?? "Please try again.")
-        }
-        .task { if store.snapshot == nil { await store.load() } }
-    }
-}
-
-private struct NativeTimeOffRequestSheet: View {
-    let theme: StudioTheme
-    let typography: StudioTypography
-    let isSubmitting: Bool
-    let onSubmit: (String, Date, Date, Bool, Bool, String) async -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var type = "HOLIDAY"
-    @State private var startDate = Date()
-    @State private var endDate = Date()
-    @State private var isHalfDayStart = false
-    @State private var isHalfDayEnd = false
-    @State private var reasonText = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Request type") {
-                    Picker("Type", selection: $type) {
-                        Text("Holiday").tag("HOLIDAY")
-                        Text("Sick").tag("SICK")
-                        Text("Unpaid").tag("UNPAID")
-                        Text("Other").tag("OTHER")
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                Section("Dates") {
-                    DatePicker("Start", selection: $startDate, displayedComponents: .date)
-                    DatePicker("End", selection: $endDate, in: startDate..., displayedComponents: .date)
-                    Toggle("Half day at start", isOn: $isHalfDayStart)
-                    Toggle("Half day at end", isOn: $isHalfDayEnd)
-                }
-
-                Section("Reason") {
-                    TextEditor(text: $reasonText)
-                        .frame(minHeight: 120)
-                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color(studioHex: theme.canvasColorHex))
-            .navigationTitle("Request time off")
-#if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-#endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSubmitting ? "Submitting..." : "Submit") {
-                        Task {
-                            await onSubmit(type, startDate, endDate, isHalfDayStart, isHalfDayEnd, reasonText.trimmingCharacters(in: .whitespacesAndNewlines))
-                        }
-                    }
-                    .disabled(isSubmitting || reasonText.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
-                }
-            }
         }
     }
 }
@@ -1740,15 +1287,7 @@ struct ClientVaultDetailLiveScreen: View {
                 .padding(.top, 20)
             }
             .navigationDestination(item: $selectedLesson) { lesson in
-                ClientVaultLessonDetailScreen(
-                    lesson: lesson,
-                    theme: theme,
-                    typography: typography,
-                    isUpdating: store.isUpdatingLesson,
-                    onMarkComplete: {
-                        await store.completeLesson(lesson.id)
-                    }
-                )
+                ClientVaultLessonDetailScreen(lesson: lesson, theme: theme, typography: typography)
             }
         }
         .navigationTitle(store.snapshot?.title ?? course.title)
@@ -1827,8 +1366,6 @@ private struct ClientVaultLessonDetailScreen: View {
     let lesson: ClientVaultLessonSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
-    let isUpdating: Bool
-    let onMarkComplete: (() async -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1855,34 +1392,6 @@ private struct ClientVaultLessonDetailScreen: View {
                     }
                 }
 
-                if lesson.videoUrl != nil || lesson.pdfUrl != nil {
-                    NativeSection(title: "Open lesson", theme: theme) {
-                        VStack(spacing: 12) {
-                            if let videoUrl = lesson.videoUrl, let url = URL(string: videoUrl) {
-                                Link(destination: url) {
-                                    NativeProfileItemCard(
-                                        item: .init(id: "lesson-video", label: "Video", value: "Open lesson video"),
-                                        theme: theme
-                                    )
-                                    .environment(\.nativeTypography, typography)
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            if let pdfUrl = lesson.pdfUrl, let url = URL(string: pdfUrl) {
-                                Link(destination: url) {
-                                    NativeProfileItemCard(
-                                        item: .init(id: "lesson-pdf", label: "PDF", value: "Open lesson PDF"),
-                                        theme: theme
-                                    )
-                                    .environment(\.nativeTypography, typography)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
                 if !lesson.resources.isEmpty {
                     NativeSection(title: "Resources", theme: theme) {
                         VStack(spacing: 12) {
@@ -1900,23 +1409,6 @@ private struct ClientVaultLessonDetailScreen: View {
                             }
                         }
                     }
-                }
-
-                if !lesson.isCompleted, let onMarkComplete {
-                    Button {
-                        Task { await onMarkComplete() }
-                    } label: {
-                        Text(isUpdating ? "Updating..." : "Mark as complete")
-                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(Color(studioHex: theme.primaryColorHex))
-                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isUpdating)
-                    .opacity(isUpdating ? 0.7 : 1)
                 }
             }
             .padding(.horizontal, 20)
@@ -1943,39 +1435,13 @@ struct LiveProfileScreen: View {
     let user: MobileSessionUser?
     let appMetadata: BrandingFoundation.AppMetadata?
     let appLinks: AppLinks?
-    let logoURL: URL?
     let theme: StudioTheme
     let typography: StudioTypography
     let onSignOut: (() -> Void)?
-    let onSwitchStudio: (() -> Void)?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 16) {
-                    NativeBrandMark(
-                        displayName: user?.studio.name ?? appMetadata?.appDisplayName ?? "Current",
-                        logoURL: logoURL,
-                        theme: theme,
-                        typography: typography
-                    )
-
-                    HStack {
-                        Text(roleLabel.uppercased())
-                            .font(NativeTypographyResolver.font(for: .heroEyebrow, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                            .tracking(1.0)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(Color(studioHex: theme.accentSoftHex).opacity(0.75))
-                            )
-                        Spacer(minLength: 0)
-                    }
-                }
-                .padding(.horizontal, 20)
-
                 ProfileRootScreen(
                     snapshot: snapshot,
                     theme: theme,
@@ -2016,24 +1482,6 @@ struct LiveProfileScreen: View {
                     .padding(.horizontal, 20)
                 }
 
-                if let onSwitchStudio {
-                    Button(action: onSwitchStudio) {
-                        Text("Switch studio")
-                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(Color(studioHex: theme.surfaceColorHex))
-                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 20)
-                }
-
                 if let onSignOut {
                     Button(action: onSignOut) {
                         Text("Sign out")
@@ -2053,14 +1501,6 @@ struct LiveProfileScreen: View {
         }
     }
 
-    private var roleLabel: String {
-        switch role {
-        case .owner: return "Studio admin"
-        case .teacher: return "Teacher"
-        case .client: return "Client"
-        }
-    }
-
     private var snapshot: ProfileSnapshot {
         let fullName = [user?.firstName, user?.lastName]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -2069,7 +1509,6 @@ struct LiveProfileScreen: View {
         let displayName = fullName.isEmpty ? "Account" : fullName
         let studioName = user?.studio.name ?? appMetadata?.appDisplayName ?? "Current"
         let support = appMetadata?.supportEmail ?? "admin@thecurrent.app"
-        let subdomain = user?.studio.subdomain ?? "Not set"
 
         switch role {
         case .owner:
@@ -2079,7 +1518,6 @@ struct LiveProfileScreen: View {
                 items: [
                     .init(id: "owner-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
                     .init(id: "owner-studio", label: "Studio", value: studioName),
-                    .init(id: "owner-subdomain", label: "Subdomain", value: subdomain),
                     .init(id: "owner-support", label: "Support", value: support),
                     .init(id: "owner-brand", label: "Branding", value: "Accent, fonts, logos"),
                 ],
@@ -2095,7 +1533,6 @@ struct LiveProfileScreen: View {
                 items: [
                     .init(id: "teacher-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
                     .init(id: "teacher-studio", label: "Studio", value: studioName),
-                    .init(id: "teacher-subdomain", label: "Subdomain", value: subdomain),
                     .init(id: "teacher-support", label: "Support", value: support),
                 ],
                 actions: [
@@ -2110,7 +1547,6 @@ struct LiveProfileScreen: View {
                 items: [
                     .init(id: "client-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
                     .init(id: "client-studio", label: "Studio", value: studioName),
-                    .init(id: "client-subdomain", label: "Subdomain", value: subdomain),
                     .init(id: "client-credits", label: "Credits", value: user?.credits.map(String.init) ?? "0"),
                 ],
                 actions: [
@@ -2168,7 +1604,6 @@ struct TeacherGrowthLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: TeacherGrowthStore
     @State private var selectedTrack: NativeLibraryCard?
-    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -2187,24 +1622,14 @@ struct TeacherGrowthLiveScreen: View {
                         response: response,
                         theme: theme,
                         typography: typography,
-                        searchText: $searchText,
                         onOpenTrack: { selectedTrack = $0 }
                     )
                     .navigationDestination(item: $selectedTrack) { track in
                         TeacherGrowthTrackDetailScreen(track: track, response: response, theme: theme, typography: typography)
                     }
                 } else {
-                    GrowthAcademyRootScreen(
-                        snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(),
-                        theme: theme,
-                        typography: typography,
-                        searchText: $searchText,
-                        onOpenTrack: { selectedTrack = $0 }
-                    )
+                    GrowthAcademyRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.teacherGrowthAcademy(), theme: theme, typography: typography, onOpenTrack: { selectedTrack = $0 })
                 }
-            }
-            .refreshable {
-                await store.load()
             }
         }
         .task { if store.snapshot == nil { await store.load() } }
@@ -2217,7 +1642,6 @@ struct TeacherClassFlowsLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: TeacherClassFlowsStore
     @State private var selectedFlow: NativeLibraryCard?
-    @State private var searchText = ""
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -2232,10 +1656,9 @@ struct TeacherClassFlowsLiveScreen: View {
                 await store.load()
             }) {
                 ClassFlowsRootScreen(
-                    snapshot: filteredClassFlowsSnapshot,
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.teacherClassFlows(),
                     theme: theme,
                     typography: typography,
-                    searchText: $searchText,
                     onOpenFlow: { selectedFlow = $0 }
                 )
                 .navigationDestination(item: $selectedFlow) { flow in
@@ -2247,33 +1670,9 @@ struct TeacherClassFlowsLiveScreen: View {
                         typography: typography
                     )
                 }
-                .refreshable {
-                    await store.load()
-                }
             }
         }
         .task { if store.snapshot == nil { await store.load() } }
-    }
-
-    private var filteredClassFlowsSnapshot: ClassFlowsSnapshot {
-        let base = store.snapshot ?? NativePreviewDataFactory.teacherClassFlows()
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return base }
-
-        let flows = base.flows.filter { flow in
-            [flow.title, flow.subtitle, flow.category, flow.progressLabel ?? ""]
-                .joined(separator: " ")
-                .lowercased()
-                .contains(query)
-        }
-
-        let categories = Array(Set(flows.map(\.category))).sorted()
-
-        return ClassFlowsSnapshot(
-            searchHint: base.searchHint,
-            categories: categories,
-            flows: flows
-        )
     }
 }
 
@@ -2281,20 +1680,13 @@ private struct TeacherGrowthContentScreen: View {
     let response: MobileSocialResponse
     let theme: StudioTheme
     let typography: StudioTypography
-    let searchText: Binding<String>
     let onOpenTrack: (NativeLibraryCard) -> Void
 
     var body: some View {
-        let snapshot = filteredSnapshot
+        let snapshot = NativeLiveMapper.teacherGrowth(from: response)
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
-                GrowthAcademyRootScreen(
-                    snapshot: snapshot,
-                    theme: theme,
-                    typography: typography,
-                    searchText: searchText,
-                    onOpenTrack: onOpenTrack
-                )
+                GrowthAcademyRootScreen(snapshot: snapshot, theme: theme, typography: typography, onOpenTrack: onOpenTrack)
 
                 NativeSection(title: "Performance", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -2322,23 +1714,6 @@ private struct TeacherGrowthContentScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 20)
         }
-    }
-
-    private var filteredSnapshot: GrowthAcademySnapshot {
-        let base = NativeLiveMapper.teacherGrowth(from: response)
-        let query = searchText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return base }
-
-        return GrowthAcademySnapshot(
-            continueTitle: base.continueTitle,
-            continueSubtitle: base.continueSubtitle,
-            tracks: base.tracks.filter { track in
-                [track.title, track.subtitle, track.category, track.progressLabel ?? ""]
-                    .joined(separator: " ")
-                    .lowercased()
-                    .contains(query)
-            }
-        )
     }
 }
 
@@ -2486,9 +1861,6 @@ private struct TeacherClassFlowDetailLiveScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
             }
-            .refreshable {
-                await store.load()
-            }
         }
         .navigationTitle(store.response?.content.title ?? titleFallback)
 #if os(iOS)
@@ -2566,25 +1938,7 @@ private struct InboxThreadListScreen: View {
     let snapshot: InboxSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
-    let searchText: Binding<String>?
-    let showUnreadOnly: Binding<Bool>?
     let onOpenThread: (NativeConversationPreview) -> Void
-
-    init(
-        snapshot: InboxSnapshot,
-        theme: StudioTheme,
-        typography: StudioTypography,
-        searchText: Binding<String>? = nil,
-        showUnreadOnly: Binding<Bool>? = nil,
-        onOpenThread: @escaping (NativeConversationPreview) -> Void
-    ) {
-        self.snapshot = snapshot
-        self.theme = theme
-        self.typography = typography
-        self.searchText = searchText
-        self.showUnreadOnly = showUnreadOnly
-        self.onOpenThread = onOpenThread
-    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -2598,27 +1952,9 @@ private struct InboxThreadListScreen: View {
                     trailingDetail: nil
                 )
 
-                if let searchText {
-                    NativeSearchField(
-                        placeholder: "Search threads",
-                        text: searchText,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
-
-                if let showUnreadOnly {
-                    NativeFilterToggleRow(
-                        title: "Unread only",
-                        isOn: showUnreadOnly,
-                        theme: theme,
-                        typography: typography
-                    )
-                }
-
                 NativeSection(title: "Threads", theme: theme) {
                     VStack(spacing: 12) {
-                        ForEach(filteredThreads) { thread in
+                        ForEach(snapshot.threads) { thread in
                             Button {
                                 onOpenThread(thread)
                             } label: {
@@ -2632,16 +1968,6 @@ private struct InboxThreadListScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 28)
-        }
-    }
-
-    private var filteredThreads: [NativeConversationPreview] {
-        let query = searchText?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        let unreadOnly = showUnreadOnly?.wrappedValue ?? false
-        return snapshot.threads.filter { thread in
-            let matchesUnread = !unreadOnly || thread.unreadCount > 0
-            let matchesQuery = query.isEmpty || [thread.title, thread.preview].joined(separator: " ").lowercased().contains(query)
-            return matchesUnread && matchesQuery
         }
     }
 }
