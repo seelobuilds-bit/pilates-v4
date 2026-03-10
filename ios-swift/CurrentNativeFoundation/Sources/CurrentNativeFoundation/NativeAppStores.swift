@@ -560,7 +560,7 @@ struct NativeLoginView: View {
     }
 }
 
-private struct NativeBrandMark: View {
+struct NativeBrandMark: View {
     let displayName: String
     let logoURL: URL?
     let theme: StudioTheme

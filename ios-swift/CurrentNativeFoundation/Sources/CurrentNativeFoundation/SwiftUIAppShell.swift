@@ -142,7 +142,7 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceLiveScreen(role: .owner, context: context, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
-            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
+            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, logoURL: theme.logoURL, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
@@ -164,7 +164,7 @@ public struct CurrentRootScreen: View {
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, context: context, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
-            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
+            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, logoURL: theme.logoURL, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
@@ -215,7 +215,7 @@ public struct CurrentRootScreen: View {
                 )
             }
         case (.client, .profile):
-            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
+            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, logoURL: theme.logoURL, theme: theme, typography: typography, onSignOut: onSignOut, onSwitchStudio: onSwitchStudio)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {

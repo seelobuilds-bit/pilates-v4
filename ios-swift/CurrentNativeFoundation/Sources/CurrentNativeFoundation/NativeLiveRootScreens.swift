@@ -1943,6 +1943,7 @@ struct LiveProfileScreen: View {
     let user: MobileSessionUser?
     let appMetadata: BrandingFoundation.AppMetadata?
     let appLinks: AppLinks?
+    let logoURL: URL?
     let theme: StudioTheme
     let typography: StudioTypography
     let onSignOut: (() -> Void)?
@@ -1951,6 +1952,30 @@ struct LiveProfileScreen: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
+                    NativeBrandMark(
+                        displayName: user?.studio.name ?? appMetadata?.appDisplayName ?? "Current",
+                        logoURL: logoURL,
+                        theme: theme,
+                        typography: typography
+                    )
+
+                    HStack {
+                        Text(roleLabel.uppercased())
+                            .font(NativeTypographyResolver.font(for: .heroEyebrow, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                            .tracking(1.0)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color(studioHex: theme.accentSoftHex).opacity(0.75))
+                            )
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.horizontal, 20)
+
                 ProfileRootScreen(
                     snapshot: snapshot,
                     theme: theme,
@@ -2025,6 +2050,14 @@ struct LiveProfileScreen: View {
                 }
             }
             .padding(.top, 28)
+        }
+    }
+
+    private var roleLabel: String {
+        switch role {
+        case .owner: return "Studio admin"
+        case .teacher: return "Teacher"
+        case .client: return "Client"
         }
     }
 
