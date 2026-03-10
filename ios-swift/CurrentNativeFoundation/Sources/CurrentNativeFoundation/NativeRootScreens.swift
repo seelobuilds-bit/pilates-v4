@@ -223,6 +223,22 @@ struct InboxRootScreen: View {
     let snapshot: InboxSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let searchText: Binding<String>?
+    let showUnreadOnly: Binding<Bool>?
+
+    init(
+        snapshot: InboxSnapshot,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        searchText: Binding<String>? = nil,
+        showUnreadOnly: Binding<Bool>? = nil
+    ) {
+        self.snapshot = snapshot
+        self.theme = theme
+        self.typography = typography
+        self.searchText = searchText
+        self.showUnreadOnly = showUnreadOnly
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -236,9 +252,27 @@ struct InboxRootScreen: View {
                     trailingDetail: nil
                 )
 
+                if let searchText {
+                    NativeSearchField(
+                        placeholder: "Search threads",
+                        text: searchText,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+
+                if let showUnreadOnly {
+                    NativeFilterToggleRow(
+                        title: "Unread only",
+                        isOn: showUnreadOnly,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+
                 NativeSection(title: "Threads", theme: theme) {
                     VStack(spacing: 12) {
-                        ForEach(snapshot.threads) { thread in
+                        ForEach(filteredThreads) { thread in
                             NativeConversationCard(thread: thread, theme: theme)
                                 .environment(\.nativeTypography, typography)
                         }
@@ -247,6 +281,52 @@ struct InboxRootScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 28)
+        }
+    }
+
+    private var filteredThreads: [NativeConversationPreview] {
+        let query = searchText?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let unreadOnly = showUnreadOnly?.wrappedValue ?? false
+        return snapshot.threads.filter { thread in
+            let matchesUnread = !unreadOnly || thread.unreadCount > 0
+            let matchesQuery = query.isEmpty || [thread.title, thread.preview].joined(separator: " ").lowercased().contains(query)
+            return matchesUnread && matchesQuery
+        }
+    }
+}
+
+struct NativeFilterToggleRow: View {
+    let title: String
+    let isOn: Binding<Bool>
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack {
+            Button {
+                isOn.wrappedValue.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isOn.wrappedValue ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 16, weight: .medium))
+                    Text(title)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                }
+                .foregroundStyle(isOn.wrappedValue ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.textMutedHex))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(isOn.wrappedValue ? Color(studioHex: theme.accentSoftHex).opacity(0.65) : Color(studioHex: theme.surfaceColorHex))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .stroke(isOn.wrappedValue ? Color(studioHex: theme.primaryColorHex).opacity(0.18) : Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
         }
     }
 }

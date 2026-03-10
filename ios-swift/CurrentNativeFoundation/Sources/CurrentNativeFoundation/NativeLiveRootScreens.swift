@@ -263,6 +263,8 @@ struct InboxLiveScreen: View {
     let summary: String
     @StateObject private var store: InboxStore
     @State private var selectedThread: NativeConversationPreview?
+    @State private var searchText = ""
+    @State private var unreadOnly = false
 
     init(context: NativeAuthenticatedContext, role: AppRole, theme: StudioTheme, typography: StudioTypography, title: String, summary: String) {
         self.context = context
@@ -283,6 +285,8 @@ struct InboxLiveScreen: View {
                     snapshot: store.snapshot ?? InboxSnapshot(title: title, summary: summary, threads: []),
                     theme: theme,
                     typography: typography,
+                    searchText: $searchText,
+                    showUnreadOnly: $unreadOnly,
                     onOpenThread: { selectedThread = $0 }
                 )
                 .navigationDestination(item: $selectedThread) { thread in
@@ -2469,7 +2473,25 @@ private struct InboxThreadListScreen: View {
     let snapshot: InboxSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let searchText: Binding<String>?
+    let showUnreadOnly: Binding<Bool>?
     let onOpenThread: (NativeConversationPreview) -> Void
+
+    init(
+        snapshot: InboxSnapshot,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        searchText: Binding<String>? = nil,
+        showUnreadOnly: Binding<Bool>? = nil,
+        onOpenThread: @escaping (NativeConversationPreview) -> Void
+    ) {
+        self.snapshot = snapshot
+        self.theme = theme
+        self.typography = typography
+        self.searchText = searchText
+        self.showUnreadOnly = showUnreadOnly
+        self.onOpenThread = onOpenThread
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -2483,9 +2505,27 @@ private struct InboxThreadListScreen: View {
                     trailingDetail: nil
                 )
 
+                if let searchText {
+                    NativeSearchField(
+                        placeholder: "Search threads",
+                        text: searchText,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+
+                if let showUnreadOnly {
+                    NativeFilterToggleRow(
+                        title: "Unread only",
+                        isOn: showUnreadOnly,
+                        theme: theme,
+                        typography: typography
+                    )
+                }
+
                 NativeSection(title: "Threads", theme: theme) {
                     VStack(spacing: 12) {
-                        ForEach(snapshot.threads) { thread in
+                        ForEach(filteredThreads) { thread in
                             Button {
                                 onOpenThread(thread)
                             } label: {
@@ -2499,6 +2539,16 @@ private struct InboxThreadListScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 28)
+        }
+    }
+
+    private var filteredThreads: [NativeConversationPreview] {
+        let query = searchText?.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let unreadOnly = showUnreadOnly?.wrappedValue ?? false
+        return snapshot.threads.filter { thread in
+            let matchesUnread = !unreadOnly || thread.unreadCount > 0
+            let matchesQuery = query.isEmpty || [thread.title, thread.preview].joined(separator: " ").lowercased().contains(query)
+            return matchesUnread && matchesQuery
         }
     }
 }
