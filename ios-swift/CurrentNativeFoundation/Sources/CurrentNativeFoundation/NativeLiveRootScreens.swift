@@ -941,6 +941,7 @@ private struct OwnerEmployeesLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: OwnerEmployeesStore
+    @State private var processingError: String?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -981,11 +982,45 @@ private struct OwnerEmployeesLiveScreen: View {
                                     .environment(\.nativeTypography, typography)
                             } else {
                                 ForEach(snapshot.pendingRequests) { request in
-                                    NativeEntityListRowCard(
-                                        row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
-                                        theme: theme,
-                                        typography: typography
-                                    )
+                                    VStack(spacing: 10) {
+                                        NativeEntityListRowCard(
+                                            row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
+                                            theme: theme,
+                                            typography: typography
+                                        )
+
+                                        HStack(spacing: 10) {
+                                            Button("Reject") {
+                                                Task {
+                                                    let ok = await store.updateRequest(request.id, action: "REJECT")
+                                                    if !ok { processingError = store.errorMessage }
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 12)
+                                            .background(Color(studioHex: theme.surfaceColorHex))
+                                            .clipShape(Capsule(style: .continuous))
+                                            .overlay(
+                                                Capsule(style: .continuous)
+                                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                            )
+
+                                            Button(store.updatingRequestId == request.id ? "Approving..." : "Approve") {
+                                                Task {
+                                                    let ok = await store.updateRequest(request.id, action: "APPROVE")
+                                                    if !ok { processingError = store.errorMessage }
+                                                }
+                                            }
+                                            .disabled(store.updatingRequestId == request.id)
+                                            .buttonStyle(.plain)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 12)
+                                            .background(Color(studioHex: theme.accentSoftHex))
+                                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                            .clipShape(Capsule(style: .continuous))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1012,6 +1047,15 @@ private struct OwnerEmployeesLiveScreen: View {
                 .padding(.top, 20)
             }
         }
+        .alert("Time off update failed", isPresented: Binding(get: {
+            processingError != nil
+        }, set: { showing in
+            if !showing { processingError = nil }
+        })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(processingError ?? "Please try again.")
+        }
         .task { if store.snapshot == nil { await store.load() } }
     }
 }
@@ -1021,6 +1065,8 @@ private struct TeacherTimeOffLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: TeacherTimeOffStore
+    @State private var showingRequestSheet = false
+    @State private var processingError: String?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -1046,6 +1092,22 @@ private struct TeacherTimeOffLiveScreen: View {
                         trailingDetail: "Balance and requests"
                     )
 
+                    Button {
+                        showingRequestSheet = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "plus")
+                            Text("Request time off")
+                        }
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(studioHex: theme.accentSoftHex))
+                        .clipShape(Capsule(style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
                     NativeSection(title: "Balance", theme: theme) {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             ForEach(snapshot.metrics) { metric in
@@ -1061,11 +1123,32 @@ private struct TeacherTimeOffLiveScreen: View {
                                     .environment(\.nativeTypography, typography)
                             } else {
                                 ForEach(snapshot.requests) { request in
-                                    NativeEntityListRowCard(
-                                        row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
-                                        theme: theme,
-                                        typography: typography
-                                    )
+                                    VStack(spacing: 10) {
+                                        NativeEntityListRowCard(
+                                            row: .init(id: request.id, title: request.title, subtitle: request.subtitle, detail: request.detail, badge: request.badge),
+                                            theme: theme,
+                                            typography: typography
+                                        )
+
+                                        if request.badge == "Pending" {
+                                            Button(store.updatingRequestId == request.id ? "Cancelling..." : "Cancel request") {
+                                                Task {
+                                                    let ok = await store.cancelRequest(request.id)
+                                                    if !ok { processingError = store.errorMessage }
+                                                }
+                                            }
+                                            .disabled(store.updatingRequestId == request.id)
+                                            .buttonStyle(.plain)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 12)
+                                            .background(Color(studioHex: theme.surfaceColorHex))
+                                            .clipShape(Capsule(style: .continuous))
+                                            .overlay(
+                                                Capsule(style: .continuous)
+                                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1075,7 +1158,102 @@ private struct TeacherTimeOffLiveScreen: View {
                 .padding(.top, 20)
             }
         }
+        .sheet(isPresented: $showingRequestSheet) {
+            NativeTimeOffRequestSheet(
+                theme: theme,
+                typography: typography,
+                isSubmitting: store.isSubmitting,
+                onSubmit: { type, startDate, endDate, isHalfDayStart, isHalfDayEnd, reasonText in
+                    let ok = await store.submitRequest(
+                        type: type,
+                        startDate: startDate,
+                        endDate: endDate,
+                        isHalfDayStart: isHalfDayStart,
+                        isHalfDayEnd: isHalfDayEnd,
+                        reasonText: reasonText
+                    )
+                    if ok {
+                        showingRequestSheet = false
+                    } else {
+                        processingError = store.errorMessage
+                    }
+                }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .alert("Time off action failed", isPresented: Binding(get: {
+            processingError != nil
+        }, set: { showing in
+            if !showing { processingError = nil }
+        })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(processingError ?? "Please try again.")
+        }
         .task { if store.snapshot == nil { await store.load() } }
+    }
+}
+
+private struct NativeTimeOffRequestSheet: View {
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let isSubmitting: Bool
+    let onSubmit: (String, Date, Date, Bool, Bool, String) async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var type = "HOLIDAY"
+    @State private var startDate = Date()
+    @State private var endDate = Date()
+    @State private var isHalfDayStart = false
+    @State private var isHalfDayEnd = false
+    @State private var reasonText = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Request type") {
+                    Picker("Type", selection: $type) {
+                        Text("Holiday").tag("HOLIDAY")
+                        Text("Sick").tag("SICK")
+                        Text("Unpaid").tag("UNPAID")
+                        Text("Other").tag("OTHER")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Dates") {
+                    DatePicker("Start", selection: $startDate, displayedComponents: .date)
+                    DatePicker("End", selection: $endDate, in: startDate..., displayedComponents: .date)
+                    Toggle("Half day at start", isOn: $isHalfDayStart)
+                    Toggle("Half day at end", isOn: $isHalfDayEnd)
+                }
+
+                Section("Reason") {
+                    TextEditor(text: $reasonText)
+                        .frame(minHeight: 120)
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color(studioHex: theme.canvasColorHex))
+            .navigationTitle("Request time off")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSubmitting ? "Submitting..." : "Submit") {
+                        Task {
+                            await onSubmit(type, startDate, endDate, isHalfDayStart, isHalfDayEnd, reasonText.trimmingCharacters(in: .whitespacesAndNewlines))
+                        }
+                    }
+                    .disabled(isSubmitting || reasonText.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+                }
+            }
+        }
     }
 }
 

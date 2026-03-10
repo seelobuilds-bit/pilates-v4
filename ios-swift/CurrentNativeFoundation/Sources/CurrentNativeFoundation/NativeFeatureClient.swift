@@ -288,6 +288,10 @@ public struct MobileOwnerTimeOffResponse: Decodable, Sendable {
     public let upcomingApproved: [MobileTimeOffRequest]
 }
 
+public struct MobileTimeOffMutationResponse: Decodable, Sendable {
+    public let status: String?
+}
+
 public struct MobileSocialResponse: Decodable, Sendable {
     public let role: AppRole
     public let studio: StudioSessionStudio
@@ -1596,6 +1600,23 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func sendInboxMessage(baseURL: URL, bearerToken: String, clientId: String?, channel: String, message: String, subject: String?) async throws -> MobileInboxSendResponse
     func fetchTeacherTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileTeacherTimeOffResponse
     func fetchOwnerTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileOwnerTimeOffResponse
+    func createTeacherTimeOffRequest(
+        baseURL: URL,
+        bearerToken: String,
+        type: String,
+        startDate: String,
+        endDate: String,
+        isHalfDayStart: Bool,
+        isHalfDayEnd: Bool,
+        reasonText: String
+    ) async throws -> MobileTimeOffMutationResponse
+    func updateTimeOffRequest(
+        baseURL: URL,
+        bearerToken: String,
+        requestId: String,
+        action: String,
+        adminNotes: String?
+    ) async throws -> MobileTimeOffMutationResponse
     func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
@@ -1694,6 +1715,47 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchOwnerTimeOff(baseURL: URL, bearerToken: String) async throws -> MobileOwnerTimeOffResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/time-off"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func createTeacherTimeOffRequest(
+        baseURL: URL,
+        bearerToken: String,
+        type: String,
+        startDate: String,
+        endDate: String,
+        isHalfDayStart: Bool,
+        isHalfDayEnd: Bool,
+        reasonText: String
+    ) async throws -> MobileTimeOffMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/time-off")
+        let body = try JSONEncoder().encode(
+            TimeOffCreatePayload(
+                type: type,
+                startDate: startDate,
+                endDate: endDate,
+                isHalfDayStart: isHalfDayStart,
+                isHalfDayEnd: isHalfDayEnd,
+                reasonText: reasonText
+            )
+        )
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func updateTimeOffRequest(
+        baseURL: URL,
+        bearerToken: String,
+        requestId: String,
+        action: String,
+        adminNotes: String?
+    ) async throws -> MobileTimeOffMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/time-off/\(requestId)")
+        let body = try JSONEncoder().encode(
+            TimeOffUpdatePayload(
+                action: action,
+                adminNotes: adminNotes
+            )
+        )
+        return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
     }
 
     public func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse {
@@ -1878,5 +1940,19 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let channel: String
         let message: String
         let subject: String?
+    }
+
+    private struct TimeOffCreatePayload: Encodable {
+        let type: String
+        let startDate: String
+        let endDate: String
+        let isHalfDayStart: Bool
+        let isHalfDayEnd: Bool
+        let reasonText: String
+    }
+
+    private struct TimeOffUpdatePayload: Encodable {
+        let action: String
+        let adminNotes: String?
     }
 }

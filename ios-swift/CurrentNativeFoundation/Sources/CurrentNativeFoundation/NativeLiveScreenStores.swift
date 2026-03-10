@@ -187,6 +187,7 @@ public final class InboxStore: ObservableObject {
 public final class OwnerEmployeesStore: ObservableObject {
     @Published public private(set) var snapshot: OwnerEmployeesSnapshot?
     @Published public private(set) var isLoading = false
+    @Published public private(set) var updatingRequestId: String?
     @Published public private(set) var errorMessage: String?
 
     private let client: NativeFeatureClientProtocol
@@ -210,12 +211,33 @@ public final class OwnerEmployeesStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
+
+    public func updateRequest(_ requestId: String, action: String, adminNotes: String? = nil) async -> Bool {
+        updatingRequestId = requestId
+        defer { updatingRequestId = nil }
+        do {
+            _ = try await client.updateTimeOffRequest(
+                baseURL: baseURL,
+                bearerToken: token,
+                requestId: requestId,
+                action: action,
+                adminNotes: adminNotes
+            )
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
 }
 
 @MainActor
 public final class TeacherTimeOffStore: ObservableObject {
     @Published public private(set) var snapshot: TeacherTimeOffSnapshot?
     @Published public private(set) var isLoading = false
+    @Published public private(set) var isSubmitting = false
+    @Published public private(set) var updatingRequestId: String?
     @Published public private(set) var errorMessage: String?
 
     private let client: NativeFeatureClientProtocol
@@ -237,6 +259,56 @@ public final class TeacherTimeOffStore: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func submitRequest(
+        type: String,
+        startDate: Date,
+        endDate: Date,
+        isHalfDayStart: Bool,
+        isHalfDayEnd: Bool,
+        reasonText: String
+    ) async -> Bool {
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            _ = try await client.createTeacherTimeOffRequest(
+                baseURL: baseURL,
+                bearerToken: token,
+                type: type,
+                startDate: formatter.string(from: startDate),
+                endDate: formatter.string(from: endDate),
+                isHalfDayStart: isHalfDayStart,
+                isHalfDayEnd: isHalfDayEnd,
+                reasonText: reasonText,
+            )
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    public func cancelRequest(_ requestId: String) async -> Bool {
+        updatingRequestId = requestId
+        defer { updatingRequestId = nil }
+        do {
+            _ = try await client.updateTimeOffRequest(
+                baseURL: baseURL,
+                bearerToken: token,
+                requestId: requestId,
+                action: "CANCEL",
+                adminNotes: nil
+            )
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
         }
     }
 }

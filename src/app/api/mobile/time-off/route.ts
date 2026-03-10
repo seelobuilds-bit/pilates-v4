@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { TeacherEngagementType, TimeOffRequestStatus } from "@prisma/client"
+import { TeacherEngagementType, TimeOffRequestStatus, TimeOffRequestType } from "@prisma/client"
+import { z } from "zod"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
@@ -18,6 +19,15 @@ function authError(reason: "missing_token" | "invalid_token" | "studio_not_found
       return NextResponse.json({ error: "Studio not found" }, { status: 401 })
   }
 }
+
+const createRequestSchema = z.object({
+  type: z.nativeEnum(TimeOffRequestType),
+  startDate: z.string().min(1),
+  endDate: z.string().min(1),
+  isHalfDayStart: z.boolean().optional().default(false),
+  isHalfDayEnd: z.boolean().optional().default(false),
+  reasonText: z.string().min(2).max(2000),
+})
 
 function mapRequest(item: {
   id: string
@@ -263,5 +273,81 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("Mobile time-off error:", error)
     return NextResponse.json({ error: "Failed to load time off" }, { status: 500 })
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
+    if (!auth.ok) {
+      return authError(auth.reason)
+    }
+
+    const decoded = auth.decoded
+    const studio = auth.studio
+    if (decoded.role !== "TEACHER" || !decoded.teacherId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+
+    const modules = await getStudioModuleAccess(studio.id)
+    if (!modules.timeOffEnabled) {
+      return NextResponse.json({ error: "Time Off module is disabled for this studio" }, { status: 403 })
+    }
+
+    const parsed = createRequestSchema.safeParse(await request.json())
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid request payload", details: parsed.error.flatten() }, { status: 400 })
+    }
+
+    const startDate = new Date(parsed.data.startDate)
+    const endDate = new Date(parsed.data.endDate)
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate < startDate) {
+      return NextResponse.json({ error: "Invalid date range" }, { status: 400 })
+    }
+
+    const teacher = await db.teacher.findFirst({
+      where: {
+        id: decoded.teacherId,
+        studioId: studio.id,
+      },
+      select: { id: true },
+    })
+
+    if (!teacher) {
+      return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
+    }
+
+    const created = await db.timeOffRequest.create({
+      data: {
+        studioId: studio.id,
+        teacherId: decoded.teacherId,
+        type: parsed.data.type,
+        startDate,
+        endDate,
+        isHalfDayStart: parsed.data.isHalfDayStart,
+        isHalfDayEnd: parsed.data.isHalfDayEnd,
+        reasonText: parsed.data.reasonText.trim(),
+      },
+      include: {
+        teacher: {
+          select: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+                email: true,
+              },
+            },
+          },
+        },
+      },
+    })
+
+    return NextResponse.json({
+      request: mapRequest(created),
+    })
+  } catch (error) {
+    console.error("Mobile time-off create error:", error)
+    return NextResponse.json({ error: "Failed to create time off request" }, { status: 500 })
   }
 }
