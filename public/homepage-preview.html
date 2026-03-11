@@ -234,7 +234,7 @@
       margin-top: 34px;
       display: flex;
       justify-content: center;
-      gap: 18px;
+      gap: 16px;
       flex-wrap: wrap;
     }
 
@@ -245,18 +245,33 @@
       gap: 10px;
       min-width: 226px;
       height: 56px;
-      padding: 0 30px;
-      border-radius: 8px;
+      padding: 0 32px;
+      border-radius: 10px;
       border: 1px solid transparent;
       text-decoration: none;
-      font: 500 0.98rem var(--sans);
-      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+      font: 500 1.125rem/1 var(--sans);
+      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      box-sizing: border-box;
     }
 
     .btn:hover { transform: translateY(-1px); }
-    .btn-primary { background: var(--red); color: #fff; }
-    .btn-primary:hover { background: var(--dark-red); }
-    .btn-secondary { background: #fff; color: var(--ink); border-color: var(--border); }
+    .btn-primary {
+      background: linear-gradient(90deg, #ec4899 0%, #8b5cf6 100%);
+      color: #fff;
+      box-shadow: 0 16px 36px rgba(139, 92, 246, 0.25);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(90deg, #db2777 0%, #7c3aed 100%);
+      box-shadow: 0 18px 38px rgba(139, 92, 246, 0.3);
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.96);
+      color: var(--ink);
+      border-color: #e5e7eb;
+    }
+    .btn-secondary:hover { background: #f9fafb; }
+    .btn-secondary svg { color: #ec4899; transition: transform 0.2s ease; }
+    .btn-secondary:hover svg { transform: scale(1.08); }
 
     .proofs {
       margin-top: 34px;
@@ -516,7 +531,7 @@
     }
 
     @media (max-width: 720px) {
-      .container { width: min(1180px, calc(100% - 10px)); }
+      .container { width: min(1180px, calc(100% - 4px)); }
       .header-shell {
         width: min(100%, calc(100% - 2px));
         height: 64px;
@@ -547,6 +562,7 @@
         width: 100%;
         min-width: 0;
         justify-content: center;
+        padding: 0 18px;
       }
       .proofs {
         gap: 14px;
