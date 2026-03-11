@@ -23,10 +23,6 @@ function extractTag(source: string, tag: string) {
   return match?.[1] ?? ""
 }
 
-function stripPreviewHeroSection(source: string) {
-  return source.replace(/<section\b[^>]*class="[^"]*\bhero\b[^"]*"[^>]*>[\s\S]*?<\/section>/i, "").trim()
-}
-
 async function scopePreviewStyles(source: string, scope: string) {
   const root = postcss.parse(source)
 
@@ -68,7 +64,7 @@ const previewFrameStyles = `
   .deck-preview-main {
     position: relative;
     z-index: 1;
-    padding-top: 0;
+    padding-top: 5.5rem;
   }
   .deck-preview-main .fade-up {
     opacity: 1 !important;
@@ -78,13 +74,18 @@ const previewFrameStyles = `
     scroll-snap-align: none !important;
     scroll-snap-stop: normal !important;
   }
+  @media (max-width: 720px) {
+    .deck-preview-main {
+      padding-top: 5rem;
+    }
+  }
 `
 
 export default async function HomepagePreviewRoute() {
   const filePath = path.join(process.cwd(), "public", "homepage-preview.html")
   const html = await readFile(filePath, "utf8")
   const extractedStyles = await scopePreviewStyles(extractTag(html, "style"), ".deck-preview-main")
-  const mainContent = stripPreviewHeroSection(extractTag(html, "main"))
+  const mainContent = extractTag(html, "main")
 
   return (
     <DeckPreviewPage
