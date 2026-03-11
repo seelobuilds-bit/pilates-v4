@@ -607,6 +607,7 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
               </>
             ) : (
               <>
+                <Badge className="bg-pink-100 text-pink-700 mb-4 px-4 py-1">Features</Badge>
                 <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 mb-6">
                   Everything you need. Nothing you don&apos;t.
                 </h2>
