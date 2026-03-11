@@ -15,7 +15,11 @@ const instrumentSerif = Instrument_Serif({
   variable: "--font-live-home-display",
 })
 
-export default function LiveHomePage() {
+type LiveHomePageProps = {
+  heroVariant?: "default" | "preview"
+}
+
+export default function LiveHomePage({ heroVariant = "default" }: LiveHomePageProps) {
   return (
     <div className={`${dmSans.variable} ${instrumentSerif.variable} live-home-shell`}>
       <style>{`
@@ -1111,7 +1115,7 @@ export default function LiveHomePage() {
           color: currentColor;
         }
       `}</style>
-      <MarketingHomePage />
+      <MarketingHomePage heroVariant={heroVariant} />
     </div>
   )
 }
