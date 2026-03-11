@@ -42,7 +42,7 @@ export default function MarketingHeader({
               </div>
             ) : (
               <span className="text-2xl font-bold tracking-tight">
-                <span className="bg-gradient-to-r from-pink-500 to-violet-600 bg-clip-text text-transparent">CURRENT</span>
+                <span className="bg-gradient-to-r from-[#e3120b] to-[#b10e08] bg-clip-text text-transparent">CURRENT</span>
               </span>
             )}
           </Link>
@@ -60,7 +60,7 @@ export default function MarketingHeader({
             </Link>
             <Button
               size="sm"
-              className="motion-shine bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-600 hover:to-violet-700 shadow-lg shadow-violet-500/25"
+              className="motion-shine bg-gradient-to-r from-[#e3120b] to-[#b10e08] hover:from-[#d4100a] hover:to-[#9f0d07] shadow-lg shadow-[#b10e08]/25"
               onClick={handleBookDemo}
             >
               Book a Demo
@@ -85,7 +85,7 @@ export default function MarketingHeader({
           <nav className="flex flex-col gap-3">
             <Link href="/login" className="text-gray-600 py-2" onClick={() => setMobileMenuOpen(false)}>Sign In</Link>
             <Button
-              className="motion-shine bg-gradient-to-r from-pink-500 to-violet-600 w-full"
+              className="motion-shine bg-gradient-to-r from-[#e3120b] to-[#b10e08] hover:from-[#d4100a] hover:to-[#9f0d07] w-full"
               onClick={() => {
                 handleBookDemo()
                 setMobileMenuOpen(false)

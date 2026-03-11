@@ -50,7 +50,7 @@ export default function DemoRequestModal({
 
         {!submitted ? (
           <>
-            <div className={isDark ? "border-b border-white/10 bg-[#111111] px-6 py-8 text-white" : "bg-gradient-to-r from-pink-500 to-violet-600 px-6 py-8 text-white"}>
+            <div className={isDark ? "border-b border-white/10 bg-[#111111] px-6 py-8 text-white" : "bg-gradient-to-r from-[#e3120b] to-[#b10e08] px-6 py-8 text-white"}>
               <h3 className="text-2xl font-bold mb-2">Book Your Demo</h3>
               <p className={isDark ? "text-white/70" : "text-white/80"}>See how CURRENT can transform your studio in a free 30-minute call.</p>
             </div>
@@ -90,7 +90,7 @@ export default function DemoRequestModal({
 
               <Button
                 type="submit"
-                className={`motion-shine w-full h-12 text-lg ${isDark ? "bg-[#e3120b] hover:bg-[#b10e08] text-white" : "bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-600 hover:to-violet-700"}`}
+                className={`motion-shine w-full h-12 text-lg ${isDark ? "bg-[#e3120b] hover:bg-[#b10e08] text-white" : "bg-gradient-to-r from-[#e3120b] to-[#b10e08] hover:from-[#d4100a] hover:to-[#9f0d07]"}`}
                 disabled={loading}
               >
                 {loading ? (
@@ -118,7 +118,7 @@ export default function DemoRequestModal({
             <p className={`mb-6 ${isDark ? "text-white/70" : "text-gray-600"}`}>
               Thanks for your interest in CURRENT. We&apos;ll reach out within 24 hours to schedule your personalized demo.
             </p>
-            <Button className={isDark ? "motion-shine bg-[#e3120b] hover:bg-[#b10e08] text-white" : "motion-shine bg-gradient-to-r from-pink-500 to-violet-600"} onClick={onClose}>
+            <Button className={isDark ? "motion-shine bg-[#e3120b] hover:bg-[#b10e08] text-white" : "motion-shine bg-gradient-to-r from-[#e3120b] to-[#b10e08] hover:from-[#d4100a] hover:to-[#9f0d07]"} onClick={onClose}>
               Close
             </Button>
           </div>
