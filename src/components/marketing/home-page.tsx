@@ -360,14 +360,11 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
             <Link href="/" className="flex items-center select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
               {heroVariant === "preview" ? (
                 <div
-                  className="text-[2.35rem] leading-none tracking-[-0.05em]"
+                  className="text-[2rem] leading-none tracking-[-0.045em] text-[#111111]"
                   style={{
                     fontFamily: "var(--font-live-home-display), serif",
                     fontWeight: 400,
                     fontStyle: "italic",
-                    backgroundImage: "linear-gradient(90deg, #f03a2f 0%, #e3120b 55%, #b10e08 100%)",
-                    WebkitBackgroundClip: "text",
-                    color: "transparent",
                   }}
                 >
                   CURRENT
