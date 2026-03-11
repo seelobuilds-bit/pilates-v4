@@ -85,8 +85,10 @@ export default function DeckPreviewPage({ className, styles, mainContent }: Deck
   return (
     <div className={className} onClickCapture={handleBodyClickCapture}>
       <style>{styles}</style>
-      <MarketingHeader onBookDemoClick={() => setDemoModalOpen(true)} />
-      <main className="deck-preview-main" dangerouslySetInnerHTML={{ __html: mainContent }} />
+      <div className="marketing-motion-shell min-h-screen bg-white motion-enabled">
+        <MarketingHeader heroVariant="preview" onBookDemoClick={() => setDemoModalOpen(true)} />
+        <main className="deck-preview-main" dangerouslySetInnerHTML={{ __html: mainContent }} />
+      </div>
       <DemoRequestModal
         open={demoModalOpen}
         submitted={demoSubmitted}
