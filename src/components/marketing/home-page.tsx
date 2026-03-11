@@ -1028,7 +1028,7 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
               </div>
               <h3 className="text-xl font-bold text-gray-900 mb-3">Your Branded Store</h3>
               <p className="text-gray-600 leading-relaxed">
-                We source the products — reformers, sets, socks — brand them in your identity and set up your shop on your website and TikTok Shop. Your teachers post. Someone orders. We fulfil from our warehouse. You earn. Zero logistics.
+                We source the products — reformer covers, sets, socks — brand them in your identity and set up your shop on your website and TikTok Shop. Your teachers post. Someone orders. We fulfil from our warehouse. You earn. Zero logistics.
               </p>
             </div>
 

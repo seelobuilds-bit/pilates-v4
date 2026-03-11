@@ -1,5 +1,5 @@
-import LiveHomePage from "@/components/marketing/live-home-page"
+import HomepagePreviewRoute from "@/components/marketing/homepage-preview-route"
 
 export default async function HomePage() {
-  return <LiveHomePage />
+  return <HomepagePreviewRoute />
 }
