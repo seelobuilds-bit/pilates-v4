@@ -360,10 +360,14 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
             <Link href="/" className="flex items-center select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
               {heroVariant === "preview" ? (
                 <div
-                  className="text-[2.9rem] leading-none tracking-[-0.06em] text-[#111111] italic"
+                  className="text-[2.35rem] leading-none tracking-[-0.05em]"
                   style={{
                     fontFamily: "var(--font-live-home-display), serif",
                     fontWeight: 400,
+                    fontStyle: "italic",
+                    backgroundImage: "linear-gradient(90deg, #f03a2f 0%, #e3120b 55%, #b10e08 100%)",
+                    WebkitBackgroundClip: "text",
+                    color: "transparent",
                   }}
                 >
                   CURRENT
@@ -443,8 +447,9 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
             <Sparkles className="w-4 h-4 text-pink-500" />
             {heroVariant === "preview" ? (
               <span
-                className="bg-gradient-to-r from-pink-600 to-violet-600 bg-clip-text text-transparent uppercase"
+                className="uppercase text-[#4c4742]"
                 style={{
+                  fontFamily: "var(--font-live-home-body), sans-serif",
                   fontSize: "0.68rem",
                   fontWeight: 500,
                   letterSpacing: "0.22em",
@@ -462,9 +467,24 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
           {/* Headline */}
           {heroVariant === "preview" ? (
             <h1 className="motion-hero-title text-4xl sm:text-5xl lg:text-6xl text-gray-900 mb-6 leading-[1.1] tracking-tight">
-              <em className="italic font-normal">Stop managing software.</em>
+              <em
+                className="italic"
+                style={{
+                  fontFamily: "var(--font-live-home-display), serif",
+                  fontWeight: 400,
+                }}
+              >
+                Stop managing software.
+              </em>
               <br />
-              <strong className="hero-gradient-accent font-bold bg-gradient-to-r from-pink-500 via-rose-500 to-violet-600 bg-clip-text text-transparent">
+              <strong
+                className="italic"
+                style={{
+                  fontFamily: "var(--font-live-home-display), serif",
+                  fontWeight: 700,
+                  color: "#e3120b",
+                }}
+              >
                 Start growing your studio.
               </strong>
             </h1>
@@ -480,9 +500,12 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
           
           {/* Subheadline */}
           {heroVariant === "preview" ? (
-            <p className="motion-hero-copy text-lg sm:text-xl text-gray-600 mb-8 max-w-2xl mx-auto leading-relaxed font-light">
+            <p
+              className="motion-hero-copy text-lg sm:text-xl text-gray-600 mb-8 max-w-2xl mx-auto leading-relaxed"
+              style={{ fontWeight: 300 }}
+            >
               Bookings, payments, marketing, and reporting — all handled. 
-              <span className="text-gray-900 font-medium"> You focus on teaching. We focus on everything else.</span>
+              <span className="text-gray-900" style={{ fontWeight: 500 }}> You focus on teaching. We focus on everything else.</span>
             </p>
           ) : (
             <p className="motion-hero-copy text-lg sm:text-xl text-gray-600 mb-8 max-w-2xl mx-auto leading-relaxed">
@@ -514,7 +537,10 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
           </div>
 
           {/* Trust indicators */}
-          <div className={`motion-hero-trust flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-gray-500 ${heroVariant === "preview" ? "font-light" : ""}`}>
+          <div
+            className={`motion-hero-trust flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-gray-500 ${heroVariant === "preview" ? "" : ""}`}
+            style={heroVariant === "preview" ? { fontWeight: 300 } : undefined}
+          >
             <div className="flex items-center gap-2">
               <div className="w-5 h-5 rounded-full bg-emerald-100 flex items-center justify-center">
                 <Check className="w-3 h-3 text-emerald-600" />
