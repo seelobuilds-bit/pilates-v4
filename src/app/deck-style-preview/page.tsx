@@ -1,8 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { DM_Sans, Instrument_Serif } from "next/font/google"
-import DeckPreviewEnhancements from "@/components/marketing/deck-preview-enhancements"
-import MarketingHeader from "@/components/marketing/marketing-header"
+import DeckPreviewPage from "@/components/marketing/deck-preview-page"
 
 const dmSans = DM_Sans({
   subsets: ["latin"],
@@ -24,7 +23,7 @@ function extractTag(source: string, tag: string) {
 }
 
 const previewFrameStyles = `
-  html { overflow-y: auto !important; }
+  html { overflow-y: auto !important; scroll-snap-type: none !important; }
   body {
     overflow-x: clip !important;
     overflow-y: visible !important;
@@ -152,6 +151,10 @@ const previewFrameStyles = `
     opacity: 1 !important;
     transform: none !important;
   }
+  .deck-preview-main section {
+    scroll-snap-align: none !important;
+    scroll-snap-stop: normal !important;
+  }
   @media (min-width: 768px) {
     .deck-preview-shell header .hidden.md\\:flex.items-center.gap-3 {
       display: flex !important;
@@ -214,11 +217,10 @@ export default async function DeckStylePreviewPage() {
   const mainContent = extractTag(html, "main")
 
   return (
-    <div className={`${dmSans.variable} ${instrumentSerif.variable} deck-preview-shell`}>
-      <style>{`${previewFrameStyles}\n${extractedStyles}`}</style>
-      <MarketingHeader heroVariant="preview" />
-      <DeckPreviewEnhancements />
-      <main className="deck-preview-main" dangerouslySetInnerHTML={{ __html: mainContent }} />
-    </div>
+    <DeckPreviewPage
+      className={`${dmSans.variable} ${instrumentSerif.variable} deck-preview-shell`}
+      styles={`${previewFrameStyles}\n${extractedStyles}`}
+      mainContent={mainContent}
+    />
   )
 }
