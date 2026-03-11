@@ -642,12 +642,49 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <Badge className="bg-violet-100 text-violet-700 mb-4 px-4 py-1">Features</Badge>
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 mb-6">
-              Everything you need. Nothing you don&apos;t.
-            </h2>
-            <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-              No bloat. No complexity. Just the tools that actually move the needle for your studio.
-            </p>
+            {heroVariant === "preview" ? (
+              <>
+                <h2 className="text-3xl sm:text-4xl lg:text-5xl text-gray-900 mb-6">
+                  <span
+                    className="block italic"
+                    style={{
+                      fontFamily: "var(--font-live-home-display), serif",
+                      fontWeight: 400,
+                    }}
+                  >
+                    everything you need.
+                  </span>
+                  <span
+                    className="block italic"
+                    style={{
+                      fontFamily: "var(--font-live-home-display), serif",
+                      fontWeight: 700,
+                      color: "#e3120b",
+                    }}
+                  >
+                    nothing you don't.
+                  </span>
+                </h2>
+                <p
+                  className="text-lg text-gray-600 max-w-2xl mx-auto"
+                  style={{
+                    fontFamily: "var(--font-live-home-body), sans-serif",
+                    fontWeight: 300,
+                  }}
+                >
+                  No bloat. No complexity. Just the tools that actually move the needle for your studio.
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 mb-6">
+                  Everything you need. Nothing you don&apos;t.
+                </h2>
+                <p className="text-lg text-gray-600 max-w-2xl mx-auto">
+                  No bloat. No complexity. Just the tools that actually move the needle for your studio.
+                </p>
+              </>
+            )}
           </div>
 
           {/* Core Features */}
@@ -660,15 +697,45 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
               { icon: Mail, title: "Email & SMS Marketing", desc: "Simple flows. Real engagement. Clients who come back. Or let us manage it completely for you." },
               { icon: MessageSquare, title: "24/7 Support", desc: "Not “24/7” with an asterisk. Actually 24/7. We’re always on because your studio never really stops." },
             ].map((feature, i) => (
-              <Card key={i} className="motion-card border-0 shadow-sm hover:shadow-lg transition-all bg-gray-50/50 hover:bg-white group">
-                <CardContent className="p-6">
-                  <div className="w-12 h-12 bg-gradient-to-br from-violet-100 to-pink-100 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                    <feature.icon className="w-6 h-6 text-violet-600" />
-                  </div>
-                  <h4 className="font-semibold text-gray-900 mb-2">{feature.title}</h4>
-                  <p className="text-sm text-gray-600 leading-relaxed">{feature.desc}</p>
-                </CardContent>
-              </Card>
+              heroVariant === "preview" ? (
+                <Card
+                  key={i}
+                  className="motion-card rounded-[1.1rem] border border-[#ddd9d4] shadow-none bg-[#f6f5f2]"
+                >
+                  <CardContent className="px-8 py-8">
+                    <div className="mb-6 h-[2px] w-8 bg-[#eb1c12]" />
+                    <h4
+                      className="mb-4 text-[#151515] lowercase italic"
+                      style={{
+                        fontFamily: "var(--font-live-home-display), serif",
+                        fontWeight: 400,
+                        fontSize: "1.55rem",
+                      }}
+                    >
+                      {feature.title}
+                    </h4>
+                    <p
+                      className="text-[1.03rem] leading-8 text-[#7c7772]"
+                      style={{
+                        fontFamily: "var(--font-live-home-body), sans-serif",
+                        fontWeight: 300,
+                      }}
+                    >
+                      {feature.desc}
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <Card key={i} className="motion-card border-0 shadow-sm hover:shadow-lg transition-all bg-gray-50/50 hover:bg-white group">
+                  <CardContent className="p-6">
+                    <div className="w-12 h-12 bg-gradient-to-br from-violet-100 to-pink-100 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                      <feature.icon className="w-6 h-6 text-violet-600" />
+                    </div>
+                    <h4 className="font-semibold text-gray-900 mb-2">{feature.title}</h4>
+                    <p className="text-sm text-gray-600 leading-relaxed">{feature.desc}</p>
+                  </CardContent>
+                </Card>
+              )
             ))}
           </div>
 
