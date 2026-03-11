@@ -638,18 +638,19 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
       {/* ============================================ */}
       {/* FEATURES GRID */}
       {/* ============================================ */}
-      <section id="features" className="py-20 sm:py-28 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-16">
-            <Badge className="bg-violet-100 text-violet-700 mb-4 px-4 py-1">Features</Badge>
+      <section id="features" className={`px-4 sm:px-6 lg:px-8 ${heroVariant === "preview" ? "py-24 sm:py-28" : "py-20 sm:py-28"}`}>
+        <div className={`${heroVariant === "preview" ? "max-w-[1120px]" : "max-w-6xl"} mx-auto`}>
+          <div className={`text-center ${heroVariant === "preview" ? "mb-16" : "mb-16"}`}>
             {heroVariant === "preview" ? (
               <>
-                <h2 className="text-3xl sm:text-4xl lg:text-5xl text-gray-900 mb-6">
+                <h2 className="text-gray-900 mb-6">
                   <span
                     className="block italic"
                     style={{
                       fontFamily: "var(--font-live-home-display), serif",
                       fontWeight: 400,
+                      fontSize: "clamp(2.9rem, 4.2vw, 4.6rem)",
+                      lineHeight: 0.96,
                     }}
                   >
                     everything you need.
@@ -660,16 +661,20 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
                       fontFamily: "var(--font-live-home-display), serif",
                       fontWeight: 700,
                       color: "#e3120b",
+                      fontSize: "clamp(2.9rem, 4.2vw, 4.6rem)",
+                      lineHeight: 0.96,
                     }}
                   >
                     nothing you don't.
                   </span>
                 </h2>
                 <p
-                  className="text-lg text-gray-600 max-w-2xl mx-auto"
+                  className="text-gray-600 max-w-[760px] mx-auto"
                   style={{
                     fontFamily: "var(--font-live-home-body), sans-serif",
                     fontWeight: 300,
+                    fontSize: "0.94rem",
+                    lineHeight: 1.65,
                   }}
                 >
                   No bloat. No complexity. Just the tools that actually move the needle for your studio.
@@ -688,7 +693,7 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
           </div>
 
           {/* Core Features */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+          <div className={`grid sm:grid-cols-2 lg:grid-cols-3 ${heroVariant === "preview" ? "gap-7 mb-0" : "gap-4 mb-8"}`}>
             {[
               { icon: Calendar, title: "Clean Embed Booking", desc: "Seamless booking inside your site. No redirects. No third-party feel. Fully branded to you." },
               { icon: CreditCard, title: "Invoicing on Autopilot", desc: "Teachers pick a date range. Current generates a perfect itemised invoice. You approve. You pay. Done." },
@@ -700,25 +705,28 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
               heroVariant === "preview" ? (
                 <Card
                   key={i}
-                  className="motion-card rounded-[1.1rem] border border-[#ddd9d4] shadow-none bg-[#f6f5f2]"
+                  className="rounded-[0.8rem] border border-[#ddd9d4] shadow-none bg-[#f6f5f2]"
                 >
-                  <CardContent className="px-8 py-8">
-                    <div className="mb-6 h-[2px] w-8 bg-[#eb1c12]" />
+                  <CardContent className="px-8 py-12 sm:px-8 sm:py-12">
+                    <div className="mb-6 h-[2px] w-7 bg-[#eb1c12]" />
                     <h4
                       className="mb-4 text-[#151515] lowercase italic"
                       style={{
                         fontFamily: "var(--font-live-home-display), serif",
                         fontWeight: 400,
-                        fontSize: "1.55rem",
+                        fontSize: "1.02rem",
+                        lineHeight: 1.2,
                       }}
                     >
-                      {feature.title}
+                      {feature.title.toLowerCase()}
                     </h4>
                     <p
-                      className="text-[1.03rem] leading-8 text-[#7c7772]"
+                      className="text-[#7c7772]"
                       style={{
                         fontFamily: "var(--font-live-home-body), sans-serif",
                         fontWeight: 300,
+                        fontSize: "0.92rem",
+                        lineHeight: 1.7,
                       }}
                     >
                       {feature.desc}
