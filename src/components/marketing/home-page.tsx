@@ -354,9 +354,15 @@ export default function HomePage() {
           <div className="flex items-center justify-between h-16">
             {/* Logo */}
             <Link href="/" className="flex items-center select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
-              <span className="text-2xl font-bold tracking-tight">
-                <span className="bg-gradient-to-r from-pink-500 to-violet-600 bg-clip-text text-transparent">CURRENT</span>
-              </span>
+              <div
+                className="text-[2.9rem] leading-none tracking-[-0.06em] text-[#111111] italic"
+                style={{
+                  fontFamily: "var(--font-live-home-display), serif",
+                  fontWeight: 400,
+                }}
+              >
+                CURRENT
+              </div>
             </Link>
 
             {/* Desktop Nav */}
@@ -423,24 +429,31 @@ export default function HomePage() {
 
         <div className="max-w-4xl mx-auto text-center relative z-10">
           {/* Eyebrow */}
-          <div className="motion-hero-chip inline-flex items-center gap-2 bg-gradient-to-r from-pink-50 to-violet-50 border border-pink-100/50 text-sm font-medium px-4 py-2 rounded-full mb-6">
+          <div className="motion-hero-chip inline-flex items-center gap-2 bg-gradient-to-r from-pink-50 to-violet-50 border border-pink-100/50 px-4 py-2 rounded-full mb-6">
             <Sparkles className="w-4 h-4 text-pink-500" />
-            <span className="bg-gradient-to-r from-pink-600 to-violet-600 bg-clip-text text-transparent">
+            <span
+              className="bg-gradient-to-r from-pink-600 to-violet-600 bg-clip-text text-transparent uppercase"
+              style={{
+                fontSize: "0.68rem",
+                fontWeight: 500,
+                letterSpacing: "0.22em",
+              }}
+            >
               The studio platform built for growth
             </span>
           </div>
 
           {/* Headline */}
-          <h1 className="motion-hero-title text-4xl sm:text-5xl lg:text-6xl font-bold text-gray-900 mb-6 leading-[1.1] tracking-tight">
-            Stop managing software.
+          <h1 className="motion-hero-title text-4xl sm:text-5xl lg:text-6xl text-gray-900 mb-6 leading-[1.1] tracking-tight">
+            <em className="italic font-normal">Stop managing software.</em>
             <br />
-            <span className="hero-gradient-accent bg-gradient-to-r from-pink-500 via-rose-500 to-violet-600 bg-clip-text text-transparent">
+            <strong className="hero-gradient-accent font-bold bg-gradient-to-r from-pink-500 via-rose-500 to-violet-600 bg-clip-text text-transparent">
               Start growing your studio.
-            </span>
+            </strong>
           </h1>
           
           {/* Subheadline */}
-          <p className="motion-hero-copy text-lg sm:text-xl text-gray-600 mb-8 max-w-2xl mx-auto leading-relaxed">
+          <p className="motion-hero-copy text-lg sm:text-xl text-gray-600 mb-8 max-w-2xl mx-auto leading-relaxed font-light">
             Bookings, payments, marketing, and reporting — all handled. 
             <span className="text-gray-900 font-medium"> You focus on teaching. We focus on everything else.</span>
           </p>
@@ -468,7 +481,7 @@ export default function HomePage() {
           </div>
 
           {/* Trust indicators */}
-          <div className="motion-hero-trust flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-gray-500">
+          <div className="motion-hero-trust flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-gray-500 font-light">
             <div className="flex items-center gap-2">
               <div className="w-5 h-5 rounded-full bg-emerald-100 flex items-center justify-center">
                 <Check className="w-3 h-3 text-emerald-600" />
