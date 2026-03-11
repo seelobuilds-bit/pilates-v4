@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import DemoRequestModal from "@/components/marketing/demo-request-modal"
 import MarketingHeader from "@/components/marketing/marketing-header"
-import { liveMarketingHeaderShellStyles } from "@/components/marketing/live-home-shell-styles"
+import { liveHomeShellStyles } from "@/components/marketing/live-home-shell-styles"
 
 type DeckPreviewPageProps = {
   className: string
@@ -86,9 +86,9 @@ export default function DeckPreviewPage({ className, styles, mainContent }: Deck
   return (
     <div className={className} onClickCapture={handleBodyClickCapture}>
       <style>{styles}</style>
-      <div className="live-home-header-shell">
-        <style>{liveMarketingHeaderShellStyles}</style>
-        <MarketingHeader onBookDemoClick={() => setDemoModalOpen(true)} />
+      <div className="live-home-shell">
+        <style>{liveHomeShellStyles}</style>
+        <MarketingHeader heroVariant="default" onBookDemoClick={() => setDemoModalOpen(true)} />
       </div>
       <main className="deck-preview-main" dangerouslySetInnerHTML={{ __html: mainContent }} />
       <DemoRequestModal
@@ -97,7 +97,6 @@ export default function DeckPreviewPage({ className, styles, mainContent }: Deck
         loading={demoLoading}
         fieldPrefix="preview-demo"
         referralSource="website-preview"
-        variant="dark"
         onClose={() => {
           setDemoModalOpen(false)
           setDemoSubmitted(false)
