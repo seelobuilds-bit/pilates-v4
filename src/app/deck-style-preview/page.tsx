@@ -77,6 +77,7 @@ const liveFrameStyles = `
   .deck-preview-shell header .md\\:hidden.bg-white button { justify-content: flex-start !important; padding-left: 0 !important; }
   .deck-preview-shell header .hidden.md\\:flex.items-center.gap-3 { display: none !important; }
   .deck-preview-shell .preview-main { position: relative; z-index: 1; }
+  .deck-preview-shell .fade-up { opacity: 1 !important; transform: none !important; }
 `
 
 export default async function DeckStylePreviewPage() {
