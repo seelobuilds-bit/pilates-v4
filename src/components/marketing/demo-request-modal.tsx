@@ -36,7 +36,7 @@ export default function DemoRequestModal({
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       <div
-        className={`relative w-full max-w-[38rem] max-h-[90vh] overflow-y-auto rounded-[1.75rem] shadow-2xl ${isDark ? "bg-[#0f0f0f] text-white border border-white/10" : "bg-white"}`}
+        className={`relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl ${isDark ? "bg-[#0f0f0f] text-white border border-white/10" : "bg-white"}`}
         role="dialog"
         aria-modal="true"
         aria-label="Book demo request form"
@@ -50,44 +50,37 @@ export default function DemoRequestModal({
 
         {!submitted ? (
           <>
-            <div className={isDark ? "border-b border-white/10 bg-[#111111] px-6 py-8 text-white" : "rounded-t-[1.75rem] border-b border-white/10 bg-[#0d0d0d] px-8 py-8 text-white"}>
-              <h3
-                className={`mb-3 ${isDark ? "text-2xl font-bold" : "text-[2.15rem] leading-none font-normal"}`}
-                style={!isDark ? { fontFamily: "var(--font-live-home-display), serif", fontStyle: "italic" } : undefined}
-              >
-                Book Your Demo
-              </h3>
-              <p className={isDark ? "text-white/70" : "max-w-[24rem] text-[1.05rem] font-medium leading-[1.45] text-white"}>
-                See how CURRENT can transform your studio in a free 30-minute call.
-              </p>
+            <div className={isDark ? "border-b border-white/10 bg-[#111111] px-6 py-8 text-white" : "bg-gradient-to-r from-pink-500 to-violet-600 px-6 py-8 text-white"}>
+              <h3 className="text-2xl font-bold mb-2">Book Your Demo</h3>
+              <p className={isDark ? "text-white/70" : "text-white/80"}>See how CURRENT can transform your studio in a free 30-minute call.</p>
             </div>
 
-            <form onSubmit={(event) => onSubmit(event, referralSource)} className={isDark ? "p-6 space-y-4" : "space-y-5 px-8 py-8"}>
+            <form onSubmit={(event) => onSubmit(event, referralSource)} className="p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label className={isDark ? "text-white/80" : "text-[0.95rem] font-semibold text-[#111111]"} htmlFor={`${fieldPrefix}-first-name`}>First Name</Label>
-                  <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : "h-12 rounded-xl border-[#d9d9d9] bg-white text-[#111111] placeholder:text-[#8a8a8a]"} id={`${fieldPrefix}-first-name`} name="firstName" required placeholder="Sarah" />
+                  <Label className={isDark ? "text-white/80" : ""} htmlFor={`${fieldPrefix}-first-name`}>First Name</Label>
+                  <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : ""} id={`${fieldPrefix}-first-name`} name="firstName" required placeholder="Sarah" />
                 </div>
                 <div className="space-y-2">
-                  <Label className={isDark ? "text-white/80" : "text-[0.95rem] font-semibold text-[#111111]"} htmlFor={`${fieldPrefix}-last-name`}>Last Name</Label>
-                  <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : "h-12 rounded-xl border-[#d9d9d9] bg-white text-[#111111] placeholder:text-[#8a8a8a]"} id={`${fieldPrefix}-last-name`} name="lastName" required placeholder="Chen" />
+                  <Label className={isDark ? "text-white/80" : ""} htmlFor={`${fieldPrefix}-last-name`}>Last Name</Label>
+                  <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : ""} id={`${fieldPrefix}-last-name`} name="lastName" required placeholder="Chen" />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label className={isDark ? "text-white/80" : "text-[0.95rem] font-semibold text-[#111111]"} htmlFor={`${fieldPrefix}-email`}>Work Email</Label>
-                <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : "h-12 rounded-xl border-[#d9d9d9] bg-white text-[#111111] placeholder:text-[#8a8a8a]"} id={`${fieldPrefix}-email`} name="email" type="email" required placeholder="sarah@yourstudio.com" />
+                <Label className={isDark ? "text-white/80" : ""} htmlFor={`${fieldPrefix}-email`}>Work Email</Label>
+                <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : ""} id={`${fieldPrefix}-email`} name="email" type="email" required placeholder="sarah@yourstudio.com" />
               </div>
 
               <div className="space-y-2">
-                <Label className={isDark ? "text-white/80" : "text-[0.95rem] font-semibold text-[#111111]"} htmlFor={`${fieldPrefix}-studio`}>Studio Name</Label>
-                <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : "h-12 rounded-xl border-[#d9d9d9] bg-white text-[#111111] placeholder:text-[#8a8a8a]"} id={`${fieldPrefix}-studio`} name="studioName" required placeholder="Align Pilates" />
+                <Label className={isDark ? "text-white/80" : ""} htmlFor={`${fieldPrefix}-studio`}>Studio Name</Label>
+                <Input className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : ""} id={`${fieldPrefix}-studio`} name="studioName" required placeholder="Align Pilates" />
               </div>
 
               <div className="space-y-2">
-                <Label className={isDark ? "text-white/80" : "text-[0.95rem] font-semibold text-[#111111]"} htmlFor={`${fieldPrefix}-message`}>What&apos;s your biggest challenge right now? (Optional)</Label>
+                <Label className={isDark ? "text-white/80" : ""} htmlFor={`${fieldPrefix}-message`}>What&apos;s your biggest challenge right now? (Optional)</Label>
                 <Textarea
-                  className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : "min-h-[5.9rem] rounded-xl border-[#d9d9d9] bg-white text-[#111111] placeholder:text-[#8a8a8a]"}
+                  className={isDark ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : ""}
                   id={`${fieldPrefix}-message`}
                   name="message"
                   placeholder="Managing schedules, retaining clients, too much admin..."
@@ -97,7 +90,7 @@ export default function DemoRequestModal({
 
               <Button
                 type="submit"
-                className={`motion-shine w-full h-14 text-lg ${isDark ? "bg-[#e3120b] hover:bg-[#b10e08] text-white" : "rounded-xl bg-[#0d0d0d] text-white hover:bg-[#111111]"}`}
+                className={`motion-shine w-full h-12 text-lg ${isDark ? "bg-[#e3120b] hover:bg-[#b10e08] text-white" : "bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-600 hover:to-violet-700"}`}
                 disabled={loading}
               >
                 {loading ? (
@@ -113,7 +106,7 @@ export default function DemoRequestModal({
                 )}
               </Button>
 
-              <p className={`text-center text-xs ${isDark ? "text-white/45" : "text-[#8a8a8a]"}`}>We&apos;ll reach out within 24 hours to schedule your call.</p>
+              <p className={`text-center text-xs ${isDark ? "text-white/45" : "text-gray-500"}`}>We&apos;ll reach out within 24 hours to schedule your call.</p>
             </form>
           </>
         ) : (
