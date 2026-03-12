@@ -33,7 +33,7 @@ public enum RoleTabMetadataFactory {
             case .classFlows:
                 return RoleTabMetadata(tab: tab, title: "Flows", activeSystemImage: "play.square.fill", inactiveSystemImage: "play.square")
             case .bookings:
-                return RoleTabMetadata(tab: tab, title: "Bookings", activeSystemImage: "calendar.circle.fill", inactiveSystemImage: "calendar")
+                return RoleTabMetadata(tab: tab, title: "Bookings", activeSystemImage: "calendar.badge.plus", inactiveSystemImage: "calendar.badge.plus")
             case .vault:
                 return RoleTabMetadata(tab: tab, title: "Vault", activeSystemImage: "rectangle.stack.fill", inactiveSystemImage: "rectangle.stack")
             case .plans:

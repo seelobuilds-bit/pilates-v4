@@ -341,8 +341,8 @@ private struct FloatingTabBar: View {
                 max(Int(round((projectedCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
                 max(items.count - 1, 0)
             )
-            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 4 : 7
-            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 4 : 7
+            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 4 : 8
+            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 4 : 8
             let indicatorWidth = max(tabWidth - (leadingIndicatorInset + trailingIndicatorInset), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + leadingIndicatorInset + (indicatorWidth / 2)
@@ -385,6 +385,7 @@ private struct FloatingTabBar: View {
                             VStack(spacing: 4) {
                                 Image(systemName: selectedTab == item.tab ? item.activeSystemImage : item.inactiveSystemImage)
                                     .font(.system(size: 20, weight: selectedTab == item.tab ? .semibold : .medium))
+                                    .symbolVariant(symbolVariant(for: item, isSelected: selectedTab == item.tab))
                                 Text(item.title)
                                     .font(.system(size: 11, weight: selectedTab == item.tab ? .semibold : .medium))
                                     .lineLimit(1)
@@ -456,6 +457,13 @@ private struct FloatingTabBar: View {
             return .trailing
         }
         return .center
+    }
+
+    private func symbolVariant(for item: RoleTabMetadata, isSelected: Bool) -> SymbolVariants {
+        guard isSelected, item.tab == .bookings else {
+            return .none
+        }
+        return .fill
     }
 
     private func perceivedLuminance(hex: String) -> Double {
@@ -558,39 +566,8 @@ private struct PrismaticSlidingPill: View {
             }
     }
 
-    private var selectorShape: UnevenRoundedRectangle {
-        switch edgePosition {
-        case .leading:
-            return UnevenRoundedRectangle(
-                cornerRadii: .init(
-                    topLeading: 30,
-                    bottomLeading: 30,
-                    bottomTrailing: 24,
-                    topTrailing: 24
-                ),
-                style: .continuous
-            )
-        case .trailing:
-            return UnevenRoundedRectangle(
-                cornerRadii: .init(
-                    topLeading: 24,
-                    bottomLeading: 24,
-                    bottomTrailing: 30,
-                    topTrailing: 30
-                ),
-                style: .continuous
-            )
-        case .center:
-            return UnevenRoundedRectangle(
-                cornerRadii: .init(
-                    topLeading: 26,
-                    bottomLeading: 26,
-                    bottomTrailing: 26,
-                    topTrailing: 26
-                ),
-                style: .continuous
-            )
-        }
+    private var selectorShape: Capsule {
+        Capsule(style: .continuous)
     }
 }
 
