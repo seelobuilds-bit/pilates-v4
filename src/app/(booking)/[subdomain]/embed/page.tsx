@@ -889,7 +889,7 @@ export default function BookingPage() {
         className="booking-font-scope bg-transparent flex items-center justify-center p-4"
         style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
       >
-        <Card className="border-0 shadow-lg max-w-md w-full">
+        <Card className="border-0 shadow-none bg-transparent max-w-md w-full">
           <CardContent className="p-8 text-center">
             {/* Success Icon */}
             <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
@@ -967,7 +967,7 @@ export default function BookingPage() {
         className="booking-font-scope bg-transparent flex items-center justify-center p-4"
         style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
       >
-        <Card className="border-0 shadow-lg max-w-md w-full">
+        <Card className="border-0 shadow-none bg-transparent max-w-md w-full">
           <CardContent className="p-8 text-center">
             <div className="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <CreditCard className="h-10 w-10 text-amber-600" />
@@ -1493,7 +1493,7 @@ export default function BookingPage() {
 
             {/* Auth / Booking */}
             {!client ? (
-              <Card className="border-0 shadow-sm">
+              <Card className="border-0 shadow-none bg-transparent">
                 <CardContent className="p-6">
                   <p className="font-medium text-gray-900 mb-4">{authMode === "login" ? "Sign in to complete booking" : "Create an account"}</p>
                   <form onSubmit={handleAuth} className="space-y-4">
@@ -1562,7 +1562,7 @@ export default function BookingPage() {
             ) : (
               <>
                 {/* Booking As */}
-                <Card className="border-0 shadow-sm">
+                <Card className="border-0 shadow-none bg-transparent">
                   <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium text-gray-900">Booking as</p>
@@ -1579,7 +1579,7 @@ export default function BookingPage() {
                 </Card>
 
                 {bookingType === "single" && (client.credits || 0) > 0 && (
-                  <Card className="border-0 shadow-sm">
+                  <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="flex items-center justify-between gap-4 p-4">
                       <div>
                         <p className="text-sm font-medium text-gray-900">Use class credit</p>
@@ -1598,7 +1598,7 @@ export default function BookingPage() {
                 )}
 
                 {/* Payment */}
-                <Card className="border-0 shadow-sm">
+                <Card className="border-0 shadow-none bg-transparent">
                   <CardContent className="p-6">
                     <div className="flex items-center gap-2 mb-4">
                       <CreditCard className="w-5 h-5 text-violet-600" />
