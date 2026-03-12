@@ -328,14 +328,14 @@ private struct FloatingTabBar: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let horizontalInset: CGFloat = 8
-            let verticalInset: CGFloat = 5
-            let shellHeight: CGFloat = 76
+            let horizontalInset: CGFloat = 10
+            let verticalInset: CGFloat = 7
+            let shellHeight: CGFloat = 68
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorHorizontalInset: CGFloat = 2
-            let indicatorVerticalInset: CGFloat = 2
+            let indicatorHorizontalInset: CGFloat = 6
+            let indicatorVerticalInset: CGFloat = -2
             let indicatorWidth = max(tabWidth - (indicatorHorizontalInset * 2), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + indicatorHorizontalInset + (indicatorWidth / 2)
@@ -360,11 +360,7 @@ private struct FloatingTabBar: View {
                     )
                     .overlay(
                         Capsule(style: .continuous)
-                            .stroke(Color.white.opacity(0.12), lineWidth: 0.7)
-                    )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .stroke(Color.black.opacity(0.3), lineWidth: 0.4)
+                            .stroke(Color.white.opacity(shellIsDark ? 0.12 : 0.22), lineWidth: 0.8)
                     )
 
                 PrismaticSlidingPill(
@@ -391,7 +387,11 @@ private struct FloatingTabBar: View {
                                     .lineLimit(1)
                             }
                             .offset(y: -1)
-                            .foregroundStyle(activeTab(for: highlightedIndex) == item.tab ? Color.white : Color.white.opacity(0.78))
+                            .foregroundStyle(
+                                activeTab(for: highlightedIndex) == item.tab
+                                    ? Color.white
+                                    : (shellIsDark ? Color.white.opacity(0.78) : Color.black.opacity(0.72))
+                            )
                             .frame(width: tabWidth, height: shellHeight - (verticalInset * 2))
                             .contentShape(Rectangle())
                         }
@@ -419,8 +419,8 @@ private struct FloatingTabBar: View {
                     }
             )
         }
-        .frame(height: 94)
-        .shadow(color: .black.opacity(0.2), radius: 24, x: 0, y: 10)
+        .frame(height: 88)
+        .shadow(color: .black.opacity(shellIsDark ? 0.2 : 0.08), radius: 18, x: 0, y: 8)
     }
 
     private var shellIsDark: Bool {
@@ -428,7 +428,7 @@ private struct FloatingTabBar: View {
     }
 
     private var shellTint: Color {
-        shellIsDark ? Color.black.opacity(0.2) : Color.black.opacity(0.14)
+        shellIsDark ? Color.black.opacity(0.18) : Color.white.opacity(0.22)
     }
 
     private func activeTab(for highlightedIndex: Int) -> RootTab {
