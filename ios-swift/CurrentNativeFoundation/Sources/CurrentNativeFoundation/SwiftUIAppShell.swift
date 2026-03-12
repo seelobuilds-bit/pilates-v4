@@ -330,12 +330,12 @@ private struct FloatingTabBar: View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = 10
             let verticalInset: CGFloat = 7
-            let shellHeight: CGFloat = 68
+            let shellHeight: CGFloat = 66
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorHorizontalInset: CGFloat = 6
-            let indicatorVerticalInset: CGFloat = -2
+            let indicatorHorizontalInset: CGFloat = 9
+            let indicatorVerticalInset: CGFloat = 3
             let indicatorWidth = max(tabWidth - (indicatorHorizontalInset * 2), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + indicatorHorizontalInset + (indicatorWidth / 2)
@@ -387,11 +387,7 @@ private struct FloatingTabBar: View {
                                     .lineLimit(1)
                             }
                             .offset(y: -1)
-                            .foregroundStyle(
-                                activeTab(for: highlightedIndex) == item.tab
-                                    ? Color.white
-                                    : (shellIsDark ? Color.white.opacity(0.78) : Color.black.opacity(0.72))
-                            )
+                            .foregroundStyle(tabForeground(for: item.tab, highlightedIndex: highlightedIndex))
                             .frame(width: tabWidth, height: shellHeight - (verticalInset * 2))
                             .contentShape(Rectangle())
                         }
@@ -419,7 +415,7 @@ private struct FloatingTabBar: View {
                     }
             )
         }
-        .frame(height: 88)
+        .frame(height: 84)
         .shadow(color: .black.opacity(shellIsDark ? 0.2 : 0.08), radius: 18, x: 0, y: 8)
     }
 
@@ -428,7 +424,15 @@ private struct FloatingTabBar: View {
     }
 
     private var shellTint: Color {
-        shellIsDark ? Color.black.opacity(0.18) : Color.white.opacity(0.22)
+        shellIsDark ? Color.black.opacity(0.18) : Color.white.opacity(0.16)
+    }
+
+    private func tabForeground(for tab: RootTab, highlightedIndex: Int) -> Color {
+        let isActive = activeTab(for: highlightedIndex) == tab
+        if shellIsDark {
+            return isActive ? Color.white.opacity(0.96) : Color.white.opacity(0.78)
+        }
+        return isActive ? Color.black.opacity(0.94) : Color.black.opacity(0.72)
     }
 
     private func activeTab(for highlightedIndex: Int) -> RootTab {
@@ -498,20 +502,21 @@ private struct PrismaticSlidingPill: View {
                 capsule.strokeBorder(
                     AngularGradient(
                         colors: [
-                            .cyan.opacity(0.98),
-                            .blue.opacity(0.94),
-                            .purple.opacity(0.9),
-                            .pink.opacity(0.88),
-                            .orange.opacity(0.86),
-                            .yellow.opacity(0.9),
-                            .cyan.opacity(0.98),
+                            Color.white.opacity(0.55),
+                            .cyan.opacity(0.22),
+                            .blue.opacity(0.18),
+                            .purple.opacity(0.14),
+                            .pink.opacity(0.16),
+                            .orange.opacity(0.18),
+                            .yellow.opacity(0.2),
+                            Color.white.opacity(0.55),
                         ],
                         center: .center,
                         angle: .degrees(shimmerAngle)
                     ),
-                    lineWidth: 1.9
+                    lineWidth: 1.1
                 )
-                .opacity(isDragging ? 1 : 0.92)
+                .opacity(isDragging ? 0.95 : 0.5)
             )
             .overlay(
                 capsule.stroke(Color.white.opacity(isDark ? 0.14 : 0.18), lineWidth: 0.65)
@@ -533,7 +538,7 @@ private struct PrismaticSlidingPill: View {
             )
             .scaleEffect(isDragging ? 1.02 : 1)
             .shadow(color: Color.white.opacity(0.06), radius: 6, x: 0, y: -1)
-            .shadow(color: Color(studioHex: accentSoftHex).opacity(isDragging ? 0.18 : 0.1), radius: 16, x: 0, y: 5)
+            .shadow(color: Color(studioHex: accentSoftHex).opacity(isDragging ? 0.1 : 0.04), radius: 12, x: 0, y: 4)
             .onAppear {
                 withAnimation(.linear(duration: 4.8).repeatForever(autoreverses: false)) {
                     shimmerAngle = 330
