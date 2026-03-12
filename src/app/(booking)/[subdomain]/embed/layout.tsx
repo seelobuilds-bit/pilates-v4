@@ -6,6 +6,18 @@ export default function EmbedLayout({
   return (
     <>
       <style>{`
+        .studio-brand-scope:has(.embed-transparent-shell) {
+          --studio-shell: transparent !important;
+          background: transparent !important;
+          background-color: transparent !important;
+        }
+
+        .embed-transparent-shell {
+          --studio-shell: transparent !important;
+          background: transparent !important;
+          background-color: transparent !important;
+        }
+
         html,
         body {
           background: transparent !important;
@@ -36,7 +48,7 @@ export default function EmbedLayout({
         }
       `}</style>
       <div
-        className="bg-transparent"
+        className="embed-transparent-shell bg-transparent"
         style={{ overflow: "hidden", background: "transparent" }}
       >
         {children}
