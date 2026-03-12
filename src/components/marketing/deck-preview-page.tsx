@@ -97,6 +97,7 @@ export default function DeckPreviewPage({ className, styles, mainContent }: Deck
         loading={demoLoading}
         fieldPrefix="preview-demo"
         referralSource="website-preview"
+        variant="dark"
         onClose={() => {
           setDemoModalOpen(false)
           setDemoSubmitted(false)
