@@ -63,7 +63,7 @@ public struct SwiftUIAppShell: View {
 
             CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .safeAreaPadding(.bottom, keyboardVisible ? 12 : 18)
+                .safeAreaPadding(.bottom, keyboardVisible ? 12 : 116)
 
             if !keyboardVisible {
                 FloatingTabBar(
@@ -329,20 +329,20 @@ private struct FloatingTabBar: View {
     var body: some View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = 10
-            let verticalInset: CGFloat = 7
-            let shellHeight: CGFloat = 70
+            let verticalInset: CGFloat = 6
+            let shellHeight: CGFloat = 72
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorVerticalInset: CGFloat = 3
+            let indicatorVerticalInset: CGFloat = 2
             let restingCenterX = horizontalInset + (tabWidth * selectedIndex) + (tabWidth / 2)
             let projectedCenterX = dragLocationX ?? restingCenterX
             let highlightedIndex = min(
                 max(Int(round((projectedCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
                 max(items.count - 1, 0)
             )
-            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 3 : 6
-            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 3 : 6
+            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 2 : 4
+            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 2 : 4
             let indicatorWidth = max(tabWidth - (leadingIndicatorInset + trailingIndicatorInset), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + leadingIndicatorInset + (indicatorWidth / 2)
@@ -388,7 +388,7 @@ private struct FloatingTabBar: View {
                                     .font(.system(size: 11, weight: selectedTab == item.tab ? .semibold : .medium))
                                     .lineLimit(1)
                             }
-                            .offset(y: -1)
+                            .offset(y: -2)
                             .foregroundStyle(tabForeground(for: item.tab, highlightedIndex: highlightedIndex))
                             .frame(width: tabWidth, height: shellHeight - (verticalInset * 2))
                             .contentShape(Rectangle())
@@ -417,7 +417,7 @@ private struct FloatingTabBar: View {
                     }
             )
         }
-        .frame(height: 88)
+        .frame(height: 92)
         .shadow(color: .black.opacity(shellIsDark ? 0.2 : 0.08), radius: 18, x: 0, y: 8)
     }
 
@@ -459,16 +459,10 @@ private struct FloatingTabBar: View {
 
     @ViewBuilder
     private func tabIcon(for item: RoleTabMetadata, isSelected: Bool) -> some View {
-        if item.tab == .bookings, isSelected {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 20, weight: .semibold))
-                    .symbolVariant(.fill)
-
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 8, weight: .bold))
-                    .offset(x: 4, y: -2)
-            }
+        if item.tab == .bookings {
+            Image(systemName: item.inactiveSystemImage)
+                .font(.system(size: 20, weight: isSelected ? .semibold : .medium))
+                .symbolVariant(isSelected ? .fill : .none)
         } else {
             Image(systemName: isSelected ? item.activeSystemImage : item.inactiveSystemImage)
                 .font(.system(size: 20, weight: isSelected ? .semibold : .medium))
