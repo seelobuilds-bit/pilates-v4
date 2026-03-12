@@ -330,19 +330,19 @@ private struct FloatingTabBar: View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = 10
             let verticalInset: CGFloat = 7
-            let shellHeight: CGFloat = 66
+            let shellHeight: CGFloat = 68
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorVerticalInset: CGFloat = 3
+            let indicatorVerticalInset: CGFloat = 4
             let restingCenterX = horizontalInset + (tabWidth * selectedIndex) + (tabWidth / 2)
             let projectedCenterX = dragLocationX ?? restingCenterX
             let highlightedIndex = min(
                 max(Int(round((projectedCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
                 max(items.count - 1, 0)
             )
-            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 3 : 9
-            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 3 : 9
+            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 4 : 7
+            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 4 : 7
             let indicatorWidth = max(tabWidth - (leadingIndicatorInset + trailingIndicatorInset), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + leadingIndicatorInset + (indicatorWidth / 2)
@@ -418,7 +418,7 @@ private struct FloatingTabBar: View {
                     }
             )
         }
-        .frame(height: 84)
+        .frame(height: 86)
         .shadow(color: .black.opacity(shellIsDark ? 0.2 : 0.08), radius: 18, x: 0, y: 8)
     }
 
@@ -427,7 +427,7 @@ private struct FloatingTabBar: View {
     }
 
     private var shellTint: Color {
-        shellIsDark ? Color.black.opacity(0.16) : Color.white.opacity(0.12)
+        shellIsDark ? Color.black.opacity(0.14) : Color.white.opacity(0.09)
     }
 
     private func tabForeground(for tab: RootTab, highlightedIndex: Int) -> Color {
@@ -563,30 +563,30 @@ private struct PrismaticSlidingPill: View {
         case .leading:
             return UnevenRoundedRectangle(
                 cornerRadii: .init(
-                    topLeading: 28,
-                    bottomLeading: 28,
-                    bottomTrailing: 22,
-                    topTrailing: 22
+                    topLeading: 30,
+                    bottomLeading: 30,
+                    bottomTrailing: 24,
+                    topTrailing: 24
                 ),
                 style: .continuous
             )
         case .trailing:
             return UnevenRoundedRectangle(
                 cornerRadii: .init(
-                    topLeading: 22,
-                    bottomLeading: 22,
-                    bottomTrailing: 28,
-                    topTrailing: 28
+                    topLeading: 24,
+                    bottomLeading: 24,
+                    bottomTrailing: 30,
+                    topTrailing: 30
                 ),
                 style: .continuous
             )
         case .center:
             return UnevenRoundedRectangle(
                 cornerRadii: .init(
-                    topLeading: 24,
-                    bottomLeading: 24,
-                    bottomTrailing: 24,
-                    topTrailing: 24
+                    topLeading: 26,
+                    bottomLeading: 26,
+                    bottomTrailing: 26,
+                    topTrailing: 26
                 ),
                 style: .continuous
             )
