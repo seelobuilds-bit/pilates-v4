@@ -329,13 +329,13 @@ private struct FloatingTabBar: View {
     var body: some View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = 8
-            let verticalInset: CGFloat = 6
-            let shellHeight: CGFloat = 72
+            let verticalInset: CGFloat = 5
+            let shellHeight: CGFloat = 76
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorHorizontalInset: CGFloat = 4
-            let indicatorVerticalInset: CGFloat = 3
+            let indicatorHorizontalInset: CGFloat = 2
+            let indicatorVerticalInset: CGFloat = 2
             let indicatorWidth = max(tabWidth - (indicatorHorizontalInset * 2), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + indicatorHorizontalInset + (indicatorWidth / 2)
@@ -390,6 +390,7 @@ private struct FloatingTabBar: View {
                                     .font(.system(size: 11, weight: selectedTab == item.tab ? .semibold : .medium))
                                     .lineLimit(1)
                             }
+                            .offset(y: -1)
                             .foregroundStyle(activeTab(for: highlightedIndex) == item.tab ? Color.white : Color.white.opacity(0.78))
                             .frame(width: tabWidth, height: shellHeight - (verticalInset * 2))
                             .contentShape(Rectangle())
