@@ -334,22 +334,24 @@ private struct FloatingTabBar: View {
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorHorizontalInset: CGFloat = 9
             let indicatorVerticalInset: CGFloat = 3
-            let indicatorWidth = max(tabWidth - (indicatorHorizontalInset * 2), 0)
-            let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
-            let minCenterX = horizontalInset + indicatorHorizontalInset + (indicatorWidth / 2)
-            let maxCenterX = proxy.size.width - horizontalInset - indicatorHorizontalInset - (indicatorWidth / 2)
             let restingCenterX = horizontalInset + (tabWidth * selectedIndex) + (tabWidth / 2)
+            let projectedCenterX = dragLocationX ?? restingCenterX
+            let highlightedIndex = min(
+                max(Int(round((projectedCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
+                max(items.count - 1, 0)
+            )
+            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 4 : 9
+            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 4 : 9
+            let indicatorWidth = max(tabWidth - (leadingIndicatorInset + trailingIndicatorInset), 0)
+            let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
+            let minCenterX = horizontalInset + leadingIndicatorInset + (indicatorWidth / 2)
+            let maxCenterX = proxy.size.width - horizontalInset - trailingIndicatorInset - (indicatorWidth / 2)
             let activeCenterX = min(
-                max(dragLocationX ?? restingCenterX, minCenterX),
+                max(projectedCenterX, minCenterX),
                 maxCenterX
             )
             let clampedOffset = activeCenterX - (indicatorWidth / 2)
-            let highlightedIndex = min(
-                max(Int(round((activeCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
-                max(items.count - 1, 0)
-            )
 
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
@@ -424,7 +426,7 @@ private struct FloatingTabBar: View {
     }
 
     private var shellTint: Color {
-        shellIsDark ? Color.black.opacity(0.18) : Color.white.opacity(0.16)
+        shellIsDark ? Color.black.opacity(0.16) : Color.white.opacity(0.12)
     }
 
     private func tabForeground(for tab: RootTab, highlightedIndex: Int) -> Color {
@@ -516,7 +518,7 @@ private struct PrismaticSlidingPill: View {
                     ),
                     lineWidth: 1.1
                 )
-                .opacity(isDragging ? 0.95 : 0.5)
+                .opacity(isDragging ? 0.8 : 0.35)
             )
             .overlay(
                 capsule.stroke(Color.white.opacity(isDark ? 0.14 : 0.18), lineWidth: 0.65)
