@@ -334,10 +334,12 @@ private struct FloatingTabBar: View {
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorWidth = max(tabWidth - 6, 0)
-            let indicatorHeight = shellHeight + 16
-            let minCenterX = horizontalInset + (indicatorWidth / 2)
-            let maxCenterX = proxy.size.width - horizontalInset - (indicatorWidth / 2)
+            let indicatorHorizontalInset: CGFloat = 4
+            let indicatorVerticalInset: CGFloat = 3
+            let indicatorWidth = max(tabWidth - (indicatorHorizontalInset * 2), 0)
+            let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
+            let minCenterX = horizontalInset + indicatorHorizontalInset + (indicatorWidth / 2)
+            let maxCenterX = proxy.size.width - horizontalInset - indicatorHorizontalInset - (indicatorWidth / 2)
             let restingCenterX = horizontalInset + (tabWidth * selectedIndex) + (tabWidth / 2)
             let activeCenterX = min(
                 max(dragLocationX ?? restingCenterX, minCenterX),
@@ -371,7 +373,7 @@ private struct FloatingTabBar: View {
                     isDragging: dragLocationX != nil
                 )
                 .frame(width: indicatorWidth, height: indicatorHeight)
-                .offset(x: clampedOffset, y: (shellHeight - indicatorHeight) / 2)
+                .offset(x: clampedOffset, y: indicatorVerticalInset)
                 .allowsHitTesting(false)
 
                 HStack(spacing: 0) {
