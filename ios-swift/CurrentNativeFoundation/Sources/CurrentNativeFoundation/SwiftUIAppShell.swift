@@ -341,8 +341,8 @@ private struct FloatingTabBar: View {
                 max(Int(round((projectedCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
                 max(items.count - 1, 0)
             )
-            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 4 : 9
-            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 4 : 9
+            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 3 : 9
+            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 3 : 9
             let indicatorWidth = max(tabWidth - (leadingIndicatorInset + trailingIndicatorInset), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + leadingIndicatorInset + (indicatorWidth / 2)
@@ -368,7 +368,8 @@ private struct FloatingTabBar: View {
                 PrismaticSlidingPill(
                     isDark: true,
                     accentSoftHex: theme.accentSoftHex,
-                    isDragging: dragLocationX != nil
+                    isDragging: dragLocationX != nil,
+                    edgePosition: indicatorEdgePosition(for: highlightedIndex)
                 )
                 .frame(width: indicatorWidth, height: indicatorHeight)
                 .offset(x: clampedOffset, y: indicatorVerticalInset)
@@ -447,6 +448,16 @@ private struct FloatingTabBar: View {
         return items[highlightedIndex].tab
     }
 
+    private func indicatorEdgePosition(for highlightedIndex: Int) -> SelectorEdgePosition {
+        if highlightedIndex == 0 {
+            return .leading
+        }
+        if highlightedIndex == max(items.count - 1, 0) {
+            return .trailing
+        }
+        return .center
+    }
+
     private func perceivedLuminance(hex: String) -> Double {
         let sanitized = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         guard sanitized.count == 6, let int = UInt64(sanitized, radix: 16) else {
@@ -464,18 +475,17 @@ private struct PrismaticSlidingPill: View {
     let isDark: Bool
     let accentSoftHex: String
     let isDragging: Bool
+    let edgePosition: SelectorEdgePosition
     @State private var shimmerAngle: Double = -18
 
     var body: some View {
-        let capsule = Capsule(style: .continuous)
-
-        capsule
+        selectorShape
             .fill(.ultraThinMaterial)
             .overlay(
-                capsule.fill(Color.white.opacity(isDark ? 0.02 : 0.06))
+                selectorShape.fill(Color.white.opacity(isDark ? 0.02 : 0.06))
             )
             .overlay(
-                capsule.fill(
+                selectorShape.fill(
                     LinearGradient(
                         colors: [
                             Color.white.opacity(isDark ? 0.1 : 0.18),
@@ -488,7 +498,7 @@ private struct PrismaticSlidingPill: View {
                 )
             )
             .overlay(
-                capsule.fill(
+                selectorShape.fill(
                     RadialGradient(
                         colors: [
                             Color.white.opacity(isDark ? 0.12 : 0.2),
@@ -501,7 +511,7 @@ private struct PrismaticSlidingPill: View {
                 )
             )
             .overlay(
-                capsule.strokeBorder(
+                selectorShape.strokeBorder(
                     AngularGradient(
                         colors: [
                             Color.white.opacity(0.55),
@@ -521,10 +531,10 @@ private struct PrismaticSlidingPill: View {
                 .opacity(isDragging ? 0.8 : 0.35)
             )
             .overlay(
-                capsule.stroke(Color.white.opacity(isDark ? 0.14 : 0.18), lineWidth: 0.65)
+                selectorShape.stroke(Color.white.opacity(isDark ? 0.14 : 0.18), lineWidth: 0.65)
             )
             .overlay(
-                capsule.stroke(
+                selectorShape.stroke(
                     LinearGradient(
                         colors: [
                             Color.white.opacity(0.45),
@@ -547,6 +557,47 @@ private struct PrismaticSlidingPill: View {
                 }
             }
     }
+
+    private var selectorShape: UnevenRoundedRectangle {
+        switch edgePosition {
+        case .leading:
+            return UnevenRoundedRectangle(
+                cornerRadii: .init(
+                    topLeading: 28,
+                    bottomLeading: 28,
+                    bottomTrailing: 22,
+                    topTrailing: 22
+                ),
+                style: .continuous
+            )
+        case .trailing:
+            return UnevenRoundedRectangle(
+                cornerRadii: .init(
+                    topLeading: 22,
+                    bottomLeading: 22,
+                    bottomTrailing: 28,
+                    topTrailing: 28
+                ),
+                style: .continuous
+            )
+        case .center:
+            return UnevenRoundedRectangle(
+                cornerRadii: .init(
+                    topLeading: 24,
+                    bottomLeading: 24,
+                    bottomTrailing: 24,
+                    topTrailing: 24
+                ),
+                style: .continuous
+            )
+        }
+    }
+}
+
+private enum SelectorEdgePosition {
+    case leading
+    case center
+    case trailing
 }
 
 #if canImport(UIKit) && canImport(Combine)
