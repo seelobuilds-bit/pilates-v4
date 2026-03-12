@@ -1003,10 +1003,18 @@ export default function BookingPage() {
   return (
     <div
       className="booking-font-scope bg-transparent"
-      style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
+      style={
+        {
+          "--booking-font-family": embedFontFamily,
+          background: "transparent",
+        } as React.CSSProperties
+      }
     >
       {/* Header */}
-      <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-8 pb-6 text-center">
+      <div
+        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-8 pb-6 text-center"
+        style={{ background: "transparent" }}
+      >
         <h1 className="text-2xl font-bold text-gray-900">Book a Class</h1>
         <p className="text-gray-500 mt-1">{studioData.name}</p>
       </div>
@@ -1036,7 +1044,10 @@ export default function BookingPage() {
 
       {/* Breadcrumb */}
       {(selectedLocation || selectedClass) && step !== "location" && (
-        <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4">
+        <div
+          className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4"
+          style={{ background: "transparent" }}
+        >
           <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-sm">
             {selectedLocation && (
               <span className="flex items-center gap-1.5 text-gray-500">
@@ -1055,7 +1066,10 @@ export default function BookingPage() {
       )}
 
       {/* Content */}
-      <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 py-6">
+      <div
+        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 py-6"
+        style={{ background: "transparent" }}
+      >
         {/* Back Button */}
         {step !== "location" && (
           <button
