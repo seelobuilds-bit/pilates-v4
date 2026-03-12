@@ -330,19 +330,19 @@ private struct FloatingTabBar: View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = 10
             let verticalInset: CGFloat = 7
-            let shellHeight: CGFloat = 68
+            let shellHeight: CGFloat = 70
             let contentWidth = max(proxy.size.width - (horizontalInset * 2), 0)
             let tabWidth = max(contentWidth / CGFloat(max(items.count, 1)), 0)
             let selectedIndex = CGFloat(items.firstIndex(where: { $0.tab == selectedTab }) ?? 0)
-            let indicatorVerticalInset: CGFloat = 4
+            let indicatorVerticalInset: CGFloat = 3
             let restingCenterX = horizontalInset + (tabWidth * selectedIndex) + (tabWidth / 2)
             let projectedCenterX = dragLocationX ?? restingCenterX
             let highlightedIndex = min(
                 max(Int(round((projectedCenterX - horizontalInset - (tabWidth / 2)) / max(tabWidth, 1))), 0),
                 max(items.count - 1, 0)
             )
-            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 4 : 8
-            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 4 : 8
+            let leadingIndicatorInset: CGFloat = highlightedIndex == 0 ? 3 : 6
+            let trailingIndicatorInset: CGFloat = highlightedIndex == items.count - 1 ? 3 : 6
             let indicatorWidth = max(tabWidth - (leadingIndicatorInset + trailingIndicatorInset), 0)
             let indicatorHeight = shellHeight - (indicatorVerticalInset * 2)
             let minCenterX = horizontalInset + leadingIndicatorInset + (indicatorWidth / 2)
@@ -383,9 +383,7 @@ private struct FloatingTabBar: View {
                             }
                         } label: {
                             VStack(spacing: 4) {
-                                Image(systemName: selectedTab == item.tab ? item.activeSystemImage : item.inactiveSystemImage)
-                                    .font(.system(size: 20, weight: selectedTab == item.tab ? .semibold : .medium))
-                                    .symbolVariant(symbolVariant(for: item, isSelected: selectedTab == item.tab))
+                                tabIcon(for: item, isSelected: selectedTab == item.tab)
                                 Text(item.title)
                                     .font(.system(size: 11, weight: selectedTab == item.tab ? .semibold : .medium))
                                     .lineLimit(1)
@@ -419,7 +417,7 @@ private struct FloatingTabBar: View {
                     }
             )
         }
-        .frame(height: 86)
+        .frame(height: 88)
         .shadow(color: .black.opacity(shellIsDark ? 0.2 : 0.08), radius: 18, x: 0, y: 8)
     }
 
@@ -459,11 +457,22 @@ private struct FloatingTabBar: View {
         return .center
     }
 
-    private func symbolVariant(for item: RoleTabMetadata, isSelected: Bool) -> SymbolVariants {
-        guard isSelected, item.tab == .bookings else {
-            return .none
+    @ViewBuilder
+    private func tabIcon(for item: RoleTabMetadata, isSelected: Bool) -> some View {
+        if item.tab == .bookings, isSelected {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 20, weight: .semibold))
+                    .symbolVariant(.fill)
+
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .offset(x: 4, y: -2)
+            }
+        } else {
+            Image(systemName: isSelected ? item.activeSystemImage : item.inactiveSystemImage)
+                .font(.system(size: 20, weight: isSelected ? .semibold : .medium))
         }
-        return .fill
     }
 
     private func perceivedLuminance(hex: String) -> Double {
