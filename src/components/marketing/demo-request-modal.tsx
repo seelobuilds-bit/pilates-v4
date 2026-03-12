@@ -12,7 +12,7 @@ type DemoRequestModalProps = {
   loading: boolean
   fieldPrefix?: string
   referralSource?: string
-  variant?: "default" | "dark"
+  variant?: "default" | "dark" | "blackHeader"
   onClose: () => void
   onSubmit: (event: React.FormEvent<HTMLFormElement>, referralSource: string) => Promise<void> | void
 }
@@ -30,6 +30,7 @@ export default function DemoRequestModal({
   if (!open) return null
 
   const isDark = variant === "dark"
+  const isBlackHeader = variant === "blackHeader"
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
@@ -42,7 +43,7 @@ export default function DemoRequestModal({
         aria-label="Book demo request form"
       >
         <button
-          className={`absolute top-4 right-4 z-10 p-1 transition-colors ${isDark ? "text-white/55 hover:text-white/85" : "text-gray-400 hover:text-gray-600"}`}
+          className={`absolute top-4 right-4 z-10 p-1 transition-colors ${(isDark || isBlackHeader) ? "text-white/55 hover:text-white/85" : "text-gray-400 hover:text-gray-600"}`}
           onClick={onClose}
         >
           <X className="w-5 h-5" />
@@ -50,9 +51,9 @@ export default function DemoRequestModal({
 
         {!submitted ? (
           <>
-            <div className={isDark ? "border-b border-white/10 bg-[#111111] px-6 py-8 text-white" : "bg-gradient-to-r from-[#e3120b] to-[#b10e08] px-6 py-8 text-white"}>
+            <div className={isDark || isBlackHeader ? "border-b border-white/10 bg-[#111111] px-6 py-8 text-white" : "bg-gradient-to-r from-[#e3120b] to-[#b10e08] px-6 py-8 text-white"}>
               <h3 className="text-2xl font-bold mb-2">Book Your Demo</h3>
-              <p className={isDark ? "text-white/70" : "text-white/80"}>See how CURRENT can transform your studio in a free 30-minute call.</p>
+              <p className={isDark || isBlackHeader ? "text-white/70" : "text-white/80"}>See how CURRENT can transform your studio in a free 30-minute call.</p>
             </div>
 
             <form onSubmit={(event) => onSubmit(event, referralSource)} className="p-6 space-y-4">
@@ -90,7 +91,7 @@ export default function DemoRequestModal({
 
               <Button
                 type="submit"
-                className={`motion-shine w-full h-12 text-lg ${isDark ? "bg-[#e3120b] hover:bg-[#b10e08] text-white" : "bg-gradient-to-r from-[#e3120b] to-[#b10e08] hover:from-[#d4100a] hover:to-[#9f0d07]"}`}
+                className={`motion-shine w-full h-12 text-lg ${isDark ? "bg-[#e3120b] hover:bg-[#b10e08] text-white" : isBlackHeader ? "bg-[#111111] hover:bg-[#0a0a0a] text-white" : "bg-gradient-to-r from-[#e3120b] to-[#b10e08] hover:from-[#d4100a] hover:to-[#9f0d07]"}`}
                 disabled={loading}
               >
                 {loading ? (
