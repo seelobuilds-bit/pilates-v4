@@ -1,0 +1,13 @@
+REVOKE ALL PRIVILEGES ON TABLE public."PublicApiKey" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioTypographyConfig" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioAppConfig" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioBrandingConfig" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."MobilePushDevice" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioOnboardingConfig" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioTimeOffPolicyOverride" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."TimeOffPolicy" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."TimeOffRequest" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."TimeOffBalance" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."ClassSwapRequest" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."ClientBookingPlan" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."PlatformSetting" FROM anon, authenticated;
