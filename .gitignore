@@ -56,3 +56,10 @@ prisma/synthetic-batches/
 !public/uploads/pdfs/.gitkeep
 !public/uploads/thumbnails/.gitkeep
 .codex/
+
+# local backup/build noise
+/.next.qabak*/
+/backups/
+/test-results/
+/scripts/seed-reformed-studio.ts
+/src/content/decks/Current_Style_Preview.html
