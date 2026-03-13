@@ -57,27 +57,32 @@ public struct SwiftUIAppShell: View {
     public var body: some View {
         let workspace = RoleWorkspaceFactory.make(role: role)
         let metadata = RoleTabMetadataFactory.metadata(for: workspace)
-        ZStack(alignment: .bottom) {
-            Color(studioHex: theme.canvasColorHex)
-                .ignoresSafeArea()
 
-            CurrentRootScreen(role: role, tab: selectedTab, theme: theme, typography: typography, context: context, features: features, sessionUser: sessionUser, appMetadata: appMetadata, appLinks: appLinks, onSignOut: onSignOut)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .safeAreaPadding(.bottom, keyboardVisible ? 12 : 116)
-
-            if !keyboardVisible {
-                FloatingTabBar(
-                    items: metadata,
-                    selectedTab: $selectedTab,
+        TabView(selection: $selectedTab) {
+            ForEach(metadata, id: \.tab) { item in
+                CurrentRootScreen(
+                    role: role,
+                    tab: item.tab,
                     theme: theme,
-                    typography: typography
+                    typography: typography,
+                    context: context,
+                    features: features,
+                    sessionUser: sessionUser,
+                    appMetadata: appMetadata,
+                    appLinks: appLinks,
+                    onSignOut: onSignOut
                 )
-                .padding(.horizontal, 22)
-                .padding(.bottom, 10)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+                .tag(item.tab)
+                .tabItem {
+                    Image(systemName: selectedTab == item.tab ? item.activeSystemImage : item.inactiveSystemImage)
+                    Text(item.title)
+                }
             }
         }
-        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: keyboardVisible)
+        .tint(Color.primary)
+        .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
     }
 
     private var keyboardVisible: Bool {
