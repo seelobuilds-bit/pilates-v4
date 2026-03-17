@@ -8,8 +8,9 @@ export async function buildStudioReportResponse(args: {
   startDate: Date
   reportEndDate: Date
   previousStartDate: Date
+  locationId?: string
 }) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate } = args
+  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId } = args
 
   try {
     const data = await loadStudioReportData({
@@ -17,6 +18,7 @@ export async function buildStudioReportResponse(args: {
       startDate,
       reportEndDate,
       previousStartDate,
+      locationId,
     })
 
     return runStudioReport({
@@ -24,6 +26,7 @@ export async function buildStudioReportResponse(args: {
       days,
       startDate,
       reportEndDate,
+      locationId,
       data,
     })
   } catch (error) {
@@ -33,6 +36,7 @@ export async function buildStudioReportResponse(args: {
       days,
       startDate,
       reportEndDate,
+      locationId,
     })
   }
 }

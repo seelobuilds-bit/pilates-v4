@@ -48,7 +48,8 @@ import {
   Loader2,
   Instagram,
   Target,
-  MessageCircle
+  MessageCircle,
+  MapPin
 } from "lucide-react"
 
 // Empty default data - real data will be fetched from API
@@ -160,8 +161,11 @@ function getCustomPeriodRange(period: string) {
   return { startDate, endDate }
 }
 
-function buildReportsQuery(period: string) {
+function buildReportsQuery(period: string, locationId?: string) {
   const params = new URLSearchParams()
+  if (locationId && locationId !== "all") {
+    params.set("locationId", locationId)
+  }
   if (period === "today") {
     const today = toLocalDateInputValue(new Date())
     params.set("startDate", today)
@@ -189,6 +193,8 @@ function waitFor(ms: number) {
 export default function ReportsPage() {
   const router = useRouter()
   const [period, setPeriod] = useState("30")
+  const [locationId, setLocationId] = useState("all")
+  const [reportLocations, setReportLocations] = useState<Array<{ id: string; name: string }>>([])
   const [showCustomDate, setShowCustomDate] = useState(false)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -208,7 +214,7 @@ export default function ReportsPage() {
   )
   
   const fetchReportData = useCallback(
-    async (requestedPeriod: string, options?: { signal?: AbortSignal; manual?: boolean }) => {
+    async (requestedPeriod: string, requestedLocationId: string, options?: { signal?: AbortSignal; manual?: boolean }) => {
       const fetchId = activeFetchRef.current + 1
       activeFetchRef.current = fetchId
       const isManual = Boolean(options?.manual)
@@ -217,7 +223,7 @@ export default function ReportsPage() {
       if (isManual) setRefreshing(true)
 
       try {
-        const query = buildReportsQuery(requestedPeriod)
+        const query = buildReportsQuery(requestedPeriod, requestedLocationId)
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/demo/reports?${query}${query ? "&" : ""}rid=${fetchId}&attempt=${attempt}`, {
             signal: options?.signal,
@@ -241,6 +247,13 @@ export default function ReportsPage() {
 
         const data = await response.json()
         if (activeFetchRef.current !== fetchId) return
+        setReportLocations(
+          Array.isArray(data?.locations)
+            ? data.locations
+                .filter((location: { id?: string; name?: string }) => Boolean(location?.id && location?.name))
+                .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
+            : []
+        )
         const isPartialResponse = Boolean(data?.partial)
 
         // Calculate percentages and trends from real data
@@ -393,9 +406,12 @@ export default function ReportsPage() {
         console.error("Failed to fetch report data:", error)
         setReportsError(error instanceof Error ? error.message : "Failed to load reports")
       } finally {
-        if (activeFetchRef.current !== fetchId) return
-        setLoadingReports(false)
-        if (isManual) setRefreshing(false)
+        if (activeFetchRef.current === fetchId) {
+          setLoadingReports(false)
+        }
+        if (isManual) {
+          setRefreshing(false)
+        }
       }
     },
     [currency]
@@ -404,9 +420,9 @@ export default function ReportsPage() {
   // Fetch real reports data from API
   useEffect(() => {
     const controller = new AbortController()
-    void fetchReportData(period, { signal: controller.signal })
+    void fetchReportData(period, locationId, { signal: controller.signal })
     return () => controller.abort()
-  }, [period, fetchReportData])
+  }, [period, locationId, fetchReportData])
 
   useEffect(() => {
     const fetchCurrency = async () => {
@@ -424,7 +440,7 @@ export default function ReportsPage() {
   }, [])
   
   const handleRefresh = async () => {
-    void fetchReportData(period, { manual: true })
+    void fetchReportData(period, locationId, { manual: true })
   }
 
   const handlePeriodChange = (value: string) => {
@@ -436,7 +452,7 @@ export default function ReportsPage() {
       setShowCustomDate(true)
     } else {
       if (!selectedCustomRange && value === period) {
-        void fetchReportData(value, { manual: true })
+        void fetchReportData(value, locationId, { manual: true })
         setShowCustomDate(false)
         return
       }
@@ -449,7 +465,7 @@ export default function ReportsPage() {
     if (isCustomRangeValid) {
       const nextPeriod = `${customStartDate}${CUSTOM_PERIOD_SEPARATOR}${customEndDate}`
       if (nextPeriod === period) {
-        void fetchReportData(nextPeriod, { manual: true })
+        void fetchReportData(nextPeriod, locationId, { manual: true })
       } else {
         setPeriod(nextPeriod)
       }
@@ -520,6 +536,10 @@ export default function ReportsPage() {
   }
 
   const revenueChangeLabel = `${reportData.revenue.percentChange > 0 ? "+" : ""}${reportData.revenue.percentChange}%`
+  const selectedLocationName =
+    locationId === "all"
+      ? "All locations"
+      : reportLocations.find((location) => location.id === locationId)?.name || "Selected location"
   const utilisationChange = reportData.utilisation.averageFill - reportData.utilisation.previousPeriod
   const utilisationChangeLabel = `${utilisationChange > 0 ? "+" : ""}${utilisationChange}%`
   const churnChange = reportData.retention.churnRate - reportData.retention.previousChurnRate
@@ -579,14 +599,32 @@ export default function ReportsPage() {
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
       {/* Header */}
-      <div className="sticky top-2 z-20 mb-6 flex flex-col gap-3 rounded-2xl bg-gray-50/95 pb-2 backdrop-blur supports-[backdrop-filter]:bg-gray-50/80 lg:flex-row lg:items-center lg:justify-between">
-        <div>
+      <div className="sticky top-2 z-20 mb-6 flex flex-col gap-4 rounded-2xl bg-gray-50/95 p-4 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-gray-50/80 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="space-y-1.5">
           <h1 className="text-2xl font-bold text-gray-900">Reports & Analytics</h1>
-          <p className="text-gray-500 mt-1">
+          <p className="text-gray-500">
             Showing data for <span className="font-medium text-gray-700">{getPeriodDisplay()}</span>
+            <span className="mx-2 text-gray-300">•</span>
+            <span className="font-medium text-gray-700">{selectedLocationName}</span>
           </p>
         </div>
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-end lg:w-auto">
+          <div className="relative w-full sm:w-auto">
+            <Select value={locationId} onValueChange={setLocationId} disabled={loadingReports}>
+              <SelectTrigger className="w-full bg-white sm:w-[220px]">
+                <MapPin className="mr-2 h-4 w-4 text-gray-400" />
+                <SelectValue placeholder="All locations" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All locations</SelectItem>
+                {reportLocations.map((location) => (
+                  <SelectItem key={location.id} value={location.id}>
+                    {location.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <Button 
             variant="outline" 
             size="sm" 
@@ -594,8 +632,8 @@ export default function ReportsPage() {
             disabled={refreshing || loadingReports}
             className="w-full sm:w-auto"
           >
-            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing || loadingReports ? 'animate-spin' : ''}`} />
-            {refreshing || loadingReports ? 'Refreshing...' : 'Refresh'}
+            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Refreshing...' : 'Refresh'}
           </Button>
           <div className="relative w-full sm:w-auto">
             <Select

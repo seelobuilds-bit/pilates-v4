@@ -13,16 +13,30 @@ export function buildClientSummaryCountQueries(params: {
   studioId: string
   startDate: Date
   endDate: Date
+  locationId?: string
 }): ClientSummaryCountQueries {
-  const { studioId, startDate, endDate } = params
+  const { studioId, startDate, endDate, locationId } = params
+  const locationClientFilter = locationId
+    ? {
+        bookings: {
+          some: {
+            classSession: {
+              locationId,
+            },
+          },
+        },
+      }
+    : {}
+
   return [
-    () => db.client.count({ where: { studioId } }),
-    () => db.client.count({ where: { studioId, isActive: true } }),
-    () => db.client.count({ where: { studioId, isActive: false } }),
+    () => db.client.count({ where: { studioId, ...locationClientFilter } }),
+    () => db.client.count({ where: { studioId, isActive: true, ...locationClientFilter } }),
+    () => db.client.count({ where: { studioId, isActive: false, ...locationClientFilter } }),
     () =>
       db.client.count({
         where: {
           studioId,
+          ...locationClientFilter,
           createdAt: {
             gte: startDate,
             lt: endDate,
@@ -36,6 +50,7 @@ export async function fetchClientSummaryCounts(params: {
   studioId: string
   startDate: Date
   endDate: Date
+  locationId?: string
 }) {
   const [totalClients, activeClients, churnedClients, newClients] = await runDbQueries(
     buildClientSummaryCountQueries(params)

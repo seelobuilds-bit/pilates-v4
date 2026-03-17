@@ -31,8 +31,9 @@ export async function fetchActiveClientVisitRows(args: {
   studioId: string
   activityLookbackStart: Date
   reportEndDate: Date
+  locationId?: string
 }) {
-  const { studioId, activityLookbackStart, reportEndDate } = args
+  const { studioId, activityLookbackStart, reportEndDate, locationId } = args
   return db.booking.findMany({
     where: {
       studioId,
@@ -43,6 +44,7 @@ export async function fetchActiveClientVisitRows(args: {
         isActive: true,
       },
       classSession: {
+        ...(locationId ? { locationId } : {}),
         startTime: {
           gte: activityLookbackStart,
           lt: reportEndDate,

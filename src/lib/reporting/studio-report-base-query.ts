@@ -7,11 +7,13 @@ export async function fetchStudioReportClassSessionsWindow(args: {
   studioId: string
   startDate: Date
   endDate: Date
+  locationId?: string
 }) {
-  const { studioId, startDate, endDate } = args
+  const { studioId, startDate, endDate, locationId } = args
   return db.classSession.findMany({
     where: {
       studioId,
+      ...(locationId ? { locationId } : {}),
       startTime: {
         gte: startDate,
         lt: endDate,
@@ -32,6 +34,7 @@ export async function fetchStudioReportClassSessionsWindow(args: {
       },
       location: {
         select: {
+          id: true,
           name: true,
         },
       },
@@ -87,20 +90,47 @@ export async function fetchStudioReportBaseData(args: {
   startDate: Date
   reportEndDate: Date
   previousStartDate: Date
+  locationId?: string
 }) {
-  const { studioId, startDate, reportEndDate, previousStartDate } = args
+  const { studioId, startDate, reportEndDate, previousStartDate, locationId } = args
 
   const monthWindowStart = new Date(reportEndDate)
   monthWindowStart.setMonth(monthWindowStart.getMonth() - 5)
   monthWindowStart.setDate(1)
   monthWindowStart.setHours(0, 0, 0, 0)
 
-  const [previousBookings, monthlyBookings, classSessions] = await runDbQueries([
+  const locationClientFilter = locationId
+    ? {
+        bookings: {
+          some: {
+            classSession: {
+              locationId,
+            },
+          },
+        },
+      }
+    : {}
+
+  const [locations, previousBookings, monthlyBookings, classSessions] = await runDbQueries([
+    () =>
+      db.location.findMany({
+        where: {
+          studioId,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          name: true,
+          isActive: true,
+        },
+        orderBy: [{ name: "asc" }],
+      }),
     () =>
       db.booking.findMany({
         where: {
           studioId,
           classSession: {
+            ...(locationId ? { locationId } : {}),
             startTime: {
               gte: previousStartDate,
               lt: startDate,
@@ -127,6 +157,7 @@ export async function fetchStudioReportBaseData(args: {
         where: {
           studioId,
           classSession: {
+            ...(locationId ? { locationId } : {}),
             startTime: {
               gte: monthWindowStart,
               lt: reportEndDate,
@@ -153,6 +184,7 @@ export async function fetchStudioReportBaseData(args: {
         studioId,
         startDate,
         endDate: reportEndDate,
+        locationId,
       }),
   ])
   const bookings = flattenStudioReportBookings(classSessions)
@@ -161,6 +193,7 @@ export async function fetchStudioReportBaseData(args: {
     studioId,
     startDate,
     endDate: reportEndDate,
+    locationId,
   })
 
   const [
@@ -179,6 +212,7 @@ export async function fetchStudioReportBaseData(args: {
         by: ["teacherId"] as const,
         where: {
           studioId,
+          ...(locationId ? { locationId } : {}),
           startTime: {
             gte: previousStartDate,
             lt: startDate,
@@ -212,6 +246,7 @@ export async function fetchStudioReportBaseData(args: {
       db.client.findMany({
         where: {
           studioId,
+          ...locationClientFilter,
         },
         select: {
           id: true,
@@ -226,6 +261,7 @@ export async function fetchStudioReportBaseData(args: {
           studioId,
           status: "CANCELLED",
           classSession: {
+            ...(locationId ? { locationId } : {}),
             startTime: {
               gte: startDate,
               lt: reportEndDate,
@@ -246,6 +282,7 @@ export async function fetchStudioReportBaseData(args: {
   })
 
   return {
+    locations,
     bookings,
     previousBookings,
     monthlyBookings,

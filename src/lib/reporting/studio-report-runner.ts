@@ -18,9 +18,10 @@ export async function runStudioReport(args: {
   days: number
   startDate: Date
   reportEndDate: Date
+  locationId?: string
   data: StudioReportLoadedData
 }) {
-  const { studioId, days, startDate, reportEndDate, data } = args
+  const { studioId, days, startDate, reportEndDate, locationId, data } = args
   const {
     bookings,
     previousBookings,
@@ -43,6 +44,7 @@ export async function runStudioReport(args: {
     totalSocialResponded,
     totalSocialBooked,
     activeClientVisitRows,
+    locations,
   } = data
 
   const revenue = buildRevenueSummary({
@@ -103,6 +105,8 @@ export async function runStudioReport(args: {
       days,
       startDate,
       reportEndDate,
+      locationId,
+      locations,
       revenue,
       clients,
       instructors: instructorRows,
