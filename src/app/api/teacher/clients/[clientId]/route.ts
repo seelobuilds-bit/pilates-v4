@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function GET(
   request: Request,
@@ -40,6 +41,8 @@ export async function GET(
     if (!client) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
+
+    const moduleAccess = await getStudioModuleAccess(client.studioId)
 
     // Get booking stats for this teacher
     const bookings = await db.booking.findMany({
@@ -127,8 +130,8 @@ export async function GET(
         id: client.id,
         firstName: client.firstName,
         lastName: client.lastName,
-        email: client.email,
-        phone: client.phone,
+        email: moduleAccess.teacherInboxEnabled ? client.email : null,
+        phone: moduleAccess.teacherInboxEnabled ? client.phone : null,
         healthIssues: client.healthIssues,
         classNotes: client.classNotes,
         staffNotes: client.staffNotes,
@@ -142,7 +145,8 @@ export async function GET(
           className: b.classSession.classType.name
         }))
       },
-      messages: formattedMessages
+      messages: moduleAccess.teacherInboxEnabled ? formattedMessages : [],
+      teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
     })
   } catch (error) {
     console.error("Failed to fetch client:", error)
@@ -230,7 +234,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update credits" }, { status: 500 })
   }
 }
-
 
 
 

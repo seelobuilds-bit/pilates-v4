@@ -36,7 +36,7 @@ interface ClassSession {
       id: string
       firstName: string
       lastName: string
-      email: string
+      email: string | null
       phone?: string | null
       healthIssues?: string | null
       classNotes?: string | null
@@ -61,6 +61,7 @@ interface ClassSession {
     }
     adminNotes?: string | null
   } | null
+  teacherInboxEnabled: boolean
 }
 
 export default function TeacherClassDetailPage({
@@ -212,7 +213,7 @@ export default function TeacherClassDetailPage({
   return (
     <div className="min-h-screen bg-gray-50/50 p-4 sm:p-6 lg:p-8">
       {/* Message All Modal */}
-      {showMessageModal && (
+      {showMessageModal && classSession.teacherInboxEnabled && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <Card className="max-h-[calc(100vh-2rem)] w-full max-w-[560px] overflow-y-auto shadow-xl">
             <CardContent className="p-4 sm:p-6">
@@ -372,8 +373,13 @@ export default function TeacherClassDetailPage({
                 year: "numeric"
               })}
             </p>
+            {!classSession.teacherInboxEnabled && (
+              <p className="mt-2 text-sm text-amber-700">
+                Client communication is disabled by the studio owner for this teacher portal.
+              </p>
+            )}
           </div>
-          {classSession.bookings.length > 0 && (
+          {classSession.teacherInboxEnabled && classSession.bookings.length > 0 && (
             <Button 
               onClick={openMessageModal}
               className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
@@ -421,7 +427,9 @@ export default function TeacherClassDetailPage({
                           </div>
                           <div>
                             <p className="font-medium text-gray-900">{booking.client.firstName} {booking.client.lastName}</p>
-                            <p className="text-sm text-gray-500">{booking.client.email}</p>
+                            {classSession.teacherInboxEnabled && booking.client.email && (
+                              <p className="text-sm text-gray-500">{booking.client.email}</p>
+                            )}
                             {hasClientAlerts && (
                               <div className="mt-2 space-y-1">
                                 {healthIssues && (
@@ -616,8 +624,6 @@ export default function TeacherClassDetailPage({
     </div>
   )
 }
-
-
 
 
 

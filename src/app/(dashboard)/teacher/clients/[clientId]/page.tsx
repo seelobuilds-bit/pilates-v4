@@ -24,7 +24,7 @@ interface ClientDetail {
   id: string
   firstName: string
   lastName: string
-  email: string
+  email: string | null
   phone: string | null
   healthIssues: string | null
   classNotes: string | null
@@ -60,6 +60,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   
   const [client, setClient] = useState<ClientDetail | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
+  const [teacherInboxEnabled, setTeacherInboxEnabled] = useState(true)
   const [loading, setLoading] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
@@ -80,6 +81,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
         const data = await res.json()
         setClient(data.client)
         setMessages(data.messages || [])
+        setTeacherInboxEnabled(data.teacherInboxEnabled !== false)
       }
     } catch (error) {
       console.error("Failed to fetch client:", error)
@@ -213,9 +215,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
             <div className="mt-1 flex flex-col gap-1 text-sm text-gray-500 sm:flex-row sm:items-center sm:gap-4">
               <span className="flex items-center gap-1 min-w-0">
                 <Mail className="h-4 w-4" />
-                <span className="truncate">{client.email}</span>
+                <span className="truncate">{teacherInboxEnabled ? client.email : "Hidden by studio settings"}</span>
               </span>
-              {client.phone && (
+              {teacherInboxEnabled && client.phone && (
                 <span className="flex items-center gap-1">
                   <Phone className="h-4 w-4" />
                   {client.phone}
@@ -317,6 +319,8 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
             </div>
           </div>
 
+          {teacherInboxEnabled ? (
+          <>
           {/* Message Type Toggle */}
           <div className="p-4 bg-white border-b flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
             <span className="text-sm font-medium text-gray-700">Send via:</span>
@@ -479,6 +483,19 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 : "All messages are shared - HQ and other teachers can see this conversation"}
             </p>
           </div>
+          </>
+          ) : (
+            <div className="flex-1 bg-gray-50 p-6">
+              <Card className="border-amber-200 bg-amber-50 shadow-sm">
+                <CardContent className="p-6">
+                  <h2 className="text-base font-semibold text-amber-900">Client Communication Disabled</h2>
+                  <p className="mt-2 text-sm text-amber-800">
+                    This studio has turned off teacher-to-client communication. Message history, email addresses, phone numbers, and message actions are hidden here.
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </div>
 
         {/* Right - Client Info */}
@@ -495,9 +512,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               <CardContent className="space-y-2 text-sm">
                 <div>
                   <Label className="text-xs text-gray-500">Email</Label>
-                  <p>{client.email}</p>
+                  <p>{teacherInboxEnabled ? client.email : "Hidden by studio settings"}</p>
                 </div>
-                {client.phone && (
+                {teacherInboxEnabled && client.phone && (
                   <div>
                     <Label className="text-xs text-gray-500">Phone</Label>
                     <p>{client.phone}</p>
@@ -646,7 +663,6 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     </div>
   )
 }
-
 
 
 

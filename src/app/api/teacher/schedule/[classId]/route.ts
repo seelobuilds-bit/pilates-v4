@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function GET(
   request: Request,
@@ -67,7 +68,7 @@ export async function GET(
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
     }
 
-    const [studio, availableTeachers, latestSwapRequest] = await Promise.all([
+    const [studio, availableTeachers, latestSwapRequest, moduleAccess] = await Promise.all([
       db.studio.findUnique({
         where: { id: classSession.studioId },
         select: { requiresClassSwapApproval: true },
@@ -101,6 +102,7 @@ export async function GET(
         },
         orderBy: { createdAt: "desc" },
       }),
+      getStudioModuleAccess(classSession.studioId),
     ])
 
     const clientAlertCount = classSession.bookings.reduce((count, booking) => {
@@ -111,19 +113,27 @@ export async function GET(
 
     return NextResponse.json({
       ...classSession,
+      bookings: classSession.bookings.map((booking) => ({
+        ...booking,
+        client: {
+          ...booking.client,
+          email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
+          phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
+        },
+      })),
       clientAlertCount,
       availableSwapTeachers: availableTeachers,
       swapPolicy: {
         requiresApproval: studio?.requiresClassSwapApproval !== false,
       },
       latestSwapRequest,
+      teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
     })
   } catch (error) {
     console.error("Failed to fetch class:", error)
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
 
 
 

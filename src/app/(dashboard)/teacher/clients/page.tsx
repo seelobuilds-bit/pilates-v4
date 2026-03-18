@@ -31,7 +31,7 @@ interface Client {
   id: string
   firstName: string
   lastName: string
-  email: string
+  email: string | null
   phone: string | null
   bookingsCount: number
   lastBooking: string | null
@@ -41,6 +41,7 @@ export default function TeacherClientsPage() {
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
+  const [teacherInboxEnabled, setTeacherInboxEnabled] = useState(true)
   
   // Communication state
   const [showEmailModal, setShowEmailModal] = useState(false)
@@ -58,7 +59,8 @@ export default function TeacherClientsPage() {
         const res = await fetch("/api/teacher/clients")
         if (res.ok) {
           const data = await res.json()
-          setClients(data)
+          setClients(Array.isArray(data) ? data : data.clients || [])
+          setTeacherInboxEnabled(Array.isArray(data) ? true : data.teacherInboxEnabled !== false)
         }
       } catch (error) {
         console.error("Failed to fetch clients:", error)
@@ -71,7 +73,7 @@ export default function TeacherClientsPage() {
 
   const filteredClients = clients.filter(client => 
     `${client.firstName} ${client.lastName}`.toLowerCase().includes(search.toLowerCase()) ||
-    client.email.toLowerCase().includes(search.toLowerCase())
+    (client.email || "").toLowerCase().includes(search.toLowerCase())
   )
 
   const openEmailModal = (client: Client) => {
@@ -167,8 +169,20 @@ export default function TeacherClientsPage() {
       {/* Header */}
       <div className="mb-6 sm:mb-8">
         <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">My Clients</h1>
-        <p className="text-gray-500 mt-1">Students who have taken classes with you - reach out via Email or SMS</p>
+        <p className="mt-1 text-gray-500">
+          {teacherInboxEnabled
+            ? "Students who have taken classes with you - reach out via Email or SMS"
+            : "Students who have taken classes with you. Client communication is disabled by the studio owner."}
+        </p>
       </div>
+
+      {!teacherInboxEnabled && (
+        <Card className="mb-6 border-amber-200 bg-amber-50 shadow-sm">
+          <CardContent className="p-4 text-sm text-amber-800">
+            Teacher inbox is disabled for this studio. Contact details and messaging actions are hidden for safety.
+          </CardContent>
+        </Card>
+      )}
 
       {/* Search */}
       <div className="mb-6">
@@ -252,8 +266,10 @@ export default function TeacherClientsPage() {
                       <p className="font-medium text-gray-900 group-hover:text-violet-600 transition-colors">
                         {client.firstName} {client.lastName}
                       </p>
-                      <p className="truncate text-sm text-gray-500">{client.email}</p>
-                      {client.phone && (
+                      {teacherInboxEnabled && client.email && (
+                        <p className="truncate text-sm text-gray-500">{client.email}</p>
+                      )}
+                      {teacherInboxEnabled && client.phone && (
                         <p className="text-xs text-gray-400">{client.phone}</p>
                       )}
                       <p className="mt-1 text-xs text-gray-500 sm:hidden">
@@ -271,6 +287,7 @@ export default function TeacherClientsPage() {
                     </div>
                     <ChevronRight className="hidden h-5 w-5 text-gray-400 transition-colors group-hover:text-violet-600 sm:block" />
                   </Link>
+                  {teacherInboxEnabled && (
                   <div className="flex items-center gap-2 border-t pt-3 sm:ml-4 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
                     {/* Quick Communication Buttons */}
                     <Button
@@ -291,6 +308,7 @@ export default function TeacherClientsPage() {
                       <MessageSquare className="h-4 w-4" />
                     </Button>
                   </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -424,7 +442,6 @@ export default function TeacherClientsPage() {
     </div>
   )
 }
-
 
 
 

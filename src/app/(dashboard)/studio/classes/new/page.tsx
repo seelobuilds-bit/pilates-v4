@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { ArrowLeft, Clock, Users, DollarSign } from "lucide-react"
+import { ArrowLeft, Clock, Users } from "lucide-react"
+import { getCurrencySymbol } from "@/lib/utils"
 
 export default function NewClassTypePage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+  const [currency, setCurrency] = useState("usd")
   const [formData, setFormData] = useState({
     name: "",
     description: "",
@@ -20,6 +22,25 @@ export default function NewClassTypePage() {
     capacity: "10",
     price: "30"
   })
+
+  useEffect(() => {
+    async function fetchCurrency() {
+      try {
+        const res = await fetch("/api/studio/settings")
+        if (!res.ok) return
+        const data = await res.json()
+        if (typeof data?.stripeCurrency === "string") {
+          setCurrency(data.stripeCurrency.toLowerCase())
+        }
+      } catch (error) {
+        console.error("Failed to load studio currency:", error)
+      }
+    }
+
+    void fetchCurrency()
+  }, [])
+
+  const currencySymbol = getCurrencySymbol(currency)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -124,9 +145,11 @@ export default function NewClassTypePage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="price">Price ($)</Label>
+                <Label htmlFor="price">Price ({currencySymbol})</Label>
                 <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">
+                    {currencySymbol}
+                  </span>
                   <Input
                     id="price"
                     type="number"

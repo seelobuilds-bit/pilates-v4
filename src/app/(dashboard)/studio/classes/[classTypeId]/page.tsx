@@ -12,12 +12,12 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, getCurrencySymbol } from "@/lib/utils"
 import { 
   ArrowLeft, 
   Clock, 
   Users, 
-  DollarSign, 
+  DollarSign,
   Loader2, 
   MapPin, 
   GraduationCap, 
@@ -108,6 +108,7 @@ export default function EditClassTypePage({
     price: "",
     isActive: true
   })
+  const currencySymbol = getCurrencySymbol(currency)
 
   useEffect(() => {
     async function fetchData() {
@@ -446,9 +447,11 @@ export default function EditClassTypePage({
                       </div>
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="price">Price ($)</Label>
+                      <Label htmlFor="price">Price ({currencySymbol})</Label>
                       <div className="relative">
-                        <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">
+                          {currencySymbol}
+                        </span>
                         <Input
                           id="price"
                           type="number"
