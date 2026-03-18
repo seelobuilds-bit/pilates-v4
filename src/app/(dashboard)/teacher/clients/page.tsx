@@ -169,20 +169,8 @@ export default function TeacherClientsPage() {
       {/* Header */}
       <div className="mb-6 sm:mb-8">
         <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">My Clients</h1>
-        <p className="mt-1 text-gray-500">
-          {teacherInboxEnabled
-            ? "Students who have taken classes with you - reach out via Email or SMS"
-            : "Students who have taken classes with you. Client communication is disabled by the studio owner."}
-        </p>
+        <p className="mt-1 text-gray-500">Students who have taken classes with you</p>
       </div>
-
-      {!teacherInboxEnabled && (
-        <Card className="mb-6 border-amber-200 bg-amber-50 shadow-sm">
-          <CardContent className="p-4 text-sm text-amber-800">
-            Teacher inbox is disabled for this studio. Contact details and messaging actions are hidden for safety.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Search */}
       <div className="mb-6">
@@ -442,7 +430,6 @@ export default function TeacherClientsPage() {
     </div>
   )
 }
-
 
 
 

@@ -1,8 +1,7 @@
 "use client"
 
-import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Loader2, TrendingUp, Users, Star, Calendar, DollarSign, BarChart3 } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
@@ -34,6 +33,7 @@ const emptyStats: TeacherReportStats = {
 }
 
 export default function TeacherReportsPage() {
+  const router = useRouter()
   const [stats, setStats] = useState<TeacherReportStats>(emptyStats)
   const [loading, setLoading] = useState(true)
   const [moduleEnabled, setModuleEnabled] = useState(true)
@@ -52,6 +52,7 @@ export default function TeacherReportsPage() {
         if (moduleData?.teacherReportsEnabled === false) {
           setModuleEnabled(false)
           setStats(emptyStats)
+          router.replace("/teacher")
           return
         }
 
@@ -94,23 +95,7 @@ export default function TeacherReportsPage() {
     )
   }
 
-  if (!moduleEnabled) {
-    return (
-      <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
-        <Card className="max-w-2xl border-0 shadow-sm">
-          <CardContent className="space-y-3 p-6">
-            <h1 className="text-xl font-semibold text-gray-900">Reports Hidden</h1>
-            <p className="text-sm text-gray-600">
-              Your studio owner has turned off the reports workspace for teachers.
-            </p>
-            <Link href="/teacher">
-              <Button variant="outline">Back to Dashboard</Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
+  if (!moduleEnabled) return null
 
   const maxMonthlyCount = Math.max(1, ...stats.monthlyClasses.map((month) => month.count))
   const hasRatingData = typeof stats.avgRating === "number" && stats.avgRating > 0

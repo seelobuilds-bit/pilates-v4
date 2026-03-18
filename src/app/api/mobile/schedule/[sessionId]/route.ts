@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 const ACTIVE_BOOKING_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -50,6 +51,7 @@ export async function GET(
 
     const decoded = auth.decoded
     const studio = auth.studio
+    const moduleAccess = decoded.role === "TEACHER" ? await getStudioModuleAccess(studio.id) : null
 
     if (decoded.role === "TEACHER" && !decoded.teacherId) {
       return NextResponse.json({ error: "Teacher account is missing teacher scope" }, { status: 403 })
@@ -225,7 +227,7 @@ export async function GET(
         client: {
           firstName: booking.client.firstName,
           lastName: booking.client.lastName,
-          email: booking.client.email,
+          email: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? "" : booking.client.email,
         },
       })),
     })

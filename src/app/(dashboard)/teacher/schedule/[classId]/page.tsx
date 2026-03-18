@@ -373,11 +373,6 @@ export default function TeacherClassDetailPage({
                 year: "numeric"
               })}
             </p>
-            {!classSession.teacherInboxEnabled && (
-              <p className="mt-2 text-sm text-amber-700">
-                Client communication is disabled by the studio owner for this teacher portal.
-              </p>
-            )}
           </div>
           {classSession.teacherInboxEnabled && classSession.bookings.length > 0 && (
             <Button 
@@ -624,6 +619,5 @@ export default function TeacherClassDetailPage({
     </div>
   )
 }
-
 
 

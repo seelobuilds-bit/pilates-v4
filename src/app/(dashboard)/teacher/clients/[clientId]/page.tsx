@@ -213,10 +213,12 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
           <div className="min-w-0 flex-1">
             <h1 className="text-lg sm:text-xl font-bold text-gray-900 truncate">{client.firstName} {client.lastName}</h1>
             <div className="mt-1 flex flex-col gap-1 text-sm text-gray-500 sm:flex-row sm:items-center sm:gap-4">
+              {teacherInboxEnabled && client.email && (
               <span className="flex items-center gap-1 min-w-0">
                 <Mail className="h-4 w-4" />
-                <span className="truncate">{teacherInboxEnabled ? client.email : "Hidden by studio settings"}</span>
+                <span className="truncate">{client.email}</span>
               </span>
+              )}
               {teacherInboxEnabled && client.phone && (
                 <span className="flex items-center gap-1">
                   <Phone className="h-4 w-4" />
@@ -485,16 +487,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
           </div>
           </>
           ) : (
-            <div className="flex-1 bg-gray-50 p-6">
-              <Card className="border-amber-200 bg-amber-50 shadow-sm">
-                <CardContent className="p-6">
-                  <h2 className="text-base font-semibold text-amber-900">Client Communication Disabled</h2>
-                  <p className="mt-2 text-sm text-amber-800">
-                    This studio has turned off teacher-to-client communication. Message history, email addresses, phone numbers, and message actions are hidden here.
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
+            <div className="flex-1 bg-gray-50" />
           )}
         </div>
 
@@ -510,10 +503,12 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
-                <div>
-                  <Label className="text-xs text-gray-500">Email</Label>
-                  <p>{teacherInboxEnabled ? client.email : "Hidden by studio settings"}</p>
-                </div>
+                {teacherInboxEnabled && client.email && (
+                  <div>
+                    <Label className="text-xs text-gray-500">Email</Label>
+                    <p>{client.email}</p>
+                  </div>
+                )}
                 {teacherInboxEnabled && client.phone && (
                   <div>
                     <Label className="text-xs text-gray-500">Phone</Label>
@@ -663,6 +658,5 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     </div>
   )
 }
-
 
 

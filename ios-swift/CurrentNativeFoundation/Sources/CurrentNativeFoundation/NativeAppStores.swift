@@ -58,7 +58,9 @@ public final class StudioAppConfigStore: ObservableObject {
             marketingEnabled: true,
             vaultEnabled: true,
             storeEnabled: false,
-            leaderboardsEnabled: true
+            leaderboardsEnabled: true,
+            teacherInboxEnabled: true,
+            teacherReportsEnabled: true
         )
     }
 

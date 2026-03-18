@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -69,6 +70,7 @@ interface SocialConversation {
 }
 
 export default function TeacherInboxPage() {
+  const router = useRouter()
   // Tab state
   const [inboxTab, setInboxTab] = useState<"messages" | "social">("messages")
   
@@ -219,6 +221,7 @@ export default function TeacherInboxPage() {
           if (active) {
             setModuleEnabled(false)
             setLoading(false)
+            router.replace("/teacher")
           }
           return
         }
@@ -256,23 +259,7 @@ export default function TeacherInboxPage() {
     }
   }, [])
 
-  if (!loading && !moduleEnabled) {
-    return (
-      <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
-        <Card className="max-w-2xl border-0 shadow-sm">
-          <CardContent className="space-y-3 p-6">
-            <h1 className="text-xl font-semibold text-gray-900">Inbox Hidden</h1>
-            <p className="text-sm text-gray-600">
-              Your studio owner has turned off the inbox workspace for teachers.
-            </p>
-            <Link href="/teacher">
-              <Button variant="outline">Back to Dashboard</Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
+  if (!loading && !moduleEnabled) return null
 
   const fetchSocialMessages = async (accountId: string, platformUserId: string) => {
     try {
@@ -1379,7 +1366,6 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
-
 
 
 
