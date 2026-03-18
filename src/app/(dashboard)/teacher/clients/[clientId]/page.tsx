@@ -235,8 +235,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       </div>
 
       {/* Content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className={`flex-1 ${teacherInboxEnabled ? "flex overflow-hidden" : "overflow-y-auto bg-gray-50"}`}>
         {/* Left - Conversation */}
+        {teacherInboxEnabled && (
         <div className="flex-1 flex flex-col bg-gray-50">
           {/* Mobile client snapshot */}
           <div className="lg:hidden p-4 bg-white border-b">
@@ -321,7 +322,6 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
             </div>
           </div>
 
-          {teacherInboxEnabled ? (
           <>
           {/* Message Type Toggle */}
           <div className="p-4 bg-white border-b flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
@@ -486,16 +486,14 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
             </p>
           </div>
           </>
-          ) : (
-            <div className="flex-1 bg-gray-50" />
-          )}
         </div>
+        )}
 
         {/* Right - Client Info */}
-        <div className="hidden lg:block w-80 border-l bg-white overflow-y-auto">
-          <div className="p-4 space-y-4">
+        <div className={teacherInboxEnabled ? "hidden lg:block w-80 border-l bg-white overflow-y-auto" : "w-full overflow-y-auto bg-gray-50"}>
+          <div className={teacherInboxEnabled ? "p-4 space-y-4" : "mx-auto grid max-w-6xl gap-4 p-4 sm:p-6 lg:grid-cols-2 xl:grid-cols-3"}>
             {/* Client Info */}
-            <Card className="border-0 shadow-sm">
+            <Card className={`border-0 shadow-sm ${teacherInboxEnabled ? "" : "xl:col-span-2"}`}>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <User className="h-4 w-4" />
@@ -604,7 +602,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </Card>
             )}
 
-            <Card className="border-0 shadow-sm">
+            <Card className={`border-0 shadow-sm ${teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}`}>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <MessageSquare className="h-4 w-4" />
@@ -633,7 +631,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
 
             {/* Upcoming */}
             {client.upcomingBookings && client.upcomingBookings.length > 0 && (
-              <Card className="border-0 shadow-sm">
+              <Card className={`border-0 shadow-sm ${teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}`}>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm flex items-center gap-2">
                     <Clock className="h-4 w-4" />
@@ -658,5 +656,4 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     </div>
   )
 }
-
 
