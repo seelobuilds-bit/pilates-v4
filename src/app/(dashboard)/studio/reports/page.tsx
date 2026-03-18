@@ -292,6 +292,9 @@ export default function ReportsPage() {
             : classCapacity > 0
               ? Math.round((totalAttendance / classCapacity) * 100)
               : 0
+        const timeSlotRows = Array.isArray(data.classes?.byTimeSlot) ? data.classes.byTimeSlot : []
+        const peakSlot = timeSlotRows[0] || null
+        const lowestSlot = timeSlotRows.length > 0 ? timeSlotRows[timeSlotRows.length - 1] : null
 
         // Calculate churn rate
         const totalClients = data.clients?.total || 0
@@ -332,9 +335,9 @@ export default function ReportsPage() {
             previousPeriod: 0,
             totalClasses,
             totalAttendance,
-            peakUtilisation: avgFill,
-            lowestUtilisation: avgFill,
-            byTimeSlot: data.classes?.byTimeSlot || [],
+            peakUtilisation: peakSlot?.fill ?? avgFill,
+            lowestUtilisation: lowestSlot?.fill ?? avgFill,
+            byTimeSlot: timeSlotRows,
             byDay: data.classes?.byDay || [],
             topClasses: data.classes?.topClasses || [],
             underperforming: data.classes?.underperforming || [],
@@ -549,6 +552,10 @@ export default function ReportsPage() {
   const churnChange = reportData.retention.churnRate - reportData.retention.previousChurnRate
   const churnChangeLabel = `${churnChange > 0 ? "+" : ""}${Math.abs(churnChange).toFixed(1)}%`
   const peakTimeLabel = reportData.utilisation.byTimeSlot[0]?.time || "No data"
+  const lowestTimeLabel =
+    reportData.utilisation.byTimeSlot.length > 0
+      ? reportData.utilisation.byTimeSlot[reportData.utilisation.byTimeSlot.length - 1]?.time || "No data"
+      : "No data"
   const averageRevenuePerClient =
     reportData.retention.activeClients > 0
       ? Math.round(reportData.revenue.total / reportData.retention.activeClients)
@@ -1251,7 +1258,9 @@ export default function ReportsPage() {
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Peak Utilisation</p>
                 <p className="text-2xl font-bold text-emerald-600">{reportData.utilisation.peakUtilisation}%</p>
-                <p className="mt-auto pt-2 text-sm text-gray-500">Sat 6:30 PM</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">
+                  {peakTimeLabel === "No data" ? "No classes tracked yet" : peakTimeLabel}
+                </p>
               </CardContent>
             </Card>
 
@@ -1259,7 +1268,9 @@ export default function ReportsPage() {
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Lowest Utilisation</p>
                 <p className="text-2xl font-bold text-amber-600">{reportData.utilisation.lowestUtilisation}%</p>
-                <p className="mt-auto pt-2 text-sm text-gray-500">Mon 1:00 PM</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">
+                  {lowestTimeLabel === "No data" ? "No classes tracked yet" : lowestTimeLabel}
+                </p>
               </CardContent>
             </Card>
 

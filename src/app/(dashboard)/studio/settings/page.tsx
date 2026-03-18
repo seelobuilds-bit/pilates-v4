@@ -535,7 +535,7 @@ export default function SettingsPage() {
   }
 
   const bookingEmbedCode = studio?.subdomain
-    ? `<iframe id="sf-booking-embed-${studio.subdomain}" title="${studio.name} booking embed" src="${baseUrl}/${studio.subdomain}/embed${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:1400px;min-height:1400px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:visible;" frameborder="0" scrolling="auto" loading="lazy" allowtransparency="true"></iframe>
+    ? `<iframe id="sf-booking-embed-${studio.subdomain}" src="${baseUrl}/${studio.subdomain}/embed${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>
 <script>
 (function () {
   var iframe = document.getElementById("sf-booking-embed-${studio.subdomain}");
@@ -557,12 +557,12 @@ export default function SettingsPage() {
     iframe.style.setProperty("height", height + "px", "important");
     iframe.style.setProperty("min-height", height + "px", "important");
   }
-  setFrameHeight(1400);
+  setFrameHeight(1200);
   clearFrameChrome();
   window.addEventListener("message", function (event) {
     var data = event.data;
     if (!data || data.type !== "sf-booking-embed-resize") return;
-    var height = Math.max(1100, Number(data.height) || 0);
+    var height = Math.max(900, Number(data.height) || 0);
     setFrameHeight(height);
     clearFrameChrome();
   });
@@ -571,7 +571,7 @@ export default function SettingsPage() {
     : (loading ? "Loading..." : "Please log out and log back in to refresh your session")
 
   const authEmbedCode = studio?.subdomain
-    ? `<iframe id="sf-account-embed-${studio.subdomain}" title="${studio.name} account embed" src="${baseUrl}/${studio.subdomain}/embed/account${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:visible;" frameborder="0" scrolling="auto" loading="lazy" allowtransparency="true"></iframe>
+    ? `<iframe id="sf-account-embed-${studio.subdomain}" src="${baseUrl}/${studio.subdomain}/embed/account${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:980px;min-height:980px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>
 <script>
 (function () {
   var iframe = document.getElementById("sf-account-embed-${studio.subdomain}");
@@ -593,12 +593,12 @@ export default function SettingsPage() {
     iframe.style.setProperty("height", height + "px", "important");
     iframe.style.setProperty("min-height", height + "px", "important");
   }
-  setFrameHeight(1100);
+  setFrameHeight(980);
   clearFrameChrome();
   window.addEventListener("message", function (event) {
     var data = event.data;
     if (!data || data.type !== "sf-booking-embed-resize") return;
-    var height = Math.max(880, Number(data.height) || 0);
+    var height = Math.max(760, Number(data.height) || 0);
     setFrameHeight(height);
     clearFrameChrome();
   });
