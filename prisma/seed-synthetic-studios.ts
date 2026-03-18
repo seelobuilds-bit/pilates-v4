@@ -24,6 +24,7 @@ type CliOptions = {
   futureDays: number
   clientsPerStudio: number
   teachersPerStudio: number
+  onlyStudio: string | null
   yes: boolean
 }
 
@@ -238,6 +239,7 @@ function parseArgs(argv: string[]): CliOptions {
     futureDays: toInt(map.get("future-days"), 21),
     clientsPerStudio: toInt(map.get("clients-per-studio"), 180),
     teachersPerStudio: toInt(map.get("teachers-per-studio"), 10),
+    onlyStudio: (map.get("only") || "").toLowerCase().replace(/[^a-z0-9-]/g, "") || null,
     yes,
   }
 }
@@ -1081,11 +1083,22 @@ async function main() {
   const batchTag = options.batchId.toLowerCase()
   console.log(`Seeding synthetic studios batch '${batchTag}'...`)
 
+  const blueprints = options.onlyStudio
+    ? STUDIO_BLUEPRINTS.filter((entry) => entry.subdomain === options.onlyStudio)
+    : STUDIO_BLUEPRINTS
+
+  if (blueprints.length === 0) {
+    throw new Error(`No studio blueprint matched '${options.onlyStudio}'.`)
+  }
+
+  const expectedSubdomains = blueprints.map((entry) => `${entry.subdomain}-${batchTag}`.slice(0, 63))
   const existing = await prisma.studio.count({
-    where: { subdomain: { endsWith: `-${batchTag}` } },
+    where: { subdomain: { in: expectedSubdomains } },
   })
   if (existing > 0) {
-    throw new Error(`Batch '${batchTag}' already exists (${existing} studios). Use a new --batch or cleanup first.`)
+    throw new Error(
+      `One or more requested studios already exist for batch '${batchTag}' (${existing} found). Use cleanup first or choose a different batch.`
+    )
   }
 
   const commonHashes = {
@@ -1095,7 +1108,7 @@ async function main() {
   }
 
   const seededStudios: StudioSeedResult[] = []
-  for (const blueprint of STUDIO_BLUEPRINTS) {
+  for (const blueprint of blueprints) {
     const seeded = await seedOneStudio({
       prisma,
       blueprint,

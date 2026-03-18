@@ -24,13 +24,13 @@ import {
 
 export default async function HQAnalyticsPage() {
   const [studioCount, clientCount, bookingCount] = await Promise.all([
-    db.studio.count({ where: { subdomain: { not: "zenith" } } }),
-    db.client.count({ where: { studio: { subdomain: { not: "zenith" } } } }),
-    db.booking.count({ where: { studio: { subdomain: { not: "zenith" } } } }),
+    db.studio.count({ where: { subdomain: { not: "current-demo-admin" } } }),
+    db.client.count({ where: { studio: { subdomain: { not: "current-demo-admin" } } } }),
+    db.booking.count({ where: { studio: { subdomain: { not: "current-demo-admin" } } } }),
   ])
 
   const studios = await db.studio.findMany({
-    where: { subdomain: { not: "zenith" } },
+    where: { subdomain: { not: "current-demo-admin" } },
     include: {
       _count: {
         select: { clients: true, teachers: true, locations: true }

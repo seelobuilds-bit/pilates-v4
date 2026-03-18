@@ -4,12 +4,12 @@ const prisma = new PrismaClient()
 
 async function cleanupTestData() {
   console.log("🧹 Starting cleanup of test data...")
-  console.log("⚠️  Keeping: HQ Admin, Demo Studio (Zenith), and demo-related data\n")
+  console.log("⚠️  Keeping: HQ Admin, Demo Studio (Current), and demo-related data\n")
 
   try {
-    // Find the demo studio (Zenith) to preserve
+    // Find the demo studio (Current) to preserve
     const demoStudio = await prisma.studio.findFirst({
-      where: { subdomain: "zenith" }
+      where: { subdomain: "current-demo-admin" }
     })
     
     const demoStudioId = demoStudio?.id
