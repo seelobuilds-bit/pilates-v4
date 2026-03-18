@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { sendWaitlistNotificationEmail } from "@/lib/email"
+import { lockClassSession } from "@/lib/db-locks"
+import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 
 export async function GET(
   request: NextRequest,
@@ -87,21 +90,70 @@ export async function GET(
           take: 20,
         })
 
-    return NextResponse.json(
-      sessions.map((s) => {
-        const spotsLeft = s.capacity - s._count.bookings
-        const isFull = spotsLeft <= 0
+    const sessionRows = await Promise.all(
+      sessions.map(async (session) => {
+        const result = await db.$transaction(async (tx) => {
+          await lockClassSession(tx, session.id)
+          const { promoted } = await processWaitlistQueue(tx, {
+            classSessionId: session.id,
+            studioId: studio.id,
+          })
+          const availability = await getClassAvailabilityWithWaitlist(tx, session.id)
+          const waitlistCount = await tx.waitlist.count({
+            where: {
+              classSessionId: session.id,
+              status: "WAITING",
+            },
+          })
+
+          return {
+            promoted,
+            availability,
+            waitlistCount,
+          }
+        })
+
+        if (result.promoted) {
+          void sendWaitlistNotificationEmail({
+            studioId: studio.id,
+            studioName: studio.name,
+            clientEmail: result.promoted.client.email,
+            clientName: result.promoted.client.firstName,
+            className: result.promoted.classSession.classType.name,
+            teacherName: `${result.promoted.classSession.teacher.user.firstName} ${result.promoted.classSession.teacher.user.lastName}`,
+            locationName: result.promoted.classSession.location.name,
+            startTime: result.promoted.classSession.startTime,
+            position: result.promoted.position,
+            claimUrl: `https://${subdomain}.thecurrent.app/book?claim=${result.promoted.id}`,
+            expiresAt: result.promoted.expiresAt!,
+          }).catch((emailError) => {
+            console.error("Failed to send waitlist notification from slots route:", emailError)
+          })
+        }
+
         return {
-          id: s.id,
-          startTime: s.startTime,
-          endTime: s.endTime,
-          teacher: s.teacher,
-          classType: s.classType,
-          location: s.location,
-          capacity: s.capacity,
+          session,
+          availability: result.availability,
+          waitlistCount: result.waitlistCount,
+        }
+      })
+    )
+
+    return NextResponse.json(
+      sessionRows.map(({ session, availability, waitlistCount }) => {
+        const spotsLeft = availability?.spotsLeft ?? Math.max(0, session.capacity - session._count.bookings)
+        const isFull = availability?.isFull ?? spotsLeft <= 0
+        return {
+          id: session.id,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          teacher: session.teacher,
+          classType: session.classType,
+          location: session.location,
+          capacity: session.capacity,
           spotsLeft: Math.max(0, spotsLeft),
           isFull,
-          waitlistCount: s._count.waitlists,
+          waitlistCount,
           canJoinWaitlist: isFull
         }
       })

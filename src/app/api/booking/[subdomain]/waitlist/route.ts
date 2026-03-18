@@ -1,6 +1,60 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { verifyClientToken } from "@/lib/client-auth"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { sendWaitlistNotificationEmail } from "@/lib/email"
+import { lockClassSession } from "@/lib/db-locks"
+import {
+  getClassAvailabilityWithWaitlist,
+  getValidWaitlistClaim,
+  normalizeWaitingPositions,
+  processWaitlistQueue,
+} from "@/lib/waitlist"
+
+async function notifyPromotedWaitlistClient(args: {
+  subdomain: string
+  studioId: string
+  studioName: string
+  promoted: {
+    id: string
+    position: number
+    expiresAt: Date | null
+    client: {
+      email: string
+      firstName: string
+    }
+    classSession: {
+      startTime: Date
+      classType: {
+        name: string
+      }
+      teacher: {
+        user: {
+          firstName: string
+          lastName: string
+        }
+      }
+      location: {
+        name: string
+      }
+    }
+  }
+}) {
+  if (!args.promoted.expiresAt) return
+
+  await sendWaitlistNotificationEmail({
+    studioId: args.studioId,
+    studioName: args.studioName,
+    clientEmail: args.promoted.client.email,
+    clientName: args.promoted.client.firstName,
+    className: args.promoted.classSession.classType.name,
+    teacherName: `${args.promoted.classSession.teacher.user.firstName} ${args.promoted.classSession.teacher.user.lastName}`,
+    locationName: args.promoted.classSession.location.name,
+    startTime: args.promoted.classSession.startTime,
+    position: args.promoted.position,
+    claimUrl: `https://${args.subdomain}.thecurrent.app/book?claim=${args.promoted.id}`,
+    expiresAt: args.promoted.expiresAt,
+  })
+}
 
 // POST - Join waitlist for a class
 export async function POST(
@@ -9,16 +63,17 @@ export async function POST(
 ) {
   try {
     const { subdomain } = await params
-    
+
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      select: { id: true, name: true },
     })
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const decoded = await verifyClientToken(subdomain)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
 
     if (!decoded) {
       return NextResponse.json({ error: "Please sign in to join waitlist" }, { status: 401 })
@@ -29,116 +84,191 @@ export async function POST(
     }
 
     const body = await request.json()
-    const { classSessionId } = body
+    const classSessionId = typeof body?.classSessionId === "string" ? body.classSessionId : ""
 
-    // Get the class session
-    const classSession = await db.classSession.findFirst({
-      where: { id: classSessionId, studioId: studio.id },
-      include: {
-        classType: true,
-        _count: { 
-          select: { 
-            bookings: { where: { status: { in: ["CONFIRMED", "PENDING"] } } },
-            waitlists: { where: { status: "WAITING" } }
-          }
+    if (!classSessionId) {
+      return NextResponse.json({ error: "Class session is required" }, { status: 400 })
+    }
+
+    const result = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, classSessionId)
+
+      const classSession = await tx.classSession.findFirst({
+        where: { id: classSessionId, studioId: studio.id },
+        include: {
+          classType: true,
+          teacher: { include: { user: true } },
+          location: true,
+        },
+      })
+
+      if (!classSession) return { kind: "NOT_FOUND" as const }
+      if (new Date(classSession.startTime) < new Date()) return { kind: "STARTED" as const }
+
+      const existingBooking = await tx.booking.findFirst({
+        where: {
+          clientId: decoded.clientId,
+          classSessionId: classSession.id,
+          status: { in: ["CONFIRMED", "PENDING"] },
+        },
+      })
+
+      if (existingBooking) return { kind: "ALREADY_BOOKED" as const }
+
+      const { promoted } = await processWaitlistQueue(tx, {
+        classSessionId: classSession.id,
+        studioId: studio.id,
+      })
+
+      const existingWaitlist = await tx.waitlist.findUnique({
+        where: {
+          clientId_classSessionId: {
+            clientId: decoded.clientId,
+            classSessionId: classSession.id,
+          },
+        },
+      })
+
+      if (existingWaitlist?.status === "WAITING") {
+        return { kind: "ALREADY_WAITING" as const, position: existingWaitlist.position }
+      }
+
+      if (existingWaitlist?.status === "NOTIFIED") {
+        const activeClaim = await getValidWaitlistClaim(tx, {
+          waitlistId: existingWaitlist.id,
+          clientId: decoded.clientId,
+          studioId: studio.id,
+          classSessionId: classSession.id,
+        })
+
+        if (activeClaim) {
+          return { kind: "ALREADY_NOTIFIED" as const, entry: activeClaim }
         }
+      }
+
+      const availability = await getClassAvailabilityWithWaitlist(tx, classSession.id)
+      if (!availability || !availability.isFull) {
+        return { kind: "HAS_SPOTS" as const, spotsLeft: availability?.spotsLeft ?? classSession.capacity }
+      }
+
+      await normalizeWaitingPositions(tx, classSession.id)
+      const waitingCount = await tx.waitlist.count({
+        where: {
+          classSessionId: classSession.id,
+          status: "WAITING",
+        },
+      })
+      const nextPosition = waitingCount + 1
+
+      const entry = existingWaitlist
+        ? await tx.waitlist.update({
+            where: { id: existingWaitlist.id },
+            data: {
+              status: "WAITING",
+              position: nextPosition,
+              notifiedAt: null,
+              expiresAt: null,
+            },
+            include: {
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
+              },
+            },
+          })
+        : await tx.waitlist.create({
+            data: {
+              studioId: studio.id,
+              clientId: decoded.clientId,
+              classSessionId: classSession.id,
+              position: nextPosition,
+              status: "WAITING",
+            },
+            include: {
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
+              },
+            },
+          })
+
+      return {
+        kind: "JOINED" as const,
+        entry,
+        position: nextPosition,
+        totalOnWaitlist: nextPosition,
+        promoted,
       }
     })
 
-    if (!classSession) {
+    if (result.kind === "NOT_FOUND") {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
     }
-
-    // Check if class has started
-    if (new Date(classSession.startTime) < new Date()) {
+    if (result.kind === "STARTED") {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })
     }
-
-    // Check if client already has a booking for this class
-    const existingBooking = await db.booking.findFirst({
-      where: {
-        clientId: decoded.clientId,
-        classSessionId: classSession.id,
-        status: { in: ["CONFIRMED", "PENDING"] }
-      }
-    })
-
-    if (existingBooking) {
-      return NextResponse.json({ 
-        error: "You already have a booking for this class" 
-      }, { status: 400 })
+    if (result.kind === "ALREADY_BOOKED") {
+      return NextResponse.json({ error: "You already have a booking for this class" }, { status: 400 })
+    }
+    if (result.kind === "ALREADY_WAITING") {
+      return NextResponse.json(
+        {
+          error: "You are already on the waitlist for this class",
+          position: result.position,
+        },
+        { status: 400 }
+      )
+    }
+    if (result.kind === "ALREADY_NOTIFIED") {
+      return NextResponse.json(
+        {
+          error: "You already have a waitlist spot ready to claim",
+          waitlistId: result.entry.id,
+          canClaim: true,
+          expiresAt: result.entry.expiresAt,
+        },
+        { status: 400 }
+      )
+    }
+    if (result.kind === "HAS_SPOTS") {
+      return NextResponse.json(
+        {
+          error: "Class has available spots. Please book directly.",
+          spotsLeft: result.spotsLeft,
+        },
+        { status: 400 }
+      )
     }
 
-    // Check if client is already on waitlist
-    const existingWaitlist = await db.waitlist.findUnique({
-      where: {
-        clientId_classSessionId: {
-          clientId: decoded.clientId,
-          classSessionId: classSession.id
-        }
-      }
-    })
-
-    if (existingWaitlist && existingWaitlist.status === "WAITING") {
-      return NextResponse.json({ 
-        error: "You are already on the waitlist for this class",
-        position: existingWaitlist.position
-      }, { status: 400 })
-    }
-
-    // Check if class actually needs a waitlist (is it full?)
-    const isClassFull = classSession._count.bookings >= classSession.capacity
-
-    if (!isClassFull) {
-      return NextResponse.json({ 
-        error: "Class has available spots. Please book directly.",
-        spotsLeft: classSession.capacity - classSession._count.bookings
-      }, { status: 400 })
-    }
-
-    // Get next position in waitlist
-    const lastWaitlistEntry = await db.waitlist.findFirst({
-      where: {
-        classSessionId: classSession.id,
-        status: "WAITING"
-      },
-      orderBy: { position: "desc" }
-    })
-
-    const nextPosition = (lastWaitlistEntry?.position || 0) + 1
-
-    // Create waitlist entry
-    const waitlistEntry = await db.waitlist.create({
-      data: {
+    if (result.promoted) {
+      void notifyPromotedWaitlistClient({
+        subdomain,
         studioId: studio.id,
-        clientId: decoded.clientId,
-        classSessionId: classSession.id,
-        position: nextPosition,
-        status: "WAITING"
-      },
-      include: {
-        classSession: {
-          include: {
-            classType: true,
-            teacher: { include: { user: true } },
-            location: true
-          }
-        }
-      }
-    })
+        studioName: studio.name,
+        promoted: result.promoted,
+      }).catch((emailError) => {
+        console.error("Failed to send waitlist notification after waitlist join:", emailError)
+      })
+    }
 
     return NextResponse.json({
       success: true,
-      waitlistId: waitlistEntry.id,
-      position: nextPosition,
-      totalOnWaitlist: classSession._count.waitlists + 1,
+      waitlistId: result.entry.id,
+      position: result.position,
+      totalOnWaitlist: result.totalOnWaitlist,
       classDetails: {
-        name: waitlistEntry.classSession.classType.name,
-        startTime: waitlistEntry.classSession.startTime,
-        location: waitlistEntry.classSession.location.name,
-        teacher: `${waitlistEntry.classSession.teacher.user.firstName} ${waitlistEntry.classSession.teacher.user.lastName}`
+        name: result.entry.classSession.classType.name,
+        startTime: result.entry.classSession.startTime,
+        location: result.entry.classSession.location.name,
+        teacher: `${result.entry.classSession.teacher.user.firstName} ${result.entry.classSession.teacher.user.lastName}`,
       },
-      message: `You are #${nextPosition} on the waitlist. We'll notify you if a spot opens up.`
+      message: `You are #${result.position} on the waitlist. We'll notify you if a spot opens up.`,
     })
   } catch (error) {
     console.error("Waitlist join error:", error)
@@ -153,55 +283,88 @@ export async function GET(
 ) {
   try {
     const { subdomain } = await params
-    
+
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      select: { id: true, name: true },
     })
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const decoded = await verifyClientToken(subdomain)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
 
     if (!decoded) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     }
 
+    const currentEntries = await db.waitlist.findMany({
+      where: {
+        clientId: decoded.clientId,
+        studioId: studio.id,
+        status: { in: ["WAITING", "NOTIFIED"] },
+      },
+      select: { classSessionId: true },
+    })
+
+    const classSessionIds = [...new Set(currentEntries.map((entry) => entry.classSessionId))]
+    for (const classSessionId of classSessionIds) {
+      const result = await db.$transaction(async (tx) => {
+        await lockClassSession(tx, classSessionId)
+        return processWaitlistQueue(tx, { classSessionId, studioId: studio.id })
+      })
+
+      if (result.promoted) {
+        void notifyPromotedWaitlistClient({
+          subdomain,
+          studioId: studio.id,
+          studioName: studio.name,
+          promoted: result.promoted,
+        }).catch((emailError) => {
+          console.error("Failed to send waitlist notification while fetching waitlist:", emailError)
+        })
+      }
+    }
+
+    const now = new Date()
     const waitlistEntries = await db.waitlist.findMany({
       where: {
         clientId: decoded.clientId,
         studioId: studio.id,
-        status: { in: ["WAITING", "NOTIFIED"] }
+        status: { in: ["WAITING", "NOTIFIED"] },
       },
       include: {
         classSession: {
           include: {
             classType: true,
             teacher: { include: { user: true } },
-            location: true
-          }
-        }
+            location: true,
+          },
+        },
       },
-      orderBy: { createdAt: "desc" }
+      orderBy: { createdAt: "desc" },
     })
 
-    return NextResponse.json(waitlistEntries.map(entry => ({
-      id: entry.id,
-      position: entry.position,
-      status: entry.status,
-      notifiedAt: entry.notifiedAt,
-      expiresAt: entry.expiresAt,
-      createdAt: entry.createdAt,
-      classSession: {
-        id: entry.classSession.id,
-        startTime: entry.classSession.startTime,
-        endTime: entry.classSession.endTime,
-        classType: entry.classSession.classType.name,
-        teacher: `${entry.classSession.teacher.user.firstName} ${entry.classSession.teacher.user.lastName}`,
-        location: entry.classSession.location.name
-      }
-    })))
+    return NextResponse.json(
+      waitlistEntries.map((entry) => ({
+        id: entry.id,
+        position: entry.position,
+        status: entry.status,
+        notifiedAt: entry.notifiedAt,
+        expiresAt: entry.expiresAt,
+        canClaim: entry.status === "NOTIFIED" && !!entry.expiresAt && new Date(entry.expiresAt) > now,
+        createdAt: entry.createdAt,
+        classSession: {
+          id: entry.classSession.id,
+          startTime: entry.classSession.startTime,
+          endTime: entry.classSession.endTime,
+          classType: entry.classSession.classType.name,
+          teacher: `${entry.classSession.teacher.user.firstName} ${entry.classSession.teacher.user.lastName}`,
+          location: entry.classSession.location.name,
+        },
+      }))
+    )
   } catch (error) {
     console.error("Waitlist fetch error:", error)
     return NextResponse.json({ error: "Failed to fetch waitlist" }, { status: 500 })
@@ -221,28 +384,28 @@ export async function DELETE(
     if (!waitlistId) {
       return NextResponse.json({ error: "Waitlist ID required" }, { status: 400 })
     }
-    
+
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      select: { id: true, name: true },
     })
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const decoded = await verifyClientToken(subdomain)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
 
     if (!decoded) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     }
 
-    // Find and verify the waitlist entry belongs to this client
     const waitlistEntry = await db.waitlist.findFirst({
       where: {
         id: waitlistId,
         clientId: decoded.clientId,
-        studioId: studio.id
-      }
+        studioId: studio.id,
+      },
     })
 
     if (!waitlistEntry) {
@@ -253,27 +416,36 @@ export async function DELETE(
       return NextResponse.json({ error: "Cannot cancel this waitlist entry" }, { status: 400 })
     }
 
-    // Update status to CANCELLED
-    await db.waitlist.update({
-      where: { id: waitlistId },
-      data: { status: "CANCELLED" }
-    })
+    const result = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, waitlistEntry.classSessionId)
 
-    // Reorder remaining waitlist entries
-    await db.waitlist.updateMany({
-      where: {
+      await tx.waitlist.update({
+        where: { id: waitlistId },
+        data: { status: "CANCELLED", expiresAt: null },
+      })
+
+      await normalizeWaitingPositions(tx, waitlistEntry.classSessionId)
+
+      return processWaitlistQueue(tx, {
         classSessionId: waitlistEntry.classSessionId,
-        status: "WAITING",
-        position: { gt: waitlistEntry.position }
-      },
-      data: {
-        position: { decrement: 1 }
-      }
+        studioId: studio.id,
+      })
     })
 
-    return NextResponse.json({ 
+    if (result.promoted) {
+      void notifyPromotedWaitlistClient({
+        subdomain,
+        studioId: studio.id,
+        studioName: studio.name,
+        promoted: result.promoted,
+      }).catch((emailError) => {
+        console.error("Failed to send waitlist notification after waitlist cancellation:", emailError)
+      })
+    }
+
+    return NextResponse.json({
       success: true,
-      message: "Removed from waitlist"
+      message: "Removed from waitlist",
     })
   } catch (error) {
     console.error("Waitlist leave error:", error)

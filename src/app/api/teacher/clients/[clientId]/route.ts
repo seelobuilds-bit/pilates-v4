@@ -94,18 +94,29 @@ export async function GET(
       take: 5
     })
 
-    // Get ALL messages for this client (shared inbox)
-    // This includes messages from HQ, other teachers, studio admins, etc.
-    const messages = await db.message.findMany({
-      where: {
-        clientId,
-        studioId: client.studioId
-      },
-      orderBy: {
-        createdAt: "asc"
-      },
-      take: 100
-    })
+    const [messages, notes] = await Promise.all([
+      // Get ALL messages for this client (shared inbox)
+      // This includes messages from HQ, other teachers, studio admins, etc.
+      db.message.findMany({
+        where: {
+          clientId,
+          studioId: client.studioId
+        },
+        orderBy: {
+          createdAt: "asc"
+        },
+        take: 100
+      }),
+      db.clientNote.findMany({
+        where: {
+          clientId,
+          studioId: client.studioId,
+        },
+        orderBy: {
+          createdAt: "desc",
+        },
+      }),
+    ])
 
     // Format messages with sender info
     // We'll add sender info based on fromName field which we set when sending
@@ -147,6 +158,8 @@ export async function GET(
       },
       messages: moduleAccess.teacherInboxEnabled ? formattedMessages : [],
       teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+      notes,
+      legacyStaffNotes: client.staffNotes,
     })
   } catch (error) {
     console.error("Failed to fetch client:", error)
@@ -234,7 +247,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update credits" }, { status: 500 })
   }
 }
-
 
 
 

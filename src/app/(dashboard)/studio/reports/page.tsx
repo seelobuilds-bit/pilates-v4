@@ -83,6 +83,9 @@ const defaultData = {
     uniqueClients: 0,
     newClientBookings: 0,
     averageBookingsPerClient: 0,
+    lateCancellationCount: 0,
+    lateCancellationRevenueKept: 0,
+    cancellationFillRate: 0,
     byStatus: [] as { status: string; count: number }[]
   },
   
@@ -346,6 +349,9 @@ export default function ReportsPage() {
             uniqueClients: data.bookings?.uniqueClients || 0,
             newClientBookings: data.bookings?.newClientBookings || 0,
             averageBookingsPerClient: data.bookings?.averageBookingsPerClient || 0,
+            lateCancellationCount: data.bookings?.lateCancellationCount || 0,
+            lateCancellationRevenueKept: data.bookings?.lateCancellationRevenueKept || 0,
+            cancellationFillRate: data.bookings?.cancellationFillRate || 0,
             byStatus: data.bookings?.byStatus || [],
           },
           instructors: data.instructors || [],
@@ -949,7 +955,7 @@ export default function ReportsPage() {
                 <Activity className="h-5 w-5 text-violet-600" />
                 <h3 className="font-semibold text-gray-900">Booking Intelligence</h3>
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
                   <p className="text-sm text-gray-500">Total Bookings</p>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.bookings.total.toLocaleString()}</p>
@@ -965,6 +971,24 @@ export default function ReportsPage() {
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.bookings.newClientBookings.toLocaleString()}</p>
                   <p className="text-xs text-gray-500 mt-1">
                     Avg {reportData.bookings.averageBookingsPerClient.toFixed(2)} bookings per booked client
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
+                  <p className="text-sm text-gray-500">Late Cancellations Kept</p>
+                  <p className="text-xl font-bold text-gray-900 sm:text-2xl">
+                    {formatCurrency(reportData.bookings.lateCancellationRevenueKept, currency)}
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Revenue retained from non-refundable late cancellations
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
+                  <p className="text-sm text-gray-500">Cancellation Fill Rate</p>
+                  <p className="text-xl font-bold text-gray-900 sm:text-2xl">
+                    {reportData.bookings.cancellationFillRate}%
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {reportData.bookings.lateCancellationCount.toLocaleString()} non-refundable late cancellations
                   </p>
                 </div>
               </div>

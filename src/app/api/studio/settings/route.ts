@@ -59,6 +59,7 @@ export async function GET() {
           timeOffEnabled: true,
           teacherInboxEnabled: true,
           teacherReportsEnabled: true,
+          nonRefundableCancellationHours: true,
           country: true,
           timeOffPolicyOverride: {
             select: {
@@ -177,6 +178,7 @@ export async function PATCH(request: NextRequest) {
       timeOffEnabled,
       teacherInboxEnabled,
       teacherReportsEnabled,
+      nonRefundableCancellationHours,
       country,
       timeOffPolicy,
       typography,
@@ -256,6 +258,23 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Logo size must be between 50 and 200" }, { status: 400 })
     }
 
+    const normalizedNonRefundableCancellationHours =
+      nonRefundableCancellationHours === undefined || nonRefundableCancellationHours === null
+        ? undefined
+        : Math.round(Number(nonRefundableCancellationHours))
+
+    if (
+      normalizedNonRefundableCancellationHours !== undefined &&
+      (!Number.isFinite(normalizedNonRefundableCancellationHours) ||
+        normalizedNonRefundableCancellationHours < 1 ||
+        normalizedNonRefundableCancellationHours > 72)
+    ) {
+      return NextResponse.json(
+        { error: "Non-refundable cancellation window must be between 1 and 72 hours" },
+        { status: 400 }
+      )
+    }
+
     const nextDisplayFontKey =
       typography?.displayFontKey === undefined ? undefined : String(typography.displayFontKey || "").trim().toLowerCase()
     const nextBodyFontKey =
@@ -296,6 +315,9 @@ export async function PATCH(request: NextRequest) {
         ...(timeOffEnabled !== undefined && { timeOffEnabled: Boolean(timeOffEnabled) }),
         ...(teacherInboxEnabled !== undefined && { teacherInboxEnabled: Boolean(teacherInboxEnabled) }),
         ...(teacherReportsEnabled !== undefined && { teacherReportsEnabled: Boolean(teacherReportsEnabled) }),
+        ...(normalizedNonRefundableCancellationHours !== undefined && {
+          nonRefundableCancellationHours: normalizedNonRefundableCancellationHours,
+        }),
         ...(normalizedCountry !== undefined && { country: targetCountry }),
       },
       select: {
@@ -312,6 +334,7 @@ export async function PATCH(request: NextRequest) {
         timeOffEnabled: true,
         teacherInboxEnabled: true,
         teacherReportsEnabled: true,
+        nonRefundableCancellationHours: true,
         country: true,
         timeOffPolicyOverride: {
           select: {

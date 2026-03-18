@@ -17,7 +17,7 @@ import { startEmbedAutoResize } from "@/lib/embed-resize"
 import { formatCurrency } from "@/lib/utils"
 import { 
   MapPin, Link2, User, Calendar, CreditCard, ChevronLeft, ChevronRight, 
-  Check, Clock, RefreshCw, Sparkles, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2
+  Check, Clock, RefreshCw, Sparkles, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle
 } from "lucide-react"
 
 const TRACKING_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{5,127}$/
@@ -339,6 +339,30 @@ interface TimeSlot {
   classType: ClassType
   location: Location
   spotsLeft: number
+  isFull?: boolean
+  waitlistCount?: number
+  canJoinWaitlist?: boolean
+}
+
+interface WaitlistClaim {
+  id: string
+  status: string
+  position: number
+  notifiedAt?: string | null
+  expiresAt?: string | null
+  canClaim: boolean
+  classSession: TimeSlot
+}
+
+interface WaitlistSuccess {
+  position: number
+  message: string
+  classDetails: {
+    name: string
+    startTime: string
+    location: string
+    teacher: string
+  }
 }
 
 interface StudioData {
@@ -394,6 +418,7 @@ export default function BookingPage() {
   const paymentCanceled = searchParams.get("canceled") === "true"
   const sessionId = searchParams.get("session_id")
   const classSessionIdFromUrl = searchParams.get("classSessionId")
+  const waitlistClaimIdFromUrl = searchParams.get("claim")
   const queryFontParam = searchParams.get("font")
   const trackingCodeFromUrl = normalizeTrackingCode(searchParams.get("sf_track"))
 
@@ -423,6 +448,12 @@ export default function BookingPage() {
   const slotsRequestIdRef = useRef(0)
   const [dateOffset, setDateOffset] = useState(0)
   const [isCompactMobile, setIsCompactMobile] = useState(false)
+  const [waitlistIntent, setWaitlistIntent] = useState(false)
+  const [waitlistClaim, setWaitlistClaim] = useState<WaitlistClaim | null>(null)
+  const [waitlistClaimLoading, setWaitlistClaimLoading] = useState(false)
+  const [waitlistClaimError, setWaitlistClaimError] = useState<string | null>(null)
+  const [joiningWaitlist, setJoiningWaitlist] = useState(false)
+  const [waitlistSuccess, setWaitlistSuccess] = useState<WaitlistSuccess | null>(null)
 
   const [bookingType, setBookingType] = useState<"single" | "recurring" | "pack">("single")
   const [packSize, setPackSize] = useState(5)
@@ -612,6 +643,9 @@ export default function BookingPage() {
         setSelectedTeacher(slot.teacher)
         setSelectedDate(slot.startTime.split("T")[0] || "")
         setSelectedSlot(slot)
+        setWaitlistIntent(false)
+        setWaitlistClaim(null)
+        setWaitlistClaimError(null)
         setStep("checkout")
       } catch {
         // Leave normal booking flow intact if preselect fails.
@@ -623,6 +657,51 @@ export default function BookingPage() {
       cancelled = true
     }
   }, [classSessionIdFromUrl, selectedSlot?.id, studioData, subdomain])
+
+  useEffect(() => {
+    if (!waitlistClaimIdFromUrl || !studioData || !client) return
+    const claimId = waitlistClaimIdFromUrl
+
+    let cancelled = false
+    async function fetchWaitlistClaim() {
+      setWaitlistClaimLoading(true)
+      setWaitlistClaimError(null)
+      try {
+        const res = await fetch(
+          `/api/booking/${subdomain}/waitlist/${encodeURIComponent(claimId)}`,
+          { headers: embedAuthHeaders }
+        )
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data?.canClaim) {
+          throw new Error(data?.error || "This waitlist claim is no longer available.")
+        }
+        if (cancelled) return
+
+        const slot = data.classSession as TimeSlot
+        setSelectedLocation(slot.location)
+        setSelectedClass(slot.classType)
+        setSelectedTeacher(slot.teacher)
+        setSelectedDate(slot.startTime.split("T")[0] || "")
+        setSelectedSlot(slot)
+        setWaitlistIntent(false)
+        setWaitlistClaim(data as WaitlistClaim)
+        setStep("checkout")
+      } catch (error) {
+        if (cancelled) return
+        setWaitlistClaim(null)
+        setWaitlistClaimError(error instanceof Error ? error.message : "This waitlist claim is no longer available.")
+      } finally {
+        if (!cancelled) {
+          setWaitlistClaimLoading(false)
+        }
+      }
+    }
+
+    void fetchWaitlistClaim()
+    return () => {
+      cancelled = true
+    }
+  }, [waitlistClaimIdFromUrl, client?.id, studioData, subdomain, embedAuthHeaders])
 
   async function fetchSlots() {
     const requestId = ++slotsRequestIdRef.current
@@ -691,6 +770,9 @@ export default function BookingPage() {
     setSelectedTeacher(null)
     setSelectedSlot(null)
     setSelectedDate("")
+    setWaitlistIntent(false)
+    setWaitlistClaim(null)
+    setWaitlistClaimError(null)
     setStep("class")
   }
 
@@ -699,6 +781,9 @@ export default function BookingPage() {
     setSelectedTeacher(null)
     setSelectedSlot(null)
     setSelectedDate("")
+    setWaitlistIntent(false)
+    setWaitlistClaim(null)
+    setWaitlistClaimError(null)
     setStep("teacher")
   }
 
@@ -707,11 +792,17 @@ export default function BookingPage() {
     setSelectedSlot(null)
     setSelectedDate((prev) => prev || tomorrowDate)
     setDateOffset(0)
+    setWaitlistIntent(false)
+    setWaitlistClaim(null)
+    setWaitlistClaimError(null)
     setStep("time")
   }
 
   function selectSlotAndContinue(slot: TimeSlot) {
     setSelectedSlot(slot)
+    setWaitlistIntent(Boolean(slot.isFull && slot.canJoinWaitlist))
+    setWaitlistClaim(null)
+    setWaitlistClaimError(null)
     setStep("checkout")
   }
 
@@ -761,6 +852,7 @@ export default function BookingPage() {
   useEffect(() => {
     async function createPaymentIntent() {
       if (step !== "checkout" || !client || !selectedSlot || !studioData?.stripeEnabled || clientSecret) return
+      if (waitlistIntent) return
       if (bookingType === "single" && useCredit) return
       
       setCreatingPaymentIntent(true)
@@ -779,6 +871,7 @@ export default function BookingPage() {
             bookingType,
             packSize: bookingType === "pack" ? packSize : undefined,
             autoRenew: bookingType === "pack" ? autoRenew : undefined,
+            waitlistClaimId: waitlistClaim?.id,
           })
         })
 
@@ -810,6 +903,8 @@ export default function BookingPage() {
     packSize,
     autoRenew,
     useCredit,
+    waitlistIntent,
+    waitlistClaim?.id,
   ])
 
   useEffect(() => {
@@ -818,7 +913,7 @@ export default function BookingPage() {
     setPaymentId(null)
     setConnectedAccountId(null)
     setPaymentError(null)
-  }, [step, bookingType, packSize, autoRenew, useCredit, selectedSlot?.id])
+  }, [step, bookingType, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -841,7 +936,8 @@ export default function BookingPage() {
           packSize: bookingType === "pack" ? packSize : undefined,
           autoRenew: bookingType === "pack" ? autoRenew : undefined,
           useCredit: bookingType === "single" ? useCredit : false,
-          trackingCode: activeTrackingCode
+          trackingCode: activeTrackingCode,
+          waitlistClaimId: waitlistClaim?.id,
         })
       })
 
@@ -855,6 +951,35 @@ export default function BookingPage() {
       alert(err instanceof Error ? err.message : "Booking failed")
     }
     setBookingLoading(false)
+  }
+
+  async function handleJoinWaitlist() {
+    if (!selectedSlot || !client) return
+    setJoiningWaitlist(true)
+    setWaitlistClaimError(null)
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/waitlist`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...embedAuthHeaders },
+        body: JSON.stringify({ classSessionId: selectedSlot.id }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to join waitlist")
+      }
+
+      setWaitlistSuccess({
+        position: data.position,
+        message: data.message,
+        classDetails: data.classDetails,
+      })
+    } catch (error) {
+      setWaitlistClaimError(error instanceof Error ? error.message : "Failed to join waitlist")
+    } finally {
+      setJoiningWaitlist(false)
+    }
   }
 
   function calculatePrice() {
@@ -960,6 +1085,67 @@ export default function BookingPage() {
     )
   }
 
+  if (waitlistSuccess) {
+    return (
+      <div
+        className="booking-font-scope bg-transparent flex items-center justify-center p-4"
+        style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
+      >
+        <Card className="border-0 shadow-none bg-transparent max-w-md w-full">
+          <CardContent className="p-8 text-center">
+            <div className="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-6">
+              <Clock className="h-10 w-10 text-amber-600" />
+            </div>
+
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">You&apos;re On The Waitlist</h1>
+            <p className="text-gray-500 mb-6">{waitlistSuccess.message}</p>
+
+            <div className="bg-white rounded-xl p-4 mb-6 text-left space-y-2">
+              <p className="text-sm text-gray-500">Position</p>
+              <p className="text-lg font-semibold text-gray-900">#{waitlistSuccess.position}</p>
+              <div className="pt-3 border-t border-gray-200 space-y-1">
+                <p className="font-medium text-gray-900">{waitlistSuccess.classDetails.name}</p>
+                <p className="text-sm text-gray-500">
+                  {new Date(waitlistSuccess.classDetails.startTime).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    weekday: "long",
+                  })}{" "}
+                  at{" "}
+                  {new Date(waitlistSuccess.classDetails.startTime).toLocaleTimeString([], {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </p>
+                <p className="text-sm text-gray-500">
+                  {waitlistSuccess.classDetails.location} • {waitlistSuccess.classDetails.teacher}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <Button onClick={() => router.push(`/${subdomain}/embed/account`)} className="w-full bg-violet-600 hover:bg-violet-700">
+                View My Account
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setWaitlistSuccess(null)
+                  setSelectedSlot(null)
+                  setWaitlistIntent(false)
+                  router.push(`/${subdomain}/embed`)
+                }}
+                className="w-full"
+              >
+                Back To Classes
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
   // Show payment canceled message
   if (paymentCanceled) {
     return (
@@ -984,6 +1170,150 @@ export default function BookingPage() {
             </Button>
           </CardContent>
         </Card>
+      </div>
+    )
+  }
+
+  if (waitlistClaimIdFromUrl && waitlistClaimLoading && !selectedSlot) {
+    return (
+      <div
+        className="booking-font-scope flex items-center justify-center bg-transparent py-10"
+        style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
+      >
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 text-violet-600 animate-spin mx-auto mb-4" />
+          <p className="text-gray-500">Checking your waitlist claim...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (step === "checkout" && waitlistIntent && selectedSlot) {
+    return (
+      <div
+        className="booking-font-scope bg-transparent p-4"
+        style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
+      >
+        <div className="mx-auto max-w-lg space-y-4">
+          <Card className="border-0 shadow-none bg-transparent">
+            <CardContent className="p-4 sm:p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-5 h-5 text-amber-600" />
+                <h2 className="text-lg font-semibold text-gray-900">This class is full</h2>
+              </div>
+              <p className="text-sm text-gray-600">
+                Join the waitlist and we&apos;ll email you as soon as a spot opens up.
+              </p>
+
+              <div className="rounded-2xl border border-gray-200 bg-white p-4 space-y-2">
+                <p className="font-semibold text-gray-900">{selectedSlot.classType.name}</p>
+                <p className="text-sm text-gray-500">
+                  {new Date(selectedSlot.startTime).toLocaleDateString("en-US", {
+                    weekday: "long",
+                    month: "short",
+                    day: "numeric",
+                  })}{" "}
+                  at{" "}
+                  {new Date(selectedSlot.startTime).toLocaleTimeString([], {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </p>
+                <p className="text-sm text-gray-500">
+                  {selectedSlot.location.name} • {selectedSlot.teacher.user.firstName} {selectedSlot.teacher.user.lastName}
+                </p>
+                {selectedSlot.waitlistCount ? (
+                  <p className="text-xs text-amber-700 font-medium">
+                    {selectedSlot.waitlistCount} already waiting
+                  </p>
+                ) : null}
+              </div>
+
+              {waitlistClaimError ? (
+                <div className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">
+                  {waitlistClaimError}
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          {!client ? (
+            <Card className="border-0 shadow-none bg-transparent">
+              <CardContent className="p-4 sm:p-6">
+                <p className="font-medium text-gray-900 mb-4">
+                  {authMode === "login" ? "Sign in to join the waitlist" : "Create an account to join the waitlist"}
+                </p>
+                <form onSubmit={handleAuth} className="space-y-4">
+                  {authError && <div className="p-3 text-sm text-red-600 bg-red-50 rounded-lg">{authError}</div>}
+                  {authMode === "register" && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <Label>First Name</Label>
+                          <Input value={authForm.firstName} onChange={(e) => setAuthForm({ ...authForm, firstName: e.target.value })} required />
+                        </div>
+                        <div>
+                          <Label>Last Name</Label>
+                          <Input value={authForm.lastName} onChange={(e) => setAuthForm({ ...authForm, lastName: e.target.value })} required />
+                        </div>
+                      </div>
+                      <div>
+                        <Label>Health Issues (Optional)</Label>
+                        <Textarea
+                          value={authForm.healthIssues}
+                          onChange={(e) => setAuthForm({ ...authForm, healthIssues: e.target.value })}
+                          rows={3}
+                        />
+                      </div>
+                      <div>
+                        <Label>Notes for Teachers (Optional)</Label>
+                        <Textarea
+                          value={authForm.classNotes}
+                          onChange={(e) => setAuthForm({ ...authForm, classNotes: e.target.value })}
+                          rows={3}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <Label>Email</Label>
+                    <Input type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} required />
+                  </div>
+                  <div>
+                    <Label>Password</Label>
+                    <Input type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
+                  </div>
+                  <Button type="submit" className="w-full bg-violet-600 hover:bg-violet-700" disabled={authLoading}>
+                    {authLoading ? "Loading..." : authMode === "login" ? "Sign In" : "Create Account"}
+                  </Button>
+                  <p className="text-center text-sm text-gray-500">
+                    {authMode === "login" ? (
+                      <>Don&apos;t have an account? <button type="button" className="text-violet-600 hover:underline" onClick={() => setAuthMode("register")}>Sign up</button></>
+                    ) : (
+                      <>Already have an account? <button type="button" className="text-violet-600 hover:underline" onClick={() => setAuthMode("login")}>Sign in</button></>
+                    )}
+                  </p>
+                </form>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="border-0 shadow-none bg-transparent">
+              <CardContent className="p-4 sm:p-6 space-y-4">
+                <div>
+                  <p className="font-medium text-gray-900">Joining as</p>
+                  <p className="text-sm text-violet-600 break-all">{client.email}</p>
+                </div>
+                <Button
+                  onClick={handleJoinWaitlist}
+                  disabled={joiningWaitlist}
+                  className="w-full h-12 bg-violet-600 hover:bg-violet-700 text-lg"
+                >
+                  {joiningWaitlist ? "Joining waitlist..." : "Join Waitlist"}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       </div>
     )
   }
@@ -1018,6 +1348,28 @@ export default function BookingPage() {
         <h1 className="text-2xl font-bold text-gray-900">Book a Class</h1>
         <p className="text-gray-500 mt-1">{studioData.name}</p>
       </div>
+
+      {waitlistClaim ? (
+        <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4">
+          <div className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            Your waitlist spot is reserved until{" "}
+            <strong>
+              {waitlistClaim.expiresAt
+                ? new Date(waitlistClaim.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+                : "soon"}
+            </strong>
+            . Complete your booking before it expires.
+          </div>
+        </div>
+      ) : null}
+
+      {!waitlistClaim && waitlistClaimError ? (
+        <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4">
+          <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {waitlistClaimError}
+          </div>
+        </div>
+      ) : null}
 
       {/* Progress Steps */}
       <div className="flex flex-wrap items-center justify-center gap-3 pb-6">
@@ -1257,13 +1609,24 @@ export default function BookingPage() {
                       <button
                         key={slot.id}
                         onClick={() => selectSlotAndContinue(slot)}
-                        className="py-4 px-6 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all text-center"
+                        className={`py-4 px-6 border rounded-2xl transition-all text-center ${
+                          slot.isFull
+                            ? "border-amber-200 bg-amber-50/70 hover:border-amber-300 hover:bg-amber-50"
+                            : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/30"
+                        }`}
                       >
                         <p className="font-bold text-gray-900">
                           {new Date(slot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                         </p>
                         <p className="text-sm text-gray-500">{slot.teacher.user.firstName}</p>
-                        <p className="text-sm text-gray-400">{slot.spotsLeft} spots</p>
+                        <p className={`text-sm ${slot.isFull ? "text-amber-700 font-medium" : "text-gray-400"}`}>
+                          {slot.isFull ? "Class full" : `${slot.spotsLeft} spots`}
+                        </p>
+                        {slot.isFull ? (
+                          <p className="text-xs text-amber-700 mt-1">
+                            {slot.waitlistCount ? `${slot.waitlistCount} waiting` : "Join waitlist"}
+                          </p>
+                        ) : null}
                       </button>
                     ))}
                   </div>

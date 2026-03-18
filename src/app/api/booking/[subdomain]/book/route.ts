@@ -5,6 +5,11 @@ import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { normalizeSocialTrackingCode, trackSocialLinkConversion } from "@/lib/social-tracking"
 import { triggerClientPackAutoRenew } from "@/lib/client-booking-plans"
+import {
+  expireWaitlistHolds,
+  getClassAvailabilityWithWaitlist,
+  getValidWaitlistClaim,
+} from "@/lib/waitlist"
 
 export async function POST(
   request: NextRequest,
@@ -32,7 +37,7 @@ export async function POST(
     }
 
     const body = await request.json()
-    const { classSessionId, bookingType, recurringWeeks, packSize, trackingCode, useCredit } = body
+    const { classSessionId, bookingType, recurringWeeks, packSize, trackingCode, useCredit, waitlistClaimId } = body
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     const shouldUseCredit = useCredit === true
 
@@ -59,6 +64,8 @@ export async function POST(
       if (new Date(classSession.startTime) < new Date()) {
         throw new Error("This class has already started")
       }
+
+      await expireWaitlistHolds(tx, classSessionId)
 
       // Calculate amount (in dollars)
       let amount = classSession.classType.price
@@ -101,15 +108,24 @@ export async function POST(
         throw new Error("You have already booked this class")
       }
 
-      // Capacity check (active bookings only)
-      const activeBookingsCount = await tx.booking.count({
-        where: {
-          classSessionId,
-          status: { in: ["CONFIRMED", "PENDING"] },
-        },
+      const validWaitlistClaim = waitlistClaimId
+        ? await getValidWaitlistClaim(tx, {
+            waitlistId: String(waitlistClaimId),
+            clientId: decoded.clientId,
+            studioId: studio.id,
+            classSessionId,
+          })
+        : null
+
+      if (waitlistClaimId && !validWaitlistClaim) {
+        throw new Error("Waitlist claim is no longer available")
+      }
+
+      const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
+        ignoreWaitlistId: validWaitlistClaim?.id || null,
       })
 
-      if (activeBookingsCount >= classSession.capacity) {
+      if (!availability || availability.isFull) {
         throw new Error("Class is full")
       }
 
@@ -163,6 +179,16 @@ export async function POST(
           },
         },
       })
+
+      if (validWaitlistClaim) {
+        await tx.waitlist.update({
+          where: { id: validWaitlistClaim.id },
+          data: {
+            status: "CLAIMED",
+            expiresAt: null,
+          },
+        })
+      }
 
       return {
         booking,
@@ -250,6 +276,9 @@ export async function POST(
         { error: "Class is full", spotsLeft: 0, canJoinWaitlist: true },
         { status: 400 }
       )
+    }
+    if (message === "Waitlist claim is no longer available") {
+      return NextResponse.json({ error: message }, { status: 400 })
     }
     if (message === "You have already booked this class") {
       return NextResponse.json({ error: message }, { status: 400 })

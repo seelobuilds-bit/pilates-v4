@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import {
+  DEFAULT_FREE_CANCELLATION_WINDOW_HOURS,
+  getNonRefundableCancellationHours,
+  resolveCancellationPolicy,
+} from "@/lib/cancellation-policy"
 
 export async function GET(
   request: NextRequest,
@@ -10,7 +15,11 @@ export async function GET(
     const { subdomain } = await params
     
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      select: {
+        id: true,
+        nonRefundableCancellationHours: true,
+      },
     })
 
     if (!studio) {
@@ -57,15 +66,20 @@ export async function GET(
         cancellationInfo = "Already cancelled"
       } else if (classStartTime < now) {
         cancellationInfo = "Class has passed"
-      } else if (hoursUntilClass >= 24) {
-        canCancel = true
-        cancellationInfo = "Free cancellation available"
-      } else if (hoursUntilClass >= 12) {
-        canCancel = true
-        cancellationInfo = "Late cancellation - 50% fee applies"
       } else {
+        const policy = resolveCancellationPolicy(
+          hoursUntilClass,
+          getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
+        )
+
         canCancel = true
-        cancellationInfo = "No refund available"
+        if (policy.type === "FREE") {
+          cancellationInfo = `Free cancellation available (${DEFAULT_FREE_CANCELLATION_WINDOW_HOURS}+ hours)`
+        } else if (policy.type === "LATE") {
+          cancellationInfo = "Late cancellation - 50% fee applies"
+        } else {
+          cancellationInfo = "No refund available"
+        }
       }
 
       return {

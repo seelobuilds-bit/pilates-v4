@@ -122,12 +122,14 @@ model Studio {
   timeOffEnabled        Boolean   @default(true)
   teacherInboxEnabled   Boolean   @default(true)
   teacherReportsEnabled Boolean   @default(true)
+  nonRefundableCancellationHours Int @default(12)
   country               StudioCountry @default(IE)
 
   locations     Location[]
   classTypes    ClassType[]
   teachers      Teacher[]
   clients       Client[]
+  clientNotes   ClientNote[]
   classSessions ClassSession[]
   bookings      Booking[]
   payments      Payment[]
@@ -937,6 +939,7 @@ model Client {
   
   // E-commerce Orders
   merchOrders             MerchOrder[]
+  notes                   ClientNote[]
   
   // Waitlist entries
   waitlists               Waitlist[]
@@ -948,6 +951,28 @@ model Client {
   @@unique([email, studioId])
   @@index([studioId, isActive])
   @@index([studioId, createdAt])
+}
+
+model ClientNote {
+  id             String   @id @default(cuid())
+  content        String   @db.Text
+  authorUserId   String
+  authorName     String
+  authorRole     String
+  editedAt       DateTime?
+  editedByUserId String?
+  editedByName   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  studioId       String
+  studio         Studio   @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId       String
+  client         Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, clientId, createdAt])
+  @@index([clientId, createdAt])
 }
 
 model ClientBookingPlan {

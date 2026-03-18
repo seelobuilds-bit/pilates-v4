@@ -270,6 +270,12 @@ export async function fetchStudioReportBaseData(args: {
         },
         select: {
           cancellationReason: true,
+          paidAmount: true,
+          payment: {
+            select: {
+              refundedAmount: true,
+            },
+          },
         },
       }),
   ])

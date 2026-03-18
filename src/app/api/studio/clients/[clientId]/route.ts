@@ -32,6 +32,9 @@ export async function GET(
         bookings: clientReport.bookings,
         stats: clientReport.stats,
         communications: clientReport.communications,
+        notes: clientReport.notes,
+        legacyStaffNotes: clientReport.legacyStaffNotes,
+        commerce: clientReport.commerce,
       })
     )
   } catch (error) {

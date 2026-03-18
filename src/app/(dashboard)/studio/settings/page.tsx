@@ -63,6 +63,7 @@ type StudioSettings = {
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
   teacherReportsEnabled: boolean
+  nonRefundableCancellationHours: number
   country: CountryCode
   typography: {
     displayFontKey: EmbedFontKey
@@ -192,6 +193,7 @@ export default function SettingsPage() {
           timeOffEnabled: data.timeOffEnabled !== false,
           teacherInboxEnabled: data.teacherInboxEnabled !== false,
           teacherReportsEnabled: data.teacherReportsEnabled !== false,
+          nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           typography: {
             displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
@@ -351,6 +353,7 @@ export default function SettingsPage() {
           timeOffEnabled: studio.timeOffEnabled,
           teacherInboxEnabled: studio.teacherInboxEnabled,
           teacherReportsEnabled: studio.teacherReportsEnabled,
+          nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
           country: studio.country,
           typography: studio.typography,
           appConfig: studio.app,
@@ -380,6 +383,7 @@ export default function SettingsPage() {
         timeOffEnabled: data.timeOffEnabled !== false,
         teacherInboxEnabled: data.teacherInboxEnabled !== false,
         teacherReportsEnabled: data.teacherReportsEnabled !== false,
+        nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? prev.nonRefundableCancellationHours),
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         typography: {
           displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
@@ -901,6 +905,33 @@ export default function SettingsPage() {
                   }
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="non-refundable-cancellation-hours">Non-refundable cancellation window (hours)</Label>
+              <Input
+                id="non-refundable-cancellation-hours"
+                type="number"
+                min={1}
+                max={72}
+                value={studio?.nonRefundableCancellationHours ?? 12}
+                onChange={(event) =>
+                  setStudio((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          nonRefundableCancellationHours: Math.min(
+                            72,
+                            Math.max(1, Number(event.target.value || 12))
+                          ),
+                        }
+                      : prev
+                  )
+                }
+              />
+              <p className="text-xs text-gray-500">
+                Cancellations inside this window keep the booking value and count toward late-cancellation reporting.
+              </p>
             </div>
 
             <div className="space-y-2">

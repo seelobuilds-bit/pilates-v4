@@ -5,6 +5,11 @@ import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import { upsertClientPackAutoRenewPlan, upsertClientWeeklyBookingPlan } from "@/lib/client-booking-plans"
+import {
+  expireWaitlistHolds,
+  getClassAvailabilityWithWaitlist,
+  getValidWaitlistClaim,
+} from "@/lib/waitlist"
 
 // POST - Confirm payment succeeded and create booking
 export async function POST(
@@ -89,6 +94,7 @@ export async function POST(
     const bookingType = paymentIntent.metadata?.bookingType || "single"
     const autoRenewRequested = paymentIntent.metadata?.autoRenew === "true"
     const stripeSubscriptionId = paymentIntent.metadata?.stripeSubscriptionId || null
+    const waitlistClaimId = paymentIntent.metadata?.waitlistClaimId || null
     const nextChargeAtRaw = paymentIntent.metadata?.nextChargeAt || null
     const nextChargeAt =
       nextChargeAtRaw && !Number.isNaN(new Date(nextChargeAtRaw).getTime()) ? new Date(nextChargeAtRaw) : null
@@ -122,6 +128,21 @@ export async function POST(
         return { kind: "STARTED" as const }
       }
 
+      await expireWaitlistHolds(tx, classSessionId)
+
+      const validWaitlistClaim = waitlistClaimId
+        ? await getValidWaitlistClaim(tx, {
+            waitlistId: waitlistClaimId,
+            clientId,
+            studioId: studio.id,
+            classSessionId,
+          })
+        : null
+
+      if (waitlistClaimId && !validWaitlistClaim) {
+        return { kind: "CLAIM_INVALID" as const }
+      }
+
       // Duplicate booking check (any payment)
       const existingActiveBooking = await tx.booking.findFirst({
         where: {
@@ -148,15 +169,11 @@ export async function POST(
         return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
       }
 
-      // Capacity check
-      const activeBookingsCount = await tx.booking.count({
-        where: {
-          classSessionId,
-          status: { in: ["CONFIRMED", "PENDING"] },
-        },
+      const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
+        ignoreWaitlistId: validWaitlistClaim?.id || null,
       })
 
-      if (activeBookingsCount >= classSession.capacity) {
+      if (!availability || availability.isFull) {
         return { kind: "FULL" as const }
       }
 
@@ -188,6 +205,16 @@ export async function POST(
             credits: {
               increment: creditsPurchased - 1,
             },
+          },
+        })
+      }
+
+      if (validWaitlistClaim) {
+        await tx.waitlist.update({
+          where: { id: validWaitlistClaim.id },
+          data: {
+            status: "CLAIMED",
+            expiresAt: null,
           },
         })
       }
@@ -241,6 +268,13 @@ export async function POST(
       if (decision.kind === "FULL") {
         return NextResponse.json(
           { error: "Class is full" },
+          { status: 400 }
+        )
+      }
+
+      if (decision.kind === "CLAIM_INVALID") {
+        return NextResponse.json(
+          { error: "Waitlist claim is no longer available" },
           { status: 400 }
         )
       }
@@ -346,7 +380,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 

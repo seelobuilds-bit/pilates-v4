@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { ClientNotesPanel, type ClientNoteRecord } from "@/components/clients/client-notes-panel"
 import {
   ArrowLeft,
   Mail,
@@ -60,12 +61,12 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   
   const [client, setClient] = useState<ClientDetail | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
+  const [notes, setNotes] = useState<ClientNoteRecord[]>([])
+  const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [teacherInboxEnabled, setTeacherInboxEnabled] = useState(true)
   const [loading, setLoading] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
-  const [staffNotesDraft, setStaffNotesDraft] = useState("")
-  const [savingStaffNotes, setSavingStaffNotes] = useState(false)
   
   // Message compose
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
@@ -81,6 +82,8 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
         const data = await res.json()
         setClient(data.client)
         setMessages(data.messages || [])
+        setNotes(data.notes || [])
+        setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
         setTeacherInboxEnabled(data.teacherInboxEnabled !== false)
       }
     } catch (error) {
@@ -93,10 +96,6 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   useEffect(() => {
     fetchClient()
   }, [fetchClient])
-
-  useEffect(() => {
-    setStaffNotesDraft(client?.staffNotes || "")
-  }, [client?.staffNotes])
 
   useEffect(() => {
     // Scroll to bottom of messages
@@ -152,29 +151,6 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       console.error("Failed to adjust credits:", error)
     } finally {
       setUpdatingCredits(false)
-    }
-  }
-
-  const saveStaffNotes = async () => {
-    setSavingStaffNotes(true)
-    try {
-      const res = await fetch(`/api/teacher/clients/${clientId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ staffNotes: staffNotesDraft }),
-      })
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => null)
-        throw new Error(data?.error || "Failed to update staff notes")
-      }
-
-      const data = await res.json()
-      setClient((prev) => (prev ? { ...prev, staffNotes: data.staffNotes } : prev))
-    } catch (error) {
-      console.error("Failed to update staff notes:", error)
-    } finally {
-      setSavingStaffNotes(false)
     }
   }
 
@@ -302,23 +278,14 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </Button>
               </div>
             </div>
-            <div className="mt-3 space-y-2">
-              <Label htmlFor="teacherStaffNotesMobile" className="text-xs text-gray-500">Internal Team Notes</Label>
-              <Textarea
-                id="teacherStaffNotesMobile"
-                value={staffNotesDraft}
-                onChange={(e) => setStaffNotesDraft(e.target.value)}
+            <div className="mt-3">
+              <ClientNotesPanel
+                endpointBase={`/api/teacher/clients/${clientId}`}
+                notes={notes}
+                legacyStaffNotes={legacyStaffNotes}
+                title="Internal Team Notes"
                 placeholder="Shared notes for teachers and studio admins"
-                rows={3}
               />
-              <Button
-                size="sm"
-                className="w-full bg-violet-600 hover:bg-violet-700"
-                onClick={() => void saveStaffNotes()}
-                disabled={savingStaffNotes}
-              >
-                {savingStaffNotes ? "Saving..." : "Save Notes"}
-              </Button>
             </div>
           </div>
 
@@ -602,32 +569,15 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </Card>
             )}
 
-            <Card className={`border-0 shadow-sm ${teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}`}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4" />
-                  Internal Team Notes
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="space-y-2">
-                  <Textarea
-                    value={staffNotesDraft}
-                    onChange={(e) => setStaffNotesDraft(e.target.value)}
-                    placeholder="Shared notes for teachers and studio admins"
-                    rows={4}
-                  />
-                  <Button
-                    size="sm"
-                    className="w-full bg-violet-600 hover:bg-violet-700"
-                    onClick={() => void saveStaffNotes()}
-                    disabled={savingStaffNotes}
-                  >
-                    {savingStaffNotes ? "Saving..." : "Save Notes"}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            <div className={teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}>
+              <ClientNotesPanel
+                endpointBase={`/api/teacher/clients/${clientId}`}
+                notes={notes}
+                legacyStaffNotes={legacyStaffNotes}
+                title="Internal Team Notes"
+                placeholder="Shared notes for teachers and studio admins"
+              />
+            </div>
 
             {/* Upcoming */}
             {client.upcomingBookings && client.upcomingBookings.length > 0 && (
@@ -656,4 +606,3 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     </div>
   )
 }
-
