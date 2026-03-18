@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ClientNotesPanel, type ClientNoteRecord } from "@/components/clients/client-notes-panel"
@@ -222,6 +223,9 @@ export default function ClientDetailPage({
   const [currency, setCurrency] = useState("usd")
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
+  const [healthIssuesDraft, setHealthIssuesDraft] = useState("")
+  const [classNotesDraft, setClassNotesDraft] = useState("")
+  const [savingClientNotes, setSavingClientNotes] = useState(false)
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -278,6 +282,11 @@ export default function ClientDetailPage({
     fetchCurrency()
   }, [resolvedParams.clientId, reportPeriod, customStartDate, customEndDate])
 
+  useEffect(() => {
+    setHealthIssuesDraft(client?.healthIssues || "")
+    setClassNotesDraft(client?.classNotes || "")
+  }, [client?.healthIssues, client?.classNotes])
+
   async function adjustCredits(delta: number) {
     if (!client) return
 
@@ -317,6 +326,46 @@ export default function ClientDetailPage({
       console.error("Failed to update credits:", creditError)
     } finally {
       setUpdatingCredits(false)
+    }
+  }
+
+  async function saveHealthAndClassNotes() {
+    if (!client) return
+
+    setSavingClientNotes(true)
+    try {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: client.firstName,
+          lastName: client.lastName,
+          phone: client.phone,
+          credits: client.credits,
+          isActive: client.isActive,
+          healthIssues: healthIssuesDraft,
+          classNotes: classNotesDraft,
+        }),
+      })
+
+      if (!res.ok) {
+        throw new Error("Failed to update health and teacher notes")
+      }
+
+      const updatedClient = await res.json()
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              healthIssues: updatedClient.healthIssues,
+              classNotes: updatedClient.classNotes,
+            }
+          : prev
+      )
+    } catch (noteError) {
+      console.error("Failed to update health/class notes:", noteError)
+    } finally {
+      setSavingClientNotes(false)
     }
   }
 
@@ -1254,22 +1303,37 @@ export default function ClientDetailPage({
             <Card className="border-0 shadow-sm lg:col-span-2">
               <CardContent className="p-6">
                 <h3 className="font-semibold text-gray-900 mb-4">Health & Teacher Notes</h3>
-                {client.healthIssues?.trim() || client.classNotes?.trim() ? (
-                  <div className="space-y-3">
-                    {client.healthIssues?.trim() && (
-                      <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                        <span className="font-semibold">Health issues:</span> {client.healthIssues}
-                      </p>
-                    )}
-                    {client.classNotes?.trim() && (
-                      <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-700">
-                        <span className="font-semibold">Notes for teachers:</span> {client.classNotes}
-                      </p>
-                    )}
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="client-health-issues">Health notes</Label>
+                    <Textarea
+                      id="client-health-issues"
+                      value={healthIssuesDraft}
+                      onChange={(event) => setHealthIssuesDraft(event.target.value)}
+                      placeholder="Allergies, injuries, pregnancy notes, or anything the teaching team should know."
+                      rows={4}
+                    />
                   </div>
-                ) : (
-                  <p className="text-sm text-gray-500">No health issues or class notes provided yet.</p>
-                )}
+                  <div className="space-y-2">
+                    <Label htmlFor="client-class-notes">Teacher notes</Label>
+                    <Textarea
+                      id="client-class-notes"
+                      value={classNotesDraft}
+                      onChange={(event) => setClassNotesDraft(event.target.value)}
+                      placeholder="Technique notes, equipment setup, pacing preferences, or coaching reminders."
+                      rows={4}
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <Button
+                      className="bg-violet-600 hover:bg-violet-700"
+                      disabled={savingClientNotes}
+                      onClick={() => void saveHealthAndClassNotes()}
+                    >
+                      {savingClientNotes ? "Saving..." : "Save Health & Teacher Notes"}
+                    </Button>
+                  </div>
+                </div>
               </CardContent>
             </Card>
 

@@ -19,7 +19,9 @@ async function notifyPromotedWaitlistClient(args: {
     position: number
     expiresAt: Date | null
     client: {
+      id: string
       email: string
+      phone: string | null
       firstName: string
     }
     classSession: {
@@ -44,7 +46,9 @@ async function notifyPromotedWaitlistClient(args: {
   await sendWaitlistNotificationEmail({
     studioId: args.studioId,
     studioName: args.studioName,
+    clientId: args.promoted.client.id,
     clientEmail: args.promoted.client.email,
+    clientPhone: args.promoted.client.phone,
     clientName: args.promoted.client.firstName,
     className: args.promoted.classSession.classType.name,
     teacherName: `${args.promoted.classSession.teacher.user.firstName} ${args.promoted.classSession.teacher.user.lastName}`,

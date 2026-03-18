@@ -76,6 +76,14 @@ export async function PATCH(
         phone: body.phone,
         credits: body.credits,
         isActive: body.isActive,
+        healthIssues:
+          typeof body.healthIssues === "string"
+            ? body.healthIssues.trim() || null
+            : existingClient.healthIssues,
+        classNotes:
+          typeof body.classNotes === "string"
+            ? body.classNotes.trim() || null
+            : existingClient.classNotes,
         staffNotes:
           typeof body.staffNotes === "string"
             ? body.staffNotes.trim() || null

@@ -6,6 +6,7 @@ import { ensureCountryPolicy, getEffectiveTimeOffPolicy } from "@/modules/employ
 import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
 import { isEmbedFontKey } from "@/lib/embed-fonts"
 import { isDemoStudioId } from "@/lib/demo-studio"
+import { revalidatePath } from "next/cache"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -108,6 +109,9 @@ export async function GET() {
               iosBundleIdentifier: true,
               androidPackageName: true,
               expoProjectId: true,
+              waitlistEmailEnabled: true,
+              waitlistSmsEnabled: true,
+              waitlistChatEnabled: true,
             },
           },
         },
@@ -298,6 +302,12 @@ export async function PATCH(request: NextRequest) {
     const nextIconUrl = normalizeOptionalString(appConfig?.iconUrl)
     const nextSplashImageUrl = normalizeOptionalString(appConfig?.splashImageUrl)
     const nextSplashBackgroundColor = normalizeOptionalString(appConfig?.splashBackgroundColor)
+    const nextWaitlistEmailEnabled =
+      appConfig?.waitlistEmailEnabled === undefined ? undefined : Boolean(appConfig.waitlistEmailEnabled)
+    const nextWaitlistSmsEnabled =
+      appConfig?.waitlistSmsEnabled === undefined ? undefined : Boolean(appConfig.waitlistSmsEnabled)
+    const nextWaitlistChatEnabled =
+      appConfig?.waitlistChatEnabled === undefined ? undefined : Boolean(appConfig.waitlistChatEnabled)
 
     const studio = await db.studio.update({
       where: { id: auth.studioId },
@@ -383,6 +393,9 @@ export async function PATCH(request: NextRequest) {
             iosBundleIdentifier: true,
             androidPackageName: true,
             expoProjectId: true,
+            waitlistEmailEnabled: true,
+            waitlistSmsEnabled: true,
+            waitlistChatEnabled: true,
           },
         },
       }
@@ -440,7 +453,10 @@ export async function PATCH(request: NextRequest) {
       nextExpoProjectId !== undefined ||
       nextIconUrl !== undefined ||
       nextSplashImageUrl !== undefined ||
-      nextSplashBackgroundColor !== undefined
+      nextSplashBackgroundColor !== undefined ||
+      nextWaitlistEmailEnabled !== undefined ||
+      nextWaitlistSmsEnabled !== undefined ||
+      nextWaitlistChatEnabled !== undefined
     ) {
       await db.studioAppConfig.upsert({
         where: { studioId: auth.studioId },
@@ -456,6 +472,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextIconUrl !== undefined && { iconUrl: nextIconUrl }),
           ...(nextSplashImageUrl !== undefined && { splashImageUrl: nextSplashImageUrl }),
           ...(nextSplashBackgroundColor !== undefined && { splashBackgroundColor: nextSplashBackgroundColor }),
+          ...(nextWaitlistEmailEnabled !== undefined && { waitlistEmailEnabled: nextWaitlistEmailEnabled }),
+          ...(nextWaitlistSmsEnabled !== undefined && { waitlistSmsEnabled: nextWaitlistSmsEnabled }),
+          ...(nextWaitlistChatEnabled !== undefined && { waitlistChatEnabled: nextWaitlistChatEnabled }),
         },
         update: {
           ...(nextAppDisplayName !== undefined && { appDisplayName: nextAppDisplayName }),
@@ -468,6 +487,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextIconUrl !== undefined && { iconUrl: nextIconUrl }),
           ...(nextSplashImageUrl !== undefined && { splashImageUrl: nextSplashImageUrl }),
           ...(nextSplashBackgroundColor !== undefined && { splashBackgroundColor: nextSplashBackgroundColor }),
+          ...(nextWaitlistEmailEnabled !== undefined && { waitlistEmailEnabled: nextWaitlistEmailEnabled }),
+          ...(nextWaitlistSmsEnabled !== undefined && { waitlistSmsEnabled: nextWaitlistSmsEnabled }),
+          ...(nextWaitlistChatEnabled !== undefined && { waitlistChatEnabled: nextWaitlistChatEnabled }),
         },
       })
     }
@@ -504,8 +526,16 @@ export async function PATCH(request: NextRequest) {
         iosBundleIdentifier: studio.appConfig?.iosBundleIdentifier ?? null,
         androidPackageName: studio.appConfig?.androidPackageName ?? null,
         expoProjectId: nextExpoProjectId ?? studio.appConfig?.expoProjectId ?? null,
+        waitlistEmailEnabled: nextWaitlistEmailEnabled ?? studio.appConfig?.waitlistEmailEnabled ?? true,
+        waitlistSmsEnabled: nextWaitlistSmsEnabled ?? studio.appConfig?.waitlistSmsEnabled ?? false,
+        waitlistChatEnabled: nextWaitlistChatEnabled ?? studio.appConfig?.waitlistChatEnabled ?? false,
       },
     })
+
+    revalidatePath("/studio")
+    revalidatePath("/teacher")
+    revalidatePath("/studio/settings")
+    revalidatePath("/teacher/clients")
 
     return NextResponse.json({
       ...studio,

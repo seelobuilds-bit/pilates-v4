@@ -876,9 +876,9 @@ export default function ReportsPage() {
             </Card>
           )}
       {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/demo/reports?tab=revenue')}>
-              <CardContent className="p-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/demo/reports?tab=revenue')}>
+              <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
                     <DollarSign className="h-5 w-5 text-emerald-600" />
@@ -897,8 +897,8 @@ export default function ReportsPage() {
           </CardContent>
         </Card>
 
-            <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/demo/schedule')}>
-              <CardContent className="p-4">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/demo/schedule')}>
+              <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
                     <Percent className="h-5 w-5 text-violet-600" />
@@ -913,8 +913,8 @@ export default function ReportsPage() {
         </Card>
 
             <Link href="/demo/clients">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
-                <CardContent className="p-4">
+              <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md">
+                <CardContent className="flex h-full flex-col p-4">
                   <div className="flex items-center justify-between mb-2">
                     <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
                       <UserPlus className="h-5 w-5 text-blue-600" />
@@ -925,12 +925,15 @@ export default function ReportsPage() {
                   </div>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.retention.activeClients}</p>
                   <p className="text-sm text-gray-500">Active Clients</p>
+                  <p className="mt-auto pt-1 text-xs text-gray-400">
+                    {reportData.retention.newClients} new in the selected period
+                  </p>
           </CardContent>
         </Card>
             </Link>
 
-            <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/demo/reports?tab=retention')}>
-              <CardContent className="p-4">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/demo/reports?tab=retention')}>
+              <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
                     <UserMinus className="h-5 w-5 text-amber-600" />
@@ -946,7 +949,7 @@ export default function ReportsPage() {
                 </div>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.retention.churnRate}%</p>
                 <p className="text-sm text-gray-500">Churn Rate</p>
-                <p className="text-xs text-gray-400 mt-1">{reportData.retention.churnDefinition}</p>
+                <p className="mt-auto pt-1 text-xs text-gray-400">{reportData.retention.churnDefinition}</p>
           </CardContent>
         </Card>
       </div>
@@ -957,7 +960,7 @@ export default function ReportsPage() {
                 <Activity className="h-5 w-5 text-violet-600" />
                 <h3 className="font-semibold text-gray-900">Booking Intelligence</h3>
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
                   <p className="text-sm text-gray-500">Total Bookings</p>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.bookings.total.toLocaleString()}</p>
@@ -973,24 +976,6 @@ export default function ReportsPage() {
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.bookings.newClientBookings.toLocaleString()}</p>
                   <p className="text-xs text-gray-500 mt-1">
                     Avg {reportData.bookings.averageBookingsPerClient.toFixed(2)} bookings per booked client
-                  </p>
-                </div>
-                <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
-                  <p className="text-sm text-gray-500">Late Cancellations Kept</p>
-                  <p className="text-xl font-bold text-gray-900 sm:text-2xl">
-                    {formatCurrency(reportData.bookings.lateCancellationRevenueKept, currency)}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    Revenue retained from non-refundable late cancellations
-                  </p>
-                </div>
-                <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
-                  <p className="text-sm text-gray-500">Cancellation Fill Rate</p>
-                  <p className="text-xl font-bold text-gray-900 sm:text-2xl">
-                    {reportData.bookings.cancellationFillRate}%
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {reportData.bookings.lateCancellationCount.toLocaleString()} non-refundable late cancellations
                   </p>
                 </div>
               </div>
@@ -1243,9 +1228,9 @@ export default function ReportsPage() {
         {/* Utilisation Tab */}
         <TabsContent value="utilisation" className="space-y-6">
           {/* Utilisation Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Average Fill Rate</p>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.averageFill}%</p>
                 <Badge variant="secondary" className="bg-emerald-50 text-emerald-700 mt-2">
@@ -1255,28 +1240,48 @@ export default function ReportsPage() {
             </Card>
 
             <Link href="/demo/schedule">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
-                <CardContent className="p-4">
+              <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md">
+                <CardContent className="flex h-full flex-col p-4">
                   <p className="text-sm text-gray-500 mb-1">Total Classes</p>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.totalClasses}</p>
-                  <p className="text-sm text-gray-500 mt-2">This period</p>
+                  <p className="mt-auto pt-2 text-sm text-gray-500">This period</p>
                 </CardContent>
               </Card>
             </Link>
 
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4">
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Peak Utilisation</p>
                 <p className="text-2xl font-bold text-emerald-600">{reportData.utilisation.peakUtilisation}%</p>
-                <p className="text-sm text-gray-500 mt-2">Sat 6:30 PM</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">Sat 6:30 PM</p>
               </CardContent>
             </Card>
 
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4">
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Lowest Utilisation</p>
                 <p className="text-2xl font-bold text-amber-600">{reportData.utilisation.lowestUtilisation}%</p>
-                <p className="text-sm text-gray-500 mt-2">Mon 1:00 PM</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">Mon 1:00 PM</p>
+              </CardContent>
+            </Card>
+
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
+                <p className="text-sm text-gray-500 mb-1">Late Cancellations Kept</p>
+                <p className="text-2xl font-bold text-gray-900">
+                  {formatCurrency(reportData.bookings.lateCancellationRevenueKept, currency)}
+                </p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">Revenue retained inside the non-refundable window</p>
+              </CardContent>
+            </Card>
+
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
+                <p className="text-sm text-gray-500 mb-1">Cancellation Fill Rate</p>
+                <p className="text-2xl font-bold text-gray-900">{reportData.bookings.cancellationFillRate}%</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">
+                  {reportData.bookings.lateCancellationCount.toLocaleString()} non-refundable late cancellations
+                </p>
               </CardContent>
             </Card>
           </div>

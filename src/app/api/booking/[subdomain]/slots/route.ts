@@ -117,7 +117,9 @@ export async function GET(
           void sendWaitlistNotificationEmail({
             studioId: studio.id,
             studioName: studio.name,
+            clientId: result.promoted.client.id,
             clientEmail: result.promoted.client.email,
+            clientPhone: result.promoted.client.phone,
             clientName: result.promoted.client.firstName,
             className: result.promoted.classSession.classType.name,
             teacherName: `${result.promoted.classSession.teacher.user.firstName} ${result.promoted.classSession.teacher.user.lastName}`,

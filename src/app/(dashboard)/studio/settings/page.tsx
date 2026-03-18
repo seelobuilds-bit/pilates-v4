@@ -82,6 +82,9 @@ type StudioSettings = {
     splashBackgroundColor: string
     iosBundleIdentifier: string
     androidPackageName: string
+    waitlistEmailEnabled: boolean
+    waitlistSmsEnabled: boolean
+    waitlistChatEnabled: boolean
   }
   timeOffPolicy: {
     annualLeaveWeeks: number
@@ -214,6 +217,9 @@ export default function SettingsPage() {
             splashBackgroundColor: String(data.brandingFoundation?.app?.splashBackgroundColor || "#f9f9f9"),
             iosBundleIdentifier: String(data.brandingFoundation?.app?.iosBundleIdentifier || ""),
             androidPackageName: String(data.brandingFoundation?.app?.androidPackageName || ""),
+            waitlistEmailEnabled: data.brandingFoundation?.app?.waitlistEmailEnabled !== false,
+            waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
+            waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
           },
           timeOffPolicy: {
             annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? 4),
@@ -406,6 +412,9 @@ export default function SettingsPage() {
           splashBackgroundColor: String(data.brandingFoundation?.app?.splashBackgroundColor || "#f9f9f9"),
           iosBundleIdentifier: String(data.brandingFoundation?.app?.iosBundleIdentifier || prev.app.iosBundleIdentifier),
           androidPackageName: String(data.brandingFoundation?.app?.androidPackageName || prev.app.androidPackageName),
+          waitlistEmailEnabled: data.brandingFoundation?.app?.waitlistEmailEnabled !== false,
+          waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
+          waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
         },
         timeOffPolicy: {
           annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? prev.timeOffPolicy.annualLeaveWeeks),
@@ -526,7 +535,7 @@ export default function SettingsPage() {
   }
 
   const bookingEmbedCode = studio?.subdomain
-    ? `<iframe id="sf-booking-embed-${studio.subdomain}" src="${baseUrl}/${studio.subdomain}/embed${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>
+    ? `<iframe id="sf-booking-embed-${studio.subdomain}" title="${studio.name} booking embed" src="${baseUrl}/${studio.subdomain}/embed${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:1400px;min-height:1400px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:visible;" frameborder="0" scrolling="auto" loading="lazy" allowtransparency="true"></iframe>
 <script>
 (function () {
   var iframe = document.getElementById("sf-booking-embed-${studio.subdomain}");
@@ -548,12 +557,12 @@ export default function SettingsPage() {
     iframe.style.setProperty("height", height + "px", "important");
     iframe.style.setProperty("min-height", height + "px", "important");
   }
-  setFrameHeight(1200);
+  setFrameHeight(1400);
   clearFrameChrome();
   window.addEventListener("message", function (event) {
     var data = event.data;
     if (!data || data.type !== "sf-booking-embed-resize") return;
-    var height = Math.max(900, Number(data.height) || 0);
+    var height = Math.max(1100, Number(data.height) || 0);
     setFrameHeight(height);
     clearFrameChrome();
   });
@@ -562,7 +571,7 @@ export default function SettingsPage() {
     : (loading ? "Loading..." : "Please log out and log back in to refresh your session")
 
   const authEmbedCode = studio?.subdomain
-    ? `<iframe id="sf-account-embed-${studio.subdomain}" src="${baseUrl}/${studio.subdomain}/embed/account${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:980px;min-height:980px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>
+    ? `<iframe id="sf-account-embed-${studio.subdomain}" title="${studio.name} account embed" src="${baseUrl}/${studio.subdomain}/embed/account${embedFont !== "inter" ? `?font=${encodeURIComponent(embedFont)}` : ""}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:visible;" frameborder="0" scrolling="auto" loading="lazy" allowtransparency="true"></iframe>
 <script>
 (function () {
   var iframe = document.getElementById("sf-account-embed-${studio.subdomain}");
@@ -584,12 +593,12 @@ export default function SettingsPage() {
     iframe.style.setProperty("height", height + "px", "important");
     iframe.style.setProperty("min-height", height + "px", "important");
   }
-  setFrameHeight(980);
+  setFrameHeight(1100);
   clearFrameChrome();
   window.addEventListener("message", function (event) {
     var data = event.data;
     if (!data || data.type !== "sf-booking-embed-resize") return;
-    var height = Math.max(760, Number(data.height) || 0);
+    var height = Math.max(880, Number(data.height) || 0);
     setFrameHeight(height);
     clearFrameChrome();
   });
@@ -1465,6 +1474,62 @@ export default function SettingsPage() {
                 <Label>Android Package Name</Label>
                 <Input readOnly value={studio?.app.androidPackageName ?? ""} className="bg-gray-50" />
                 <p className="text-xs text-gray-500">Managed from the shared onboarding foundation.</p>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900">Waitlist Notifications</h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Choose which channels notify the next client when a spot opens. Email uses your studio branding and links directly to the claim flow.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">Email</p>
+                    <p className="text-xs text-gray-500">Recommended default</p>
+                  </div>
+                  <Switch
+                    checked={studio?.app.waitlistEmailEnabled ?? true}
+                    disabled={isDemoSession}
+                    onCheckedChange={(checked) =>
+                      setStudio((prev) =>
+                        prev ? { ...prev, app: { ...prev.app, waitlistEmailEnabled: checked } } : prev
+                      )
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">SMS</p>
+                    <p className="text-xs text-gray-500">Uses studio SMS config</p>
+                  </div>
+                  <Switch
+                    checked={studio?.app.waitlistSmsEnabled ?? false}
+                    disabled={isDemoSession}
+                    onCheckedChange={(checked) =>
+                      setStudio((prev) =>
+                        prev ? { ...prev, app: { ...prev.app, waitlistSmsEnabled: checked } } : prev
+                      )
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">Internal chat</p>
+                    <p className="text-xs text-gray-500">Drops into the client inbox</p>
+                  </div>
+                  <Switch
+                    checked={studio?.app.waitlistChatEnabled ?? false}
+                    disabled={isDemoSession}
+                    onCheckedChange={(checked) =>
+                      setStudio((prev) =>
+                        prev ? { ...prev, app: { ...prev.app, waitlistChatEnabled: checked } } : prev
+                      )
+                    }
+                  />
+                </div>
               </div>
             </div>
           </CardContent>

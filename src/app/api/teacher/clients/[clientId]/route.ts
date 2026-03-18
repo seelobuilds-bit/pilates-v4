@@ -187,10 +187,12 @@ export async function PATCH(
     const hasValidCreditDelta =
       hasCreditDelta && Number.isFinite(creditDeltaRaw) && Number.isInteger(creditDeltaRaw) && creditDeltaRaw !== 0
     const hasStaffNotesField = typeof body?.staffNotes === "string"
+    const hasHealthIssuesField = typeof body?.healthIssues === "string"
+    const hasClassNotesField = typeof body?.classNotes === "string"
 
-    if (!hasValidCreditDelta && !hasStaffNotesField) {
+    if (!hasValidCreditDelta && !hasStaffNotesField && !hasHealthIssuesField && !hasClassNotesField) {
       return NextResponse.json(
-        { error: "Provide a non-zero integer creditDelta or staffNotes" },
+        { error: "Provide a non-zero integer creditDelta or editable note fields" },
         { status: 400 }
       )
     }
@@ -213,7 +215,7 @@ export async function PATCH(
 
     const existingClient = await db.client.findUnique({
       where: { id: clientId },
-      select: { id: true, credits: true, staffNotes: true },
+      select: { id: true, credits: true, staffNotes: true, healthIssues: true, classNotes: true },
     })
 
     if (!existingClient) {
@@ -233,11 +235,23 @@ export async function PATCH(
               staffNotes: typeof body.staffNotes === "string" ? body.staffNotes.trim() || null : null,
             }
           : {}),
+        ...(hasHealthIssuesField
+          ? {
+              healthIssues: typeof body.healthIssues === "string" ? body.healthIssues.trim() || null : null,
+            }
+          : {}),
+        ...(hasClassNotesField
+          ? {
+              classNotes: typeof body.classNotes === "string" ? body.classNotes.trim() || null : null,
+            }
+          : {}),
       },
       select: {
         id: true,
         credits: true,
         staffNotes: true,
+        healthIssues: true,
+        classNotes: true,
       },
     })
 
@@ -247,7 +261,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update credits" }, { status: 500 })
   }
 }
-
 
 
 

@@ -110,8 +110,11 @@ export default function TeacherDashboardPage() {
         <Card className="border-0 shadow-sm">
           <CardContent className="p-4 sm:p-6">
             <div className="flex items-center gap-3 sm:gap-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 sm:h-12 sm:w-12">
-                <Calendar className="h-5 w-5 text-violet-600 sm:h-6 sm:w-6" />
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-xl sm:h-12 sm:w-12"
+                style={{ backgroundColor: "var(--studio-100, #fde7e5)" }}
+              >
+                <Calendar className="h-5 w-5 sm:h-6 sm:w-6" style={{ color: "var(--studio-600, #e3120b)" }} />
               </div>
               <div>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{displayStats.totalClasses}</p>
@@ -191,7 +194,10 @@ export default function TeacherDashboardPage() {
           <CardContent>
             {loading ? (
               <div className="flex items-center justify-center py-8">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-violet-600"></div>
+                <div
+                  className="h-6 w-6 animate-spin rounded-full border-b-2"
+                  style={{ borderBottomColor: "var(--studio-600, #e3120b)" }}
+                ></div>
               </div>
             ) : displayStats.upcomingClasses.length > 0 ? (
               <div className="space-y-3">
@@ -199,7 +205,7 @@ export default function TeacherDashboardPage() {
                   <div key={cls.id} className="flex flex-col gap-3 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-4">
                       <div className="text-center">
-                        <p className="text-lg font-bold text-violet-600">
+                        <p className="text-lg font-bold" style={{ color: "var(--studio-600, #e3120b)" }}>
                           {new Date(cls.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </p>
                       </div>
@@ -277,15 +283,24 @@ export default function TeacherDashboardPage() {
                   </div>
                 </div>
 
-                <div className="p-4 bg-violet-50 rounded-xl">
+                <div
+                  className="rounded-xl p-4"
+                  style={{ backgroundColor: "var(--studio-50, #fdf1ef)" }}
+                >
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-violet-700">Completion Rate</span>
-                    <span className="text-lg font-bold text-violet-600">{displayStats.completionRate || 0}%</span>
+                    <span className="text-sm font-medium" style={{ color: "var(--studio-700, #b10e08)" }}>Completion Rate</span>
+                    <span className="text-lg font-bold" style={{ color: "var(--studio-600, #e3120b)" }}>{displayStats.completionRate || 0}%</span>
                   </div>
-                  <div className="w-full bg-violet-200 rounded-full h-2">
+                  <div
+                    className="h-2 w-full rounded-full"
+                    style={{ backgroundColor: "var(--studio-200, #f9cbc8)" }}
+                  >
                     <div
-                      className="bg-violet-500 h-2 rounded-full"
-                      style={{ width: `${displayStats.completionRate || 0}%` }}
+                      className="h-2 rounded-full"
+                      style={{
+                        width: `${displayStats.completionRate || 0}%`,
+                        backgroundColor: "var(--studio-600, #e3120b)",
+                      }}
                     />
                   </div>
                 </div>
@@ -334,7 +349,6 @@ export default function TeacherDashboardPage() {
     </div>
   )
 }
-
 
 
 

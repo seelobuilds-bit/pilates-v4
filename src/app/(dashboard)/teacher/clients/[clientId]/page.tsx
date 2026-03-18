@@ -67,6 +67,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   const [loading, setLoading] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
+  const [healthIssuesDraft, setHealthIssuesDraft] = useState("")
+  const [classNotesDraft, setClassNotesDraft] = useState("")
+  const [savingClientNotes, setSavingClientNotes] = useState(false)
   
   // Message compose
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
@@ -101,6 +104,11 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     // Scroll to bottom of messages
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
+
+  useEffect(() => {
+    setHealthIssuesDraft(client?.healthIssues || "")
+    setClassNotesDraft(client?.classNotes || "")
+  }, [client?.healthIssues, client?.classNotes])
 
   const sendMessage = async () => {
     if (!messageBody.trim()) return
@@ -151,6 +159,40 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       console.error("Failed to adjust credits:", error)
     } finally {
       setUpdatingCredits(false)
+    }
+  }
+
+  const saveHealthAndClassNotes = async () => {
+    setSavingClientNotes(true)
+    try {
+      const res = await fetch(`/api/teacher/clients/${clientId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          healthIssues: healthIssuesDraft,
+          classNotes: classNotesDraft,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to update client notes")
+      }
+
+      const data = await res.json()
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              healthIssues: data.healthIssues,
+              classNotes: data.classNotes,
+            }
+          : prev
+      )
+    } catch (error) {
+      console.error("Failed to update health/class notes:", error)
+    } finally {
+      setSavingClientNotes(false)
     }
   }
 
@@ -546,28 +588,44 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </CardContent>
             </Card>
 
-            {(client.healthIssues?.trim() || client.classNotes?.trim()) && (
-              <Card className="border-0 shadow-sm">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4" />
-                    Health & Notes
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                  {client.healthIssues?.trim() && (
-                    <p className="rounded-md bg-red-50 px-2 py-1 text-red-700">
-                      <span className="font-semibold">Health:</span> {client.healthIssues}
-                    </p>
-                  )}
-                  {client.classNotes?.trim() && (
-                    <p className="rounded-md bg-amber-50 px-2 py-1 text-amber-700">
-                      <span className="font-semibold">Notes:</span> {client.classNotes}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            )}
+            <Card className="border-0 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <MessageSquare className="h-4 w-4" />
+                  Health & Notes
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="teacher-client-health" className="text-xs text-gray-500">Health notes</Label>
+                  <Textarea
+                    id="teacher-client-health"
+                    value={healthIssuesDraft}
+                    onChange={(event) => setHealthIssuesDraft(event.target.value)}
+                    placeholder="Allergies, injuries, pregnancy notes, or other health considerations."
+                    rows={3}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="teacher-client-class-notes" className="text-xs text-gray-500">Teacher notes</Label>
+                  <Textarea
+                    id="teacher-client-class-notes"
+                    value={classNotesDraft}
+                    onChange={(event) => setClassNotesDraft(event.target.value)}
+                    placeholder="Technique reminders, setup notes, pace preferences, or session context."
+                    rows={3}
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  className="w-full bg-violet-600 hover:bg-violet-700"
+                  disabled={savingClientNotes}
+                  onClick={() => void saveHealthAndClassNotes()}
+                >
+                  {savingClientNotes ? "Saving..." : "Save Health & Notes"}
+                </Button>
+              </CardContent>
+            </Card>
 
             <div className={teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}>
               <ClientNotesPanel

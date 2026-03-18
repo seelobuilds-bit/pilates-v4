@@ -27,6 +27,9 @@ type ExistingStudioBrandSource = {
     iosBundleIdentifier: string | null
     androidPackageName: string | null
     expoProjectId: string | null
+    waitlistEmailEnabled?: boolean | null
+    waitlistSmsEnabled?: boolean | null
+    waitlistChatEnabled?: boolean | null
   } | null
   brandingConfig?: {
     primaryColor: string | null
@@ -78,6 +81,9 @@ export type StudioBrandingFoundation = {
     iosBundleIdentifier: string
     androidPackageName: string
     expoProjectId: string | null
+    waitlistEmailEnabled: boolean
+    waitlistSmsEnabled: boolean
+    waitlistChatEnabled: boolean
   }
 }
 
@@ -156,6 +162,9 @@ export function buildStudioBrandingFoundation(studio: ExistingStudioBrandSource)
       androidPackageName:
         studio.appConfig?.androidPackageName || `app.current.studio.${packageSegment}`,
       expoProjectId: studio.appConfig?.expoProjectId || null,
+      waitlistEmailEnabled: studio.appConfig?.waitlistEmailEnabled !== false,
+      waitlistSmsEnabled: studio.appConfig?.waitlistSmsEnabled === true,
+      waitlistChatEnabled: studio.appConfig?.waitlistChatEnabled === true,
     },
   }
 }

@@ -242,7 +242,9 @@ export async function DELETE(
       sendWaitlistNotificationEmail({
         studioId: studio.id,
         studioName: studio.name,
+        clientId: promoted.client.id,
         clientEmail: promoted.client.email,
+        clientPhone: promoted.client.phone,
         clientName: promoted.client.firstName,
         className: promoted.classSession.classType.name,
         teacherName: `${promoted.classSession.teacher.user.firstName} ${promoted.classSession.teacher.user.lastName}`,

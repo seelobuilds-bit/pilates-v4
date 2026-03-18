@@ -1,6 +1,9 @@
 import { Resend } from "resend"
 import { db } from "@/lib/db"
 import { SystemEmailType } from "@prisma/client"
+import { sendSMS } from "@/lib/communications"
+import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { resolveEmbedFontFamily } from "@/lib/embed-fonts"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -873,7 +876,9 @@ export async function sendClassReminderEmail(params: {
 export async function sendWaitlistNotificationEmail(params: {
   studioId: string
   studioName: string
+  clientId?: string
   clientEmail: string
+  clientPhone?: string | null
   clientName: string
   className: string
   teacherName: string
@@ -883,7 +888,54 @@ export async function sendWaitlistNotificationEmail(params: {
   claimUrl: string
   expiresAt: Date
 }): Promise<SendEmailResult> {
-  const { studioId, studioName, clientEmail, clientName, className, teacherName, locationName, startTime, position, claimUrl, expiresAt } = params
+  const {
+    studioId,
+    studioName,
+    clientId,
+    clientEmail,
+    clientPhone,
+    clientName,
+    className,
+    teacherName,
+    locationName,
+    startTime,
+    position,
+    claimUrl,
+    expiresAt,
+  } = params
+
+  const studio = await db.studio.findUnique({
+    where: { id: studioId },
+    select: {
+      name: true,
+      subdomain: true,
+      primaryColor: true,
+      typographyConfig: {
+        select: {
+          bodyFontKey: true,
+        },
+      },
+      appConfig: {
+        select: {
+          waitlistEmailEnabled: true,
+          waitlistSmsEnabled: true,
+          waitlistChatEnabled: true,
+        },
+      },
+      smsConfig: {
+        select: {
+          fromNumber: true,
+        },
+      },
+    },
+  })
+
+  const waitlistEmailEnabled = studio?.appConfig?.waitlistEmailEnabled !== false
+  const waitlistSmsEnabled = studio?.appConfig?.waitlistSmsEnabled === true
+  const waitlistChatEnabled = studio?.appConfig?.waitlistChatEnabled === true
+  const studioPrimaryColor = resolveStudioPrimaryColor(studio?.primaryColor)
+  const bodyFontFamily = resolveEmbedFontFamily(studio?.typographyConfig?.bodyFontKey)
+  const effectiveStudioName = studio?.name || studioName
 
   const dateStr = startTime.toLocaleDateString('en-US', { 
     weekday: 'long', 
@@ -900,50 +952,97 @@ export async function sendWaitlistNotificationEmail(params: {
     minute: '2-digit',
     hour12: true
   })
+  const claimMessage = `A spot opened for ${className} on ${dateStr} at ${timeStr} with ${teacherName} in ${locationName}. Claim it before ${expiresStr}: ${claimUrl}`
 
   const html = `
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: linear-gradient(135deg, #059669 0%, #10b981 100%); padding: 30px; border-radius: 12px 12px 0 0;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">🎉 A Spot Opened Up!</h1>
+<body style="font-family: ${bodyFontFamily}; background: #f9f9f9; color: #0d0d0d; max-width: 600px; margin: 0 auto; padding: 20px;">
+  <div style="background: ${studioPrimaryColor}; padding: 30px; border-radius: 16px 16px 0 0;">
+    <p style="color: rgba(255,255,255,0.82); letter-spacing: 0.22em; text-transform: uppercase; font-size: 11px; margin: 0 0 10px 0;">Waitlist Spot Opened</p>
+    <h1 style="color: white; margin: 0; font-size: 28px; line-height: 1.1;">A class spot just opened.</h1>
   </div>
-  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px;">
+  <div style="background: #ffffff; padding: 30px; border-radius: 0 0 16px 16px; border: 1px solid #ebebeb; border-top: 0;">
     <p style="color: #374151; font-size: 16px;">Hi ${clientName},</p>
-    <p style="color: #374151; font-size: 18px; font-weight: 600;">Great news! A spot just opened up in the class you were waiting for!</p>
+    <p style="color: #374151; font-size: 18px; font-weight: 600;">A spot is now available in the class you were waiting for.</p>
     
-    <div style="background: white; border-radius: 8px; padding: 20px; margin: 20px 0; border-left: 4px solid #10b981;">
-      <h2 style="color: #059669; margin: 0 0 15px 0; font-size: 20px;">${className}</h2>
+    <div style="background: #ffffff; border-radius: 12px; padding: 20px; margin: 20px 0; border: 1px solid #ebebeb;">
+      <div style="width: 28px; height: 2px; background: ${studioPrimaryColor}; margin-bottom: 14px;"></div>
+      <h2 style="color: #0d0d0d; margin: 0 0 15px 0; font-size: 22px;">${className}</h2>
       <p style="color: #374151; font-size: 16px; margin: 5px 0;"><strong>${dateStr}</strong></p>
       <p style="color: #374151; font-size: 16px; margin: 5px 0;">${timeStr} with ${teacherName}</p>
       <p style="color: #6b7280; font-size: 14px; margin: 5px 0;">📍 ${locationName}</p>
     </div>
 
-    <div style="background: #fef3c7; border-radius: 8px; padding: 15px; margin: 20px 0;">
+    <div style="background: #f2f2f2; border-radius: 12px; padding: 15px; margin: 20px 0;">
       <p style="color: #92400e; font-size: 14px; margin: 0;">
         <strong>⏰ Act Fast!</strong> You were #${position} on the waitlist. Claim your spot before <strong>${expiresStr}</strong> or it will go to the next person.
       </p>
     </div>
 
     <div style="text-align: center; margin: 30px 0;">
-      <a href="${claimUrl}" style="background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: white; padding: 16px 40px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block; font-size: 18px;">Claim My Spot</a>
+      <a href="${claimUrl}" style="background: ${studioPrimaryColor}; color: white; padding: 16px 40px; border-radius: 999px; text-decoration: none; font-weight: 600; display: inline-block; font-size: 18px;">Claim My Spot</a>
     </div>
 
-    <p style="color: #6b7280; font-size: 14px;">If you no longer want this spot, no action is needed - it will automatically be offered to the next person on the waitlist.</p>
+    <p style="color: #6b7280; font-size: 14px;">If you no longer want this spot, no action is needed. It will automatically be offered to the next person on the waitlist.</p>
 
     <p style="color: #374151; font-size: 16px; margin-top: 30px;">Hope to see you there! 🧘</p>
-    <p style="color: #374151; font-size: 16px;">${studioName}</p>
+    <p style="color: #374151; font-size: 16px;">${effectiveStudioName}</p>
   </div>
 </body>
 </html>
 `
 
-  return sendStudioEmail(studioId, {
-    to: clientEmail,
-    subject: `🎉 Spot Available! ${className} - ${dateStr}`,
-    html
-  })
+  let emailResult: SendEmailResult = { success: !waitlistEmailEnabled }
+
+  if (waitlistEmailEnabled) {
+    emailResult = await sendStudioEmail(studioId, {
+      to: clientEmail,
+      subject: `Spot Available: ${className} - ${dateStr}`,
+      html,
+      text: claimMessage,
+    })
+  }
+
+  if (waitlistSmsEnabled && clientPhone) {
+    await sendSMS(studioId, {
+      to: clientPhone,
+      from: studio?.smsConfig?.fromNumber || undefined,
+      body: claimMessage,
+      clientId,
+      toName: clientName,
+    }).catch((error) => {
+      console.error("Failed to send waitlist SMS:", error)
+    })
+  }
+
+  if (waitlistChatEnabled && clientId) {
+    await db.message.create({
+      data: {
+        channel: "CHAT",
+        direction: "OUTBOUND",
+        status: "SENT",
+        body: claimMessage,
+        fromAddress: `${effectiveStudioName} waitlist`,
+        toAddress: clientEmail || clientId,
+        fromName: effectiveStudioName,
+        toName: clientName,
+        threadId: `s_${studioId}_c_${clientId}`,
+        sentAt: new Date(),
+        studioId,
+        clientId,
+      },
+    }).catch((error) => {
+      console.error("Failed to create waitlist chat notification:", error)
+    })
+  }
+
+  if (!waitlistEmailEnabled && (waitlistSmsEnabled || waitlistChatEnabled)) {
+    return { success: true }
+  }
+
+  return emailResult
 }
 
 /**
