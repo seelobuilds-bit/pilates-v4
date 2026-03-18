@@ -19,6 +19,11 @@ export type ClientNoteRecord = {
   editedByName?: string | null
 }
 
+export type ClientLegacyNoteRecord = {
+  label: string
+  content: string
+}
+
 function formatNoteTimestamp(value: string) {
   const date = new Date(value)
   return new Intl.DateTimeFormat(undefined, {
@@ -38,14 +43,14 @@ function formatRoleLabel(role: string) {
 export function ClientNotesPanel({
   endpointBase,
   notes,
-  legacyStaffNotes,
-  title = "Internal Team Notes",
-  placeholder = "Add an internal note for your team",
+  legacyNotes = [],
+  title = "Notes",
+  placeholder = "Add a note for your studio team",
   idPrefix,
 }: {
   endpointBase: string
   notes: ClientNoteRecord[]
-  legacyStaffNotes?: string | null
+  legacyNotes?: ClientLegacyNoteRecord[]
   title?: string
   placeholder?: string
   idPrefix?: string
@@ -61,7 +66,10 @@ export function ClientNotesPanel({
     setItems(notes)
   }, [notes])
 
-  const hasLegacyNote = useMemo(() => Boolean(legacyStaffNotes?.trim()), [legacyStaffNotes])
+  const visibleLegacyNotes = useMemo(
+    () => legacyNotes.filter((note) => note.content.trim().length > 0),
+    [legacyNotes]
+  )
   const fieldId = useMemo(
     () => (idPrefix || endpointBase).replace(/[^a-zA-Z0-9_-]/g, "-"),
     [endpointBase, idPrefix]
@@ -144,7 +152,7 @@ export function ClientNotesPanel({
           <div className="flex justify-end">
             <Button
               size="sm"
-              className="bg-violet-600 hover:bg-violet-700"
+              className="bg-gray-900 hover:bg-gray-800"
               onClick={() => void handleCreateNote()}
               disabled={submitting || newNote.trim().length === 0}
             >
@@ -160,14 +168,18 @@ export function ClientNotesPanel({
           </div>
         </div>
 
-        {hasLegacyNote && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="bg-amber-100 text-amber-700">
-                Legacy note
-              </Badge>
-            </div>
-            <p className="mt-3 whitespace-pre-wrap text-sm text-amber-900">{legacyStaffNotes}</p>
+        {visibleLegacyNotes.length > 0 && (
+          <div className="space-y-3">
+            {visibleLegacyNotes.map((note) => (
+              <div key={`${fieldId}-${note.label}`} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex items-center gap-2">
+                  <Badge variant="secondary" className="bg-slate-200 text-slate-700">
+                    {note.label}
+                  </Badge>
+                </div>
+                <p className="mt-3 whitespace-pre-wrap text-sm text-slate-800">{note.content}</p>
+              </div>
+            ))}
           </div>
         )}
 
@@ -181,7 +193,7 @@ export function ClientNotesPanel({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-medium text-gray-900">{note.authorName}</p>
-                        <Badge variant="secondary" className="bg-violet-50 text-violet-700">
+                        <Badge variant="secondary" className="bg-gray-100 text-gray-700">
                           {formatRoleLabel(note.authorRole)}
                         </Badge>
                       </div>
@@ -218,7 +230,7 @@ export function ClientNotesPanel({
                         <Button
                           type="button"
                           size="sm"
-                          className="bg-violet-600 hover:bg-violet-700"
+                          className="bg-gray-900 hover:bg-gray-800"
                           disabled={savingEdit || editingContent.trim().length === 0}
                           onClick={() => void handleSaveEdit()}
                         >
@@ -254,9 +266,9 @@ export function ClientNotesPanel({
             })}
           </div>
         ) : (
-          !hasLegacyNote && (
+          visibleLegacyNotes.length === 0 && (
             <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
-              No internal notes yet.
+              No notes yet.
             </div>
           )
         )}

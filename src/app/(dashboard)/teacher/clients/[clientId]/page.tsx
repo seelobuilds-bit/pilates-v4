@@ -8,7 +8,12 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { ClientNotesPanel, type ClientNoteRecord } from "@/components/clients/client-notes-panel"
+import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
+import {
+  ClientNotesPanel,
+  type ClientLegacyNoteRecord,
+  type ClientNoteRecord,
+} from "@/components/clients/client-notes-panel"
 import {
   ArrowLeft,
   Mail,
@@ -67,9 +72,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   const [loading, setLoading] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
-  const [healthIssuesDraft, setHealthIssuesDraft] = useState("")
-  const [classNotesDraft, setClassNotesDraft] = useState("")
-  const [savingClientNotes, setSavingClientNotes] = useState(false)
+  const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   
   // Message compose
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
@@ -104,11 +107,6 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     // Scroll to bottom of messages
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
-
-  useEffect(() => {
-    setHealthIssuesDraft(client?.healthIssues || "")
-    setClassNotesDraft(client?.classNotes || "")
-  }, [client?.healthIssues, client?.classNotes])
 
   const sendMessage = async () => {
     if (!messageBody.trim()) return
@@ -162,21 +160,20 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     }
   }
 
-  const saveHealthAndClassNotes = async () => {
-    setSavingClientNotes(true)
+  const saveHealthNotes = async (nextHealthNotes: string) => {
+    setSavingHealthNotes(true)
     try {
       const res = await fetch(`/api/teacher/clients/${clientId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          healthIssues: healthIssuesDraft,
-          classNotes: classNotesDraft,
+          healthIssues: nextHealthNotes,
         }),
       })
 
       if (!res.ok) {
         const data = await res.json().catch(() => null)
-        throw new Error(data?.error || "Failed to update client notes")
+        throw new Error(data?.error || "Failed to update health notes")
       }
 
       const data = await res.json()
@@ -185,16 +182,30 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
           ? {
               ...prev,
               healthIssues: data.healthIssues,
-              classNotes: data.classNotes,
             }
           : prev
       )
     } catch (error) {
-      console.error("Failed to update health/class notes:", error)
+      console.error("Failed to update health notes:", error)
     } finally {
-      setSavingClientNotes(false)
+      setSavingHealthNotes(false)
     }
   }
+
+  const legacyNotes: ClientLegacyNoteRecord[] = [
+    client?.classNotes?.trim()
+      ? {
+          label: "Client note for teachers",
+          content: client.classNotes.trim(),
+        }
+      : null,
+    legacyStaffNotes?.trim()
+      ? {
+          label: "Imported team note",
+          content: legacyStaffNotes.trim(),
+        }
+      : null,
+  ].filter((note): note is ClientLegacyNoteRecord => note !== null)
 
   if (loading) {
     return (
@@ -275,18 +286,11 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 </div>
               )}
             </div>
-            {(client.healthIssues?.trim() || client.classNotes?.trim()) && (
+            {client.healthIssues?.trim() && (
               <div className="mt-3 space-y-2">
-                {client.healthIssues?.trim() && (
-                  <p className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
-                    <span className="font-semibold">Health:</span> {client.healthIssues}
-                  </p>
-                )}
-                {client.classNotes?.trim() && (
-                  <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
-                    <span className="font-semibold">Notes:</span> {client.classNotes}
-                  </p>
-                )}
+                <p className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
+                  <span className="font-semibold">Health:</span> {client.healthIssues}
+                </p>
               </div>
             )}
             <div className="mt-3 flex flex-col items-center gap-3">
@@ -324,8 +328,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               <ClientNotesPanel
                 endpointBase={`/api/teacher/clients/${clientId}`}
                 notes={notes}
-                legacyStaffNotes={legacyStaffNotes}
-                title="Internal Team Notes"
+                legacyNotes={legacyNotes}
                 placeholder="Shared notes for teachers and studio admins"
               />
             </div>
@@ -588,51 +591,18 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </CardContent>
             </Card>
 
-            <Card className="border-0 shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4" />
-                  Health & Notes
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="space-y-2">
-                  <Label htmlFor="teacher-client-health" className="text-xs text-gray-500">Health notes</Label>
-                  <Textarea
-                    id="teacher-client-health"
-                    value={healthIssuesDraft}
-                    onChange={(event) => setHealthIssuesDraft(event.target.value)}
-                    placeholder="Allergies, injuries, pregnancy notes, or other health considerations."
-                    rows={3}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="teacher-client-class-notes" className="text-xs text-gray-500">Teacher notes</Label>
-                  <Textarea
-                    id="teacher-client-class-notes"
-                    value={classNotesDraft}
-                    onChange={(event) => setClassNotesDraft(event.target.value)}
-                    placeholder="Technique reminders, setup notes, pace preferences, or session context."
-                    rows={3}
-                  />
-                </div>
-                <Button
-                  size="sm"
-                  className="w-full bg-violet-600 hover:bg-violet-700"
-                  disabled={savingClientNotes}
-                  onClick={() => void saveHealthAndClassNotes()}
-                >
-                  {savingClientNotes ? "Saving..." : "Save Health & Notes"}
-                </Button>
-              </CardContent>
-            </Card>
+            <ClientHealthNotesCard
+              compact
+              value={client.healthIssues}
+              saving={savingHealthNotes}
+              onSave={saveHealthNotes}
+            />
 
             <div className={teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}>
               <ClientNotesPanel
                 endpointBase={`/api/teacher/clients/${clientId}`}
                 notes={notes}
-                legacyStaffNotes={legacyStaffNotes}
-                title="Internal Team Notes"
+                legacyNotes={legacyNotes}
                 placeholder="Shared notes for teachers and studio admins"
               />
             </div>

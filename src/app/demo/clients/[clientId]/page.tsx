@@ -12,7 +12,12 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ClientNotesPanel, type ClientNoteRecord } from "@/components/clients/client-notes-panel"
+import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
+import {
+  ClientNotesPanel,
+  type ClientLegacyNoteRecord,
+  type ClientNoteRecord,
+} from "@/components/clients/client-notes-panel"
 import { 
   ArrowLeft, 
   Mail, 
@@ -225,9 +230,7 @@ export default function ClientDetailPage({
   const [currency, setCurrency] = useState("usd")
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
-  const [healthIssuesDraft, setHealthIssuesDraft] = useState("")
-  const [classNotesDraft, setClassNotesDraft] = useState("")
-  const [savingClientNotes, setSavingClientNotes] = useState(false)
+  const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -284,11 +287,6 @@ export default function ClientDetailPage({
     fetchCurrency()
   }, [resolvedParams.clientId, reportPeriod, customStartDate, customEndDate])
 
-  useEffect(() => {
-    setHealthIssuesDraft(client?.healthIssues || "")
-    setClassNotesDraft(client?.classNotes || "")
-  }, [client?.healthIssues, client?.classNotes])
-
   async function adjustCredits(delta: number) {
     if (!client) return
 
@@ -331,10 +329,10 @@ export default function ClientDetailPage({
     }
   }
 
-  async function saveHealthAndClassNotes() {
+  async function saveHealthNotes(nextHealthNotes: string) {
     if (!client) return
 
-    setSavingClientNotes(true)
+    setSavingHealthNotes(true)
     try {
       const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}`, {
         method: "PATCH",
@@ -345,13 +343,12 @@ export default function ClientDetailPage({
           phone: client.phone,
           credits: client.credits,
           isActive: client.isActive,
-          healthIssues: healthIssuesDraft,
-          classNotes: classNotesDraft,
+          healthIssues: nextHealthNotes,
         }),
       })
 
       if (!res.ok) {
-        throw new Error("Failed to update health and teacher notes")
+        throw new Error("Failed to update health notes")
       }
 
       const updatedClient = await res.json()
@@ -360,16 +357,30 @@ export default function ClientDetailPage({
           ? {
               ...prev,
               healthIssues: updatedClient.healthIssues,
-              classNotes: updatedClient.classNotes,
             }
           : prev
       )
     } catch (noteError) {
-      console.error("Failed to update health/class notes:", noteError)
+      console.error("Failed to update health notes:", noteError)
     } finally {
-      setSavingClientNotes(false)
+      setSavingHealthNotes(false)
     }
   }
+
+  const legacyNotes: ClientLegacyNoteRecord[] = [
+    client?.classNotes?.trim()
+      ? {
+          label: "Client note for teachers",
+          content: client.classNotes.trim(),
+        }
+      : null,
+    legacyStaffNotes?.trim()
+      ? {
+          label: "Imported team note",
+          content: legacyStaffNotes.trim(),
+        }
+      : null,
+  ].filter((note): note is ClientLegacyNoteRecord => note !== null)
 
   if (loading) {
     return (
@@ -1302,48 +1313,18 @@ export default function ClientDetailPage({
               </CardContent>
             </Card>
 
-            <Card className="border-0 shadow-sm lg:col-span-2">
-              <CardContent className="p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Health & Teacher Notes</h3>
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="client-health-issues">Health notes</Label>
-                    <Textarea
-                      id="client-health-issues"
-                      value={healthIssuesDraft}
-                      onChange={(event) => setHealthIssuesDraft(event.target.value)}
-                      placeholder="Allergies, injuries, pregnancy notes, or anything the teaching team should know."
-                      rows={4}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="client-class-notes">Teacher notes</Label>
-                    <Textarea
-                      id="client-class-notes"
-                      value={classNotesDraft}
-                      onChange={(event) => setClassNotesDraft(event.target.value)}
-                      placeholder="Technique notes, equipment setup, pacing preferences, or coaching reminders."
-                      rows={4}
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <Button
-                      className="bg-violet-600 hover:bg-violet-700"
-                      disabled={savingClientNotes}
-                      onClick={() => void saveHealthAndClassNotes()}
-                    >
-                      {savingClientNotes ? "Saving..." : "Save Health & Teacher Notes"}
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            <ClientHealthNotesCard
+              className="lg:col-span-2"
+              value={client.healthIssues}
+              saving={savingHealthNotes}
+              onSave={saveHealthNotes}
+            />
 
             <div className="lg:col-span-2">
               <ClientNotesPanel
                 endpointBase={`/api/demo/clients/${resolvedParams.clientId}`}
                 notes={notes}
-                legacyStaffNotes={legacyStaffNotes}
+                legacyNotes={legacyNotes}
                 placeholder="Shared notes for teachers and studio admins only"
               />
             </div>
