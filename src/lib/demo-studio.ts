@@ -2,9 +2,9 @@ import { cache } from "react"
 import { db } from "@/lib/db"
 
 export const DEMO_STUDIO_OWNER_EMAIL =
-  process.env.DEMO_STUDIO_OWNER_EMAIL || "demo@thecurrent.app"
+  (process.env.DEMO_STUDIO_OWNER_EMAIL || "demo@thecurrent.app").trim()
 export const DEMO_STUDIO_SUBDOMAIN =
-  process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin"
+  (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
 export type DemoStudioContext = {
   studioId: string

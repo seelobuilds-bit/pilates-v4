@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client"
 
 const prisma = new PrismaClient()
 
-const DEMO_SUBDOMAIN = process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin"
+const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 const DEMO_CATEGORY_NAMES = ["Reformer", "Mat", "Tower", "Programming"] as const
 const DEMO_CATEGORY_ICON_MAP: Record<(typeof DEMO_CATEGORY_NAMES)[number], string> = {
   Reformer: "✨",
