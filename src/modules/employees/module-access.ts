@@ -5,6 +5,8 @@ export type StudioModuleAccess = {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  teacherReportsEnabled: boolean
 }
 
 export async function getStudioModuleAccess(studioId: string): Promise<StudioModuleAccess> {
@@ -15,6 +17,8 @@ export async function getStudioModuleAccess(studioId: string): Promise<StudioMod
         invoicesEnabled: true,
         employeesEnabled: true,
         timeOffEnabled: true,
+        teacherInboxEnabled: true,
+        teacherReportsEnabled: true,
       },
     }),
     isDemoStudioId(studioId),
@@ -24,5 +28,7 @@ export async function getStudioModuleAccess(studioId: string): Promise<StudioMod
     invoicesEnabled: studio?.invoicesEnabled !== false,
     employeesEnabled: isDemoStudio ? false : studio?.employeesEnabled === true,
     timeOffEnabled: studio?.timeOffEnabled !== false,
+    teacherInboxEnabled: studio?.teacherInboxEnabled !== false,
+    teacherReportsEnabled: studio?.teacherReportsEnabled !== false,
   }
 }

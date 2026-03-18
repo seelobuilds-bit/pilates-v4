@@ -1,0 +1,5 @@
+ALTER TABLE "Studio"
+  ADD COLUMN IF NOT EXISTS "teacherInboxEnabled" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "Studio"
+  ADD COLUMN IF NOT EXISTS "teacherReportsEnabled" BOOLEAN NOT NULL DEFAULT true;

@@ -57,6 +57,8 @@ export async function GET() {
           invoicesEnabled: true,
           employeesEnabled: true,
           timeOffEnabled: true,
+          teacherInboxEnabled: true,
+          teacherReportsEnabled: true,
           country: true,
           timeOffPolicyOverride: {
             select: {
@@ -173,6 +175,8 @@ export async function PATCH(request: NextRequest) {
       invoicesEnabled,
       employeesEnabled,
       timeOffEnabled,
+      teacherInboxEnabled,
+      teacherReportsEnabled,
       country,
       timeOffPolicy,
       typography,
@@ -290,6 +294,8 @@ export async function PATCH(request: NextRequest) {
         ...(invoicesEnabled !== undefined && { invoicesEnabled: Boolean(invoicesEnabled) }),
         ...(employeesEnabled !== undefined && { employeesEnabled: Boolean(employeesEnabled) }),
         ...(timeOffEnabled !== undefined && { timeOffEnabled: Boolean(timeOffEnabled) }),
+        ...(teacherInboxEnabled !== undefined && { teacherInboxEnabled: Boolean(teacherInboxEnabled) }),
+        ...(teacherReportsEnabled !== undefined && { teacherReportsEnabled: Boolean(teacherReportsEnabled) }),
         ...(normalizedCountry !== undefined && { country: targetCountry }),
       },
       select: {
@@ -304,6 +310,8 @@ export async function PATCH(request: NextRequest) {
         invoicesEnabled: true,
         employeesEnabled: true,
         timeOffEnabled: true,
+        teacherInboxEnabled: true,
+        teacherReportsEnabled: true,
         country: true,
         timeOffPolicyOverride: {
           select: {

@@ -19,6 +19,8 @@ export type StudioShellContext = {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  teacherReportsEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -36,6 +38,8 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   invoicesEnabled: true,
   employeesEnabled: false,
   timeOffEnabled: true,
+  teacherInboxEnabled: true,
+  teacherReportsEnabled: true,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -97,6 +101,8 @@ const getCachedStudioShellSnapshot = unstable_cache(
       invoicesEnabled: modules.invoicesEnabled,
       employeesEnabled: modules.employeesEnabled,
       timeOffEnabled: modules.timeOffEnabled,
+      teacherInboxEnabled: modules.teacherInboxEnabled,
+      teacherReportsEnabled: modules.teacherReportsEnabled,
       isTeacherEmployee,
       canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
       studioName: isDemoSession

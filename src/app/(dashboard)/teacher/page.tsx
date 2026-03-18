@@ -47,14 +47,24 @@ export default function TeacherDashboardPage() {
   const { data: session } = useSession()
   const [stats, setStats] = useState<TeacherStats | null>(null)
   const [loading, setLoading] = useState(true)
+  const [teacherReportsEnabled, setTeacherReportsEnabled] = useState(true)
 
   useEffect(() => {
     async function fetchStats() {
       try {
-        const res = await fetch("/api/teacher/stats")
-        if (res.ok) {
-          const data = await res.json()
+        const [statsRes, moduleRes] = await Promise.all([
+          fetch("/api/teacher/stats"),
+          fetch("/api/studio/module-access"),
+        ])
+
+        if (statsRes.ok) {
+          const data = await statsRes.json()
           setStats(data)
+        }
+
+        if (moduleRes.ok) {
+          const moduleData = await moduleRes.json()
+          setTeacherReportsEnabled(moduleData?.teacherReportsEnabled !== false)
         }
       } catch (error) {
         console.error("Failed to fetch stats:", error)
@@ -296,12 +306,14 @@ export default function TeacherDashboardPage() {
                   <span>Clients</span>
                 </Button>
               </Link>
-              <Link href="/teacher/reports">
-                <Button variant="outline" className="h-16 w-full flex-col gap-1 text-xs sm:h-20 sm:gap-2 sm:text-sm">
-                  <TrendingUp className="h-5 w-5 sm:h-6 sm:w-6" />
-                  <span>Reports</span>
-                </Button>
-              </Link>
+              {teacherReportsEnabled && (
+                <Link href="/teacher/reports">
+                  <Button variant="outline" className="h-16 w-full flex-col gap-1 text-xs sm:h-20 sm:gap-2 sm:text-sm">
+                    <TrendingUp className="h-5 w-5 sm:h-6 sm:w-6" />
+                    <span>Reports</span>
+                  </Button>
+                </Link>
+              )}
               <Link href="/teacher/settings">
                 <Button variant="outline" className="h-16 w-full flex-col gap-1 text-xs sm:h-20 sm:gap-2 sm:text-sm">
                   <Star className="h-5 w-5 sm:h-6 sm:w-6" />
@@ -315,7 +327,6 @@ export default function TeacherDashboardPage() {
     </div>
   )
 }
-
 
 
 

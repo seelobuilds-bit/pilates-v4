@@ -1,6 +1,8 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Loader2, TrendingUp, Users, Star, Calendar, DollarSign, BarChart3 } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
@@ -34,10 +36,27 @@ const emptyStats: TeacherReportStats = {
 export default function TeacherReportsPage() {
   const [stats, setStats] = useState<TeacherReportStats>(emptyStats)
   const [loading, setLoading] = useState(true)
+  const [moduleEnabled, setModuleEnabled] = useState(true)
 
   useEffect(() => {
     const fetchStats = async () => {
       try {
+        const moduleRes = await fetch("/api/studio/module-access")
+        if (!moduleRes.ok) {
+          setModuleEnabled(false)
+          setStats(emptyStats)
+          return
+        }
+
+        const moduleData = await moduleRes.json()
+        if (moduleData?.teacherReportsEnabled === false) {
+          setModuleEnabled(false)
+          setStats(emptyStats)
+          return
+        }
+
+        setModuleEnabled(true)
+
         const response = await fetch("/api/teacher/stats")
         if (!response.ok) {
           setStats(emptyStats)
@@ -71,6 +90,24 @@ export default function TeacherReportsPage() {
     return (
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+      </div>
+    )
+  }
+
+  if (!moduleEnabled) {
+    return (
+      <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
+        <Card className="max-w-2xl border-0 shadow-sm">
+          <CardContent className="space-y-3 p-6">
+            <h1 className="text-xl font-semibold text-gray-900">Reports Hidden</h1>
+            <p className="text-sm text-gray-600">
+              Your studio owner has turned off the reports workspace for teachers.
+            </p>
+            <Link href="/teacher">
+              <Button variant="outline">Back to Dashboard</Button>
+            </Link>
+          </CardContent>
+        </Card>
       </div>
     )
   }

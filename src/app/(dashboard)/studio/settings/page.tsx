@@ -61,6 +61,8 @@ type StudioSettings = {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  teacherReportsEnabled: boolean
   country: CountryCode
   typography: {
     displayFontKey: EmbedFontKey
@@ -188,6 +190,8 @@ export default function SettingsPage() {
           invoicesEnabled: data.invoicesEnabled !== false,
           employeesEnabled: data.employeesEnabled === true,
           timeOffEnabled: data.timeOffEnabled !== false,
+          teacherInboxEnabled: data.teacherInboxEnabled !== false,
+          teacherReportsEnabled: data.teacherReportsEnabled !== false,
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           typography: {
             displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
@@ -345,6 +349,8 @@ export default function SettingsPage() {
           invoicesEnabled: studio.invoicesEnabled,
           employeesEnabled: studio.employeesEnabled,
           timeOffEnabled: studio.timeOffEnabled,
+          teacherInboxEnabled: studio.teacherInboxEnabled,
+          teacherReportsEnabled: studio.teacherReportsEnabled,
           country: studio.country,
           typography: studio.typography,
           appConfig: studio.app,
@@ -372,6 +378,8 @@ export default function SettingsPage() {
         invoicesEnabled: data.invoicesEnabled !== false,
         employeesEnabled: data.employeesEnabled === true,
         timeOffEnabled: data.timeOffEnabled !== false,
+        teacherInboxEnabled: data.teacherInboxEnabled !== false,
+        teacherReportsEnabled: data.teacherReportsEnabled !== false,
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         typography: {
           displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
@@ -854,6 +862,42 @@ export default function SettingsPage() {
                   checked={studio?.timeOffEnabled ?? true}
                   onCheckedChange={(checked) =>
                     setStudio((prev) => (prev ? { ...prev, timeOffEnabled: checked } : prev))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="teacher-inbox-enabled">Enable Teacher Inbox</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Show the shared inbox workspace for teachers in their portal.
+                  </p>
+                </div>
+                <Switch
+                  id="teacher-inbox-enabled"
+                  checked={studio?.teacherInboxEnabled ?? true}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) => (prev ? { ...prev, teacherInboxEnabled: checked } : prev))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="teacher-reports-enabled">Enable Teacher Reports</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Show the reports workspace and reporting shortcut on teacher dashboards.
+                  </p>
+                </div>
+                <Switch
+                  id="teacher-reports-enabled"
+                  checked={studio?.teacherReportsEnabled ?? true}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) => (prev ? { ...prev, teacherReportsEnabled: checked } : prev))
                   }
                 />
               </div>

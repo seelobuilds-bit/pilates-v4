@@ -27,6 +27,7 @@ import {
   Zap,
   UserPlus,
   CalendarPlus,
+  GraduationCap,
   MessageSquare,
   ChevronRight,
   CheckCircle,
@@ -894,7 +895,13 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                 Add Class
               </Button>
             </Link>
-            <Link href={`${linkPrefix}/schedule`} className="min-w-0 col-span-2 lg:col-span-1">
+            <Link href={`${linkPrefix}/teachers/invite`} className="min-w-0">
+              <Button variant="outline" size="sm" className="w-full border-[#cfc8be] bg-white hover:bg-gray-50 sm:w-auto">
+                <GraduationCap className="h-4 w-4 mr-2" />
+                Add Teacher
+              </Button>
+            </Link>
+            <Link href={`${linkPrefix}/schedule`} className="min-w-0">
               <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto" size="sm">
                 <Calendar className="h-4 w-4 mr-2" />
                 View Schedule

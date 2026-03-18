@@ -13,6 +13,8 @@ export type StudioAppBootstrapFeatures = {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  teacherReportsEnabled: boolean
   marketingEnabled: boolean
   vaultEnabled: boolean
   storeEnabled: boolean
@@ -44,6 +46,8 @@ type StudioAppBootstrapSource = {
   invoicesEnabled?: boolean | null
   employeesEnabled?: boolean | null
   timeOffEnabled?: boolean | null
+  teacherInboxEnabled?: boolean | null
+  teacherReportsEnabled?: boolean | null
   typographyConfig?: {
     displayFontKey: string | null
     bodyFontKey: string | null
@@ -105,6 +109,8 @@ export function buildStudioAppBootstrap(args: {
       invoicesEnabled: studio.invoicesEnabled ?? true,
       employeesEnabled: studio.employeesEnabled ?? false,
       timeOffEnabled: studio.timeOffEnabled ?? true,
+      teacherInboxEnabled: studio.teacherInboxEnabled ?? true,
+      teacherReportsEnabled: studio.teacherReportsEnabled ?? true,
       marketingEnabled: true,
       vaultEnabled: Boolean(studio.vaultCourses?.length),
       storeEnabled: Boolean(studio.merchStore),

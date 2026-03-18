@@ -33,6 +33,8 @@ interface ClassSession {
   classType: { name: string }
   location: { name: string }
   _count: { bookings: number }
+  healthAlertCount: number
+  noteAlertCount: number
   clientAlertCount: number
 }
 
@@ -44,7 +46,13 @@ interface BlockedTime {
 }
 
 export default function TeacherSchedulePage() {
-  const [weekOffset, setWeekOffset] = useState(0)
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const today = new Date()
+    const year = today.getFullYear()
+    const month = String(today.getMonth() + 1).padStart(2, "0")
+    const day = String(today.getDate()).padStart(2, "0")
+    return `${year}-${month}-${day}`
+  })
   const [classes, setClasses] = useState<ClassSession[]>([])
   const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([])
   const [loading, setLoading] = useState(true)
@@ -65,19 +73,43 @@ export default function TeacherSchedulePage() {
   // Delete confirmation
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
+  const formatInputDate = (date: Date) => {
+    const year = date.getFullYear()
+    const month = String(date.getMonth() + 1).padStart(2, "0")
+    const day = String(date.getDate()).padStart(2, "0")
+    return `${year}-${month}-${day}`
+  }
+
+  const getWeekDates = (anchorDateValue: string) => {
+    const anchorDate = new Date(`${anchorDateValue}T12:00:00`)
+    const safeAnchorDate = Number.isNaN(anchorDate.getTime()) ? new Date() : anchorDate
+    const currentDay = safeAnchorDate.getDay()
+    const startOfWeek = new Date(safeAnchorDate)
+    startOfWeek.setDate(safeAnchorDate.getDate() - currentDay)
+    startOfWeek.setHours(0, 0, 0, 0)
+
+    const dates = []
+    for (let i = 0; i < 7; i++) {
+      const date = new Date(startOfWeek)
+      date.setDate(startOfWeek.getDate() + i)
+      dates.push(date)
+    }
+    return dates
+  }
+
   useEffect(() => {
     async function fetchSchedule() {
       setLoading(true)
       try {
         // Fetch classes
-        const res = await fetch(`/api/teacher/schedule?weekOffset=${weekOffset}`, { cache: "no-store" })
+        const res = await fetch(`/api/teacher/schedule?date=${selectedDate}`, { cache: "no-store" })
         if (res.ok) {
           const data = await res.json()
           setClasses(data)
         }
 
         // Fetch blocked times
-        const weekDates = getWeekDates(weekOffset)
+        const weekDates = getWeekDates(selectedDate)
         const start = weekDates[0].toISOString()
         const end = new Date(weekDates[6])
         end.setHours(23, 59, 59, 999)
@@ -96,25 +128,9 @@ export default function TeacherSchedulePage() {
       }
     }
     fetchSchedule()
-  }, [weekOffset])
+  }, [selectedDate])
 
-  // Generate week dates
-  const getWeekDates = (offset: number) => {
-    const today = new Date()
-    const currentDay = today.getDay()
-    const startOfWeek = new Date(today)
-    startOfWeek.setDate(today.getDate() - currentDay + (offset * 7))
-
-    const dates = []
-    for (let i = 0; i < 7; i++) {
-      const date = new Date(startOfWeek)
-      date.setDate(startOfWeek.getDate() + i)
-      dates.push(date)
-    }
-    return dates
-  }
-
-  const weekDates = getWeekDates(weekOffset)
+  const weekDates = getWeekDates(selectedDate)
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
   const filteredClasses = useMemo(() => {
@@ -168,6 +184,18 @@ export default function TeacherSchedulePage() {
     return `${startMonth} ${start.getDate()} - ${endMonth} ${end.getDate()}, ${end.getFullYear()}`
   }
 
+  const shiftSelectedWeek = (days: number) => {
+    const nextDate = new Date(`${selectedDate}T12:00:00`)
+    nextDate.setDate(nextDate.getDate() + days)
+    setSelectedDate(formatInputDate(nextDate))
+  }
+
+  const todayDate = formatInputDate(new Date())
+  const currentWeekEnd = new Date(weekDates[6])
+  currentWeekEnd.setHours(23, 59, 59, 999)
+  const isCurrentWeek =
+    new Date(`${todayDate}T12:00:00`) >= weekDates[0] && new Date(`${todayDate}T12:00:00`) <= currentWeekEnd
+
   const handleBlockTime = async () => {
     if (!blockDate || !blockStartTime || !blockEndTime) return
     if (blockMode === "range" && !blockEndDate) return
@@ -207,7 +235,7 @@ export default function TeacherSchedulePage() {
       if (res.ok) {
         await res.json()
         // Refresh blocked times from server
-        const weekDates = getWeekDates(weekOffset)
+        const weekDates = getWeekDates(selectedDate)
         const start = weekDates[0].toISOString()
         const end = new Date(weekDates[6])
         end.setHours(23, 59, 59, 999)
@@ -258,12 +286,37 @@ export default function TeacherSchedulePage() {
   const openBlockModal = () => {
     const tomorrow = new Date()
     tomorrow.setDate(tomorrow.getDate() + 1)
-    setBlockDate(tomorrow.toISOString().split('T')[0])
+    setBlockDate(formatInputDate(tomorrow))
     setBlockEndDate("")
     setBlockMode("single")
     setBlockError(null)
     setShowBlockModal(true)
   }
+
+  const renderAlertBadges = (cls: ClassSession, compact = false) => (
+    <>
+      {cls.healthAlertCount > 0 && (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-red-100 font-medium text-red-700 ${
+            compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
+          }`}
+        >
+          <AlertTriangle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} />
+          {compact ? cls.healthAlertCount : `${cls.healthAlertCount} health`}
+        </span>
+      )}
+      {cls.noteAlertCount > 0 && (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-amber-100 font-medium text-amber-800 ${
+            compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
+          }`}
+        >
+          <AlertTriangle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} />
+          {compact ? cls.noteAlertCount : `${cls.noteAlertCount} note${cls.noteAlertCount === 1 ? "" : "s"}`}
+        </span>
+      )}
+    </>
+  )
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -286,29 +339,47 @@ export default function TeacherSchedulePage() {
       {/* Week Navigation */}
       <Card className="border-0 shadow-sm mb-6">
         <CardContent className="p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Button variant="ghost" onClick={() => setWeekOffset(prev => prev - 1)}>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <Button variant="ghost" onClick={() => shiftSelectedWeek(-7)}>
               <ChevronLeft className="h-4 w-4 mr-1" />
               Previous Week
             </Button>
-            <div className="text-center">
+            <div className="text-center lg:flex-1">
               <p className="font-semibold text-gray-900">{formatDateRange()}</p>
               <p className="text-sm text-gray-500">
-                {weekOffset === 0 ? "This week" : weekOffset > 0 ? `${weekOffset} week${weekOffset > 1 ? 's' : ''} ahead` : `${Math.abs(weekOffset)} week${Math.abs(weekOffset) > 1 ? 's' : ''} ago`}
+                Week containing{" "}
+                {new Date(`${selectedDate}T12:00:00`).toLocaleDateString("en-GB", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                })}
               </p>
             </div>
-            <Button variant="ghost" onClick={() => setWeekOffset(prev => prev + 1)}>
-              Next Week
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          </div>
-          {weekOffset !== 0 && (
-            <div className="text-center mt-2">
-              <Button variant="outline" size="sm" onClick={() => setWeekOffset(0)}>
-                Go to This Week
-              </Button>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="w-full sm:w-[180px]">
+                <Label htmlFor="teacher-schedule-date" className="mb-1 block text-xs text-gray-500">
+                  Jump to date
+                </Label>
+                <Input
+                  id="teacher-schedule-date"
+                  type="date"
+                  value={selectedDate}
+                  onChange={(event) => setSelectedDate(event.target.value)}
+                />
+              </div>
+              <div className="flex items-center gap-2 sm:self-end">
+                <Button variant="ghost" onClick={() => shiftSelectedWeek(7)}>
+                  Next Week
+                  <ChevronRight className="h-4 w-4 ml-1" />
+                </Button>
+                {!isCurrentWeek && (
+                  <Button variant="outline" size="sm" onClick={() => setSelectedDate(todayDate)}>
+                    Go to This Week
+                  </Button>
+                )}
+              </div>
             </div>
-          )}
+          </div>
         </CardContent>
       </Card>
 
@@ -432,11 +503,8 @@ export default function TeacherSchedulePage() {
                             <Badge variant="secondary">
                               {cls._count.bookings}/{cls.capacity}
                             </Badge>
-                            {cls.clientAlertCount > 0 && (
-                              <Badge variant="destructive" className="gap-1">
-                                <AlertTriangle className="h-3 w-3" />
-                                {cls.clientAlertCount}
-                              </Badge>
+                            {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                              <div className="flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                             )}
                           </div>
                         </div>
@@ -507,11 +575,8 @@ export default function TeacherSchedulePage() {
                                 {new Date(cls.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                               </p>
                               <p className="text-xs text-gray-400 mt-1">{cls.location.name}</p>
-                              {cls.clientAlertCount > 0 && (
-                                <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                                  <AlertTriangle className="h-3 w-3" />
-                                  {cls.clientAlertCount} client alert{cls.clientAlertCount === 1 ? "" : "s"}
-                                </p>
+                              {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-1">{renderAlertBadges(cls)}</div>
                               )}
                             </div>
                           </Link>
@@ -608,11 +673,8 @@ export default function TeacherSchedulePage() {
                               </span>
                             </div>
                             <div className="flex items-center gap-1">
-                              {cls.clientAlertCount > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                  <AlertTriangle className="h-2.5 w-2.5" />
-                                  {cls.clientAlertCount}
-                                </span>
+                              {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                <div className="flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                               )}
                               {cls._count.bookings > 0 && (
                                 <Send className="h-3 w-3 text-violet-400" />
@@ -821,13 +883,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
-
-
-
-
-
-
 
 
 

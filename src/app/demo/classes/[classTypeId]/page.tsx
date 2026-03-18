@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { formatCurrency } from "@/lib/utils"
 import { 
   ArrowLeft, 
   Clock, 
@@ -97,6 +98,7 @@ export default function EditClassTypePage({
   const [selectedLocations, setSelectedLocations] = useState<string[]>([])
   const [selectedTeachers, setSelectedTeachers] = useState<string[]>([])
   const [stats, setStats] = useState<ClassTypeStats | null>(null)
+  const [currency, setCurrency] = useState("usd")
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -148,6 +150,7 @@ export default function EditClassTypePage({
         setSelectedLocations(data.locationIds || [])
         setSelectedTeachers(data.teacherIds || [])
         setStats(data.stats || emptyClassTypeStats)
+        setCurrency(typeof data.currency === "string" ? data.currency : "usd")
         
         if (locationsRes.ok) {
           const locData = await locationsRes.json()
@@ -295,7 +298,9 @@ export default function EditClassTypePage({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">{classType.name}</h1>
-            <p className="text-gray-500 mt-1">{formData.duration} min • ${formData.price} • {formData.capacity} spots</p>
+            <p className="text-gray-500 mt-1">
+              {formData.duration} min • {formatCurrency(Number(formData.price || 0), currency)} • {formData.capacity} spots
+            </p>
           </div>
           <Badge variant={formData.isActive ? "success" : "secondary"} className="text-sm">
             {formData.isActive ? "Active" : "Inactive"}
@@ -327,7 +332,7 @@ export default function EditClassTypePage({
                   <DollarSign className="h-5 w-5 text-emerald-600" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold text-gray-900">${safeStats.totalRevenue.toLocaleString()}</p>
+                  <p className="text-2xl font-bold text-gray-900">{formatCurrency(safeStats.totalRevenue, currency)}</p>
                   <p className="text-sm text-gray-500">Revenue</p>
                 </div>
               </div>
@@ -606,9 +611,13 @@ export default function EditClassTypePage({
                               <div>
                                 <span className="font-medium text-gray-900">{teacher.user.firstName} {teacher.user.lastName}</span>
                                 {teacher.specialties && teacher.specialties.length > 0 && (
-                                  <div className="flex gap-1 mt-1">
+                                  <div className="mt-1 flex flex-wrap gap-1.5">
                                     {teacher.specialties.slice(0, 2).map((s, i) => (
-                                      <Badge key={i} variant="secondary" className="text-xs">
+                                      <Badge
+                                        key={i}
+                                        variant="outline"
+                                        className="rounded-full border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"
+                                      >
                                         {s}
                                       </Badge>
                                     ))}

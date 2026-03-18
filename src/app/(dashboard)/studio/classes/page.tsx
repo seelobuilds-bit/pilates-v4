@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Plus, Clock, Users, DollarSign } from "lucide-react"
+import { formatCurrency } from "@/lib/utils"
 
 export default async function ClassesPage() {
   const session = await getSession()
@@ -14,10 +15,18 @@ export default async function ClassesPage() {
     redirect("/login")
   }
 
-  const classTypes = await db.classType.findMany({
-    where: { studioId: session.user.studioId },
-    orderBy: { name: "asc" }
-  })
+  const [classTypes, studio] = await Promise.all([
+    db.classType.findMany({
+      where: { studioId: session.user.studioId },
+      orderBy: { name: "asc" }
+    }),
+    db.studio.findUnique({
+      where: { id: session.user.studioId },
+      select: { stripeCurrency: true },
+    }),
+  ])
+
+  const studioCurrency = studio?.stripeCurrency || "usd"
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -62,7 +71,7 @@ export default async function ClassesPage() {
                   </div>
                   <div className="flex items-center gap-2 text-sm text-gray-600">
                     <DollarSign className="h-4 w-4 text-gray-400" />
-                    <span>${classType.price} per class</span>
+                    <span>{formatCurrency(classType.price, studioCurrency)} per class</span>
                   </div>
                 </div>
 

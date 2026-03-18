@@ -120,6 +120,8 @@ model Studio {
   invoicesEnabled       Boolean   @default(true)
   employeesEnabled      Boolean   @default(false)
   timeOffEnabled        Boolean   @default(true)
+  teacherInboxEnabled   Boolean   @default(true)
+  teacherReportsEnabled Boolean   @default(true)
   country               StudioCountry @default(IE)
 
   locations     Location[]
