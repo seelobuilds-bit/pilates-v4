@@ -1,0 +1,5 @@
+// Copy this file to LocalSigning.xcconfig on your machine.
+// That local file is gitignored so personal signing never pollutes the repo.
+
+DEVELOPMENT_TEAM = YOUR_APPLE_TEAM_ID
+CODE_SIGN_STYLE = Automatic

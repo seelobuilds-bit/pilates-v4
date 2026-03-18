@@ -63,3 +63,4 @@ prisma/synthetic-batches/
 /test-results/
 /scripts/seed-reformed-studio.ts
 /src/content/decks/Current_Style_Preview.html
+/ios-swift/CurrentNativeApp/Config/LocalSigning.xcconfig
