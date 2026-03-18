@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,6 +35,10 @@ export async function GET(request: NextRequest) {
       if (decoded.role === "TEACHER") {
         if (!decoded.teacherId) {
           return NextResponse.json({ error: "Teacher session invalid" }, { status: 401 })
+        }
+        const moduleAccess = await getStudioModuleAccess(studio.id)
+        if (!moduleAccess.teacherInboxEnabled) {
+          return NextResponse.json({ error: "Access denied" }, { status: 403 })
         }
 
         const hasBooking = await db.booking.findFirst({

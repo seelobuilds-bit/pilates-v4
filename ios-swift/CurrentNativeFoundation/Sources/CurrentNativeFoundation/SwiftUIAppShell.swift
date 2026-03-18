@@ -34,7 +34,9 @@ public struct SwiftUIAppShell: View {
             marketingEnabled: true,
             vaultEnabled: true,
             storeEnabled: false,
-            leaderboardsEnabled: true
+            leaderboardsEnabled: true,
+            teacherInboxEnabled: true,
+            teacherReportsEnabled: true
         ),
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,

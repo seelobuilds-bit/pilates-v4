@@ -156,6 +156,15 @@
   background: rgba(100, 116, 139, 0.6);
 }
 
+.app-scrollbar[role="tablist"] {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.app-scrollbar[role="tablist"]::-webkit-scrollbar {
+  display: none;
+}
+
 .sidebar-scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
@@ -192,6 +201,12 @@
   --brand-surface-2: #efebe4;
   --brand-chip: #fcf2f2;
   --brand-light-button: #f0f0f0;
+}
+
+.app-brand-scope input,
+.app-brand-scope textarea,
+.app-brand-scope select {
+  accent-color: var(--brand-accent);
 }
 
 .app-brand-scope .bg-violet-50,

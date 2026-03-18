@@ -1,7 +1,6 @@
 import { db } from "@/lib/db"
 import { getDemoStudioContext } from "@/lib/demo-studio"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
-import { unstable_cache } from "next/cache"
 
 export type StudioScopedSessionUser = {
   role?: string | null
@@ -19,6 +18,8 @@ export type StudioShellContext = {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  teacherReportsEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -36,6 +37,8 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   invoicesEnabled: true,
   employeesEnabled: false,
   timeOffEnabled: true,
+  teacherInboxEnabled: true,
+  teacherReportsEnabled: true,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -53,62 +56,60 @@ type StudioShellSnapshot = Omit<
   "currentUserFirstName" | "currentUserLastName" | "currentUserEmail" | "currentUserDisplayName" | "isDemoSession"
 >
 
-const getCachedStudioShellSnapshot = unstable_cache(
-  async (
-    studioId: string,
-    role: "OWNER" | "TEACHER",
-    teacherId: string | null,
-    isDemoSession: boolean
-  ): Promise<StudioShellSnapshot> => {
-    const [modules, demoStudioContext] = await Promise.all([
-      getStudioModuleAccess(studioId),
-      isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
-    ])
+async function getStudioShellSnapshot(
+  studioId: string,
+  role: "OWNER" | "TEACHER",
+  teacherId: string | null,
+  isDemoSession: boolean
+): Promise<StudioShellSnapshot> {
+  const [modules, demoStudioContext] = await Promise.all([
+    getStudioModuleAccess(studioId),
+    isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
+  ])
 
-    const studioLookupId = demoStudioContext?.studioId ?? studioId
+  const studioLookupId = demoStudioContext?.studioId ?? studioId
 
-    const [studio, teacher] = await Promise.all([
-      db.studio.findUnique({
-        where: { id: studioLookupId },
-        select: {
-          name: true,
-          logoUrl: true,
-          logoScale: true,
-          primaryColor: true,
-        },
-      }),
-      role === "TEACHER" && teacherId
-        ? db.teacher.findFirst({
-            where: {
-              id: teacherId,
-              studioId,
-            },
-            select: {
-              engagementType: true,
-            },
-          })
-        : Promise.resolve(null),
-    ])
+  const [studio, teacher] = await Promise.all([
+    db.studio.findUnique({
+      where: { id: studioLookupId },
+      select: {
+        name: true,
+        logoUrl: true,
+        logoScale: true,
+        primaryColor: true,
+      },
+    }),
+    role === "TEACHER" && teacherId
+      ? db.teacher.findFirst({
+          where: {
+            id: teacherId,
+            studioId,
+          },
+          select: {
+            engagementType: true,
+          },
+        })
+      : Promise.resolve(null),
+  ])
 
-    const isTeacherEmployee = teacher?.engagementType === "EMPLOYEE"
+  const isTeacherEmployee = teacher?.engagementType === "EMPLOYEE"
 
-    return {
-      primaryColor: studio?.primaryColor || null,
-      invoicesEnabled: modules.invoicesEnabled,
-      employeesEnabled: modules.employeesEnabled,
-      timeOffEnabled: modules.timeOffEnabled,
-      isTeacherEmployee,
-      canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
-      studioName: isDemoSession
-        ? studio?.name ?? demoStudioContext?.studioName ?? null
-        : studio?.name ?? null,
-      studioLogoUrl: studio?.logoUrl ?? null,
-      studioLogoScale: typeof studio?.logoScale === "number" ? studio.logoScale : 100,
-    }
-  },
-  ["studio-shell-snapshot"],
-  { revalidate: 30 }
-)
+  return {
+    primaryColor: studio?.primaryColor || null,
+    invoicesEnabled: modules.invoicesEnabled,
+    employeesEnabled: modules.employeesEnabled,
+    timeOffEnabled: modules.timeOffEnabled,
+    teacherInboxEnabled: modules.teacherInboxEnabled,
+    teacherReportsEnabled: modules.teacherReportsEnabled,
+    isTeacherEmployee,
+    canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
+    studioName: isDemoSession
+      ? studio?.name ?? demoStudioContext?.studioName ?? null
+      : studio?.name ?? null,
+    studioLogoUrl: studio?.logoUrl ?? null,
+    studioLogoScale: typeof studio?.logoScale === "number" ? studio.logoScale : 100,
+  }
+}
 
 export async function getStudioShellContext(
   user: StudioScopedSessionUser | null | undefined
@@ -119,7 +120,7 @@ export async function getStudioShellContext(
 
   const [demoStudioContext, shellSnapshot] = await Promise.all([
     user.isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
-    getCachedStudioShellSnapshot(
+    getStudioShellSnapshot(
       user.studioId,
       user.role,
       user.teacherId ?? null,

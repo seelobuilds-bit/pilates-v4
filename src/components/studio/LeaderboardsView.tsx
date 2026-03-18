@@ -100,7 +100,7 @@ export function LeaderboardsView({
   }
 
   return (
-    <div className="p-8 bg-gradient-to-br from-violet-50/50 to-amber-50/50 min-h-screen">
+    <div className="min-h-screen bg-gradient-to-br from-stone-50 via-white to-rose-50/40 p-8">
       {/* Header */}
       <div className="mb-8">
         <div className="flex items-center justify-between">
@@ -150,11 +150,13 @@ export function LeaderboardsView({
 
       {/* Your Rankings Summary */}
       {leaderboards.length > 0 && (
-        <Card className={`border-0 shadow-lg text-white mb-8 ${
-          activeTab === "studio" 
-            ? "bg-gradient-to-r from-violet-600 to-purple-600" 
-            : "bg-gradient-to-r from-emerald-600 to-teal-600"
-        }`}>
+        <Card
+          className={`mb-8 overflow-hidden border-0 text-white shadow-xl ${
+            activeTab === "studio"
+              ? "bg-gradient-to-r from-[#121212] via-[#1a1a1a] to-[#5b120e]"
+              : "bg-gradient-to-r from-[#0d1412] via-[#12201c] to-[#0f6b56]"
+          }`}
+        >
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
@@ -178,8 +180,11 @@ export function LeaderboardsView({
                     const lb = leaderboards.find(l => l.id === lbId)
                     if (!lb) return null
                     return (
-                      <div key={lbId} className="text-center bg-white/10 rounded-lg px-4 py-2">
-                        <p className="text-xs opacity-80 mb-1">{lb.name}</p>
+                      <div
+                        key={lbId}
+                        className="min-w-[112px] rounded-xl border border-white/15 bg-white/12 px-4 py-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur"
+                      >
+                        <p className="mb-1 text-xs font-medium text-white/75">{lb.name}</p>
                         <p className="text-2xl font-bold">#{rank.rank}</p>
                       </div>
                     )
@@ -526,6 +531,5 @@ export function LeaderboardsView({
     </div>
   )
 }
-
 
 

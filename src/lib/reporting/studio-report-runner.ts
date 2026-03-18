@@ -10,6 +10,8 @@ import {
 } from "@/lib/reporting/retention-composition"
 import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import { buildStudioReportPayload } from "./studio-report-payload"
+import { isNonRefundableCancellation } from "@/lib/cancellation-policy"
+import { roundTo } from "./metrics"
 
 type StudioReportLoadedData = Awaited<ReturnType<typeof loadStudioReportData>>
 
@@ -63,6 +65,19 @@ export async function runStudioReport(args: {
     reportEndDate,
   })
 
+  const lateCancellationRows = cancelledBookingsInPeriod.filter(
+    (booking) =>
+      isNonRefundableCancellation(booking.cancellationReason) &&
+      ((booking.payment?.refundedAmount ?? 0) <= 0)
+  )
+  const lateCancellationRevenueKept = lateCancellationRows.reduce(
+    (sum, booking) => sum + (booking.paidAmount || 0),
+    0
+  )
+  const totalCapacity = classSessions.reduce((sum, session) => sum + session.capacity, 0)
+  const cancellationFillRate =
+    totalCapacity > 0 ? roundTo((lateCancellationRows.length / totalCapacity) * 100, 1) : 0
+
   const marketing = await buildMarketingSummary({
     studioId,
     startDate,
@@ -112,7 +127,12 @@ export async function runStudioReport(args: {
       instructors: instructorRows,
       retention,
       classes: classesSummary,
-      bookings: bookingSummary,
+      bookings: {
+        ...bookingSummary,
+        lateCancellationCount: lateCancellationRows.length,
+        lateCancellationRevenueKept: roundTo(lateCancellationRevenueKept, 2),
+        cancellationFillRate,
+      },
       marketing,
       social,
     })

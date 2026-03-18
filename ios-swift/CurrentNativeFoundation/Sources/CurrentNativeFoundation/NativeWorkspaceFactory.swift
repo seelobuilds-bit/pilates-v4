@@ -37,10 +37,11 @@ public enum NativeWorkspaceFactory {
             )
 
         case .teacher:
-            var modules: [NativeModuleCard] = [
-                .init(id: "teacher-inbox", title: "Inbox", subtitle: "Messages and conversations", systemImage: "bubble.left.and.bubble.right.fill"),
-                .init(id: "leaderboards", title: "Leaderboards", subtitle: "Performance and competitions", systemImage: "trophy.fill"),
-            ]
+            var modules: [NativeModuleCard] = []
+            if features.teacherInboxEnabled {
+                modules.append(.init(id: "teacher-inbox", title: "Inbox", subtitle: "Messages and conversations", systemImage: "bubble.left.and.bubble.right.fill"))
+            }
+            modules.append(.init(id: "leaderboards", title: "Leaderboards", subtitle: "Performance and competitions", systemImage: "trophy.fill"))
             if features.vaultEnabled {
                 modules.append(.init(id: "teacher-vault", title: "Vault", subtitle: "Teacher content access", systemImage: "rectangle.stack.fill"))
             }

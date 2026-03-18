@@ -47,14 +47,24 @@ export default function TeacherDashboardPage() {
   const { data: session } = useSession()
   const [stats, setStats] = useState<TeacherStats | null>(null)
   const [loading, setLoading] = useState(true)
+  const [teacherReportsEnabled, setTeacherReportsEnabled] = useState(true)
 
   useEffect(() => {
     async function fetchStats() {
       try {
-        const res = await fetch("/api/teacher/stats")
-        if (res.ok) {
-          const data = await res.json()
+        const [statsRes, moduleRes] = await Promise.all([
+          fetch("/api/teacher/stats"),
+          fetch("/api/studio/module-access"),
+        ])
+
+        if (statsRes.ok) {
+          const data = await statsRes.json()
           setStats(data)
+        }
+
+        if (moduleRes.ok) {
+          const moduleData = await moduleRes.json()
+          setTeacherReportsEnabled(moduleData?.teacherReportsEnabled !== false)
         }
       } catch (error) {
         console.error("Failed to fetch stats:", error)
@@ -96,12 +106,15 @@ export default function TeacherDashboardPage() {
       </div>
 
       {/* Stats Grid */}
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:mb-8 sm:gap-4 xl:grid-cols-4">
+      <div className={`mb-6 grid grid-cols-2 gap-3 sm:mb-8 sm:gap-4 ${teacherReportsEnabled ? "xl:grid-cols-4" : "xl:grid-cols-2"}`}>
         <Card className="border-0 shadow-sm">
           <CardContent className="p-4 sm:p-6">
             <div className="flex items-center gap-3 sm:gap-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 sm:h-12 sm:w-12">
-                <Calendar className="h-5 w-5 text-violet-600 sm:h-6 sm:w-6" />
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-xl sm:h-12 sm:w-12"
+                style={{ backgroundColor: "var(--studio-100, #fde7e5)" }}
+              >
+                <Calendar className="h-5 w-5 sm:h-6 sm:w-6" style={{ color: "var(--studio-600, #e3120b)" }} />
               </div>
               <div>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{displayStats.totalClasses}</p>
@@ -125,37 +138,41 @@ export default function TeacherDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4 sm:p-6">
-            <div className="flex items-center gap-3 sm:gap-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 sm:h-12 sm:w-12">
-                <Star className="h-5 w-5 text-amber-600 sm:h-6 sm:w-6" />
-              </div>
-              <div>
-                <p className="text-xl font-bold text-gray-900 sm:text-2xl">
-                  {hasRatingData ? displayStats.avgRating!.toFixed(1) : "N/A"}
-                </p>
-                <p className="text-xs text-gray-500 sm:text-sm">Rating</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        {teacherReportsEnabled && (
+          <>
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-4 sm:p-6">
+                <div className="flex items-center gap-3 sm:gap-4">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 sm:h-12 sm:w-12">
+                    <Star className="h-5 w-5 text-amber-600 sm:h-6 sm:w-6" />
+                  </div>
+                  <div>
+                    <p className="text-xl font-bold text-gray-900 sm:text-2xl">
+                      {hasRatingData ? displayStats.avgRating!.toFixed(1) : "N/A"}
+                    </p>
+                    <p className="text-xs text-gray-500 sm:text-sm">Rating</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
 
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4 sm:p-6">
-            <div className="flex items-center gap-3 sm:gap-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 sm:h-12 sm:w-12">
-                <DollarSign className="h-5 w-5 text-emerald-600 sm:h-6 sm:w-6" />
-              </div>
-              <div>
-                <p className="text-base font-bold text-gray-900 sm:text-xl lg:text-2xl">
-                  {formatCurrency(displayStats.revenue, displayStats.currency || "usd")}
-                </p>
-                <p className="text-xs text-gray-500 sm:text-sm">Revenue</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-4 sm:p-6">
+                <div className="flex items-center gap-3 sm:gap-4">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 sm:h-12 sm:w-12">
+                    <DollarSign className="h-5 w-5 text-emerald-600 sm:h-6 sm:w-6" />
+                  </div>
+                  <div>
+                    <p className="text-base font-bold text-gray-900 sm:text-xl lg:text-2xl">
+                      {formatCurrency(displayStats.revenue, displayStats.currency || "usd")}
+                    </p>
+                    <p className="text-xs text-gray-500 sm:text-sm">Revenue</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -177,7 +194,10 @@ export default function TeacherDashboardPage() {
           <CardContent>
             {loading ? (
               <div className="flex items-center justify-center py-8">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-violet-600"></div>
+                <div
+                  className="h-6 w-6 animate-spin rounded-full border-b-2"
+                  style={{ borderBottomColor: "var(--studio-600, #e3120b)" }}
+                ></div>
               </div>
             ) : displayStats.upcomingClasses.length > 0 ? (
               <div className="space-y-3">
@@ -185,7 +205,7 @@ export default function TeacherDashboardPage() {
                   <div key={cls.id} className="flex flex-col gap-3 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-4">
                       <div className="text-center">
-                        <p className="text-lg font-bold text-violet-600">
+                        <p className="text-lg font-bold" style={{ color: "var(--studio-600, #e3120b)" }}>
                           {new Date(cls.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </p>
                       </div>
@@ -224,61 +244,73 @@ export default function TeacherDashboardPage() {
             )}
           </CardContent>
         </Card>
+        
 
         {/* Performance Summary */}
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-lg flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-gray-400" />
-              Performance Summary
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="p-4 bg-emerald-50 rounded-xl">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-emerald-700">Client Retention</span>
-                  <span className="text-lg font-bold text-emerald-600">{displayStats.retentionRate || 0}%</span>
+        {teacherReportsEnabled && (
+          <Card className="border-0 shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <TrendingUp className="h-5 w-5 text-gray-400" />
+                Performance Summary
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div className="p-4 bg-emerald-50 rounded-xl">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-emerald-700">Client Retention</span>
+                    <span className="text-lg font-bold text-emerald-600">{displayStats.retentionRate || 0}%</span>
+                  </div>
+                  <div className="w-full bg-emerald-200 rounded-full h-2">
+                    <div
+                      className="bg-emerald-500 h-2 rounded-full"
+                      style={{ width: `${displayStats.retentionRate || 0}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full bg-emerald-200 rounded-full h-2">
-                  <div
-                    className="bg-emerald-500 h-2 rounded-full"
-                    style={{ width: `${displayStats.retentionRate || 0}%` }}
-                  />
-                </div>
-              </div>
 
-              <div className="p-4 bg-blue-50 rounded-xl">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-blue-700">Average Class Fill Rate</span>
-                  <span className="text-lg font-bold text-blue-600">{displayStats.avgFillRate || 0}%</span>
+                <div className="p-4 bg-blue-50 rounded-xl">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-blue-700">Average Class Fill Rate</span>
+                    <span className="text-lg font-bold text-blue-600">{displayStats.avgFillRate || 0}%</span>
+                  </div>
+                  <div className="w-full bg-blue-200 rounded-full h-2">
+                    <div
+                      className="bg-blue-500 h-2 rounded-full"
+                      style={{ width: `${displayStats.avgFillRate || 0}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full bg-blue-200 rounded-full h-2">
-                  <div
-                    className="bg-blue-500 h-2 rounded-full"
-                    style={{ width: `${displayStats.avgFillRate || 0}%` }}
-                  />
-                </div>
-              </div>
 
-              <div className="p-4 bg-violet-50 rounded-xl">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-violet-700">Completion Rate</span>
-                  <span className="text-lg font-bold text-violet-600">{displayStats.completionRate || 0}%</span>
-                </div>
-                <div className="w-full bg-violet-200 rounded-full h-2">
+                <div
+                  className="rounded-xl p-4"
+                  style={{ backgroundColor: "var(--studio-50, #fdf1ef)" }}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium" style={{ color: "var(--studio-700, #b10e08)" }}>Completion Rate</span>
+                    <span className="text-lg font-bold" style={{ color: "var(--studio-600, #e3120b)" }}>{displayStats.completionRate || 0}%</span>
+                  </div>
                   <div
-                    className="bg-violet-500 h-2 rounded-full"
-                    style={{ width: `${displayStats.completionRate || 0}%` }}
-                  />
+                    className="h-2 w-full rounded-full"
+                    style={{ backgroundColor: "var(--studio-200, #f9cbc8)" }}
+                  >
+                    <div
+                      className="h-2 rounded-full"
+                      style={{
+                        width: `${displayStats.completionRate || 0}%`,
+                        backgroundColor: "var(--studio-600, #e3120b)",
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Quick Actions */}
-        <Card className="border-0 shadow-sm lg:col-span-2">
+        <Card className={`border-0 shadow-sm ${teacherReportsEnabled ? "lg:col-span-2" : ""}`}>
           <CardHeader className="pb-3">
               <CardTitle className="text-lg">Jump To</CardTitle>
           </CardHeader>
@@ -296,12 +328,14 @@ export default function TeacherDashboardPage() {
                   <span>Clients</span>
                 </Button>
               </Link>
-              <Link href="/teacher/reports">
-                <Button variant="outline" className="h-16 w-full flex-col gap-1 text-xs sm:h-20 sm:gap-2 sm:text-sm">
-                  <TrendingUp className="h-5 w-5 sm:h-6 sm:w-6" />
-                  <span>Reports</span>
-                </Button>
-              </Link>
+              {teacherReportsEnabled && (
+                <Link href="/teacher/reports">
+                  <Button variant="outline" className="h-16 w-full flex-col gap-1 text-xs sm:h-20 sm:gap-2 sm:text-sm">
+                    <TrendingUp className="h-5 w-5 sm:h-6 sm:w-6" />
+                    <span>Reports</span>
+                  </Button>
+                </Link>
+              )}
               <Link href="/teacher/settings">
                 <Button variant="outline" className="h-16 w-full flex-col gap-1 text-xs sm:h-20 sm:gap-2 sm:text-sm">
                   <Star className="h-5 w-5 sm:h-6 sm:w-6" />
@@ -315,10 +349,6 @@ export default function TeacherDashboardPage() {
     </div>
   )
 }
-
-
-
-
 
 
 

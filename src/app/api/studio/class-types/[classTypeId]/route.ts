@@ -13,24 +13,33 @@ export async function GET(
   if (!context.ok) return context.response
 
   const { classTypeId } = await params
-  const classTypeReport = await loadClassTypeEntityReport({
-    studioId: context.studioId,
-    classTypeId,
-    startDate: context.startDate,
-    endDate: context.endDate,
-  })
+  const [classTypeReport, studio] = await Promise.all([
+    loadClassTypeEntityReport({
+      studioId: context.studioId,
+      classTypeId,
+      startDate: context.startDate,
+      endDate: context.endDate,
+    }),
+    db.studio.findUnique({
+      where: { id: context.studioId },
+      select: { stripeCurrency: true },
+    }),
+  ])
 
   if (!classTypeReport) {
     return NextResponse.json({ error: "Class type not found" }, { status: 404 })
   }
 
   return NextResponse.json(
-    buildClassTypeEntityResponse({
+    {
+      ...buildClassTypeEntityResponse({
       classType: classTypeReport.classType,
       stats: classTypeReport.stats,
       locationIds: classTypeReport.locationIds,
       teacherIds: classTypeReport.teacherIds,
-    })
+      }),
+      currency: (studio?.stripeCurrency || "usd").toLowerCase(),
+    }
   )
 }
 

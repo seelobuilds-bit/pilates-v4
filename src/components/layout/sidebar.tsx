@@ -40,6 +40,8 @@ export type ModuleAccess = {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  teacherReportsEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName?: string | null
@@ -60,6 +62,8 @@ const DEFAULT_MODULE_ACCESS: ModuleAccess = {
   invoicesEnabled: true,
   employeesEnabled: false,
   timeOffEnabled: true,
+  teacherInboxEnabled: true,
+  teacherReportsEnabled: true,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
 }
@@ -180,6 +184,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
       teacherLinks.filter((link) => {
         if (link.href === "/teacher/invoices") return moduleAccess.canAccessTeacherInvoices
         if (link.href === "/teacher/time-off") return moduleAccess.timeOffEnabled
+        if (link.href === "/teacher/inbox") return moduleAccess.teacherInboxEnabled
         return true
       }),
     [moduleAccess]
@@ -250,6 +255,8 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
           invoicesEnabled: data?.invoicesEnabled !== false,
           employeesEnabled: data?.employeesEnabled === true,
           timeOffEnabled: data?.timeOffEnabled !== false,
+          teacherInboxEnabled: data?.teacherInboxEnabled !== false,
+          teacherReportsEnabled: data?.teacherReportsEnabled !== false,
           isTeacherEmployee: data?.isTeacherEmployee === true,
           canAccessTeacherInvoices:
             typeof data?.canAccessTeacherInvoices === "boolean"

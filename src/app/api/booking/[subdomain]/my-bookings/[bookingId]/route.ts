@@ -3,11 +3,12 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
 import { getStripe } from "@/lib/stripe"
-
-// Cancellation policy defaults (in hours)
-const DEFAULT_FREE_CANCELLATION_WINDOW = 24 // hours before class
-const DEFAULT_LATE_CANCELLATION_WINDOW = 12 // hours - between this and free window, charge late fee
-// Within LATE_CANCELLATION_WINDOW = no cancellation allowed (or 100% fee)
+import {
+  getNonRefundableCancellationHours,
+  resolveCancellationPolicy,
+} from "@/lib/cancellation-policy"
+import { formatCurrency } from "@/lib/utils"
+import { processWaitlistQueue } from "@/lib/waitlist"
 
 export async function DELETE(
   request: NextRequest,
@@ -17,7 +18,13 @@ export async function DELETE(
     const { subdomain, bookingId } = await params
     
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      select: {
+        id: true,
+        name: true,
+        stripeAccountId: true,
+        nonRefundableCancellationHours: true,
+      },
     })
 
     if (!studio) {
@@ -73,11 +80,11 @@ export async function DELETE(
     // Calculate hours until class
     const hoursUntilClass = (classStartTime.getTime() - now.getTime()) / (1000 * 60 * 60)
     
-    // Determine cancellation type and any fees
-    // TODO: These could be studio-configurable settings in the future
-    const freeCancellationWindow = DEFAULT_FREE_CANCELLATION_WINDOW
-    const lateCancellationWindow = DEFAULT_LATE_CANCELLATION_WINDOW
-    
+    const nonRefundableCancellationHours = getNonRefundableCancellationHours(
+      studio.nonRefundableCancellationHours
+    )
+    const policy = resolveCancellationPolicy(hoursUntilClass, nonRefundableCancellationHours)
+
     let cancellationType: "FREE" | "LATE" | "NO_REFUND"
     let refundAmount = booking.paidAmount || 0
     let lateFeePercent = 0
@@ -85,29 +92,22 @@ export async function DELETE(
     let refundReference: string | null = null
     let refundStatus: "NONE" | "PROCESSED" | "ALREADY_REFUNDED" = "NONE"
 
-    if (hoursUntilClass >= freeCancellationWindow) {
-      // Free cancellation - full refund
+    if (policy.type === "FREE") {
       cancellationType = "FREE"
       message = "Booking cancelled successfully. Full refund will be processed."
-    } else if (hoursUntilClass >= lateCancellationWindow) {
-      // Late cancellation - partial refund (50% fee)
+    } else if (policy.type === "LATE") {
       cancellationType = "LATE"
-      lateFeePercent = 50
-      refundAmount = (booking.paidAmount || 0) * 0.5
-      message = `Late cancellation. A 50% cancellation fee applies. You will be refunded $${refundAmount.toFixed(2)}.`
+      lateFeePercent = policy.lateFeePercent
+      refundAmount = (booking.paidAmount || 0) * policy.refundMultiplier
+      message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${formatCurrency(
+        refundAmount,
+        booking.payment?.currency || "usd"
+      )}.`
     } else {
-      // Too close to class - no refund (or reject cancellation)
       cancellationType = "NO_REFUND"
       refundAmount = 0
-      // Option 1: Allow cancellation but no refund
-      message = `Cancellation within ${lateCancellationWindow} hours of class. No refund available.`
-      
-      // Option 2: Reject cancellation entirely (uncomment to enable)
-      // return NextResponse.json({ 
-      //   error: `Cannot cancel within ${lateCancellationWindow} hours of class start time`,
-      //   hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
-      //   classStartTime: classStartTime.toISOString()
-      // }, { status: 400 })
+      lateFeePercent = policy.lateFeePercent
+      message = `Cancellation within ${nonRefundableCancellationHours} hours of class. No refund available.`
     }
 
     if (refundAmount > 0) {
@@ -183,6 +183,7 @@ export async function DELETE(
     const cancellationAudit = [
       `Client cancelled (${cancellationType})`,
       `hoursUntilClass=${Math.round(hoursUntilClass * 10) / 10}`,
+      `nonRefundableWindowHours=${nonRefundableCancellationHours}`,
       `refundStatus=${refundStatus}`,
       `refundAmount=${refundAmount.toFixed(2)}`,
       refundReference ? `stripeRefundId=${refundReference}` : null,
@@ -232,51 +233,26 @@ export async function DELETE(
       cancellationType
     }).catch(err => console.error('Failed to send cancellation email:', err))
 
-    // Process waitlist - notify next person in line
-    const nextInWaitlist = await db.waitlist.findFirst({
-      where: {
-        classSessionId: booking.classSessionId,
-        status: "WAITING"
-      },
-      orderBy: { position: "asc" },
-      include: {
-        client: true,
-        classSession: {
-          include: {
-            classType: true,
-            teacher: { include: { user: true } },
-            location: true
-          }
-        }
-      }
+    const { promoted } = await processWaitlistQueue(db, {
+      classSessionId: booking.classSessionId,
+      studioId: studio.id,
     })
 
-    if (nextInWaitlist) {
-      // Set expiration (e.g., 2 hours to claim)
-      const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000)
-      
-      await db.waitlist.update({
-        where: { id: nextInWaitlist.id },
-        data: {
-          status: "NOTIFIED",
-          notifiedAt: new Date(),
-          expiresAt
-        }
-      })
-
-      // Send notification email
+    if (promoted) {
       sendWaitlistNotificationEmail({
         studioId: studio.id,
         studioName: studio.name,
-        clientEmail: nextInWaitlist.client.email,
-        clientName: nextInWaitlist.client.firstName,
-        className: nextInWaitlist.classSession.classType.name,
-        teacherName: `${nextInWaitlist.classSession.teacher.user.firstName} ${nextInWaitlist.classSession.teacher.user.lastName}`,
-        locationName: nextInWaitlist.classSession.location.name,
-        startTime: nextInWaitlist.classSession.startTime,
-        position: nextInWaitlist.position,
-        claimUrl: `https://${subdomain}.thecurrent.app/book?claim=${nextInWaitlist.id}`,
-        expiresAt
+        clientId: promoted.client.id,
+        clientEmail: promoted.client.email,
+        clientPhone: promoted.client.phone,
+        clientName: promoted.client.firstName,
+        className: promoted.classSession.classType.name,
+        teacherName: `${promoted.classSession.teacher.user.firstName} ${promoted.classSession.teacher.user.lastName}`,
+        locationName: promoted.classSession.location.name,
+        startTime: promoted.classSession.startTime,
+        position: promoted.position,
+        claimUrl: `https://${subdomain}.thecurrent.app/book?claim=${promoted.id}`,
+        expiresAt: promoted.expiresAt!,
       }).catch(err => console.error('Failed to send waitlist notification:', err))
     }
 
@@ -290,7 +266,7 @@ export async function DELETE(
       refundReference,
       lateFeePercent,
       message,
-      waitlistNotified: !!nextInWaitlist
+      waitlistNotified: !!promoted
     })
   } catch (error) {
     console.error("Cancellation error:", error)

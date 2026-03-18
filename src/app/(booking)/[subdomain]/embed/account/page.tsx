@@ -73,6 +73,24 @@ interface ClientInboxMessage {
   createdAt: string
 }
 
+interface WaitlistEntry {
+  id: string
+  position: number
+  status: string
+  notifiedAt?: string | null
+  expiresAt?: string | null
+  canClaim: boolean
+  createdAt: string
+  classSession: {
+    id: string
+    startTime: string
+    endTime: string
+    classType: string
+    teacher: string
+    location: string
+  }
+}
+
 export default function EmbedAccountPage() {
   const params = useParams()
   const searchParams = useSearchParams()
@@ -83,6 +101,7 @@ export default function EmbedAccountPage() {
   const [client, setClient] = useState<Client | null>(null)
   const [embedClientToken, setEmbedClientToken] = useState<string | null>(null)
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([])
   const [inboxMessages, setInboxMessages] = useState<ClientInboxMessage[]>([])
   const [newInboxMessage, setNewInboxMessage] = useState("")
   const [inboxLoading, setInboxLoading] = useState(false)
@@ -167,17 +186,27 @@ export default function EmbedAccountPage() {
       if (!meRes.ok) {
         setClient(null)
         setBookings([])
+        setWaitlistEntries([])
         return
       }
       const meData = await meRes.json()
       setClient(meData)
 
-      const bookingsRes = await fetch(`/api/booking/${subdomain}/my-bookings`, {
-        headers: embedAuthHeaders,
-      })
+      const [bookingsRes, waitlistRes] = await Promise.all([
+        fetch(`/api/booking/${subdomain}/my-bookings`, {
+          headers: embedAuthHeaders,
+        }),
+        fetch(`/api/booking/${subdomain}/waitlist`, {
+          headers: embedAuthHeaders,
+        }),
+      ])
       if (bookingsRes.ok) {
         const bookingsData = await bookingsRes.json()
         setBookings(bookingsData)
+      }
+      if (waitlistRes.ok) {
+        const waitlistData = await waitlistRes.json()
+        setWaitlistEntries(Array.isArray(waitlistData) ? waitlistData : [])
       }
     } catch (error) {
       console.error("Error fetching data:", error)
@@ -301,6 +330,7 @@ export default function EmbedAccountPage() {
     setEmbedClientToken(null)
     setClient(null)
     setBookings([])
+    setWaitlistEntries([])
     setInboxMessages([])
   }
 
@@ -332,6 +362,26 @@ export default function EmbedAccountPage() {
       setInboxError("Failed to send message")
     } finally {
       setSendingInbox(false)
+    }
+  }
+
+  async function handleLeaveWaitlist(waitlistId: string) {
+    if (!confirm("Leave this waitlist?")) return
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/waitlist?id=${encodeURIComponent(waitlistId)}`, {
+        method: "DELETE",
+        headers: embedAuthHeaders,
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data?.error || "Failed to leave waitlist")
+      }
+
+      await fetchClientAndBookings()
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to leave waitlist")
     }
   }
 
@@ -511,6 +561,68 @@ export default function EmbedAccountPage() {
                 {client.credits ?? 0} credit{(client.credits ?? 0) === 1 ? "" : "s"}
               </Badge>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-amber-600" />
+              <h2 className="text-sm font-semibold text-gray-900">Waitlist</h2>
+            </div>
+
+            {waitlistEntries.length > 0 ? (
+              <div className="space-y-3">
+                {waitlistEntries.map((entry) => (
+                  <div key={entry.id} className="rounded-xl border bg-white p-3">
+                    <p className="font-medium text-gray-900">{entry.classSession.classType}</p>
+                    <p className="text-sm text-gray-500">
+                      {new Date(entry.classSession.startTime).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        weekday: "short",
+                      })}{" "}
+                      at{" "}
+                      {new Date(entry.classSession.startTime).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </p>
+                    <p className="text-sm text-gray-500">
+                      {entry.classSession.location} • {entry.classSession.teacher}
+                    </p>
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <Badge variant="outline" className="w-fit">
+                        {entry.canClaim ? "Spot Available" : `Position #${entry.position}`}
+                      </Badge>
+                      <div className="flex gap-2">
+                        {entry.canClaim ? (
+                          <Link href={`/${subdomain}/embed?claim=${entry.id}`}>
+                            <Button size="sm" style={{ backgroundColor: primaryColor }}>
+                              Claim Spot
+                            </Button>
+                          </Link>
+                        ) : null}
+                        <Button variant="outline" size="sm" onClick={() => handleLeaveWaitlist(entry.id)}>
+                          Leave
+                        </Button>
+                      </div>
+                    </div>
+                    {entry.canClaim && entry.expiresAt ? (
+                      <p className="mt-2 text-xs text-amber-700">
+                        Claim by{" "}
+                        {new Date(entry.expiresAt).toLocaleTimeString([], {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">You&apos;re not currently on any waitlists.</p>
+            )}
           </CardContent>
         </Card>
 

@@ -2203,9 +2203,11 @@ private struct NativeRecentBookingCard: View {
             Text("\(booking.client.firstName) \(booking.client.lastName)")
                 .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-            Text(booking.client.email)
-                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            if !booking.client.email.isEmpty {
+                Text(booking.client.email)
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
 
             HStack {
                 Text(booking.status.replacingOccurrences(of: "_", with: " ").capitalized)

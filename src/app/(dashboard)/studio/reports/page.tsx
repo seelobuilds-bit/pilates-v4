@@ -66,7 +66,7 @@ const defaultData = {
   // Class Utilisation - starts empty
   utilisation: {
     averageFill: 0,
-    previousPeriod: 0,
+    previousPeriod: null as number | null,
     totalClasses: 0,
     totalAttendance: 0,
     peakUtilisation: 0,
@@ -83,6 +83,9 @@ const defaultData = {
     uniqueClients: 0,
     newClientBookings: 0,
     averageBookingsPerClient: 0,
+    lateCancellationCount: 0,
+    lateCancellationRevenueKept: 0,
+    cancellationFillRate: 0,
     byStatus: [] as { status: string; count: number }[]
   },
   
@@ -107,7 +110,7 @@ const defaultData = {
     churnedClients: 0,
     churnRate: 0,
     churnDefinition: "inactive clients / total clients",
-    previousChurnRate: 0,
+    previousChurnRate: null as number | null,
     avgLifetimeValue: 0,
     atRiskClients: 0,
     membershipBreakdown: [] as { type: string; count: number; percent: number }[],
@@ -289,6 +292,9 @@ export default function ReportsPage() {
             : classCapacity > 0
               ? Math.round((totalAttendance / classCapacity) * 100)
               : 0
+        const timeSlotRows = Array.isArray(data.classes?.byTimeSlot) ? data.classes.byTimeSlot : []
+        const peakSlot = timeSlotRows[0] || null
+        const lowestSlot = timeSlotRows.length > 0 ? timeSlotRows[timeSlotRows.length - 1] : null
 
         // Calculate churn rate
         const totalClients = data.clients?.total || 0
@@ -326,12 +332,12 @@ export default function ReportsPage() {
           },
           utilisation: {
             averageFill: avgFill,
-            previousPeriod: 0,
+            previousPeriod: null,
             totalClasses,
             totalAttendance,
-            peakUtilisation: avgFill,
-            lowestUtilisation: avgFill,
-            byTimeSlot: data.classes?.byTimeSlot || [],
+            peakUtilisation: peakSlot?.fill ?? avgFill,
+            lowestUtilisation: lowestSlot?.fill ?? avgFill,
+            byTimeSlot: timeSlotRows,
             byDay: data.classes?.byDay || [],
             topClasses: data.classes?.topClasses || [],
             underperforming: data.classes?.underperforming || [],
@@ -346,6 +352,9 @@ export default function ReportsPage() {
             uniqueClients: data.bookings?.uniqueClients || 0,
             newClientBookings: data.bookings?.newClientBookings || 0,
             averageBookingsPerClient: data.bookings?.averageBookingsPerClient || 0,
+            lateCancellationCount: data.bookings?.lateCancellationCount || 0,
+            lateCancellationRevenueKept: data.bookings?.lateCancellationRevenueKept || 0,
+            cancellationFillRate: data.bookings?.cancellationFillRate || 0,
             byStatus: data.bookings?.byStatus || [],
           },
           instructors: data.instructors || [],
@@ -356,7 +365,7 @@ export default function ReportsPage() {
             churnedClients,
             churnRate,
             churnDefinition,
-            previousChurnRate: churnRate,
+            previousChurnRate: null,
             avgLifetimeValue: activeClients > 0 ? Math.round(totalRevenue / activeClients) : 0,
             atRiskClients: retentionData.atRiskClients ?? Math.max(0, totalClients - activeClients),
             membershipBreakdown: retentionData.membershipBreakdown || [],
@@ -538,11 +547,23 @@ export default function ReportsPage() {
     locationId === "all"
       ? "All locations"
       : reportLocations.find((location) => location.id === locationId)?.name || "Selected location"
-  const utilisationChange = reportData.utilisation.averageFill - reportData.utilisation.previousPeriod
-  const utilisationChangeLabel = `${utilisationChange > 0 ? "+" : ""}${utilisationChange}%`
-  const churnChange = reportData.retention.churnRate - reportData.retention.previousChurnRate
-  const churnChangeLabel = `${churnChange > 0 ? "+" : ""}${Math.abs(churnChange).toFixed(1)}%`
+  const utilisationChange =
+    typeof reportData.utilisation.previousPeriod === "number"
+      ? reportData.utilisation.averageFill - reportData.utilisation.previousPeriod
+      : null
+  const utilisationChangeLabel =
+    utilisationChange === null ? null : `${utilisationChange > 0 ? "+" : ""}${utilisationChange}%`
+  const churnChange =
+    typeof reportData.retention.previousChurnRate === "number"
+      ? reportData.retention.churnRate - reportData.retention.previousChurnRate
+      : null
+  const churnChangeLabel =
+    churnChange === null ? null : `${churnChange > 0 ? "+" : ""}${Math.abs(churnChange).toFixed(1)}%`
   const peakTimeLabel = reportData.utilisation.byTimeSlot[0]?.time || "No data"
+  const lowestTimeLabel =
+    reportData.utilisation.byTimeSlot.length > 0
+      ? reportData.utilisation.byTimeSlot[reportData.utilisation.byTimeSlot.length - 1]?.time || "No data"
+      : "No data"
   const averageRevenuePerClient =
     reportData.retention.activeClients > 0
       ? Math.round(reportData.revenue.total / reportData.retention.activeClients)
@@ -868,9 +889,9 @@ export default function ReportsPage() {
             </Card>
           )}
       {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/studio/reports?tab=revenue')}>
-              <CardContent className="p-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/studio/reports?tab=revenue')}>
+              <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
                     <DollarSign className="h-5 w-5 text-emerald-600" />
@@ -889,15 +910,21 @@ export default function ReportsPage() {
           </CardContent>
         </Card>
 
-            <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/studio/schedule')}>
-              <CardContent className="p-4">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/studio/schedule')}>
+              <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
                     <Percent className="h-5 w-5 text-violet-600" />
                   </div>
-                  <Badge variant="secondary" className="bg-violet-50 text-violet-700">
-                    {utilisationChangeLabel}
-                  </Badge>
+                  {utilisationChangeLabel ? (
+                    <Badge variant="secondary" className="bg-violet-50 text-violet-700">
+                      {utilisationChangeLabel}
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary" className="bg-gray-100 text-gray-700">
+                      Selected period
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.averageFill}%</p>
                 <p className="text-sm text-gray-500">Avg. Class Fill</p>
@@ -905,8 +932,8 @@ export default function ReportsPage() {
         </Card>
 
             <Link href="/studio/clients">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
-                <CardContent className="p-4">
+              <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md">
+                <CardContent className="flex h-full flex-col p-4">
                   <div className="flex items-center justify-between mb-2">
                     <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
                       <UserPlus className="h-5 w-5 text-blue-600" />
@@ -917,28 +944,37 @@ export default function ReportsPage() {
                   </div>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.retention.activeClients}</p>
                   <p className="text-sm text-gray-500">Active Clients</p>
+                  <p className="mt-auto pt-1 text-xs text-gray-400">
+                    {reportData.retention.newClients} new in the selected period
+                  </p>
           </CardContent>
         </Card>
             </Link>
 
-            <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/studio/reports?tab=retention')}>
-              <CardContent className="p-4">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/studio/reports?tab=retention')}>
+              <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
                     <UserMinus className="h-5 w-5 text-amber-600" />
                   </div>
-                  <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
-                    {churnChange <= 0 ? (
-                      <ArrowDownRight className="h-3 w-3 mr-1" />
-                    ) : (
-                      <ArrowUpRight className="h-3 w-3 mr-1" />
-                    )}
-                    {churnChangeLabel}
-                  </Badge>
+                  {churnChangeLabel ? (
+                    <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
+                      {churnChange !== null && churnChange <= 0 ? (
+                        <ArrowDownRight className="h-3 w-3 mr-1" />
+                      ) : (
+                        <ArrowUpRight className="h-3 w-3 mr-1" />
+                      )}
+                      {churnChangeLabel}
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary" className="bg-gray-100 text-gray-700">
+                      Selected period
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.retention.churnRate}%</p>
                 <p className="text-sm text-gray-500">Churn Rate</p>
-                <p className="text-xs text-gray-400 mt-1">{reportData.retention.churnDefinition}</p>
+                <p className="mt-auto pt-1 text-xs text-gray-400">{reportData.retention.churnDefinition}</p>
           </CardContent>
         </Card>
       </div>
@@ -978,25 +1014,19 @@ export default function ReportsPage() {
               <CardContent className="p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="font-semibold text-gray-900">Revenue Trend</h3>
-                  <span className="text-sm text-gray-500">vs Target</span>
+                  <span className="text-sm text-gray-500">Last 6 months</span>
                 </div>
                 <div className="flex items-end justify-between h-40 gap-2">
                   {reportData.revenue.monthly.map((month, i) => {
-                    const maxAmount = Math.max(...reportData.revenue.monthly.map(m => Math.max(m.amount, m.target)))
+                    const maxAmount = Math.max(...reportData.revenue.monthly.map((m) => m.amount), 0)
                     const height = maxAmount > 0 ? (month.amount / maxAmount) * 100 : 0
-                    const targetHeight = maxAmount > 0 ? (month.target / maxAmount) * 100 : 0
-                    const hitTarget = month.amount >= month.target
                     return (
                       <div key={i} className="flex-1 flex flex-col items-center gap-1">
                         <span className="text-xs font-medium text-gray-900">{formatCurrency(month.amount, currency)}</span>
                         <div className="w-full relative">
                           <div 
-                            className={`w-full rounded-t ${hitTarget ? 'bg-emerald-500' : 'bg-violet-500'}`}
+                            className={`w-full rounded-t ${month.amount > 0 ? 'bg-violet-500' : 'bg-gray-200'}`}
                             style={{ height: `${height}px` }}
-                          />
-                          <div 
-                            className="absolute w-full border-t-2 border-dashed border-gray-300"
-                            style={{ bottom: `${targetHeight}px` }}
                           />
                         </div>
                         <span className="text-xs text-gray-500">{month.month}</span>
@@ -1217,40 +1247,68 @@ export default function ReportsPage() {
         {/* Utilisation Tab */}
         <TabsContent value="utilisation" className="space-y-6">
           {/* Utilisation Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Average Fill Rate</p>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.averageFill}%</p>
-                <Badge variant="secondary" className="bg-emerald-50 text-emerald-700 mt-2">
-                  {utilisationChangeLabel} vs last period
-                </Badge>
+                {utilisationChangeLabel ? (
+                  <Badge variant="secondary" className="mt-2 bg-emerald-50 text-emerald-700">
+                    {utilisationChangeLabel} vs last period
+                  </Badge>
+                ) : (
+                  <p className="mt-2 text-sm text-gray-500">Selected period</p>
+                )}
               </CardContent>
             </Card>
 
             <Link href="/studio/schedule">
-              <Card className="border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer">
-                <CardContent className="p-4">
+              <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md">
+                <CardContent className="flex h-full flex-col p-4">
                   <p className="text-sm text-gray-500 mb-1">Total Classes</p>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.totalClasses}</p>
-                  <p className="text-sm text-gray-500 mt-2">This period</p>
+                  <p className="mt-auto pt-2 text-sm text-gray-500">This period</p>
                 </CardContent>
               </Card>
             </Link>
 
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4">
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Peak Utilisation</p>
                 <p className="text-2xl font-bold text-emerald-600">{reportData.utilisation.peakUtilisation}%</p>
-                <p className="text-sm text-gray-500 mt-2">Sat 6:30 PM</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">
+                  {peakTimeLabel === "No data" ? "No classes tracked yet" : peakTimeLabel}
+                </p>
               </CardContent>
             </Card>
 
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4">
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Lowest Utilisation</p>
                 <p className="text-2xl font-bold text-amber-600">{reportData.utilisation.lowestUtilisation}%</p>
-                <p className="text-sm text-gray-500 mt-2">Mon 1:00 PM</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">
+                  {lowestTimeLabel === "No data" ? "No classes tracked yet" : lowestTimeLabel}
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
+                <p className="text-sm text-gray-500 mb-1">Late Cancellations Kept</p>
+                <p className="text-2xl font-bold text-gray-900">
+                  {formatCurrency(reportData.bookings.lateCancellationRevenueKept, currency)}
+                </p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">Revenue retained inside the non-refundable window</p>
+              </CardContent>
+            </Card>
+
+            <Card className="h-full border-0 shadow-sm">
+              <CardContent className="flex h-full flex-col p-4">
+                <p className="text-sm text-gray-500 mb-1">Cancellation Fill Rate</p>
+                <p className="text-2xl font-bold text-gray-900">{reportData.bookings.cancellationFillRate}%</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">
+                  {reportData.bookings.lateCancellationCount.toLocaleString()} non-refundable late cancellations
+                </p>
               </CardContent>
             </Card>
           </div>

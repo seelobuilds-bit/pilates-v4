@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function POST(request: NextRequest) {
   try {
@@ -122,6 +123,10 @@ export async function POST(request: NextRequest) {
     if (decoded.role === "TEACHER") {
       if (!decoded.teacherId) {
         return NextResponse.json({ error: "Teacher session invalid" }, { status: 401 })
+      }
+      const moduleAccess = await getStudioModuleAccess(studio.id)
+      if (!moduleAccess.teacherInboxEnabled) {
+        return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
 
       const hasBooking = await db.booking.findFirst({

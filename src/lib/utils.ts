@@ -14,6 +14,19 @@ function normalizeCurrencyCode(currencyCode?: string | null) {
     : "usd"
 }
 
+export function getCurrencySymbol(currencyCode?: string | null): string {
+  const normalizedCurrency = normalizeCurrencyCode(currencyCode).toUpperCase()
+  const part = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: normalizedCurrency,
+    currencyDisplay: "narrowSymbol",
+  })
+    .formatToParts(0)
+    .find((value) => value.type === "currency")
+
+  return part?.value || normalizedCurrency
+}
+
 export function formatCurrency(amount: number, currencyCode?: string | null, locale = "en-US"): string {
   const normalizedCurrency = normalizeCurrencyCode(currencyCode).toUpperCase()
 

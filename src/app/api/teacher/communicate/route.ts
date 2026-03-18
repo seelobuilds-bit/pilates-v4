@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function POST(request: Request) {
   const session = await getSession()
@@ -73,6 +74,11 @@ export async function POST(request: Request) {
 
     if (!client) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
+    }
+
+    const moduleAccess = await getStudioModuleAccess(client.studioId)
+    if (!moduleAccess.teacherInboxEnabled) {
+      return NextResponse.json({ error: "Teacher inbox disabled" }, { status: 403 })
     }
 
     const teacherName = teacher?.user ? `${teacher.user.firstName} ${teacher.user.lastName}` : "Your Teacher"
@@ -180,7 +186,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
 
 
 

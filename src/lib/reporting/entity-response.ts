@@ -19,12 +19,18 @@ export function buildClientEntityResponse(args: {
   bookings: unknown[]
   stats: unknown
   communications: unknown[]
+  notes?: unknown[]
+  legacyStaffNotes?: string | null
+  commerce?: unknown
 }) {
   return {
     client: args.client,
     bookings: args.bookings,
     stats: args.stats,
     communications: args.communications,
+    notes: args.notes ?? [],
+    legacyStaffNotes: args.legacyStaffNotes ?? null,
+    commerce: args.commerce ?? null,
   }
 }
 

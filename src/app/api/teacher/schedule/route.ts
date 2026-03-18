@@ -11,15 +11,20 @@ export async function GET(request: NextRequest) {
 
   const searchParams = request.nextUrl.searchParams
   const weekOffset = parseInt(searchParams.get("weekOffset") || "0")
+  const selectedDateParam = searchParams.get("date")
 
   try {
     const teacherId = session.user.teacherId
 
+    const anchorDate = selectedDateParam
+      ? new Date(`${selectedDateParam}T12:00:00`)
+      : new Date()
+    const safeAnchorDate = Number.isNaN(anchorDate.getTime()) ? new Date() : anchorDate
+
     // Calculate week start and end
-    const today = new Date()
-    const currentDay = today.getDay()
-    const startOfWeek = new Date(today)
-    startOfWeek.setDate(today.getDate() - currentDay + (weekOffset * 7))
+    const currentDay = safeAnchorDate.getDay()
+    const startOfWeek = new Date(safeAnchorDate)
+    startOfWeek.setDate(safeAnchorDate.getDate() - currentDay + (selectedDateParam ? 0 : weekOffset * 7))
     startOfWeek.setHours(0, 0, 0, 0)
     
     const endOfWeek = new Date(startOfWeek)
@@ -56,15 +61,21 @@ export async function GET(request: NextRequest) {
     })
 
     const classesWithAlerts = classes.map((classSession) => {
-      const clientAlertCount = classSession.bookings.reduce((count, booking) => {
+      const healthAlertCount = classSession.bookings.reduce((count, booking) => {
         const healthIssues = booking.client.healthIssues?.trim()
+        return healthIssues ? count + 1 : count
+      }, 0)
+
+      const noteAlertCount = classSession.bookings.reduce((count, booking) => {
         const classNotes = booking.client.classNotes?.trim()
-        return healthIssues || classNotes ? count + 1 : count
+        return classNotes ? count + 1 : count
       }, 0)
 
       return {
         ...classSession,
-        clientAlertCount
+        healthAlertCount,
+        noteAlertCount,
+        clientAlertCount: healthAlertCount + noteAlertCount,
       }
     })
 
@@ -74,7 +85,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
 
 
 

@@ -61,6 +61,9 @@ type StudioSettings = {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  teacherReportsEnabled: boolean
+  nonRefundableCancellationHours: number
   country: CountryCode
   typography: {
     displayFontKey: EmbedFontKey
@@ -79,6 +82,9 @@ type StudioSettings = {
     splashBackgroundColor: string
     iosBundleIdentifier: string
     androidPackageName: string
+    waitlistEmailEnabled: boolean
+    waitlistSmsEnabled: boolean
+    waitlistChatEnabled: boolean
   }
   timeOffPolicy: {
     annualLeaveWeeks: number
@@ -188,6 +194,9 @@ export default function SettingsPage() {
           invoicesEnabled: data.invoicesEnabled !== false,
           employeesEnabled: data.employeesEnabled === true,
           timeOffEnabled: data.timeOffEnabled !== false,
+          teacherInboxEnabled: data.teacherInboxEnabled !== false,
+          teacherReportsEnabled: data.teacherReportsEnabled !== false,
+          nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           typography: {
             displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
@@ -208,6 +217,9 @@ export default function SettingsPage() {
             splashBackgroundColor: String(data.brandingFoundation?.app?.splashBackgroundColor || "#f9f9f9"),
             iosBundleIdentifier: String(data.brandingFoundation?.app?.iosBundleIdentifier || ""),
             androidPackageName: String(data.brandingFoundation?.app?.androidPackageName || ""),
+            waitlistEmailEnabled: data.brandingFoundation?.app?.waitlistEmailEnabled !== false,
+            waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
+            waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
           },
           timeOffPolicy: {
             annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? 4),
@@ -345,6 +357,9 @@ export default function SettingsPage() {
           invoicesEnabled: studio.invoicesEnabled,
           employeesEnabled: studio.employeesEnabled,
           timeOffEnabled: studio.timeOffEnabled,
+          teacherInboxEnabled: studio.teacherInboxEnabled,
+          teacherReportsEnabled: studio.teacherReportsEnabled,
+          nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
           country: studio.country,
           typography: studio.typography,
           appConfig: studio.app,
@@ -372,6 +387,9 @@ export default function SettingsPage() {
         invoicesEnabled: data.invoicesEnabled !== false,
         employeesEnabled: data.employeesEnabled === true,
         timeOffEnabled: data.timeOffEnabled !== false,
+        teacherInboxEnabled: data.teacherInboxEnabled !== false,
+        teacherReportsEnabled: data.teacherReportsEnabled !== false,
+        nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? prev.nonRefundableCancellationHours),
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         typography: {
           displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
@@ -394,6 +412,9 @@ export default function SettingsPage() {
           splashBackgroundColor: String(data.brandingFoundation?.app?.splashBackgroundColor || "#f9f9f9"),
           iosBundleIdentifier: String(data.brandingFoundation?.app?.iosBundleIdentifier || prev.app.iosBundleIdentifier),
           androidPackageName: String(data.brandingFoundation?.app?.androidPackageName || prev.app.androidPackageName),
+          waitlistEmailEnabled: data.brandingFoundation?.app?.waitlistEmailEnabled !== false,
+          waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
+          waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
         },
         timeOffPolicy: {
           annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? prev.timeOffPolicy.annualLeaveWeeks),
@@ -857,6 +878,69 @@ export default function SettingsPage() {
                   }
                 />
               </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="teacher-inbox-enabled">Enable Teacher Inbox</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Show the shared inbox workspace for teachers in their portal.
+                  </p>
+                </div>
+                <Switch
+                  id="teacher-inbox-enabled"
+                  checked={studio?.teacherInboxEnabled ?? true}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) => (prev ? { ...prev, teacherInboxEnabled: checked } : prev))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="teacher-reports-enabled">Enable Teacher Reports</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Show the reports workspace and reporting shortcut on teacher dashboards.
+                  </p>
+                </div>
+                <Switch
+                  id="teacher-reports-enabled"
+                  checked={studio?.teacherReportsEnabled ?? true}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) => (prev ? { ...prev, teacherReportsEnabled: checked } : prev))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="non-refundable-cancellation-hours">Non-refundable cancellation window (hours)</Label>
+              <Input
+                id="non-refundable-cancellation-hours"
+                type="number"
+                min={1}
+                max={72}
+                value={studio?.nonRefundableCancellationHours ?? 12}
+                onChange={(event) =>
+                  setStudio((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          nonRefundableCancellationHours: Math.min(
+                            72,
+                            Math.max(1, Number(event.target.value || 12))
+                          ),
+                        }
+                      : prev
+                  )
+                }
+              />
+              <p className="text-xs text-gray-500">
+                Cancellations inside this window keep the booking value and count toward late-cancellation reporting.
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -1390,6 +1474,62 @@ export default function SettingsPage() {
                 <Label>Android Package Name</Label>
                 <Input readOnly value={studio?.app.androidPackageName ?? ""} className="bg-gray-50" />
                 <p className="text-xs text-gray-500">Managed from the shared onboarding foundation.</p>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900">Waitlist Notifications</h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Choose which channels notify the next client when a spot opens. Email uses your studio branding and links directly to the claim flow.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">Email</p>
+                    <p className="text-xs text-gray-500">Recommended default</p>
+                  </div>
+                  <Switch
+                    checked={studio?.app.waitlistEmailEnabled ?? true}
+                    disabled={isDemoSession}
+                    onCheckedChange={(checked) =>
+                      setStudio((prev) =>
+                        prev ? { ...prev, app: { ...prev.app, waitlistEmailEnabled: checked } } : prev
+                      )
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">SMS</p>
+                    <p className="text-xs text-gray-500">Uses studio SMS config</p>
+                  </div>
+                  <Switch
+                    checked={studio?.app.waitlistSmsEnabled ?? false}
+                    disabled={isDemoSession}
+                    onCheckedChange={(checked) =>
+                      setStudio((prev) =>
+                        prev ? { ...prev, app: { ...prev.app, waitlistSmsEnabled: checked } } : prev
+                      )
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">Internal chat</p>
+                    <p className="text-xs text-gray-500">Drops into the client inbox</p>
+                  </div>
+                  <Switch
+                    checked={studio?.app.waitlistChatEnabled ?? false}
+                    disabled={isDemoSession}
+                    onCheckedChange={(checked) =>
+                      setStudio((prev) =>
+                        prev ? { ...prev, app: { ...prev.app, waitlistChatEnabled: checked } } : prev
+                      )
+                    }
+                  />
+                </div>
               </div>
             </div>
           </CardContent>

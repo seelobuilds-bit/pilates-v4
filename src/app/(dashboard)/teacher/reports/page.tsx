@@ -1,5 +1,6 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Loader2, TrendingUp, Users, Star, Calendar, DollarSign, BarChart3 } from "lucide-react"
@@ -32,12 +33,31 @@ const emptyStats: TeacherReportStats = {
 }
 
 export default function TeacherReportsPage() {
+  const router = useRouter()
   const [stats, setStats] = useState<TeacherReportStats>(emptyStats)
   const [loading, setLoading] = useState(true)
+  const [moduleEnabled, setModuleEnabled] = useState(true)
 
   useEffect(() => {
     const fetchStats = async () => {
       try {
+        const moduleRes = await fetch("/api/studio/module-access")
+        if (!moduleRes.ok) {
+          setModuleEnabled(false)
+          setStats(emptyStats)
+          return
+        }
+
+        const moduleData = await moduleRes.json()
+        if (moduleData?.teacherReportsEnabled === false) {
+          setModuleEnabled(false)
+          setStats(emptyStats)
+          router.replace("/teacher")
+          return
+        }
+
+        setModuleEnabled(true)
+
         const response = await fetch("/api/teacher/stats")
         if (!response.ok) {
           setStats(emptyStats)
@@ -74,6 +94,8 @@ export default function TeacherReportsPage() {
       </div>
     )
   }
+
+  if (!moduleEnabled) return null
 
   const maxMonthlyCount = Math.max(1, ...stats.monthlyClasses.map((month) => month.count))
   const hasRatingData = typeof stats.avgRating === "number" && stats.avgRating > 0

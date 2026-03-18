@@ -10,6 +10,12 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
+import {
+  ClientNotesPanel,
+  type ClientLegacyNoteRecord,
+  type ClientNoteRecord,
+} from "@/components/clients/client-notes-panel"
 import { 
   ArrowLeft, 
   Mail, 
@@ -88,6 +94,101 @@ interface Communication {
   timestamp: string
 }
 
+interface BookingPlanSummary {
+  id: string
+  kind: string
+  status: string
+  title: string
+  autoRenew: boolean
+  creditsPerRenewal: number | null
+  pricePerCycle: number | null
+  currency: string
+  nextChargeAt: string | null
+  cancelledAt: string | null
+  classTypeName: string | null
+  teacherName: string | null
+  locationName: string | null
+}
+
+interface VaultEnrollmentSummary {
+  id: string
+  status: string
+  enrolledAt: string
+  paidAmount: number | null
+  paidAt: string | null
+  paymentMethod: string | null
+  course: {
+    id: string
+    title: string
+    price: number
+  }
+}
+
+interface VaultSubscriptionSummary {
+  id: string
+  status: string
+  interval: string
+  startedAt: string
+  currentPeriodEnd: string
+  cancelledAt: string | null
+  paidAmount: number | null
+  plan: {
+    id: string
+    name: string
+    audience: string
+    monthlyPrice: number
+    quarterlyPrice: number | null
+    yearlyPrice: number | null
+    currency: string
+  }
+}
+
+interface VaultBundleSubscriptionSummary {
+  id: string
+  status: string
+  startedAt: string
+  currentPeriodEnd: string
+  cancelledAt: string | null
+  bundle: {
+    id: string
+    title: string
+    price: number
+    currency: string
+    subscriptionInterval: string | null
+  }
+}
+
+interface MerchOrderSummary {
+  id: string
+  orderNumber: string
+  total: number
+  paymentStatus: string
+  status: string
+  paidAt: string | null
+  createdAt: string
+}
+
+interface PaymentSummary {
+  id: string
+  amount: number
+  currency: string
+  status: string
+  description: string | null
+  receiptUrl: string | null
+  refundedAmount: number | null
+  refundedAt: string | null
+  createdAt: string
+}
+
+interface ClientCommerce {
+  bookingPlans: BookingPlanSummary[]
+  vaultEnrollments: VaultEnrollmentSummary[]
+  vaultSubscriptions: VaultSubscriptionSummary[]
+  vaultBundleSubscriptions: VaultBundleSubscriptionSummary[]
+  merchOrders: MerchOrderSummary[]
+  payments: PaymentSummary[]
+}
+
 const DEFAULT_REPORT_PERIOD = "30"
 const CUSTOM_PERIOD_VALUE = "custom"
 
@@ -121,11 +222,13 @@ export default function ClientDetailPage({
   const [bookings, setBookings] = useState<Booking[]>([])
   const [stats, setStats] = useState<ClientStats | null>(null)
   const [communications, setCommunications] = useState<Communication[]>([])
+  const [notes, setNotes] = useState<ClientNoteRecord[]>([])
+  const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
+  const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
   const [currency, setCurrency] = useState("usd")
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
-  const [staffNotesDraft, setStaffNotesDraft] = useState("")
-  const [savingStaffNotes, setSavingStaffNotes] = useState(false)
+  const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -156,6 +259,9 @@ export default function ClientDetailPage({
         setBookings(data.bookings || [])
         setStats(data.stats || emptyClientStats)
         setCommunications(data.communications || [])
+        setNotes(data.notes || [])
+        setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
+        setCommerce(data.commerce || null)
       } catch (error) {
         console.error("Error fetching client:", error)
         setError("We couldn't load this client right now.")
@@ -178,10 +284,6 @@ export default function ClientDetailPage({
 
     fetchCurrency()
   }, [resolvedParams.clientId, reportPeriod, customStartDate, customEndDate])
-
-  useEffect(() => {
-    setStaffNotesDraft(client?.staffNotes || "")
-  }, [client?.staffNotes])
 
   async function adjustCredits(delta: number) {
     if (!client) return
@@ -225,10 +327,10 @@ export default function ClientDetailPage({
     }
   }
 
-  async function saveStaffNotes() {
+  async function saveHealthNotes(nextHealthNotes: string) {
     if (!client) return
 
-    setSavingStaffNotes(true)
+    setSavingHealthNotes(true)
     try {
       const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
         method: "PATCH",
@@ -239,22 +341,44 @@ export default function ClientDetailPage({
           phone: client.phone,
           credits: client.credits,
           isActive: client.isActive,
-          staffNotes: staffNotesDraft,
+          healthIssues: nextHealthNotes,
         }),
       })
 
       if (!res.ok) {
-        throw new Error("Failed to update staff notes")
+        throw new Error("Failed to update health notes")
       }
 
       const updatedClient = await res.json()
-      setClient((prev) => (prev ? { ...prev, staffNotes: updatedClient.staffNotes } : prev))
-    } catch (notesError) {
-      console.error("Failed to update staff notes:", notesError)
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              healthIssues: updatedClient.healthIssues,
+            }
+          : prev
+      )
+    } catch (noteError) {
+      console.error("Failed to update health notes:", noteError)
     } finally {
-      setSavingStaffNotes(false)
+      setSavingHealthNotes(false)
     }
   }
+
+  const legacyNotes: ClientLegacyNoteRecord[] = [
+    client?.classNotes?.trim()
+      ? {
+          label: "Client note for teachers",
+          content: client.classNotes.trim(),
+        }
+      : null,
+    legacyStaffNotes?.trim()
+      ? {
+          label: "Imported team note",
+          content: legacyStaffNotes.trim(),
+        }
+      : null,
+  ].filter((note): note is ClientLegacyNoteRecord => note !== null)
 
   if (loading) {
     return (
@@ -477,6 +601,10 @@ export default function ClientDetailPage({
           <TabsTrigger value="bookings" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Calendar className="h-4 w-4 mr-2" />
             Bookings
+          </TabsTrigger>
+          <TabsTrigger value="commerce" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+            <CreditCard className="h-4 w-4 mr-2" />
+            Commerce
           </TabsTrigger>
           <TabsTrigger value="activity" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
             <Activity className="h-4 w-4 mr-2" />
@@ -822,6 +950,233 @@ export default function ClientDetailPage({
           </Card>
         </TabsContent>
 
+        <TabsContent value="commerce" className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6">
+                <h3 className="font-semibold text-gray-900 mb-4">Subscriptions & Rebilling</h3>
+                <div className="space-y-3">
+                  {commerce && (
+                    <>
+                      {commerce.bookingPlans.map((plan) => (
+                        <div key={plan.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                              <p className="font-medium text-gray-900">{plan.title}</p>
+                              <p className="text-sm text-gray-500">
+                                {plan.kind.replaceAll("_", " ")} • {plan.autoRenew ? "Auto-renews" : "Manual"}
+                              </p>
+                              {(plan.classTypeName || plan.teacherName || plan.locationName) && (
+                                <p className="mt-1 text-sm text-gray-500">
+                                  {[plan.classTypeName, plan.teacherName, plan.locationName].filter(Boolean).join(" • ")}
+                                </p>
+                              )}
+                            </div>
+                            <Badge variant={plan.status === "active" ? "success" : "secondary"}>
+                              {plan.status}
+                            </Badge>
+                          </div>
+                          <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Price per cycle</p>
+                              <p className="font-medium text-gray-900">
+                                {plan.pricePerCycle !== null ? formatCurrency(plan.pricePerCycle, plan.currency || currency) : "Included"}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Next charge</p>
+                              <p className="font-medium text-gray-900">
+                                {plan.nextChargeAt ? new Date(plan.nextChargeAt).toLocaleString() : "Not scheduled"}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {commerce.vaultSubscriptions.map((subscription) => (
+                        <div key={subscription.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                              <p className="font-medium text-gray-900">{subscription.plan.name}</p>
+                              <p className="text-sm text-gray-500">
+                                Vault subscription • {subscription.interval}
+                              </p>
+                            </div>
+                            <Badge variant={subscription.status === "active" ? "success" : "secondary"}>
+                              {subscription.status}
+                            </Badge>
+                          </div>
+                          <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Current period ends</p>
+                              <p className="font-medium text-gray-900">
+                                {new Date(subscription.currentPeriodEnd).toLocaleString()}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Plan value</p>
+                              <p className="font-medium text-gray-900">
+                                {subscription.paidAmount !== null
+                                  ? formatCurrency(subscription.paidAmount, subscription.plan.currency || currency)
+                                  : formatCurrency(
+                                      subscription.interval === "yearly"
+                                        ? subscription.plan.yearlyPrice || subscription.plan.monthlyPrice
+                                        : subscription.interval === "quarterly"
+                                          ? subscription.plan.quarterlyPrice || subscription.plan.monthlyPrice
+                                          : subscription.plan.monthlyPrice,
+                                      subscription.plan.currency || currency
+                                    )}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {commerce.vaultBundleSubscriptions.map((subscription) => (
+                        <div key={subscription.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                              <p className="font-medium text-gray-900">{subscription.bundle.title}</p>
+                              <p className="text-sm text-gray-500">
+                                Vault bundle • {subscription.bundle.subscriptionInterval || "subscription"}
+                              </p>
+                            </div>
+                            <Badge variant={subscription.status === "active" ? "success" : "secondary"}>
+                              {subscription.status}
+                            </Badge>
+                          </div>
+                          <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Current period ends</p>
+                              <p className="font-medium text-gray-900">
+                                {new Date(subscription.currentPeriodEnd).toLocaleString()}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Bundle price</p>
+                              <p className="font-medium text-gray-900">
+                                {formatCurrency(subscription.bundle.price, subscription.bundle.currency || currency)}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  )}
+
+                  {!commerce || (
+                    commerce.bookingPlans.length === 0 &&
+                    commerce.vaultSubscriptions.length === 0 &&
+                    commerce.vaultBundleSubscriptions.length === 0
+                  ) ? (
+                    <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
+                      No active or historical subscriptions yet.
+                    </div>
+                  ) : null}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6">
+                <h3 className="font-semibold text-gray-900 mb-4">Purchases & Payment History</h3>
+                <div className="space-y-3">
+                  {commerce && (
+                    <>
+                      {commerce.vaultEnrollments.map((enrollment) => (
+                        <div key={enrollment.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                              <p className="font-medium text-gray-900">{enrollment.course.title}</p>
+                              <p className="text-sm text-gray-500">Vault course purchase</p>
+                            </div>
+                            <Badge variant={enrollment.status === "ACTIVE" ? "success" : "secondary"}>
+                              {enrollment.status}
+                            </Badge>
+                          </div>
+                          <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Paid</p>
+                              <p className="font-medium text-gray-900">
+                                {enrollment.paidAmount !== null
+                                  ? formatCurrency(enrollment.paidAmount, currency)
+                                  : "Not recorded"}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Enrolled</p>
+                              <p className="font-medium text-gray-900">
+                                {new Date(enrollment.enrolledAt).toLocaleString()}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {commerce.merchOrders.map((order) => (
+                        <div key={order.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                              <p className="font-medium text-gray-900">Order #{order.orderNumber}</p>
+                              <p className="text-sm text-gray-500">Store purchase</p>
+                            </div>
+                            <Badge variant={order.status === "DELIVERED" ? "success" : "secondary"}>
+                              {order.status}
+                            </Badge>
+                          </div>
+                          <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Total</p>
+                              <p className="font-medium text-gray-900">{formatCurrency(order.total, currency)}</p>
+                            </div>
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">Ordered</p>
+                              <p className="font-medium text-gray-900">{new Date(order.createdAt).toLocaleString()}</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {commerce.payments.map((payment) => (
+                        <div key={payment.id} className="rounded-xl border border-gray-100 bg-white p-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                              <p className="font-medium text-gray-900">{payment.description || "Studio payment"}</p>
+                              <p className="text-sm text-gray-500">{new Date(payment.createdAt).toLocaleString()}</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="font-semibold text-gray-900">{formatCurrency(payment.amount / 100, payment.currency || currency)}</p>
+                              <Badge variant={payment.status === "SUCCEEDED" ? "success" : payment.status === "REFUNDED" ? "secondary" : "outline"}>
+                                {payment.status.replaceAll("_", " ")}
+                              </Badge>
+                            </div>
+                          </div>
+                          {payment.refundedAmount ? (
+                            <p className="mt-2 text-sm text-gray-500">
+                              Refunded {formatCurrency(payment.refundedAmount, payment.currency || currency)}
+                              {payment.refundedAt ? ` on ${new Date(payment.refundedAt).toLocaleDateString()}` : ""}
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
+                    </>
+                  )}
+
+                  {!commerce || (
+                    commerce.vaultEnrollments.length === 0 &&
+                    commerce.merchOrders.length === 0 &&
+                    commerce.payments.length === 0
+                  ) ? (
+                    <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
+                      No purchase history recorded yet.
+                    </div>
+                  ) : null}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
         {/* Activity Tab */}
         <TabsContent value="activity">
           <Card className="border-0 shadow-sm">
@@ -956,47 +1311,21 @@ export default function ClientDetailPage({
               </CardContent>
             </Card>
 
-            <Card className="border-0 shadow-sm lg:col-span-2">
-              <CardContent className="p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Health & Teacher Notes</h3>
-                {client.healthIssues?.trim() || client.classNotes?.trim() ? (
-                  <div className="space-y-3">
-                    {client.healthIssues?.trim() && (
-                      <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                        <span className="font-semibold">Health issues:</span> {client.healthIssues}
-                      </p>
-                    )}
-                    {client.classNotes?.trim() && (
-                      <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-700">
-                        <span className="font-semibold">Notes for teachers:</span> {client.classNotes}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-500">No health issues or class notes provided yet.</p>
-                )}
-                <div className="mt-4 space-y-2 border-t border-gray-100 pt-4">
-                  <Label htmlFor="studioStaffNotes">Internal Team Notes</Label>
-                  <Textarea
-                    id="studioStaffNotes"
-                    value={staffNotesDraft}
-                    onChange={(e) => setStaffNotesDraft(e.target.value)}
-                    placeholder="Shared notes for teachers and studio admins only"
-                    rows={4}
-                  />
-                  <div className="flex justify-end">
-                    <Button
-                      size="sm"
-                      className="bg-violet-600 hover:bg-violet-700"
-                      onClick={() => void saveStaffNotes()}
-                      disabled={savingStaffNotes}
-                    >
-                      {savingStaffNotes ? "Saving..." : "Save Internal Notes"}
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            <ClientHealthNotesCard
+              className="lg:col-span-2"
+              value={client.healthIssues}
+              saving={savingHealthNotes}
+              onSave={saveHealthNotes}
+            />
+
+            <div className="lg:col-span-2">
+              <ClientNotesPanel
+                endpointBase={`/api/studio/clients/${resolvedParams.clientId}`}
+                notes={notes}
+                legacyNotes={legacyNotes}
+                placeholder="Shared notes for teachers and studio admins only"
+              />
+            </div>
           </div>
         </TabsContent>
       </Tabs>

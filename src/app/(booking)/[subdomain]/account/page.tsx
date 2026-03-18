@@ -739,6 +739,24 @@ interface Order {
   }>
 }
 
+interface WaitlistEntry {
+  id: string
+  position: number
+  status: string
+  notifiedAt?: string | null
+  expiresAt?: string | null
+  canClaim: boolean
+  createdAt: string
+  classSession: {
+    id: string
+    startTime: string
+    endTime: string
+    classType: string
+    teacher: string
+    location: string
+  }
+}
+
 interface Studio {
   id: string
   name: string
@@ -776,6 +794,7 @@ export default function AccountPage() {
   const [enrolledCourses, setEnrolledCourses] = useState<Course[]>([])
   const [availablePlans, setAvailablePlans] = useState<SubscriptionPlan[]>([])
   const [orders, setOrders] = useState<Order[]>([])
+  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([])
   const [activeTab, setActiveTab] = useState("bookings")
   const [loading, setLoading] = useState(true)
   
@@ -872,12 +891,13 @@ export default function AccountPage() {
         })
 
         // Fetch all client data in parallel
-        const [bookingsRes, subscriptionsRes, coursesRes, plansRes, ordersRes] = await Promise.all([
+        const [bookingsRes, subscriptionsRes, coursesRes, plansRes, ordersRes, waitlistRes] = await Promise.all([
           fetch(`/api/booking/${subdomain}/my-bookings`),
           fetch(`/api/booking/${subdomain}/my-subscriptions`),
           fetch(`/api/booking/${subdomain}/my-courses`),
           fetch(`/api/booking/${subdomain}/subscription-plans`),
-          fetch(`/api/booking/${subdomain}/my-orders`)
+          fetch(`/api/booking/${subdomain}/my-orders`),
+          fetch(`/api/booking/${subdomain}/waitlist`)
         ])
 
         if (bookingsRes.ok) {
@@ -904,6 +924,11 @@ export default function AccountPage() {
         if (ordersRes.ok) {
           const data = await ordersRes.json()
           setOrders(data.orders || [])
+        }
+
+        if (waitlistRes.ok) {
+          const data = await waitlistRes.json()
+          setWaitlistEntries(Array.isArray(data) ? data : [])
         }
       }
     } catch (err) {
@@ -949,6 +974,7 @@ export default function AccountPage() {
     setSubscriptions([])
     setEnrolledCourses([])
     setOrders([])
+    setWaitlistEntries([])
   }
 
   async function handleSaveProfile() {
@@ -986,6 +1012,25 @@ export default function AccountPage() {
       }
     } catch {
       alert("Failed to cancel booking")
+    }
+  }
+
+  async function handleLeaveWaitlist(waitlistId: string) {
+    if (!confirm("Leave this waitlist?")) return
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/waitlist?id=${encodeURIComponent(waitlistId)}`, {
+        method: "DELETE",
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data?.error || "Failed to leave waitlist")
+      }
+
+      await fetchData()
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to leave waitlist")
     }
   }
 
@@ -1650,6 +1695,69 @@ export default function AccountPage() {
                 </CardContent>
               </Card>
             )}
+            <Card className="border-0 shadow-sm">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Clock className="h-5 w-5 text-amber-600" />
+                  Waitlist
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {waitlistEntries.length > 0 ? (
+                  <div className="space-y-3">
+                    {waitlistEntries.map((entry) => (
+                      <div key={entry.id} className="rounded-xl border bg-gray-50 p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <p className="font-medium text-gray-900">{entry.classSession.classType}</p>
+                            <p className="text-sm text-gray-500">
+                              {new Date(entry.classSession.startTime).toLocaleDateString()} at{" "}
+                              {new Date(entry.classSession.startTime).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </p>
+                            <p className="text-sm text-gray-500">
+                              {entry.classSession.location} • {entry.classSession.teacher}
+                            </p>
+                          </div>
+                          <div className="flex flex-col items-start gap-2 sm:items-end">
+                            <Badge variant="outline">
+                              {entry.canClaim ? "Spot Available" : `Position #${entry.position}`}
+                            </Badge>
+                            {entry.canClaim && entry.expiresAt ? (
+                              <p className="text-xs text-amber-700">
+                                Claim by{" "}
+                                {new Date(entry.expiresAt).toLocaleTimeString([], {
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                })}
+                              </p>
+                            ) : null}
+                            <div className="flex gap-2">
+                              {entry.canClaim ? (
+                                <Link href={`/${subdomain}/book?claim=${entry.id}`}>
+                                  <Button size="sm" style={{ backgroundColor: primaryColor }}>
+                                    Claim Spot
+                                  </Button>
+                                </Link>
+                              ) : null}
+                              <Button variant="outline" size="sm" onClick={() => handleLeaveWaitlist(entry.id)}>
+                                Leave Waitlist
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-6 text-sm text-gray-500">
+                    You&apos;re not currently on any waitlists.
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           <TabsContent value="inbox" className="space-y-6">

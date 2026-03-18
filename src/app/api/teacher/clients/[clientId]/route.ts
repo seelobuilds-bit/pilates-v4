@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function GET(
   request: Request,
@@ -40,6 +41,8 @@ export async function GET(
     if (!client) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
+
+    const moduleAccess = await getStudioModuleAccess(client.studioId)
 
     // Get booking stats for this teacher
     const bookings = await db.booking.findMany({
@@ -91,18 +94,29 @@ export async function GET(
       take: 5
     })
 
-    // Get ALL messages for this client (shared inbox)
-    // This includes messages from HQ, other teachers, studio admins, etc.
-    const messages = await db.message.findMany({
-      where: {
-        clientId,
-        studioId: client.studioId
-      },
-      orderBy: {
-        createdAt: "asc"
-      },
-      take: 100
-    })
+    const [messages, notes] = await Promise.all([
+      // Get ALL messages for this client (shared inbox)
+      // This includes messages from HQ, other teachers, studio admins, etc.
+      db.message.findMany({
+        where: {
+          clientId,
+          studioId: client.studioId
+        },
+        orderBy: {
+          createdAt: "asc"
+        },
+        take: 100
+      }),
+      db.clientNote.findMany({
+        where: {
+          clientId,
+          studioId: client.studioId,
+        },
+        orderBy: {
+          createdAt: "desc",
+        },
+      }),
+    ])
 
     // Format messages with sender info
     // We'll add sender info based on fromName field which we set when sending
@@ -127,8 +141,8 @@ export async function GET(
         id: client.id,
         firstName: client.firstName,
         lastName: client.lastName,
-        email: client.email,
-        phone: client.phone,
+        email: moduleAccess.teacherInboxEnabled ? client.email : null,
+        phone: moduleAccess.teacherInboxEnabled ? client.phone : null,
         healthIssues: client.healthIssues,
         classNotes: client.classNotes,
         staffNotes: client.staffNotes,
@@ -142,7 +156,10 @@ export async function GET(
           className: b.classSession.classType.name
         }))
       },
-      messages: formattedMessages
+      messages: moduleAccess.teacherInboxEnabled ? formattedMessages : [],
+      teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+      notes,
+      legacyStaffNotes: client.staffNotes,
     })
   } catch (error) {
     console.error("Failed to fetch client:", error)
@@ -170,10 +187,12 @@ export async function PATCH(
     const hasValidCreditDelta =
       hasCreditDelta && Number.isFinite(creditDeltaRaw) && Number.isInteger(creditDeltaRaw) && creditDeltaRaw !== 0
     const hasStaffNotesField = typeof body?.staffNotes === "string"
+    const hasHealthIssuesField = typeof body?.healthIssues === "string"
+    const hasClassNotesField = typeof body?.classNotes === "string"
 
-    if (!hasValidCreditDelta && !hasStaffNotesField) {
+    if (!hasValidCreditDelta && !hasStaffNotesField && !hasHealthIssuesField && !hasClassNotesField) {
       return NextResponse.json(
-        { error: "Provide a non-zero integer creditDelta or staffNotes" },
+        { error: "Provide a non-zero integer creditDelta or editable note fields" },
         { status: 400 }
       )
     }
@@ -196,7 +215,7 @@ export async function PATCH(
 
     const existingClient = await db.client.findUnique({
       where: { id: clientId },
-      select: { id: true, credits: true, staffNotes: true },
+      select: { id: true, credits: true, staffNotes: true, healthIssues: true, classNotes: true },
     })
 
     if (!existingClient) {
@@ -216,11 +235,23 @@ export async function PATCH(
               staffNotes: typeof body.staffNotes === "string" ? body.staffNotes.trim() || null : null,
             }
           : {}),
+        ...(hasHealthIssuesField
+          ? {
+              healthIssues: typeof body.healthIssues === "string" ? body.healthIssues.trim() || null : null,
+            }
+          : {}),
+        ...(hasClassNotesField
+          ? {
+              classNotes: typeof body.classNotes === "string" ? body.classNotes.trim() || null : null,
+            }
+          : {}),
       },
       select: {
         id: true,
         credits: true,
         staffNotes: true,
+        healthIssues: true,
+        classNotes: true,
       },
     })
 
@@ -230,9 +261,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update credits" }, { status: 500 })
   }
 }
-
-
-
 
 
 

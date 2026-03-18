@@ -8,6 +8,12 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
+import {
+  ClientNotesPanel,
+  type ClientLegacyNoteRecord,
+  type ClientNoteRecord,
+} from "@/components/clients/client-notes-panel"
 import {
   ArrowLeft,
   Mail,
@@ -24,7 +30,7 @@ interface ClientDetail {
   id: string
   firstName: string
   lastName: string
-  email: string
+  email: string | null
   phone: string | null
   healthIssues: string | null
   classNotes: string | null
@@ -60,11 +66,13 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   
   const [client, setClient] = useState<ClientDetail | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
+  const [notes, setNotes] = useState<ClientNoteRecord[]>([])
+  const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
+  const [teacherInboxEnabled, setTeacherInboxEnabled] = useState(true)
   const [loading, setLoading] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
-  const [staffNotesDraft, setStaffNotesDraft] = useState("")
-  const [savingStaffNotes, setSavingStaffNotes] = useState(false)
+  const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   
   // Message compose
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
@@ -80,6 +88,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
         const data = await res.json()
         setClient(data.client)
         setMessages(data.messages || [])
+        setNotes(data.notes || [])
+        setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
+        setTeacherInboxEnabled(data.teacherInboxEnabled !== false)
       }
     } catch (error) {
       console.error("Failed to fetch client:", error)
@@ -91,10 +102,6 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   useEffect(() => {
     fetchClient()
   }, [fetchClient])
-
-  useEffect(() => {
-    setStaffNotesDraft(client?.staffNotes || "")
-  }, [client?.staffNotes])
 
   useEffect(() => {
     // Scroll to bottom of messages
@@ -153,28 +160,52 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     }
   }
 
-  const saveStaffNotes = async () => {
-    setSavingStaffNotes(true)
+  const saveHealthNotes = async (nextHealthNotes: string) => {
+    setSavingHealthNotes(true)
     try {
       const res = await fetch(`/api/teacher/clients/${clientId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ staffNotes: staffNotesDraft }),
+        body: JSON.stringify({
+          healthIssues: nextHealthNotes,
+        }),
       })
 
       if (!res.ok) {
         const data = await res.json().catch(() => null)
-        throw new Error(data?.error || "Failed to update staff notes")
+        throw new Error(data?.error || "Failed to update health notes")
       }
 
       const data = await res.json()
-      setClient((prev) => (prev ? { ...prev, staffNotes: data.staffNotes } : prev))
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              healthIssues: data.healthIssues,
+            }
+          : prev
+      )
     } catch (error) {
-      console.error("Failed to update staff notes:", error)
+      console.error("Failed to update health notes:", error)
     } finally {
-      setSavingStaffNotes(false)
+      setSavingHealthNotes(false)
     }
   }
+
+  const legacyNotes: ClientLegacyNoteRecord[] = [
+    client?.classNotes?.trim()
+      ? {
+          label: "Client note for teachers",
+          content: client.classNotes.trim(),
+        }
+      : null,
+    legacyStaffNotes?.trim()
+      ? {
+          label: "Imported team note",
+          content: legacyStaffNotes.trim(),
+        }
+      : null,
+  ].filter((note): note is ClientLegacyNoteRecord => note !== null)
 
   if (loading) {
     return (
@@ -211,11 +242,13 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
           <div className="min-w-0 flex-1">
             <h1 className="text-lg sm:text-xl font-bold text-gray-900 truncate">{client.firstName} {client.lastName}</h1>
             <div className="mt-1 flex flex-col gap-1 text-sm text-gray-500 sm:flex-row sm:items-center sm:gap-4">
+              {teacherInboxEnabled && client.email && (
               <span className="flex items-center gap-1 min-w-0">
                 <Mail className="h-4 w-4" />
                 <span className="truncate">{client.email}</span>
               </span>
-              {client.phone && (
+              )}
+              {teacherInboxEnabled && client.phone && (
                 <span className="flex items-center gap-1">
                   <Phone className="h-4 w-4" />
                   {client.phone}
@@ -231,8 +264,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       </div>
 
       {/* Content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className={`flex-1 ${teacherInboxEnabled ? "flex overflow-hidden" : "overflow-y-auto bg-gray-50"}`}>
         {/* Left - Conversation */}
+        {teacherInboxEnabled && (
         <div className="flex-1 flex flex-col bg-gray-50">
           {/* Mobile client snapshot */}
           <div className="lg:hidden p-4 bg-white border-b">
@@ -252,18 +286,11 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 </div>
               )}
             </div>
-            {(client.healthIssues?.trim() || client.classNotes?.trim()) && (
+            {client.healthIssues?.trim() && (
               <div className="mt-3 space-y-2">
-                {client.healthIssues?.trim() && (
-                  <p className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
-                    <span className="font-semibold">Health:</span> {client.healthIssues}
-                  </p>
-                )}
-                {client.classNotes?.trim() && (
-                  <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
-                    <span className="font-semibold">Notes:</span> {client.classNotes}
-                  </p>
-                )}
+                <p className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
+                  <span className="font-semibold">Health:</span> {client.healthIssues}
+                </p>
               </div>
             )}
             <div className="mt-3 flex flex-col items-center gap-3">
@@ -297,26 +324,17 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </Button>
               </div>
             </div>
-            <div className="mt-3 space-y-2">
-              <Label htmlFor="teacherStaffNotesMobile" className="text-xs text-gray-500">Internal Team Notes</Label>
-              <Textarea
-                id="teacherStaffNotesMobile"
-                value={staffNotesDraft}
-                onChange={(e) => setStaffNotesDraft(e.target.value)}
+            <div className="mt-3">
+              <ClientNotesPanel
+                endpointBase={`/api/teacher/clients/${clientId}`}
+                notes={notes}
+                legacyNotes={legacyNotes}
                 placeholder="Shared notes for teachers and studio admins"
-                rows={3}
               />
-              <Button
-                size="sm"
-                className="w-full bg-violet-600 hover:bg-violet-700"
-                onClick={() => void saveStaffNotes()}
-                disabled={savingStaffNotes}
-              >
-                {savingStaffNotes ? "Saving..." : "Save Notes"}
-              </Button>
             </div>
           </div>
 
+          <>
           {/* Message Type Toggle */}
           <div className="p-4 bg-white border-b flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
             <span className="text-sm font-medium text-gray-700">Send via:</span>
@@ -479,13 +497,15 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 : "All messages are shared - HQ and other teachers can see this conversation"}
             </p>
           </div>
+          </>
         </div>
+        )}
 
         {/* Right - Client Info */}
-        <div className="hidden lg:block w-80 border-l bg-white overflow-y-auto">
-          <div className="p-4 space-y-4">
+        <div className={teacherInboxEnabled ? "hidden lg:block w-80 border-l bg-white overflow-y-auto" : "w-full overflow-y-auto bg-gray-50"}>
+          <div className={teacherInboxEnabled ? "p-4 space-y-4" : "mx-auto grid max-w-6xl gap-4 p-4 sm:p-6 lg:grid-cols-2 xl:grid-cols-3"}>
             {/* Client Info */}
-            <Card className="border-0 shadow-sm">
+            <Card className={`border-0 shadow-sm ${teacherInboxEnabled ? "" : "xl:col-span-2"}`}>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <User className="h-4 w-4" />
@@ -493,11 +513,13 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
-                <div>
-                  <Label className="text-xs text-gray-500">Email</Label>
-                  <p>{client.email}</p>
-                </div>
-                {client.phone && (
+                {teacherInboxEnabled && client.email && (
+                  <div>
+                    <Label className="text-xs text-gray-500">Email</Label>
+                    <p>{client.email}</p>
+                  </div>
+                )}
+                {teacherInboxEnabled && client.phone && (
                   <div>
                     <Label className="text-xs text-gray-500">Phone</Label>
                     <p>{client.phone}</p>
@@ -569,59 +591,25 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               </CardContent>
             </Card>
 
-            {(client.healthIssues?.trim() || client.classNotes?.trim()) && (
-              <Card className="border-0 shadow-sm">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4" />
-                    Health & Notes
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                  {client.healthIssues?.trim() && (
-                    <p className="rounded-md bg-red-50 px-2 py-1 text-red-700">
-                      <span className="font-semibold">Health:</span> {client.healthIssues}
-                    </p>
-                  )}
-                  {client.classNotes?.trim() && (
-                    <p className="rounded-md bg-amber-50 px-2 py-1 text-amber-700">
-                      <span className="font-semibold">Notes:</span> {client.classNotes}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            )}
+            <ClientHealthNotesCard
+              compact
+              value={client.healthIssues}
+              saving={savingHealthNotes}
+              onSave={saveHealthNotes}
+            />
 
-            <Card className="border-0 shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4" />
-                  Internal Team Notes
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="space-y-2">
-                  <Textarea
-                    value={staffNotesDraft}
-                    onChange={(e) => setStaffNotesDraft(e.target.value)}
-                    placeholder="Shared notes for teachers and studio admins"
-                    rows={4}
-                  />
-                  <Button
-                    size="sm"
-                    className="w-full bg-violet-600 hover:bg-violet-700"
-                    onClick={() => void saveStaffNotes()}
-                    disabled={savingStaffNotes}
-                  >
-                    {savingStaffNotes ? "Saving..." : "Save Notes"}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            <div className={teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}>
+              <ClientNotesPanel
+                endpointBase={`/api/teacher/clients/${clientId}`}
+                notes={notes}
+                legacyNotes={legacyNotes}
+                placeholder="Shared notes for teachers and studio admins"
+              />
+            </div>
 
             {/* Upcoming */}
             {client.upcomingBookings && client.upcomingBookings.length > 0 && (
-              <Card className="border-0 shadow-sm">
+              <Card className={`border-0 shadow-sm ${teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}`}>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm flex items-center gap-2">
                     <Clock className="h-4 w-4" />
@@ -646,7 +634,3 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     </div>
   )
 }
-
-
-
-

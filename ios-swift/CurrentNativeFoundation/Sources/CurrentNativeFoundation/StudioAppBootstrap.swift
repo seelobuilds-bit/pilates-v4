@@ -156,6 +156,8 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
     public let vaultEnabled: Bool
     public let storeEnabled: Bool
     public let leaderboardsEnabled: Bool
+    public let teacherInboxEnabled: Bool
+    public let teacherReportsEnabled: Bool
 
     public init(
         invoicesEnabled: Bool,
@@ -164,7 +166,9 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
         marketingEnabled: Bool,
         vaultEnabled: Bool,
         storeEnabled: Bool,
-        leaderboardsEnabled: Bool
+        leaderboardsEnabled: Bool,
+        teacherInboxEnabled: Bool = true,
+        teacherReportsEnabled: Bool = true
     ) {
         self.invoicesEnabled = invoicesEnabled
         self.employeesEnabled = employeesEnabled
@@ -173,6 +177,8 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
         self.vaultEnabled = vaultEnabled
         self.storeEnabled = storeEnabled
         self.leaderboardsEnabled = leaderboardsEnabled
+        self.teacherInboxEnabled = teacherInboxEnabled
+        self.teacherReportsEnabled = teacherReportsEnabled
     }
 }
 

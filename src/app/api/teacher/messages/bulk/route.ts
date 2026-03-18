@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function POST(request: Request) {
   const session = await getSession()
@@ -45,6 +46,10 @@ export async function POST(request: Request) {
     }
 
     const studio = teacher.studio
+    const moduleAccess = await getStudioModuleAccess(studio.id)
+    if (!moduleAccess.teacherInboxEnabled) {
+      return NextResponse.json({ error: "Teacher inbox disabled" }, { status: 403 })
+    }
     const teacherName = `${teacher.user.firstName} ${teacher.user.lastName}`
 
     // Verify these clients have booked the teacher's classes (authorization)
@@ -160,7 +165,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to send messages" }, { status: 500 })
   }
 }
-
 
 
 

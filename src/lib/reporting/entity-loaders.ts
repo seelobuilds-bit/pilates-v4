@@ -163,7 +163,7 @@ export async function loadClientEntityReport(args: {
     return null
   }
 
-  const [recentBookings, reportBookings, messages] = await Promise.all([
+  const [recentBookings, reportBookings, messages, notes, bookingPlans, vaultEnrollments, vaultSubscriptions, vaultBundleSubscriptions, merchOrders, payments] = await Promise.all([
     db.booking.findMany({
       where: {
         clientId: client.id,
@@ -219,6 +219,115 @@ export async function loadClientEntityReport(args: {
         createdAt: true,
       },
     }),
+    db.clientNote.findMany({
+      where: {
+        studioId: args.studioId,
+        clientId: client.id,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.clientBookingPlan.findMany({
+      where: {
+        studioId: args.studioId,
+        clientId: client.id,
+      },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    }),
+    db.vaultEnrollment.findMany({
+      where: {
+        clientId: client.id,
+      },
+      include: {
+        course: {
+          select: {
+            id: true,
+            title: true,
+            price: true,
+            studioId: true,
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.vaultSubscriber.findMany({
+      where: {
+        clientId: client.id,
+        plan: {
+          studioId: args.studioId,
+        },
+      },
+      include: {
+        plan: {
+          select: {
+            id: true,
+            name: true,
+            audience: true,
+            monthlyPrice: true,
+            quarterlyPrice: true,
+            yearlyPrice: true,
+            currency: true,
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.vaultBundleSubscription.findMany({
+      where: {
+        clientId: client.id,
+        bundle: {
+          studioId: args.studioId,
+        },
+      },
+      include: {
+        bundle: {
+          select: {
+            id: true,
+            title: true,
+            price: true,
+            currency: true,
+            subscriptionInterval: true,
+          },
+        },
+      },
+      orderBy: { startedAt: "desc" },
+    }),
+    db.merchOrder.findMany({
+      where: {
+        clientId: client.id,
+        store: {
+          studioId: args.studioId,
+        },
+      },
+      select: {
+        id: true,
+        orderNumber: true,
+        total: true,
+        paymentStatus: true,
+        status: true,
+        paidAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.payment.findMany({
+      where: {
+        studioId: args.studioId,
+        clientId: client.id,
+      },
+      select: {
+        id: true,
+        amount: true,
+        currency: true,
+        status: true,
+        description: true,
+        receiptUrl: true,
+        refundedAmount: true,
+        refundedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
   ])
 
   const communications = mapClientCommunications(messages)
@@ -233,6 +342,16 @@ export async function loadClientEntityReport(args: {
     bookings: recentBookings,
     stats,
     communications,
+    notes,
+    legacyStaffNotes: client.staffNotes,
+    commerce: {
+      bookingPlans,
+      vaultEnrollments,
+      vaultSubscriptions,
+      vaultBundleSubscriptions,
+      merchOrders,
+      payments,
+    },
   }
 }
 

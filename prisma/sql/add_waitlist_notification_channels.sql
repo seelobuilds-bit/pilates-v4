@@ -1,0 +1,8 @@
+ALTER TABLE "StudioAppConfig"
+ADD COLUMN IF NOT EXISTS "waitlistEmailEnabled" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "StudioAppConfig"
+ADD COLUMN IF NOT EXISTS "waitlistSmsEnabled" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "StudioAppConfig"
+ADD COLUMN IF NOT EXISTS "waitlistChatEnabled" BOOLEAN NOT NULL DEFAULT false;

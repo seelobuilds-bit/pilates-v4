@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function GET() {
   const session = await getSession()
 
-  if (!session?.user?.teacherId) {
+  if (!session?.user?.teacherId || !session.user.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   try {
     const teacherId = session.user.teacherId
+    const moduleAccess = await getStudioModuleAccess(session.user.studioId)
 
     // Get all bookings for this teacher's classes
     const bookings = await db.booking.findMany({
@@ -53,8 +55,8 @@ export async function GET() {
           id: client.id,
           firstName: client.firstName,
           lastName: client.lastName,
-          email: client.email,
-          phone: client.phone,
+          email: moduleAccess.teacherInboxEnabled ? client.email : "",
+          phone: moduleAccess.teacherInboxEnabled ? client.phone : null,
           bookingsCount: 1,
           lastBooking: booking.classSession.startTime.toISOString()
         })
@@ -64,13 +66,15 @@ export async function GET() {
     const clients = Array.from(clientMap.values())
       .sort((a, b) => b.bookingsCount - a.bookingsCount)
 
-    return NextResponse.json(clients)
+    return NextResponse.json({
+      clients,
+      teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
+    })
   } catch (error) {
     console.error("Failed to fetch teacher clients:", error)
     return NextResponse.json({ error: "Failed to fetch clients" }, { status: 500 })
   }
 }
-
 
 
 

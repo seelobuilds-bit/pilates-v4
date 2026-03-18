@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
@@ -68,6 +70,7 @@ interface SocialConversation {
 }
 
 export default function TeacherInboxPage() {
+  const router = useRouter()
   // Tab state
   const [inboxTab, setInboxTab] = useState<"messages" | "social">("messages")
   
@@ -85,6 +88,7 @@ export default function TeacherInboxPage() {
   const [sending, setSending] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [moduleEnabled, setModuleEnabled] = useState(true)
   
   // Client search state for compose
   const [clientSearch, setClientSearch] = useState("")
@@ -198,10 +202,47 @@ export default function TeacherInboxPage() {
     }
   }, [])
 
-  // Initial load
   useEffect(() => {
-    fetchConversations()
-    fetchClients()
+    let active = true
+
+    const load = async () => {
+      try {
+        const moduleRes = await fetch("/api/studio/module-access")
+        if (!moduleRes.ok) {
+          if (active) {
+            setModuleEnabled(false)
+            setLoading(false)
+          }
+          return
+        }
+
+        const moduleData = await moduleRes.json()
+        if (moduleData?.teacherInboxEnabled === false) {
+          if (active) {
+            setModuleEnabled(false)
+            setLoading(false)
+            router.replace("/teacher")
+          }
+          return
+        }
+
+        if (!active) return
+        setModuleEnabled(true)
+        await Promise.all([fetchConversations(), fetchClients()])
+      } catch (err) {
+        console.error("Failed to load teacher inbox access:", err)
+        if (active) {
+          setModuleEnabled(false)
+          setLoading(false)
+        }
+      }
+    }
+
+    load()
+
+    return () => {
+      active = false
+    }
   }, [fetchConversations, fetchClients])
 
   // Fetch social conversations when tab changes
@@ -217,6 +258,8 @@ export default function TeacherInboxPage() {
       console.error("Failed to fetch social conversations:", err)
     }
   }, [])
+
+  if (!loading && !moduleEnabled) return null
 
   const fetchSocialMessages = async (accountId: string, platformUserId: string) => {
     try {
@@ -1323,8 +1366,6 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
-
-
 
 
 

@@ -3,6 +3,12 @@ import { db } from "@/lib/db"
 import { getStripe, calculatePlatformFee } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
+import { lockClassSession } from "@/lib/db-locks"
+import {
+  expireWaitlistHolds,
+  getClassAvailabilityWithWaitlist,
+  getValidWaitlistClaim,
+} from "@/lib/waitlist"
 import Stripe from "stripe"
 
 type BookingType = "single" | "recurring" | "pack"
@@ -36,6 +42,7 @@ export async function POST(
       bookingType: rawBookingType,
       packSize: rawPackSize,
       autoRenew: rawAutoRenew,
+      waitlistClaimId,
     } = body
 
     const bookingType = getBookingType(rawBookingType)
@@ -99,6 +106,13 @@ export async function POST(
       },
     })
 
+    if (!client && waitlistClaimId) {
+      return NextResponse.json(
+        { error: "Please sign in again to claim your waitlist spot" },
+        { status: 400 }
+      )
+    }
+
     if (!client) {
       client = await db.client.create({
         data: {
@@ -122,6 +136,34 @@ export async function POST(
     if (existingBooking) {
       return NextResponse.json({ error: "You have already booked this class" }, { status: 400 })
     }
+
+    const validWaitlistClaimId = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, classSession.id)
+      await expireWaitlistHolds(tx, classSession.id)
+
+      const validWaitlistClaim = waitlistClaimId
+        ? await getValidWaitlistClaim(tx, {
+            waitlistId: String(waitlistClaimId),
+            clientId: client.id,
+            studioId: studio.id,
+            classSessionId: classSession.id,
+          })
+        : null
+
+      if (waitlistClaimId && !validWaitlistClaim) {
+        throw new Error("Waitlist claim is no longer available")
+      }
+
+      const availability = await getClassAvailabilityWithWaitlist(tx, classSession.id, {
+        ignoreWaitlistId: validWaitlistClaim?.id || null,
+      })
+
+      if (!availability || availability.isFull) {
+        throw new Error("Class is full")
+      }
+
+      return validWaitlistClaim?.id || null
+    })
 
     const stripe = getStripe()
     const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
@@ -235,6 +277,7 @@ export async function POST(
             anchorWeekdayUtc: String(startDate.getUTCDay()),
             anchorMinutesUtc: String(startDate.getUTCHours() * 60 + startDate.getUTCMinutes()),
             anchorStartTime: startDate.toISOString(),
+            waitlistClaimId: validWaitlistClaimId || "",
             ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
           },
           expand: ["latest_invoice.payment_intent", "latest_invoice"],
@@ -286,6 +329,7 @@ export async function POST(
             autoRenew: "false",
             unitClassPriceCents: String(weeklyAmountCents),
             stripeSubscriptionId: weeklySubscription.id,
+            waitlistClaimId: validWaitlistClaimId || "",
             nextChargeAt:
               typeof weeklySubscriptionPeriodEnd === "number"
                 ? new Date(weeklySubscriptionPeriodEnd * 1000).toISOString()
@@ -358,6 +402,7 @@ export async function POST(
           packSize: bookingType === "pack" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
           unitClassPriceCents: String(unitClassPriceCents),
+          waitlistClaimId: validWaitlistClaimId || "",
           ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
         },
       },
@@ -391,6 +436,10 @@ export async function POST(
     })
   } catch (error) {
     console.error("Error creating payment intent:", error)
+    const message = error instanceof Error ? error.message : "Failed to create payment"
+    if (message === "Class is full" || message === "Waitlist claim is no longer available") {
+      return NextResponse.json({ error: message }, { status: 400 })
+    }
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }

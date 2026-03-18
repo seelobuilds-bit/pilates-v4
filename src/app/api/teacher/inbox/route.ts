@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { loadInboxConversationSummaries } from "@/lib/inbox-conversations"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getSession } from "@/lib/session"
 
 export async function GET(request: Request) {
@@ -12,6 +13,16 @@ export async function GET(request: Request) {
 
   try {
     const teacherId = session.user.teacherId
+    const studioId = session.user.studioId
+    if (!studioId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+
+    const modules = await getStudioModuleAccess(studioId)
+    if (!modules.teacherInboxEnabled) {
+      return NextResponse.json({ error: "Teacher inbox disabled" }, { status: 403 })
+    }
+
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get("clientId")
 
@@ -159,7 +170,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Failed to fetch inbox" }, { status: 500 })
   }
 }
-
 
 
 
