@@ -43,6 +43,9 @@ xcodebuild -scheme CurrentNativeApp -project CurrentNativeApp.xcodeproj -destina
 
 - The native app reads `ios-swift/CurrentNativeApp/Resources/StudioNativeConfig.plist`
 - Build identity comes from `ios-swift/CurrentNativeApp/Config/StudioNativeBuild.xcconfig`
+- Personal iPhone signing should live in `ios-swift/CurrentNativeApp/Config/LocalSigning.xcconfig`
+- Use `ios-swift/CurrentNativeApp/Config/LocalSigning.example.xcconfig` as the template
+- `LocalSigning.xcconfig` is gitignored so Apple team/device signing stays local
 - Generate it from the shared onboarding manifest with:
 
 ```bash

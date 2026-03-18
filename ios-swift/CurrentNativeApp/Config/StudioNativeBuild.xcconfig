@@ -1,3 +1,6 @@
 PRODUCT_BUNDLE_IDENTIFIER = app.current.studio.currentdemoadmin
 INFOPLIST_KEY_CFBundleDisplayName = Current
 PRODUCT_NAME = Current
+
+// Local phone signing stays out of git. Create LocalSigning.xcconfig on your Mac.
+#include? "LocalSigning.xcconfig"
