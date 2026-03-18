@@ -26,7 +26,7 @@ export function buildBookingSummary({
 }): BookingSummary {
   const validBookings = bookings.filter((booking) => booking.status !== "CANCELLED")
   const statusCounts: Record<string, number> = {}
-  for (const booking of validBookings) {
+  for (const booking of bookings) {
     statusCounts[booking.status] = (statusCounts[booking.status] || 0) + 1
   }
 

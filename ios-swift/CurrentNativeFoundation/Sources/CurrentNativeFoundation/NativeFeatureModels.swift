@@ -393,8 +393,8 @@ public extension NativePreviewDataFactory {
             metrics: [
                 .init(id: "revenue", title: "Revenue", value: "£2,460", detail: "Today so far", tone: .active),
                 .init(id: "bookings", title: "Bookings", value: "48", detail: "Confirmed today", tone: .active),
-                .init(id: "occupancy", title: "Occupancy", value: "86%", detail: "Attendance / fill", tone: .calm),
-                .init(id: "cancellations", title: "Cancellations", value: "3", detail: "Need attention", tone: .warning),
+                .init(id: "classes", title: "Classes", value: "12", detail: "Scheduled today", tone: .calm),
+                .init(id: "fill-rate", title: "Fill Rate", value: "86%", detail: "Attendance / capacity", tone: .calm),
             ],
             upcomingClassesSummary: [
                 .init(id: "report-class-1", title: "Athletic Core", subtitle: "10:30 • Mia Turner", startTimeLabel: "10:30", endTimeLabel: "11:20", locationName: "Northside", statusLabel: "Soon", statusTone: .warning, occupancyLabel: "10/10"),

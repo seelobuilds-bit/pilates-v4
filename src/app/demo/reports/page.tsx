@@ -68,7 +68,7 @@ const defaultData = {
   // Class Utilisation - starts empty
   utilisation: {
     averageFill: 0,
-    previousPeriod: 0,
+    previousPeriod: null as number | null,
     totalClasses: 0,
     totalAttendance: 0,
     peakUtilisation: 0,
@@ -112,7 +112,7 @@ const defaultData = {
     churnedClients: 0,
     churnRate: 0,
     churnDefinition: "inactive clients / total clients",
-    previousChurnRate: 0,
+    previousChurnRate: null as number | null,
     avgLifetimeValue: 0,
     atRiskClients: 0,
     membershipBreakdown: [] as { type: string; count: number; percent: number }[],
@@ -334,7 +334,7 @@ export default function ReportsPage() {
           },
           utilisation: {
             averageFill: avgFill,
-            previousPeriod: 0,
+            previousPeriod: null,
             totalClasses,
             totalAttendance,
             peakUtilisation: peakSlot?.fill ?? avgFill,
@@ -367,7 +367,7 @@ export default function ReportsPage() {
             churnedClients,
             churnRate,
             churnDefinition,
-            previousChurnRate: churnRate,
+            previousChurnRate: null,
             avgLifetimeValue: activeClients > 0 ? Math.round(totalRevenue / activeClients) : 0,
             atRiskClients: retentionData.atRiskClients ?? Math.max(0, totalClients - activeClients),
             membershipBreakdown: retentionData.membershipBreakdown || [],
@@ -549,10 +549,18 @@ export default function ReportsPage() {
     locationId === "all"
       ? "All locations"
       : reportLocations.find((location) => location.id === locationId)?.name || "Selected location"
-  const utilisationChange = reportData.utilisation.averageFill - reportData.utilisation.previousPeriod
-  const utilisationChangeLabel = `${utilisationChange > 0 ? "+" : ""}${utilisationChange}%`
-  const churnChange = reportData.retention.churnRate - reportData.retention.previousChurnRate
-  const churnChangeLabel = `${churnChange > 0 ? "+" : ""}${Math.abs(churnChange).toFixed(1)}%`
+  const utilisationChange =
+    typeof reportData.utilisation.previousPeriod === "number"
+      ? reportData.utilisation.averageFill - reportData.utilisation.previousPeriod
+      : null
+  const utilisationChangeLabel =
+    utilisationChange === null ? null : `${utilisationChange > 0 ? "+" : ""}${utilisationChange}%`
+  const churnChange =
+    typeof reportData.retention.previousChurnRate === "number"
+      ? reportData.retention.churnRate - reportData.retention.previousChurnRate
+      : null
+  const churnChangeLabel =
+    churnChange === null ? null : `${churnChange > 0 ? "+" : ""}${Math.abs(churnChange).toFixed(1)}%`
   const peakTimeLabel = reportData.utilisation.byTimeSlot[0]?.time || "No data"
   const lowestTimeLabel =
     reportData.utilisation.byTimeSlot.length > 0
@@ -910,9 +918,15 @@ export default function ReportsPage() {
                   <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
                     <Percent className="h-5 w-5 text-violet-600" />
                   </div>
-                  <Badge variant="secondary" className="bg-violet-50 text-violet-700">
-                    {utilisationChangeLabel}
-                  </Badge>
+                  {utilisationChangeLabel ? (
+                    <Badge variant="secondary" className="bg-violet-50 text-violet-700">
+                      {utilisationChangeLabel}
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary" className="bg-gray-100 text-gray-700">
+                      Selected period
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.averageFill}%</p>
                 <p className="text-sm text-gray-500">Avg. Class Fill</p>
@@ -945,14 +959,20 @@ export default function ReportsPage() {
                   <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
                     <UserMinus className="h-5 w-5 text-amber-600" />
                   </div>
-                  <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
-                    {churnChange <= 0 ? (
-                      <ArrowDownRight className="h-3 w-3 mr-1" />
-                    ) : (
-                      <ArrowUpRight className="h-3 w-3 mr-1" />
-                    )}
-                    {churnChangeLabel}
-                  </Badge>
+                  {churnChangeLabel ? (
+                    <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
+                      {churnChange !== null && churnChange <= 0 ? (
+                        <ArrowDownRight className="h-3 w-3 mr-1" />
+                      ) : (
+                        <ArrowUpRight className="h-3 w-3 mr-1" />
+                      )}
+                      {churnChangeLabel}
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary" className="bg-gray-100 text-gray-700">
+                      Selected period
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.retention.churnRate}%</p>
                 <p className="text-sm text-gray-500">Churn Rate</p>
@@ -996,25 +1016,19 @@ export default function ReportsPage() {
               <CardContent className="p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="font-semibold text-gray-900">Revenue Trend</h3>
-                  <span className="text-sm text-gray-500">vs Target</span>
+                  <span className="text-sm text-gray-500">Last 6 months</span>
                 </div>
                 <div className="flex items-end justify-between h-40 gap-2">
                   {reportData.revenue.monthly.map((month, i) => {
-                    const maxAmount = Math.max(...reportData.revenue.monthly.map(m => Math.max(m.amount, m.target)))
+                    const maxAmount = Math.max(...reportData.revenue.monthly.map((m) => m.amount), 0)
                     const height = maxAmount > 0 ? (month.amount / maxAmount) * 100 : 0
-                    const targetHeight = maxAmount > 0 ? (month.target / maxAmount) * 100 : 0
-                    const hitTarget = month.amount >= month.target
                     return (
                       <div key={i} className="flex-1 flex flex-col items-center gap-1">
                         <span className="text-xs font-medium text-gray-900">{formatCurrency(month.amount, currency)}</span>
                         <div className="w-full relative">
                           <div 
-                            className={`w-full rounded-t ${hitTarget ? 'bg-emerald-500' : 'bg-violet-500'}`}
+                            className={`w-full rounded-t ${month.amount > 0 ? 'bg-violet-500' : 'bg-gray-200'}`}
                             style={{ height: `${height}px` }}
-                          />
-                          <div 
-                            className="absolute w-full border-t-2 border-dashed border-gray-300"
-                            style={{ bottom: `${targetHeight}px` }}
                           />
                         </div>
                         <span className="text-xs text-gray-500">{month.month}</span>
@@ -1240,9 +1254,13 @@ export default function ReportsPage() {
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Average Fill Rate</p>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.averageFill}%</p>
-                <Badge variant="secondary" className="bg-emerald-50 text-emerald-700 mt-2">
-                  {utilisationChangeLabel} vs last period
-                </Badge>
+                {utilisationChangeLabel ? (
+                  <Badge variant="secondary" className="mt-2 bg-emerald-50 text-emerald-700">
+                    {utilisationChangeLabel} vs last period
+                  </Badge>
+                ) : (
+                  <p className="mt-2 text-sm text-gray-500">Selected period</p>
+                )}
               </CardContent>
             </Card>
 

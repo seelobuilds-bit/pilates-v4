@@ -1008,11 +1008,11 @@ enum NativeLiveMapper {
 
     static func ownerReports(from response: MobileReportsResponse, schedule: MobileScheduleResponse, days: Int) -> OwnerReportsSnapshot {
         let metricTones: [String: NativeStatusTone] = [
-            "today_revenue": .active,
-            "today_bookings": .active,
-            "occupancy": .calm,
-            "attendance": .calm,
-            "cancellations": .warning,
+            "revenue": .active,
+            "bookings": .active,
+            "classes": .calm,
+            "fill-rate": .calm,
+            "new-clients": .active,
         ]
         let metrics = response.metrics.prefix(4).map { metric in
             NativeMetricPanel(
