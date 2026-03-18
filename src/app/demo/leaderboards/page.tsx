@@ -4,7 +4,7 @@ import type { LeaderboardData, Leaderboard as LeaderboardType, LeaderboardEntry 
 import { runLeaderboardAutoCycle } from "@/lib/leaderboards/cycle"
 
 // Demo uses data from a real studio (Zenith) to always reflect the current state
-const DEMO_STUDIO_SUBDOMAIN = process.env.DEMO_STUDIO_SUBDOMAIN || "zenith"
+const DEMO_STUDIO_SUBDOMAIN = process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin"
 
 export default async function DemoLeaderboardsPage() {
   try {

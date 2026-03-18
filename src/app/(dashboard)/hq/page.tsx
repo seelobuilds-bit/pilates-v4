@@ -7,19 +7,19 @@ import { Building2, Users, Calendar, Plus, ArrowRight, Target } from "lucide-rea
 export default async function HQDashboardPage() {
   const [studioCount, clientCount, leadCount, classCount, recentStudios] = await Promise.all([
     db.studio.count({
-      where: { subdomain: { not: "zenith" } }
+      where: { subdomain: { not: "current-demo-admin" } }
     }),
     db.client.count({
-      where: { studio: { subdomain: { not: "zenith" } } }
+      where: { studio: { subdomain: { not: "current-demo-admin" } } }
     }),
     db.lead.count({
       where: { status: { notIn: ["WON", "LOST"] } }
     }),
     db.classSession.count({
-      where: { studio: { subdomain: { not: "zenith" } } }
+      where: { studio: { subdomain: { not: "current-demo-admin" } } }
     }),
     db.studio.findMany({
-      where: { subdomain: { not: "zenith" } },
+      where: { subdomain: { not: "current-demo-admin" } },
       take: 5,
       orderBy: { createdAt: "desc" },
       include: {
