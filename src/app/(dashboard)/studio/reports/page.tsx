@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
@@ -11,6 +11,11 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatCurrency } from "@/lib/utils"
+import {
+  ReportMetricDrilldown,
+  type ReportMetricDrilldownKey,
+  type ReportMetricSeriesPoint,
+} from "@/components/studio/report-metric-drilldown"
 import { 
   DollarSign, 
   Users, 
@@ -94,6 +99,8 @@ const defaultData = {
     id: string;
     name: string;
     classes: number;
+    students: number;
+    attendance: number;
     avgFill: number;
     revenue: number;
     rating: number | null;
@@ -101,6 +108,7 @@ const defaultData = {
     trend: string;
     specialties: string[];
   }[],
+  series: [] as ReportMetricSeriesPoint[],
   
   // Customer Retention & Churn - starts empty
   retention: {
@@ -202,6 +210,14 @@ export default function ReportsPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [currency, setCurrency] = useState("usd")
   const [reportData, setReportData] = useState(defaultData)
+  const [selectedMetric, setSelectedMetric] = useState<ReportMetricDrilldownKey | null>(null)
+  const [instructorSort, setInstructorSort] = useState<{
+    field: "name" | "classes" | "students" | "attendance" | "avgFill" | "revenue" | "rating" | "retention"
+    direction: "asc" | "desc"
+  }>({
+    field: "classes",
+    direction: "desc",
+  })
   const [loadingReports, setLoadingReports] = useState(true)
   const [reportsError, setReportsError] = useState<string | null>(null)
   const activeFetchRef = useRef(0)
@@ -357,7 +373,35 @@ export default function ReportsPage() {
             cancellationFillRate: data.bookings?.cancellationFillRate || 0,
             byStatus: data.bookings?.byStatus || [],
           },
-          instructors: data.instructors || [],
+          instructors:
+            Array.isArray(data.instructors)
+              ? data.instructors.map((instructor: {
+                  id: string
+                  name: string
+                  classes?: number
+                  students?: number
+                  attendance?: number
+                  avgFill?: number
+                  revenue?: number
+                  rating?: number | null
+                  retention?: number
+                  trend?: string
+                  specialties?: string[]
+                }) => ({
+                  id: instructor.id,
+                  name: instructor.name,
+                  classes: instructor.classes || 0,
+                  students: instructor.students || 0,
+                  attendance: instructor.attendance || 0,
+                  avgFill: instructor.avgFill || 0,
+                  revenue: instructor.revenue || 0,
+                  rating: typeof instructor.rating === "number" ? instructor.rating : null,
+                  retention: instructor.retention || 0,
+                  trend: instructor.trend || "stable",
+                  specialties: Array.isArray(instructor.specialties) ? instructor.specialties : [],
+                }))
+              : [],
+          series: Array.isArray(data.series) ? data.series : [],
           retention: {
             totalClients,
             activeClients,
@@ -527,6 +571,23 @@ export default function ReportsPage() {
     return <Zap className="h-4 w-4 text-blue-500" />
   }
 
+  const toggleInstructorSort = useCallback(
+    (
+      field: "name" | "classes" | "students" | "attendance" | "avgFill" | "revenue" | "rating" | "retention"
+    ) => {
+      setInstructorSort((current) => ({
+        field,
+        direction:
+          current.field === field ? (current.direction === "asc" ? "desc" : "asc") : field === "name" ? "asc" : "desc",
+      }))
+    },
+    []
+  )
+
+  const openMetricDrilldown = useCallback((metric: ReportMetricDrilldownKey) => {
+    setSelectedMetric(metric)
+  }, [])
+
   // Get display text for the selected period
   const getPeriodDisplay = () => {
     if (selectedCustomRange) {
@@ -584,6 +645,27 @@ export default function ReportsPage() {
           ratedInstructors.length
         ).toFixed(1)
       : "N/A"
+  const sortedInstructors = useMemo(() => {
+    return [...reportData.instructors].sort((left, right) => {
+      const direction = instructorSort.direction === "asc" ? 1 : -1
+
+      if (instructorSort.field === "name") {
+        return left.name.localeCompare(right.name) * direction
+      }
+
+      if (instructorSort.field === "rating") {
+        const leftValue = left.rating ?? -1
+        const rightValue = right.rating ?? -1
+        return (leftValue - rightValue) * direction
+      }
+
+      const leftValue = left[instructorSort.field]
+      const rightValue = right[instructorSort.field]
+      return ((leftValue as number) - (rightValue as number)) * direction
+    })
+  }, [instructorSort.direction, instructorSort.field, reportData.instructors])
+  const reportRangeStart = selectedCustomRange?.startDate || null
+  const reportRangeEnd = selectedCustomRange?.endDate || null
   const hasOverviewData =
     reportData.revenue.total > 0 ||
     reportData.utilisation.totalClasses > 0 ||
@@ -890,7 +972,7 @@ export default function ReportsPage() {
           )}
       {/* Summary Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/studio/reports?tab=revenue')}>
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("revenue")}>
               <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
@@ -910,7 +992,7 @@ export default function ReportsPage() {
           </CardContent>
         </Card>
 
-            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => router.push('/studio/schedule')}>
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("fillRate")}>
               <CardContent className="flex h-full flex-col p-4">
                 <div className="flex items-center justify-between mb-2">
                   <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
@@ -986,23 +1068,23 @@ export default function ReportsPage() {
                 <h3 className="font-semibold text-gray-900">Booking Intelligence</h3>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
+                <button type="button" className="rounded-lg border border-gray-100 bg-gray-50 p-4 text-left transition-colors hover:bg-white" onClick={() => openMetricDrilldown("bookings")}>
                   <p className="text-sm text-gray-500">Total Bookings</p>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.bookings.total.toLocaleString()}</p>
                   <p className="text-xs text-gray-500 mt-1">Non-cancelled bookings in selected period</p>
-                </div>
-                <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
+                </button>
+                <button type="button" className="rounded-lg border border-gray-100 bg-gray-50 p-4 text-left transition-colors hover:bg-white" onClick={() => openMetricDrilldown("uniqueClients")}>
                   <p className="text-sm text-gray-500">Booked Clients (Unique)</p>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.bookings.uniqueClients.toLocaleString()}</p>
                   <p className="text-xs text-gray-500 mt-1">Each client counts once, even with multiple bookings</p>
-                </div>
-                <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
+                </button>
+                <button type="button" className="rounded-lg border border-gray-100 bg-gray-50 p-4 text-left transition-colors hover:bg-white" onClick={() => openMetricDrilldown("newClients")}>
                   <p className="text-sm text-gray-500">Bookings from New Clients</p>
                   <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.bookings.newClientBookings.toLocaleString()}</p>
                   <p className="text-xs text-gray-500 mt-1">
                     Avg {reportData.bookings.averageBookingsPerClient.toFixed(2)} bookings per booked client
                   </p>
-                </div>
+                </button>
               </div>
             </CardContent>
           </Card>
@@ -1248,7 +1330,7 @@ export default function ReportsPage() {
         <TabsContent value="utilisation" className="space-y-6">
           {/* Utilisation Summary */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Card className="h-full border-0 shadow-sm">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("fillRate")}>
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Average Fill Rate</p>
                 <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.averageFill}%</p>
@@ -1262,17 +1344,15 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
 
-            <Link href="/studio/schedule">
-              <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md">
-                <CardContent className="flex h-full flex-col p-4">
-                  <p className="text-sm text-gray-500 mb-1">Total Classes</p>
-                  <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.totalClasses}</p>
-                  <p className="mt-auto pt-2 text-sm text-gray-500">This period</p>
-                </CardContent>
-              </Card>
-            </Link>
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("classes")}>
+              <CardContent className="flex h-full flex-col p-4">
+                <p className="text-sm text-gray-500 mb-1">Total Classes</p>
+                <p className="text-xl font-bold text-gray-900 sm:text-2xl">{reportData.utilisation.totalClasses}</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">This period</p>
+              </CardContent>
+            </Card>
 
-            <Card className="h-full border-0 shadow-sm">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("fillRate")}>
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Peak Utilisation</p>
                 <p className="text-2xl font-bold text-emerald-600">{reportData.utilisation.peakUtilisation}%</p>
@@ -1282,7 +1362,7 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
 
-            <Card className="h-full border-0 shadow-sm">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("fillRate")}>
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Lowest Utilisation</p>
                 <p className="text-2xl font-bold text-amber-600">{reportData.utilisation.lowestUtilisation}%</p>
@@ -1292,7 +1372,7 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
 
-            <Card className="h-full border-0 shadow-sm">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("lateCancellationRevenueKept")}>
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Late Cancellations Kept</p>
                 <p className="text-2xl font-bold text-gray-900">
@@ -1302,7 +1382,7 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
 
-            <Card className="h-full border-0 shadow-sm">
+            <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("lateCancellationCount")}>
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Cancellation Fill Rate</p>
                 <p className="text-2xl font-bold text-gray-900">{reportData.bookings.cancellationFillRate}%</p>
@@ -1480,16 +1560,51 @@ export default function ReportsPage() {
                   <table className="w-full">
                     <thead>
                       <tr className="border-b border-gray-200">
-                        <th className="text-left py-3 px-2 text-sm font-medium text-gray-500">Instructor</th>
-                        <th className="text-right py-3 px-2 text-sm font-medium text-gray-500">Classes</th>
-                        <th className="text-right py-3 px-2 text-sm font-medium text-gray-500">Fill Rate</th>
-                        <th className="text-right py-3 px-2 text-sm font-medium text-gray-500">Revenue</th>
-                        <th className="text-right py-3 px-2 text-sm font-medium text-gray-500">Rating</th>
+                        <th className="py-3 px-2 text-left text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("name")}>
+                            Instructor
+                          </button>
+                        </th>
+                        <th className="py-3 px-2 text-right text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("classes")}>
+                            Classes
+                          </button>
+                        </th>
+                        <th className="py-3 px-2 text-right text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("students")}>
+                            Students
+                          </button>
+                        </th>
+                        <th className="py-3 px-2 text-right text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("attendance")}>
+                            Attendance
+                          </button>
+                        </th>
+                        <th className="py-3 px-2 text-right text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("avgFill")}>
+                            Fill Rate
+                          </button>
+                        </th>
+                        <th className="py-3 px-2 text-right text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("retention")}>
+                            Retention
+                          </button>
+                        </th>
+                        <th className="py-3 px-2 text-right text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("revenue")}>
+                            Revenue
+                          </button>
+                        </th>
+                        <th className="py-3 px-2 text-right text-sm font-medium text-gray-500">
+                          <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleInstructorSort("rating")}>
+                            Rating
+                          </button>
+                        </th>
                         <th className="text-right py-3 px-2 text-sm font-medium text-gray-500"></th>
                       </tr>
                     </thead>
                     <tbody>
-                      {reportData.instructors.map((instructor) => (
+                      {sortedInstructors.map((instructor) => (
                         <tr 
                           key={instructor.id} 
                           className="border-b border-gray-100 hover:bg-violet-50 cursor-pointer transition-colors"
@@ -1514,9 +1629,16 @@ export default function ReportsPage() {
                             </div>
                           </td>
                           <td className="py-4 px-2 text-right font-semibold text-gray-900">{instructor.classes}</td>
+                          <td className="py-4 px-2 text-right text-gray-700">{instructor.students}</td>
+                          <td className="py-4 px-2 text-right text-gray-700">{instructor.attendance}</td>
                           <td className="py-4 px-2 text-right">
                             <Badge className={`${instructor.avgFill >= 80 ? 'bg-emerald-100 text-emerald-700' : instructor.avgFill >= 60 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
                               {instructor.avgFill}%
+                            </Badge>
+                          </td>
+                          <td className="py-4 px-2 text-right">
+                            <Badge className={`${instructor.retention >= 70 ? 'bg-emerald-100 text-emerald-700' : instructor.retention >= 45 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
+                              {instructor.retention}%
                             </Badge>
                           </td>
                           <td className="py-4 px-2 text-right font-semibold text-gray-900">{formatCurrency(instructor.revenue, currency)}</td>
@@ -1923,6 +2045,20 @@ export default function ReportsPage() {
         </TabsContent>
           </>
         )}
+
+        <ReportMetricDrilldown
+          open={selectedMetric !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setSelectedMetric(null)
+            }
+          }}
+          metric={selectedMetric}
+          series={reportData.series}
+          currency={currency}
+          defaultStartDate={reportRangeStart}
+          defaultEndDate={reportRangeEnd}
+        />
       </Tabs>
     </div>
   )
@@ -2210,6 +2346,7 @@ function SocialMediaReportSection({
           Tracking-link conversion rate: {linkConversionRate}% ({totalConversions} conversions from {totalClicks} clicks).
         </div>
       )}
+
     </div>
   )
 }
@@ -2688,6 +2825,7 @@ function WebsiteAnalyticsSection() {
           )}
         </>
       )}
+
     </div>
   )
 }

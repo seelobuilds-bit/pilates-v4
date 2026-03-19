@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { fetchStudioClassTypes } from "@/lib/studio-directory-query"
+import { sanitizeClassBookingFlowOverrideInput } from "@/lib/booking-flow-config"
+
+function toJsonField(value: unknown): Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput {
+  return value === null || value === undefined
+    ? Prisma.JsonNull
+    : (value as Prisma.InputJsonValue)
+}
 
 export async function GET() {
   const auth = await requireOwnerStudioAccess()
@@ -18,7 +26,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { name, description, duration, capacity, price } = body
+    const { name, description, duration, capacity, price, bookingFlowConfig } = body
 
     const classType = await db.classType.create({
       data: {
@@ -27,7 +35,8 @@ export async function POST(request: NextRequest) {
         duration,
         capacity,
         price,
-        studioId: auth.studioId
+        studioId: auth.studioId,
+        bookingFlowConfig: toJsonField(sanitizeClassBookingFlowOverrideInput(bookingFlowConfig)),
       }
     })
 

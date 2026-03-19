@@ -9,18 +9,24 @@ import {
   getClassAvailabilityWithWaitlist,
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
+import {
+  type BookingFlowMode,
+  calculateBookingFlowPrice,
+  isBookingTypeAllowed,
+  resolveClassBookingFlow,
+} from "@/lib/booking-flow-config"
 import Stripe from "stripe"
 
-type BookingType = "single" | "recurring" | "pack"
-
-function getBookingType(value: unknown): BookingType {
-  if (value === "recurring" || value === "pack") return value
-  return "single"
+function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
+  if (value === "single" || value === "recurring" || value === "pack") {
+    return value
+  }
+  return fallback
 }
 
-function getPackSize(value: unknown) {
+function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) {
   const parsed = Number(value)
-  return [5, 10, 20].includes(parsed) ? parsed : 5
+  return allowedPackSizes.includes(parsed) ? parsed : allowedPackSizes[0] || 1
 }
 
 // POST - Create payment setup for booking flow.
@@ -45,10 +51,6 @@ export async function POST(
       waitlistClaimId,
     } = body
 
-    const bookingType = getBookingType(rawBookingType)
-    const packSize = getPackSize(rawPackSize)
-    const autoRenew = rawAutoRenew === true
-
     const studio = await db.studio.findUnique({
       where: { subdomain },
       select: {
@@ -57,6 +59,11 @@ export async function POST(
         stripeAccountId: true,
         stripeChargesEnabled: true,
         stripeCurrency: true,
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
       },
     })
 
@@ -83,6 +90,17 @@ export async function POST(
     if (!classSession) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
     }
+
+    const bookingFlow = resolveClassBookingFlow({
+      studioConfig: studio.appConfig?.bookingFlowConfig,
+      classOverride: classSession.classType.bookingFlowConfig,
+    })
+    const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
+    if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
+      return NextResponse.json({ error: "This class does not allow that booking option" }, { status: 400 })
+    }
+    const packSize = normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
+    const autoRenew = bookingType === "pack" ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true : false
 
     if (new Date(classSession.startTime) < new Date()) {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })
@@ -198,7 +216,13 @@ export async function POST(
     const currency = studio.stripeCurrency || "usd"
 
     if (bookingType === "recurring") {
-      const weeklyAmountCents = Math.round(classSession.classType.price * 0.85 * 100)
+      const weeklyAmountCents = Math.round(
+        calculateBookingFlowPrice({
+          basePrice: classSession.classType.price,
+          bookingType,
+          flow: bookingFlow,
+        }) * 100
+      )
 
       const existingSubscriptions = await stripe.subscriptions.list(
         {
@@ -369,13 +393,16 @@ export async function POST(
     }
 
     let creditsPurchased = 1
-    let discountRate = 0
     if (bookingType === "pack") {
       creditsPurchased = packSize
-      discountRate = packSize === 5 ? 0.1 : packSize === 10 ? 0.2 : 0.25
     }
 
-    const totalDollars = classSession.classType.price * creditsPurchased * (1 - discountRate)
+    const totalDollars = calculateBookingFlowPrice({
+      basePrice: classSession.classType.price,
+      bookingType,
+      flow: bookingFlow,
+      packSize,
+    })
     const amountInCents = Math.round(totalDollars * 100)
     const platformFee = calculatePlatformFee(amountInCents)
 

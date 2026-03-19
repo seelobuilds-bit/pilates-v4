@@ -269,8 +269,15 @@ export async function fetchStudioReportBaseData(args: {
           },
         },
         select: {
+          clientId: true,
           cancellationReason: true,
           paidAmount: true,
+          classSession: {
+            select: {
+              startTime: true,
+              capacity: true,
+            },
+          },
           payment: {
             select: {
               refundedAmount: true,

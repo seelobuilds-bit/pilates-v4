@@ -30,6 +30,7 @@ type ExistingStudioBrandSource = {
     waitlistEmailEnabled?: boolean | null
     waitlistSmsEnabled?: boolean | null
     waitlistChatEnabled?: boolean | null
+    bookingFlowConfig?: unknown
   } | null
   brandingConfig?: {
     primaryColor: string | null
@@ -84,6 +85,7 @@ export type StudioBrandingFoundation = {
     waitlistEmailEnabled: boolean
     waitlistSmsEnabled: boolean
     waitlistChatEnabled: boolean
+    bookingFlowConfig?: unknown
   }
 }
 
@@ -165,6 +167,7 @@ export function buildStudioBrandingFoundation(studio: ExistingStudioBrandSource)
       waitlistEmailEnabled: studio.appConfig?.waitlistEmailEnabled !== false,
       waitlistSmsEnabled: studio.appConfig?.waitlistSmsEnabled === true,
       waitlistChatEnabled: studio.appConfig?.waitlistChatEnabled === true,
+      bookingFlowConfig: studio.appConfig?.bookingFlowConfig ?? null,
     },
   }
 }

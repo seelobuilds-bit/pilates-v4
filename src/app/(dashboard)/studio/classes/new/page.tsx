@@ -8,6 +8,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { ClassBookingFlowOverrideEditor } from "@/components/studio/class-booking-flow-override-editor"
+import {
+  type ClassBookingFlowOverride,
+  type StudioBookingFlowConfig,
+  DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
+  parseStudioBookingFlowConfig,
+} from "@/lib/booking-flow-config"
 import { ArrowLeft, Clock, Users } from "lucide-react"
 import { getCurrencySymbol } from "@/lib/utils"
 
@@ -15,6 +22,11 @@ export default function NewClassTypePage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [currency, setCurrency] = useState("usd")
+  const [studioBookingFlow, setStudioBookingFlow] = useState<StudioBookingFlowConfig>(
+    DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
+  )
+  const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
+  const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
   const [formData, setFormData] = useState({
     name: "",
     description: "",
@@ -32,6 +44,11 @@ export default function NewClassTypePage() {
         if (typeof data?.stripeCurrency === "string") {
           setCurrency(data.stripeCurrency.toLowerCase())
         }
+        setStudioBookingFlow(
+          parseStudioBookingFlowConfig(
+            data?.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
+          )
+        )
       } catch (error) {
         console.error("Failed to load studio currency:", error)
       }
@@ -55,7 +72,8 @@ export default function NewClassTypePage() {
           description: formData.description,
           duration: parseInt(formData.duration),
           capacity: parseInt(formData.capacity),
-          price: parseFloat(formData.price)
+          price: parseFloat(formData.price),
+          bookingFlowConfig: useBookingFlowOverride ? bookingFlowOverride : null,
         })
       })
 
@@ -165,6 +183,18 @@ export default function NewClassTypePage() {
             </div>
 
             {/* Actions */}
+            <ClassBookingFlowOverrideEditor
+              studioFlow={studioBookingFlow}
+              useOverride={useBookingFlowOverride}
+              value={bookingFlowOverride}
+              disabled={loading}
+              onUseOverrideChange={(enabled, nextValue) => {
+                setUseBookingFlowOverride(enabled)
+                setBookingFlowOverride(nextValue)
+              }}
+              onChange={setBookingFlowOverride}
+            />
+
             <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end sm:pt-4">
               <Link href="/studio/classes" className="w-full sm:w-auto">
                 <Button type="button" variant="outline" className="w-full sm:w-auto">Cancel</Button>

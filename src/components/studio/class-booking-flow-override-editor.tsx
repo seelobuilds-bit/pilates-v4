@@ -1,0 +1,247 @@
+"use client"
+
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  type BookingFlowMode,
+  type ClassBookingFlowOverride,
+  type StudioBookingFlowConfig,
+} from "@/lib/booking-flow-config"
+
+function cloneStudioDefaults(flow: StudioBookingFlowConfig): ClassBookingFlowOverride {
+  return {
+    enabledModes: [...flow.normal.enabledModes],
+    defaultMode: flow.normal.defaultMode,
+    subscriptionDiscountPercent: flow.normal.subscriptionDiscountPercent,
+    subscriptionLabel: flow.normal.subscriptionLabel,
+    subscriptionDescription: flow.normal.subscriptionDescription,
+    packSizes: [...flow.normal.packSizes],
+    packDiscountPercentBySize: { ...flow.normal.packDiscountPercentBySize },
+    autoRenewPackEnabled: flow.normal.autoRenewPackEnabled,
+  }
+}
+
+export function ClassBookingFlowOverrideEditor(props: {
+  studioFlow: StudioBookingFlowConfig
+  useOverride: boolean
+  value: ClassBookingFlowOverride | null
+  disabled?: boolean
+  onUseOverrideChange: (enabled: boolean, nextValue: ClassBookingFlowOverride | null) => void
+  onChange: (nextValue: ClassBookingFlowOverride) => void
+}) {
+  const { studioFlow, useOverride, value, disabled, onUseOverrideChange, onChange } = props
+  const current = value ?? cloneStudioDefaults(studioFlow)
+  const enabledModes =
+    current.enabledModes && current.enabledModes.length > 0
+      ? current.enabledModes
+      : studioFlow.normal.enabledModes
+  const packSizes =
+    current.packSizes && current.packSizes.length > 0 ? current.packSizes : studioFlow.normal.packSizes
+  const defaultMode =
+    current.defaultMode && enabledModes.includes(current.defaultMode)
+      ? current.defaultMode
+      : enabledModes[0] || studioFlow.normal.defaultMode
+
+  const update = (nextPatch: Partial<ClassBookingFlowOverride>) => {
+    onChange({
+      ...current,
+      ...nextPatch,
+    })
+  }
+
+  const toggleMode = (mode: BookingFlowMode, enabled: boolean) => {
+    const nextModes = enabled
+      ? Array.from(new Set([...(current.enabledModes ?? studioFlow.normal.enabledModes), mode]))
+      : (current.enabledModes ?? studioFlow.normal.enabledModes).filter((entry) => entry !== mode)
+    const safeModes = nextModes.length > 0 ? nextModes : [mode]
+    update({
+      enabledModes: safeModes,
+      defaultMode: safeModes.includes(defaultMode) ? defaultMode : safeModes[0],
+    })
+  }
+
+  const handlePackSizesChange = (rawValue: string) => {
+    const nextSizes = Array.from(
+      new Set(
+        rawValue
+          .split(",")
+          .map((entry) => Number(entry.trim()))
+          .filter((entry) => Number.isFinite(entry) && entry > 0)
+          .map((entry) => Math.round(entry))
+      )
+    ).sort((left, right) => left - right)
+
+    if (nextSizes.length === 0) return
+
+    update({
+      packSizes: nextSizes,
+      packDiscountPercentBySize: Object.fromEntries(
+        nextSizes.map((size) => [
+          String(size),
+          current.packDiscountPercentBySize?.[String(size)] ??
+            studioFlow.normal.packDiscountPercentBySize[String(size)] ??
+            0,
+        ])
+      ),
+    })
+  }
+
+  return (
+    <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">Class Booking Flow Override</h3>
+          <p className="mt-1 text-xs text-gray-500">
+            Let this class use its own purchase flow instead of the studio default.
+          </p>
+        </div>
+        <Switch
+          checked={useOverride}
+          disabled={disabled}
+          onCheckedChange={(checked) =>
+            onUseOverrideChange(checked, checked ? current : null)
+          }
+        />
+      </div>
+
+      {!useOverride ? (
+        <div className="rounded-lg border border-dashed border-gray-300 bg-white px-4 py-3 text-sm text-gray-500">
+          This class currently inherits the studio booking flow defaults.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-3">
+            {([
+              ["single", "Single session", "One-off drop-ins"],
+              ["recurring", "Subscription", "Recurring weekly bookings"],
+              ["pack", "Class packs", "Buy credits in bulk"],
+            ] as const).map(([mode, title, subtitle]) => (
+              <div key={mode} className="rounded-lg border border-gray-200 bg-white p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">{title}</p>
+                    <p className="mt-1 text-xs text-gray-500">{subtitle}</p>
+                  </div>
+                  <Switch
+                    checked={enabledModes.includes(mode)}
+                    disabled={disabled}
+                    onCheckedChange={(checked) => toggleMode(mode, checked)}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Default mode</Label>
+              <Select
+                value={defaultMode}
+                onValueChange={(value) => update({ defaultMode: value as BookingFlowMode })}
+                disabled={disabled}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select a default mode" />
+                </SelectTrigger>
+                <SelectContent>
+                  {enabledModes.map((mode) => (
+                    <SelectItem key={mode} value={mode}>
+                      {mode === "single" ? "Single session" : mode === "recurring" ? "Subscription" : "Class pack"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Pack sizes</Label>
+              <Input
+                value={packSizes.join(", ")}
+                onChange={(e) => handlePackSizesChange(e.target.value)}
+                disabled={disabled}
+                placeholder="5, 10, 20"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Subscription label</Label>
+              <Input
+                value={current.subscriptionLabel ?? studioFlow.normal.subscriptionLabel}
+                onChange={(e) => update({ subscriptionLabel: e.target.value })}
+                disabled={disabled}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Subscription discount (%)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                value={current.subscriptionDiscountPercent ?? studioFlow.normal.subscriptionDiscountPercent}
+                onChange={(e) => update({ subscriptionDiscountPercent: Number(e.target.value || 0) })}
+                disabled={disabled}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Subscription description</Label>
+            <Input
+              value={current.subscriptionDescription ?? studioFlow.normal.subscriptionDescription}
+              onChange={(e) => update({ subscriptionDescription: e.target.value })}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">
+              <div>
+                <p className="text-sm font-medium text-gray-900">Auto-renew class packs</p>
+                <p className="text-xs text-gray-500">Allow clients to refill this class pack automatically when it empties.</p>
+              </div>
+              <Switch
+                checked={current.autoRenewPackEnabled ?? studioFlow.normal.autoRenewPackEnabled}
+                disabled={disabled}
+                onCheckedChange={(checked) => update({ autoRenewPackEnabled: checked })}
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              {packSizes.map((size) => (
+                <div key={size} className="rounded-lg border border-gray-200 bg-white p-3">
+                  <Label htmlFor={`class-pack-discount-${size}`}>{size} classes</Label>
+                  <Input
+                    id={`class-pack-discount-${size}`}
+                    className="mt-2"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={
+                      current.packDiscountPercentBySize?.[String(size)] ??
+                      studioFlow.normal.packDiscountPercentBySize[String(size)] ??
+                      0
+                    }
+                    onChange={(e) =>
+                      update({
+                        packDiscountPercentBySize: {
+                          ...(current.packDiscountPercentBySize ?? {}),
+                          [String(size)]: Number(e.target.value || 0),
+                        },
+                      })
+                    }
+                    disabled={disabled}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

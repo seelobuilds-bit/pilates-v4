@@ -10,6 +10,11 @@ import {
   getClassAvailabilityWithWaitlist,
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
+import {
+  calculateBookingFlowPrice,
+  isBookingTypeAllowed,
+  resolveClassBookingFlow,
+} from "@/lib/booking-flow-config"
 
 export async function POST(
   request: NextRequest,
@@ -19,7 +24,14 @@ export async function POST(
     const { subdomain } = await params
     
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      include: {
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
+      },
     })
 
     if (!studio) {
@@ -37,7 +49,7 @@ export async function POST(
     }
 
     const body = await request.json()
-    const { classSessionId, bookingType, recurringWeeks, packSize, trackingCode, useCredit, waitlistClaimId } = body
+    const { classSessionId, bookingType, packSize, trackingCode, useCredit, waitlistClaimId } = body
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     const shouldUseCredit = useCredit === true
 
@@ -60,6 +72,23 @@ export async function POST(
         throw new Error("Class not found")
       }
 
+      const bookingFlow = resolveClassBookingFlow({
+        studioConfig: studio.appConfig?.bookingFlowConfig,
+        classOverride: classSession.classType.bookingFlowConfig,
+      })
+      const resolvedBookingType =
+        bookingType === "single" || bookingType === "recurring" || bookingType === "pack"
+          ? bookingType
+          : bookingFlow.defaultMode
+
+      if (!isBookingTypeAllowed(bookingFlow, resolvedBookingType)) {
+        throw new Error("This class does not allow that booking option")
+      }
+
+      const resolvedPackSize = bookingFlow.packSizes.includes(Number(packSize))
+        ? Number(packSize)
+        : bookingFlow.packSizes[0] || 1
+
       // Check if class has started (can't book past classes)
       if (new Date(classSession.startTime) < new Date()) {
         throw new Error("This class has already started")
@@ -68,14 +97,14 @@ export async function POST(
       await expireWaitlistHolds(tx, classSessionId)
 
       // Calculate amount (in dollars)
-      let amount = classSession.classType.price
-      if (bookingType === "recurring") {
-        amount = classSession.classType.price * (recurringWeeks || 4) * 0.9
-      } else if (bookingType === "pack") {
-        amount = classSession.classType.price * (packSize || 5) * 0.85
-      }
+      let amount = calculateBookingFlowPrice({
+        basePrice: classSession.classType.price,
+        bookingType: resolvedBookingType,
+        flow: bookingFlow,
+        packSize: resolvedPackSize,
+      })
 
-      if (shouldUseCredit && bookingType !== "single") {
+      if (shouldUseCredit && resolvedBookingType !== "single") {
         throw new Error("Credits can only be used for single class bookings")
       }
 

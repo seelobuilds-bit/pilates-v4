@@ -1,0 +1,171 @@
+import { isAttendedBookingStatus } from "./attendance"
+import { isNonRefundableCancellation } from "@/lib/cancellation-policy"
+import { resolveBookingRevenue } from "./revenue"
+import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
+
+type SeriesBookingLike = {
+  status: string
+  clientId: string
+  paidAmount: number | null
+  classSession: {
+    startTime: Date
+    classType: {
+      price: number | null
+    }
+  }
+}
+
+type SeriesClassSessionLike = {
+  startTime: Date
+  capacity: number
+  bookings: Array<{
+    status: string
+    clientId?: string
+    paidAmount?: number | null
+  }>
+}
+
+type SeriesClientLike = {
+  createdAt: Date
+}
+
+type SeriesLateCancellationLike = {
+  clientId: string
+  cancellationReason: string | null
+  paidAmount: number | null
+  classSession: {
+    startTime: Date
+    capacity: number
+  }
+  payment: {
+    refundedAmount: number | null
+  } | null
+}
+
+export type StudioReportSeriesPoint = {
+  date: string
+  revenue: number
+  bookings: number
+  classes: number
+  attendance: number
+  fillRate: number
+  uniqueClients: number
+  newClients: number
+  lateCancellationCount: number
+  lateCancellationRevenueKept: number
+}
+
+function startOfDay(value: Date) {
+  const next = new Date(value)
+  next.setHours(0, 0, 0, 0)
+  return next
+}
+
+function toKey(value: Date) {
+  return startOfDay(value).toISOString().slice(0, 10)
+}
+
+function createSeriesPoint(date: string): StudioReportSeriesPoint {
+  return {
+    date,
+    revenue: 0,
+    bookings: 0,
+    classes: 0,
+    attendance: 0,
+    fillRate: 0,
+    uniqueClients: 0,
+    newClients: 0,
+    lateCancellationCount: 0,
+    lateCancellationRevenueKept: 0,
+  }
+}
+
+export function buildStudioReportSeries(args: {
+  bookings: SeriesBookingLike[]
+  classSessions: SeriesClassSessionLike[]
+  studioClients: SeriesClientLike[]
+  cancelledBookingsInPeriod: SeriesLateCancellationLike[]
+  startDate: Date
+  reportEndDate: Date
+}) {
+  const { bookings, classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate } = args
+  const map = new Map<string, StudioReportSeriesPoint>()
+  const uniqueClientsByDate = new Map<string, Set<string>>()
+  const attendanceByDate = new Map<string, { attendance: number; capacity: number }>()
+
+  const cursor = startOfDay(startDate)
+  const end = startOfDay(reportEndDate)
+  while (cursor < end) {
+    const key = toKey(cursor)
+    map.set(key, createSeriesPoint(key))
+    cursor.setDate(cursor.getDate() + 1)
+  }
+
+  const ensurePoint = (date: Date) => {
+    const key = toKey(date)
+    const existing = map.get(key)
+    if (existing) return existing
+    const next = createSeriesPoint(key)
+    map.set(key, next)
+    return next
+  }
+
+  for (const booking of bookings) {
+    const point = ensurePoint(booking.classSession.startTime)
+    if (booking.status !== "CANCELLED") {
+      point.revenue += resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+      point.bookings += 1
+      if (!uniqueClientsByDate.has(point.date)) {
+        uniqueClientsByDate.set(point.date, new Set())
+      }
+      uniqueClientsByDate.get(point.date)?.add(booking.clientId)
+    }
+  }
+
+  for (const session of classSessions) {
+    const point = ensurePoint(session.startTime)
+    point.classes += 1
+    const attendedCount = session.bookings.filter((booking) => isAttendedBookingStatus(booking.status)).length
+    const attendanceEntry = attendanceByDate.get(point.date) || { attendance: 0, capacity: 0 }
+    attendanceEntry.attendance += attendedCount
+    attendanceEntry.capacity += session.capacity
+    attendanceByDate.set(point.date, attendanceEntry)
+    point.attendance += attendedCount
+  }
+
+  for (const client of studioClients) {
+    const createdAt = startOfDay(client.createdAt)
+    if (createdAt < startOfDay(startDate) || createdAt >= startOfDay(reportEndDate)) continue
+    const point = ensurePoint(createdAt)
+    point.newClients += 1
+  }
+
+  for (const booking of cancelledBookingsInPeriod) {
+    if (
+      !isNonRefundableCancellation(booking.cancellationReason) ||
+      (booking.payment?.refundedAmount ?? 0) > 0
+    ) {
+      continue
+    }
+    const point = ensurePoint(booking.classSession.startTime)
+    point.lateCancellationCount += 1
+    point.lateCancellationRevenueKept += booking.paidAmount || 0
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((point) => {
+      const uniqueClients = uniqueClientsByDate.get(point.date)?.size || 0
+      const attendance = attendanceByDate.get(point.date)
+      return {
+        ...point,
+        revenue: roundCurrency(point.revenue),
+        uniqueClients,
+        fillRate: attendance ? ratioPercentage(attendance.attendance, attendance.capacity, 1) : 0,
+        lateCancellationRevenueKept: roundCurrency(point.lateCancellationRevenueKept),
+        bookings: roundTo(point.bookings, 0),
+        classes: roundTo(point.classes, 0),
+        attendance: roundTo(point.attendance, 0),
+      }
+    })
+}

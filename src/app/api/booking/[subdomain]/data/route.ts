@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
+import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 
 export async function GET(
   request: NextRequest,
@@ -28,6 +29,11 @@ export async function GET(
             bodyFontFamily: true,
             displayFontSourceUrl: true,
             bodyFontSourceUrl: true,
+          },
+        },
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
           },
         },
         locations: {
@@ -80,6 +86,7 @@ export async function GET(
       stripeCurrency: studio.stripeCurrency || "usd",
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,
+      bookingFlowConfig: parseStudioBookingFlowConfig(studio.appConfig?.bookingFlowConfig),
       locations: studio.locations,
       classTypes: studio.classTypes,
       teachers: studio.teachers,

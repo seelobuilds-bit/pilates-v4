@@ -14,7 +14,15 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ClassBookingFlowOverrideEditor } from "@/components/demo/class-booking-flow-override-editor"
 import { formatCurrency, getCurrencySymbol } from "@/lib/utils"
+import {
+  type ClassBookingFlowOverride,
+  type StudioBookingFlowConfig,
+  DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
+  parseClassBookingFlowOverride,
+  parseStudioBookingFlowConfig,
+} from "@/lib/booking-flow-config"
 import { 
   ArrowLeft, 
   Clock, 
@@ -40,6 +48,7 @@ interface ClassType {
   capacity: number
   price: number
   isActive: boolean
+  bookingFlowConfig?: unknown
 }
 
 interface Location {
@@ -99,6 +108,11 @@ export default function EditClassTypePage({
   const [selectedTeachers, setSelectedTeachers] = useState<string[]>([])
   const [stats, setStats] = useState<ClassTypeStats | null>(null)
   const [currency, setCurrency] = useState("usd")
+  const [studioBookingFlow, setStudioBookingFlow] = useState<StudioBookingFlowConfig>(
+    DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
+  )
+  const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
+  const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -127,10 +141,11 @@ export default function EditClassTypePage({
           params.set("days", reportPeriod === CUSTOM_PERIOD_VALUE ? DEFAULT_REPORT_PERIOD : reportPeriod)
         }
 
-        const [classTypeRes, locationsRes, teachersRes] = await Promise.all([
+        const [classTypeRes, locationsRes, teachersRes, settingsRes] = await Promise.all([
           fetch(`/api/demo/class-types/${resolvedParams.classTypeId}?${params.toString()}`),
           fetch("/api/demo/locations"),
-          fetch("/api/demo/teachers")
+          fetch("/api/demo/teachers"),
+          fetch("/api/demo/settings"),
         ])
         
         if (!classTypeRes.ok) {
@@ -152,6 +167,9 @@ export default function EditClassTypePage({
         setSelectedTeachers(data.teacherIds || [])
         setStats(data.stats || emptyClassTypeStats)
         setCurrency(typeof data.currency === "string" ? data.currency : "usd")
+        const parsedClassBookingFlow = parseClassBookingFlowOverride(data.bookingFlowConfig)
+        setUseBookingFlowOverride(Boolean(parsedClassBookingFlow))
+        setBookingFlowOverride(parsedClassBookingFlow)
         
         if (locationsRes.ok) {
           const locData = await locationsRes.json()
@@ -169,6 +187,15 @@ export default function EditClassTypePage({
           if (teacherData.length > 0) {
             setSelectedTeachers(prev => prev.length === 0 ? teacherData.filter((t: Teacher) => t.isActive).map((t: Teacher) => t.id) : prev)
           }
+        }
+
+        if (settingsRes.ok) {
+          const settingsData = await settingsRes.json()
+          setStudioBookingFlow(
+            parseStudioBookingFlowConfig(
+              settingsData?.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
+            )
+          )
         }
 
       } catch (error) {
@@ -221,7 +248,8 @@ export default function EditClassTypePage({
           price: parseFloat(formData.price),
           isActive: formData.isActive,
           locationIds: selectedLocations.length === locations.filter(l => l.isActive).length ? [] : selectedLocations,
-          teacherIds: selectedTeachers.length === teachers.filter(t => t.isActive).length ? [] : selectedTeachers
+          teacherIds: selectedTeachers.length === teachers.filter(t => t.isActive).length ? [] : selectedTeachers,
+          bookingFlowConfig: useBookingFlowOverride ? bookingFlowOverride : null,
         })
       })
 
@@ -637,6 +665,22 @@ export default function EditClassTypePage({
                     </div>
                   </>
                 )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6">
+                <ClassBookingFlowOverrideEditor
+                  studioFlow={studioBookingFlow}
+                  useOverride={useBookingFlowOverride}
+                  value={bookingFlowOverride}
+                  disabled={saving}
+                  onUseOverrideChange={(enabled, nextValue) => {
+                    setUseBookingFlowOverride(enabled)
+                    setBookingFlowOverride(nextValue)
+                  }}
+                  onChange={setBookingFlowOverride}
+                />
               </CardContent>
             </Card>
 

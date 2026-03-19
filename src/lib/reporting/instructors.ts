@@ -36,6 +36,8 @@ type InstructorRow = {
   id: string
   name: string
   classes: number
+  students: number
+  attendance: number
   avgFill: number
   revenue: number
   rating: number | null
@@ -162,6 +164,8 @@ export function buildInstructorRows({
         id: bucket.id,
         name: bucket.name,
         classes: bucket.classes,
+        students: new Set(bucket.clientVisits).size,
+        attendance: bucket.attended,
         avgFill,
         revenue: roundCurrency(bucket.revenue),
         rating: bucket.rating,
