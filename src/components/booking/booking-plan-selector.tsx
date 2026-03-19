@@ -45,6 +45,30 @@ export function BookingPlanSelector({
   const packOffers = flow.packOffers
 
   useEffect(() => {
+    if (
+      bookingType === "single" &&
+      flow.enabledModes.includes("single") &&
+      singleOffers.length > 1
+    ) {
+      setExpandedMode("single")
+      return
+    }
+    if (
+      bookingType === "recurring" &&
+      flow.enabledModes.includes("recurring") &&
+      subscriptionOffers.length > 1
+    ) {
+      setExpandedMode("recurring")
+      return
+    }
+    if (
+      bookingType === "pack" &&
+      flow.enabledModes.includes("pack") &&
+      packOffers.length > 1
+    ) {
+      setExpandedMode("pack")
+      return
+    }
     if (expandedMode === "single" && (!flow.enabledModes.includes("single") || singleOffers.length <= 1)) {
       setExpandedMode(null)
       return
@@ -57,6 +81,7 @@ export function BookingPlanSelector({
       setExpandedMode(null)
     }
   }, [
+    bookingType,
     expandedMode,
     flow.enabledModes.join("|"),
     singleOffers.length,

@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { loadStripe } from "@stripe/stripe-js"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
-import { BookingPlanSelector } from "@/components/booking/booking-plan-selector"
+import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-panel"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -1425,6 +1425,15 @@ export default function BookingPage() {
     borderColor: primaryColor,
   }
   const accentTextStyle = { color: primaryColor }
+  const primaryButtonStyle = {
+    backgroundColor: primaryColor,
+    borderColor: primaryColor,
+    color: "#ffffff",
+  } satisfies React.CSSProperties
+  const primarySurfaceStyle = {
+    backgroundColor: `${primaryColor}14`,
+    borderColor: `${primaryColor}55`,
+  } satisfies React.CSSProperties
   const totalPrice = bookingType === "single" && useCredit ? 0 : calculatePrice()
 
   return (
@@ -1738,168 +1747,48 @@ export default function BookingPage() {
         {/* Checkout Step */}
         {step === "checkout" && (
           <div className="space-y-4">
-            <Card className="border-0 shadow-none bg-transparent">
-              <CardContent className="p-3 sm:p-6">
-                <div className="flex items-center gap-2 mb-6">
-                  <CreditCard className="w-5 h-5 text-violet-600" />
-                  <h2 className="text-lg font-semibold">Complete Booking</h2>
-                </div>
-
-                <BookingPlanSelector
-                  flow={resolvedBookingFlow}
-                  bookingType={bookingType}
-                  selectedOfferId={selectedOfferId}
-                  basePrice={selectedClass?.price || 0}
-                  formatPrice={formatPrice}
-                  accentBadgeStyle={accentBadgeStyle}
-                  primaryColor={primaryColor}
-                  onChoose={({ mode, offerId, packSize: nextPackSize }) => {
-                    setBookingType(mode)
-                    setSelectedOfferId(offerId)
-                    if (mode !== "single") {
-                      setUseCredit(false)
-                    }
-                    if (mode === "pack") {
-                      const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, "pack", offerId)
-                      setPackSize(nextPackSize ?? (nextOffer && "packSize" in nextOffer ? nextOffer.packSize : resolvedBookingFlow.packSizes[0] || 1))
-                    }
-                  }}
-                />
-
-                {bookingType === "recurring" && selectedSubscriptionOffer ? (
-                  <div className="mb-6 rounded-xl bg-white p-4">
-                    <div className="mb-3 flex items-center gap-2">
-                      <RefreshCw className="h-4 w-4 text-violet-600" />
-                      <p className="font-medium text-gray-900">{selectedSubscriptionOffer.label}</p>
-                    </div>
-                    <div className="space-y-2 text-sm text-gray-600">
-                      <p className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-violet-600" />
-                        Same class every {selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { weekday: "long" }) : "cycle"} at {selectedSlot ? new Date(selectedSlot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}
-                      </p>
-                      <p className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-violet-600" />
-                        {describeSubscriptionCadence(selectedSubscriptionOffer)} billing - cancel anytime
-                      </p>
-                      <p className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-violet-600" />
-                        {selectedSubscriptionOffer.discountPercent}% discount on each renewal
-                      </p>
-                    </div>
-                  </div>
-                ) : null}
-
-                {bookingType === "pack" && selectedPackOffer ? (
-                  <div className="mb-6 rounded-xl bg-white p-4">
-                    <div className="mb-3 flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-violet-600" />
-                      <p className="font-medium text-gray-900">{selectedPackOffer.label}</p>
-                    </div>
-                    <div className="mb-4 space-y-2 text-sm text-gray-600">
-                      <p>{selectedPackOffer.description}</p>
-                      <p>
-                        {selectedPackOffer.packSize} total credits with {selectedPackOffer.discountPercent}% off the normal class price.
-                      </p>
-                    </div>
-                    <div className="flex flex-col gap-3 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-start gap-2 sm:items-center">
-                        <RefreshCw className="h-4 w-4 text-gray-400" />
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">Auto-renew pack</p>
-                          <p className="text-xs text-gray-500">Automatically buy another when empty</p>
-                        </div>
-                      </div>
-                      {selectedPackOffer.autoRenewEnabled ? (
-                        <Switch
-                          checked={autoRenew}
-                          onCheckedChange={setAutoRenew}
-                          className="data-[state=checked]:bg-[var(--studio-primary)] focus-visible:ring-[var(--studio-primary)]"
-                          style={{ "--studio-primary": primaryColor } as React.CSSProperties}
-                        />
-                      ) : (
-                        <Badge variant="outline" className="rounded-full border-gray-200 text-gray-500">
-                          Disabled
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="mt-3 text-xs text-gray-500">
-                      Your selected class will be booked now, and the remaining {Math.max(selectedPackOffer.packSize - 1, 0)} credit{selectedPackOffer.packSize - 1 === 1 ? "" : "s"} will be added to your account for future bookings.
-                      Book as normal after this and your credits will apply automatically when you choose to use one.
-                    </p>
-                  </div>
-                ) : null}
-
-                {/* Order Summary */}
-                <div className="border-t pt-4">
-                  <p className="font-medium text-gray-900 mb-3">Order Summary</p>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">Class</span>
-                      <span className="text-gray-900">{selectedClass?.name}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">Location</span>
-                      <span className="text-gray-900">{selectedLocation?.name}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">{bookingType === "pack" ? "First Class" : "Date & Time"}</span>
-                      <span className="text-gray-900">
-                        {selectedSlot && new Date(selectedSlot.startTime).toLocaleDateString("en-US", { month: "short", day: "numeric" })} at {selectedSlot && new Date(selectedSlot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-                      </span>
-                    </div>
-                    {bookingType === "recurring" && (
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Schedule</span>
-                        <span className="text-gray-900">
-                          Every {selectedSlot && new Date(selectedSlot.startTime).toLocaleDateString("en-US", { weekday: "long" })}
-                        </span>
-                      </div>
-                    )}
-                    {bookingType === "pack" && (
-                      <>
-                        <div className="flex justify-between">
-                          <span className="text-gray-500">Pack Size</span>
-                          <span className="text-gray-900">{selectedPackOffer?.packSize ?? packSize} classes</span>
-                        </div>
-                        {autoRenew && selectedPackOffer?.autoRenewEnabled && (
-                          <div className="flex justify-between">
-                            <span className="text-gray-500">Auto-renew</span>
-                            <span style={accentTextStyle}>Enabled</span>
-                          </div>
-                        )}
-                      </>
-                    )}
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">Instructor</span>
-                      <span className="text-gray-900">{selectedSlot?.teacher.user.firstName} {selectedSlot?.teacher.user.lastName}</span>
-                    </div>
-                    <div className="flex justify-between pt-2 border-t">
-                      <span className="text-gray-500">
-                        {bookingType === "recurring"
-                          ? `${selectedSubscriptionOffer?.label ?? "Subscription"} Payment`
-                          : bookingType === "pack"
-                            ? `Total (${selectedPackOffer?.packSize ?? packSize} classes)`
-                            : "Total"}
-                      </span>
-                      <span className="flex items-center gap-2">
-                        {bookingType === "recurring" && (
-                          <span className="text-gray-400 line-through">{formatPrice(selectedClass?.price ?? 0)}</span>
-                        )}
-                        <span
-                          className="text-lg font-semibold"
-                          style={bookingType === "recurring" ? accentTextStyle : undefined}
-                        >
-                          {formatPrice(totalPrice)}
-                        </span>
-                      </span>
-                    </div>
-                    {bookingType === "single" && useCredit && (
-                      <p className="text-xs" style={accentTextStyle}>Using 1 class credit for this booking.</p>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            <BookingCheckoutPanel
+              flow={resolvedBookingFlow}
+              bookingType={bookingType}
+              selectedOfferId={selectedOfferId}
+              basePrice={selectedClass?.price || 0}
+              formatPrice={formatPrice}
+              accentBadgeStyle={accentBadgeStyle}
+              primaryColor={primaryColor}
+              accentTextStyle={accentTextStyle}
+              onChoose={({ mode, offerId, packSize: nextPackSize }) => {
+                setBookingType(mode)
+                setSelectedOfferId(offerId)
+                if (mode !== "single") {
+                  setUseCredit(false)
+                }
+                if (mode === "pack") {
+                  const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, "pack", offerId)
+                  setPackSize(nextPackSize ?? (nextOffer && "packSize" in nextOffer ? nextOffer.packSize : resolvedBookingFlow.packSizes[0] || 1))
+                }
+              }}
+              selectedSubscriptionOffer={selectedSubscriptionOffer}
+              recurringClassSummary={`Same class every ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { weekday: "long" }) : "cycle"} at ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}`}
+              selectedPackOffer={selectedPackOffer}
+              autoRenew={autoRenew}
+              onAutoRenewChange={setAutoRenew}
+              className={selectedClass?.name}
+              locationName={selectedLocation?.name}
+              dateTimeLabel={bookingType === "pack" ? "First Class" : "Date & Time"}
+              dateTimeValue={`${selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}`}
+              scheduleValue={bookingType === "recurring" ? `Every ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { weekday: "long" }) : ""}` : null}
+              instructorName={`${selectedSlot?.teacher.user.firstName ?? ""} ${selectedSlot?.teacher.user.lastName ?? ""}`.trim()}
+              totalLabel={
+                bookingType === "recurring"
+                  ? `${selectedSubscriptionOffer?.label ?? "Subscription"} Payment`
+                  : bookingType === "pack"
+                    ? `Total (${selectedPackOffer?.packSize ?? packSize} classes)`
+                    : "Total"
+              }
+              totalPrice={formatPrice(totalPrice)}
+              comparePrice={bookingType === "recurring" ? formatPrice(selectedClass?.price ?? 0) : null}
+              useCreditNote={bookingType === "single" && useCredit ? "Using 1 class credit for this booking." : null}
+            />
 
             {/* Auth / Booking */}
             {!client ? (
@@ -1951,19 +1840,19 @@ export default function BookingPage() {
                       <div className="flex items-center justify-between mb-1">
                         <Label>Password</Label>
                         {authMode === "login" && (
-                          <a href={`/${subdomain}/forgot-password`} className="text-xs text-violet-600 hover:underline">Forgot password?</a>
+                          <a href={`/${subdomain}/forgot-password`} className="text-xs hover:underline" style={accentTextStyle}>Forgot password?</a>
                         )}
                       </div>
                       <Input type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
                     </div>
-                    <Button type="submit" className="w-full bg-violet-600 hover:bg-violet-700" disabled={authLoading}>
+                    <Button type="submit" className="w-full" style={primaryButtonStyle} disabled={authLoading}>
                       {authLoading ? "Loading..." : authMode === "login" ? "Sign In" : "Create Account"}
                     </Button>
                     <p className="text-center text-sm text-gray-500">
                       {authMode === "login" ? (
-                        <>Don&apos;t have an account? <button type="button" className="text-violet-600 hover:underline" onClick={() => setAuthMode("register")}>Sign up</button></>
+                        <>Don&apos;t have an account? <button type="button" className="hover:underline" style={accentTextStyle} onClick={() => setAuthMode("register")}>Sign up</button></>
                       ) : (
-                        <>Already have an account? <button type="button" className="text-violet-600 hover:underline" onClick={() => setAuthMode("login")}>Sign in</button></>
+                        <>Already have an account? <button type="button" className="hover:underline" style={accentTextStyle} onClick={() => setAuthMode("login")}>Sign in</button></>
                       )}
                     </p>
                   </form>
@@ -1976,7 +1865,7 @@ export default function BookingPage() {
                   <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium text-gray-900">Booking as</p>
-                      <p className="text-sm text-violet-600">{client.email}</p>
+                      <p className="text-sm break-all" style={accentTextStyle}>{client.email}</p>
                       {typeof client.credits === "number" && (
                         <p className="text-xs text-gray-500 mt-1">{client.credits} credit{client.credits === 1 ? "" : "s"} available</p>
                       )}
@@ -2011,7 +1900,7 @@ export default function BookingPage() {
                 <Card className="border-0 shadow-none bg-transparent">
                   <CardContent className="p-6">
                     <div className="flex items-center gap-2 mb-4">
-                      <CreditCard className="w-5 h-5 text-violet-600" />
+                      <CreditCard className="w-5 h-5" style={accentTextStyle} />
                       <p className="font-medium text-gray-900">Payment Details</p>
                     </div>
                     {studioData?.stripeEnabled && !(bookingType === "single" && useCredit) ? (
@@ -2050,8 +1939,8 @@ export default function BookingPage() {
                         />
                       ) : (
                         <div className="text-center py-4">
-                          <div className="w-16 h-16 bg-violet-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                            <Lock className="w-8 h-8 text-violet-600" />
+                          <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3" style={primarySurfaceStyle}>
+                            <Lock className="w-8 h-8" style={accentTextStyle} />
                           </div>
                           <p className="text-gray-600 mb-2">Secure payment via Stripe</p>
                           <p className="text-sm text-gray-400">Card form will appear here</p>
@@ -2076,7 +1965,8 @@ export default function BookingPage() {
                   <Button
                     onClick={handleConfirmBooking}
                     disabled={bookingLoading}
-                    className="w-full h-12 bg-violet-600 hover:bg-violet-700 text-lg"
+                    className="w-full h-12 text-lg"
+                    style={primaryButtonStyle}
                   >
                     {bookingLoading ? "Processing..." : bookingType === "single" && useCredit ? "Use Credit & Confirm" : "Confirm Booking"}
                   </Button>

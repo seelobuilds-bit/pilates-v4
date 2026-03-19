@@ -1,0 +1,215 @@
+"use client"
+
+import type React from "react"
+import { Card, CardContent } from "@/components/ui/card"
+import { Switch } from "@/components/ui/switch"
+import { Badge } from "@/components/ui/badge"
+import { BookingPlanSelector } from "@/components/booking/booking-plan-selector"
+import type {
+  BookingFlowMode,
+  BookingFlowPackOffer,
+  BookingFlowSubscriptionOffer,
+  StudioNormalBookingFlow,
+} from "@/lib/booking-flow-config"
+import { describeSubscriptionCadence } from "@/lib/booking-flow-config"
+import { Check, CreditCard, RefreshCw, Sparkles } from "lucide-react"
+
+type ChooseArgs = {
+  mode: BookingFlowMode
+  offerId: string | null
+  packSize?: number
+}
+
+export function BookingCheckoutPanel({
+  flow,
+  bookingType,
+  selectedOfferId,
+  basePrice,
+  formatPrice,
+  accentBadgeStyle,
+  primaryColor,
+  accentTextStyle,
+  onChoose,
+  selectedSubscriptionOffer,
+  recurringClassSummary,
+  selectedPackOffer,
+  autoRenew,
+  onAutoRenewChange,
+  className,
+  locationName,
+  dateTimeLabel,
+  dateTimeValue,
+  scheduleValue,
+  instructorName,
+  totalLabel,
+  totalPrice,
+  comparePrice,
+  useCreditNote,
+}: {
+  flow: StudioNormalBookingFlow
+  bookingType: BookingFlowMode
+  selectedOfferId: string | null
+  basePrice: number
+  formatPrice: (amount: number) => string
+  accentBadgeStyle: React.CSSProperties
+  primaryColor: string
+  accentTextStyle: React.CSSProperties
+  onChoose: (args: ChooseArgs) => void
+  selectedSubscriptionOffer: BookingFlowSubscriptionOffer | null
+  recurringClassSummary: string
+  selectedPackOffer: BookingFlowPackOffer | null
+  autoRenew: boolean
+  onAutoRenewChange: (checked: boolean) => void
+  className: string | undefined
+  locationName: string | undefined
+  dateTimeLabel: string
+  dateTimeValue: string
+  scheduleValue?: string | null
+  instructorName: string
+  totalLabel: string
+  totalPrice: string
+  comparePrice?: string | null
+  useCreditNote?: string | null
+}) {
+  return (
+    <Card className="border-0 shadow-none bg-transparent">
+      <CardContent className="p-3 sm:p-6">
+        <div className="mb-6 flex items-center gap-2">
+          <CreditCard className="h-5 w-5" style={accentTextStyle} />
+          <h2 className="text-lg font-semibold">Complete Booking</h2>
+        </div>
+
+        <BookingPlanSelector
+          flow={flow}
+          bookingType={bookingType}
+          selectedOfferId={selectedOfferId}
+          basePrice={basePrice}
+          formatPrice={formatPrice}
+          accentBadgeStyle={accentBadgeStyle}
+          primaryColor={primaryColor}
+          onChoose={onChoose}
+        />
+
+        {bookingType === "recurring" && selectedSubscriptionOffer ? (
+          <div className="mb-6 rounded-xl bg-white p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <RefreshCw className="h-4 w-4" style={accentTextStyle} />
+              <p className="font-medium text-gray-900">{selectedSubscriptionOffer.label}</p>
+            </div>
+            <div className="space-y-2 text-sm text-gray-600">
+              <p className="flex items-center gap-2">
+                <Check className="h-4 w-4" style={accentTextStyle} />
+                {recurringClassSummary}
+              </p>
+              <p className="flex items-center gap-2">
+                <Check className="h-4 w-4" style={accentTextStyle} />
+                {describeSubscriptionCadence(selectedSubscriptionOffer)} billing - cancel anytime
+              </p>
+              <p className="flex items-center gap-2">
+                <Check className="h-4 w-4" style={accentTextStyle} />
+                {selectedSubscriptionOffer.discountPercent}% discount on each renewal
+              </p>
+            </div>
+          </div>
+        ) : null}
+
+        {bookingType === "pack" && selectedPackOffer ? (
+          <div className="mb-6 rounded-xl bg-white p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <Sparkles className="h-4 w-4" style={accentTextStyle} />
+              <p className="font-medium text-gray-900">{selectedPackOffer.label}</p>
+            </div>
+            <div className="mb-4 space-y-2 text-sm text-gray-600">
+              <p>{selectedPackOffer.description}</p>
+              <p>
+                {selectedPackOffer.packSize} total credits with {selectedPackOffer.discountPercent}% off the normal class price.
+              </p>
+            </div>
+            <div className="flex flex-col gap-3 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2 sm:items-center">
+                <RefreshCw className="h-4 w-4 text-gray-400" />
+                <div>
+                  <p className="text-sm font-medium text-gray-900">Auto-renew pack</p>
+                  <p className="text-xs text-gray-500">Automatically buy another when empty</p>
+                </div>
+              </div>
+              {selectedPackOffer.autoRenewEnabled ? (
+                <Switch
+                  checked={autoRenew}
+                  onCheckedChange={onAutoRenewChange}
+                  className="data-[state=checked]:bg-[var(--studio-primary)] focus-visible:ring-[var(--studio-primary)]"
+                  style={{ "--studio-primary": primaryColor } as React.CSSProperties}
+                />
+              ) : (
+                <Badge variant="outline" className="rounded-full border-gray-200 text-gray-500">
+                  Disabled
+                </Badge>
+              )}
+            </div>
+            <p className="mt-3 text-xs text-gray-500">
+              Your selected class will be booked now, and the remaining {Math.max(selectedPackOffer.packSize - 1, 0)} credit{selectedPackOffer.packSize - 1 === 1 ? "" : "s"} will be added to your account for future bookings.
+              Book as normal after this and your credits will apply automatically when you choose to use one.
+            </p>
+          </div>
+        ) : null}
+
+        <div className="border-t pt-4">
+          <p className="mb-3 font-medium text-gray-900">Order Summary</p>
+          <div className="space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-gray-500">Class</span>
+              <span className="text-gray-900">{className}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Location</span>
+              <span className="text-gray-900">{locationName}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">{dateTimeLabel}</span>
+              <span className="text-gray-900">{dateTimeValue}</span>
+            </div>
+            {scheduleValue ? (
+              <div className="flex justify-between">
+                <span className="text-gray-500">Schedule</span>
+                <span className="text-gray-900">{scheduleValue}</span>
+              </div>
+            ) : null}
+            {bookingType === "pack" ? (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Pack Size</span>
+                  <span className="text-gray-900">{selectedPackOffer?.packSize} classes</span>
+                </div>
+                {autoRenew && selectedPackOffer?.autoRenewEnabled ? (
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Auto-renew</span>
+                    <span style={accentTextStyle}>Enabled</span>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+            <div className="flex justify-between">
+              <span className="text-gray-500">Instructor</span>
+              <span className="text-gray-900">{instructorName}</span>
+            </div>
+            <div className="flex justify-between border-t pt-2">
+              <span className="text-gray-500">{totalLabel}</span>
+              <span className="flex items-center gap-2">
+                {comparePrice ? <span className="text-gray-400 line-through">{comparePrice}</span> : null}
+                <span
+                  className="text-lg font-semibold"
+                  style={comparePrice ? accentTextStyle : undefined}
+                >
+                  {totalPrice}
+                </span>
+              </span>
+            </div>
+            {useCreditNote ? (
+              <p className="text-xs" style={accentTextStyle}>{useCreditNote}</p>
+            ) : null}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
