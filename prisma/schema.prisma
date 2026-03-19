@@ -144,6 +144,7 @@ model Studio {
   messages      Message[]
   campaigns     Campaign[]
   automations   Automation[]
+  automationJobs AutomationJob[]
   segments      Segment[]
   templates     MessageTemplate[]
   systemEmails  SystemEmailTemplate[]
@@ -536,6 +537,15 @@ enum AutomationStatus {
   ARCHIVED
 }
 
+enum AutomationJobStatus {
+  PENDING
+  PROCESSING
+  SENT
+  SKIPPED
+  CANCELLED
+  FAILED
+}
+
 enum AutomationTrigger {
   WELCOME           // New client signup
   CLASS_REMINDER    // Before class
@@ -588,8 +598,59 @@ model Automation {
   
   steps         AutomationStep[]
   messages      Message[]
+  jobs          AutomationJob[]
 
   @@index([studioId, status, trigger])
+}
+
+model AutomationJob {
+  id             String              @id @default(cuid())
+  status         AutomationJobStatus @default(PENDING)
+  trigger        AutomationTrigger
+  channel        MessageChannel
+  stepId         String
+  stepOrder      Int
+  subject        String?
+  body           String              @db.Text
+  htmlBody       String?             @db.Text
+  templateVars   String              @db.Text
+  idempotencyKey String              @unique
+  triggeredAt    DateTime
+  runAt          DateTime
+  attempts       Int                 @default(0)
+  lastAttemptAt  DateTime?
+  processedAt    DateTime?
+  sentAt         DateTime?
+  cancelledAt    DateTime?
+  skippedReason  String?
+  error          String?             @db.Text
+  stopOnBooking  Boolean             @default(false)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  studioId       String
+  studio         Studio              @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  automationId   String
+  automation     Automation          @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  clientId       String
+  client         Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  bookingId      String?
+  booking        Booking?            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  classSessionId String?
+  classSession   ClassSession?       @relation(fields: [classSessionId], references: [id], onDelete: Cascade)
+
+  teacherReviewId String?
+  teacherReview   TeacherReview?     @relation(fields: [teacherReviewId], references: [id], onDelete: SetNull)
+
+  @@index([status, runAt])
+  @@index([automationId, status, runAt])
+  @@index([studioId, status, runAt])
+  @@index([clientId, runAt])
+  @@index([bookingId])
 }
 
 model AutomationStep {
@@ -945,6 +1006,7 @@ model Client {
   teacherReviews TeacherReview[]
   messages Message[]
   payments Payment[]
+  automationJobs AutomationJob[]
   
   // The Vault - Course Platform
   vaultEnrollments        VaultEnrollment[]
@@ -1077,6 +1139,7 @@ model ClassSession {
   bookings  Booking[]
   reviews   TeacherReview[]
   waitlists Waitlist[]
+  automationJobs AutomationJob[]
   swapRequests ClassSwapRequest[]
   
   @@index([recurringGroupId])
@@ -1109,6 +1172,7 @@ model Booking {
   classSessionId String
   classSession   ClassSession @relation(fields: [classSessionId], references: [id])
   teacherReview  TeacherReview?
+  automationJobs AutomationJob[]
   
   // Payment
   paymentId      String?
@@ -2153,6 +2217,7 @@ model TeacherReview {
   booking          Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
   approvedBy       User?    @relation("TeacherReviewModerator", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  automationJobs   AutomationJob[]
 
   @@index([studioId, teacherId, status])
   @@index([teacherId, publishedAt])

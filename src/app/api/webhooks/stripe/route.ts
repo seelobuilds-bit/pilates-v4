@@ -5,6 +5,10 @@ import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
+import {
+  scheduleAutomationJobsForBookingCancelled,
+  scheduleAutomationJobsForBookingCreated,
+} from "@/lib/automation-jobs"
 import Stripe from "stripe"
 
 // Disable body parsing, we need the raw body for webhook verification
@@ -226,6 +230,10 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session) {
         },
         manageBookingUrl,
       }).catch((e) => console.error("Failed to send booking confirmation email:", e))
+
+      void scheduleAutomationJobsForBookingCreated(result.booking.id).catch((automationError) => {
+        console.error("[WEBHOOK] Failed to schedule automation jobs:", automationError)
+      })
     } else {
       console.log("[WEBHOOK] checkout.session.completed booking skipped:", result.kind)
     }
@@ -297,13 +305,18 @@ async function handleRefund(charge: Stripe.Charge) {
       })
 
       if (booking) {
-        await db.booking.update({
+        const cancelled = await db.booking.update({
           where: { id: booking.id },
           data: {
             status: "CANCELLED",
             cancelledAt: new Date(),
             cancellationReason: "Cancelled after Stripe refund webhook (full refund)",
           },
+          select: { id: true },
+        })
+
+        void scheduleAutomationJobsForBookingCancelled(cancelled.id).catch((automationError) => {
+          console.error("[WEBHOOK] Failed to schedule cancellation automation jobs:", automationError)
         })
       }
     }
@@ -560,6 +573,10 @@ async function handleClassBookingSubscriptionInvoicePayment(
     manageBookingUrl,
   }).catch((error) => {
     console.error("[WEBHOOK] Failed sending weekly booking email:", error)
+  })
+
+  void scheduleAutomationJobsForBookingCreated(bookingResult.booking.id).catch((automationError) => {
+    console.error("[WEBHOOK] Failed to schedule weekly automation jobs:", automationError)
   })
 
   return true

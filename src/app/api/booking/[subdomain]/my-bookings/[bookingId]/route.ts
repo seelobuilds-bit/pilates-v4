@@ -9,6 +9,7 @@ import {
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
+import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 
 export async function DELETE(
   request: NextRequest,
@@ -255,6 +256,10 @@ export async function DELETE(
         expiresAt: promoted.expiresAt!,
       }).catch(err => console.error('Failed to send waitlist notification:', err))
     }
+
+    void scheduleAutomationJobsForBookingCancelled(updatedBooking.id).catch((automationError) => {
+      console.error("Failed to schedule cancellation automation jobs:", automationError)
+    })
 
     return NextResponse.json({ 
       success: true,

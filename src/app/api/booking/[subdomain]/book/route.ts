@@ -16,6 +16,7 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlow,
 } from "@/lib/booking-flow-config"
+import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 
 export async function POST(
   request: NextRequest,
@@ -286,6 +287,10 @@ export async function POST(
       console.log(`[BOOKING] Email result:`, result)
     }).catch(err => {
       console.error('[BOOKING] Failed to send booking confirmation:', err)
+    })
+
+    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
+      console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
     })
 
     return NextResponse.json({ 

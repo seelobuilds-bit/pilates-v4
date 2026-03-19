@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
+import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -127,6 +128,10 @@ export async function POST(request: NextRequest) {
     } catch (pushError) {
       console.error("Mobile booking cancellation push failed:", pushError)
     }
+
+    void scheduleAutomationJobsForBookingCancelled(cancelled.id).catch((automationError) => {
+      console.error("Failed to schedule mobile cancellation automation jobs:", automationError)
+    })
 
     return NextResponse.json({ success: true, bookingId: cancelled.id, status: cancelled.status })
   } catch (error) {

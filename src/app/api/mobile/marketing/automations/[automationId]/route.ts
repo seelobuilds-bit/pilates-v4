@@ -4,6 +4,10 @@ import { db } from "@/lib/db"
 import { summarizeAutomationDeliveryMetrics } from "@/lib/marketing/analytics"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import {
+  cancelPendingAutomationJobsForAutomation,
+  syncAutomationJobsForAutomation,
+} from "@/lib/automation-jobs"
 
 type MobileMarketingStatusAction = "activate" | "pause"
 
@@ -281,6 +285,12 @@ export async function POST(
         updatedAt: true,
       },
     })
+
+    if (transition.status === "ACTIVE") {
+      await syncAutomationJobsForAutomation(updatedAutomation.id)
+    } else {
+      await cancelPendingAutomationJobsForAutomation(updatedAutomation.id, "Automation paused")
+    }
 
     return NextResponse.json({
       success: true,

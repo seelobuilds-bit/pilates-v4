@@ -12,6 +12,10 @@ import {
   stripAutomationBodyMarkers,
   withAutomationBodyMarkers,
 } from "@/lib/automation-metadata"
+import {
+  cancelPendingAutomationJobsForAutomation,
+  syncAutomationJobsForAutomation,
+} from "@/lib/automation-jobs"
 
 // GET - Fetch a specific automation
 export async function GET(
@@ -206,6 +210,12 @@ export async function PATCH(
       return NextResponse.json({ error: "Automation not found" }, { status: 404 })
     }
 
+    if (automation.status === "ACTIVE") {
+      await syncAutomationJobsForAutomation(automationId)
+    } else {
+      await cancelPendingAutomationJobsForAutomation(automationId, "Automation updated while inactive")
+    }
+
     return NextResponse.json({
       automation: {
         ...automation,
@@ -300,6 +310,12 @@ export async function POST(
       where: { id: automationId },
       data: { status: newStatus },
     })
+
+    if (newStatus === "ACTIVE") {
+      await syncAutomationJobsForAutomation(automationId)
+    } else {
+      await cancelPendingAutomationJobsForAutomation(automationId, "Automation paused")
+    }
 
     return NextResponse.json({ automation: updated })
   } catch (error) {
