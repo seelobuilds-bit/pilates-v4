@@ -9,18 +9,25 @@ import {
   getClassAvailabilityWithWaitlist,
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
+import {
+  type BookingFlowMode,
+  calculateBookingFlowPrice,
+  isBookingTypeAllowed,
+  resolveBookingFlowOffer,
+  resolveClassBookingFlow,
+} from "@/lib/booking-flow-config"
 import Stripe from "stripe"
 
-type BookingType = "single" | "recurring" | "pack"
-
-function getBookingType(value: unknown): BookingType {
-  if (value === "recurring" || value === "pack") return value
-  return "single"
+function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
+  if (value === "single" || value === "recurring" || value === "pack") {
+    return value
+  }
+  return fallback
 }
 
-function getPackSize(value: unknown) {
+function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) {
   const parsed = Number(value)
-  return [5, 10, 20].includes(parsed) ? parsed : 5
+  return allowedPackSizes.includes(parsed) ? parsed : allowedPackSizes[0] || 1
 }
 
 // POST - Create payment setup for booking flow.
@@ -40,14 +47,11 @@ export async function POST(
       clientLastName,
       trackingCode,
       bookingType: rawBookingType,
+      offerId: rawOfferId,
       packSize: rawPackSize,
       autoRenew: rawAutoRenew,
       waitlistClaimId,
     } = body
-
-    const bookingType = getBookingType(rawBookingType)
-    const packSize = getPackSize(rawPackSize)
-    const autoRenew = rawAutoRenew === true
 
     const studio = await db.studio.findUnique({
       where: { subdomain },
@@ -57,6 +61,11 @@ export async function POST(
         stripeAccountId: true,
         stripeChargesEnabled: true,
         stripeCurrency: true,
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
       },
     })
 
@@ -83,6 +92,33 @@ export async function POST(
     if (!classSession) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
     }
+
+    const bookingFlow = resolveClassBookingFlow({
+      studioConfig: studio.appConfig?.bookingFlowConfig,
+      classOverride: classSession.classType.bookingFlowConfig,
+    })
+    const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
+    if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
+      return NextResponse.json({ error: "This class does not allow that booking option" }, { status: 400 })
+    }
+    const bookingOffer = resolveBookingFlowOffer(
+      bookingFlow,
+      bookingType,
+      typeof rawOfferId === "string" ? rawOfferId : null
+    )
+    if (!bookingOffer) {
+      return NextResponse.json({ error: "This class does not have a matching booking offer" }, { status: 400 })
+    }
+    const packSize =
+      bookingType === "pack" && "packSize" in bookingOffer
+        ? bookingOffer.packSize
+        : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
+    const autoRenew =
+      bookingType === "pack" && "autoRenewEnabled" in bookingOffer
+        ? bookingOffer.autoRenewEnabled && rawAutoRenew === true
+        : bookingType === "pack"
+          ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
+          : false
 
     if (new Date(classSession.startTime) < new Date()) {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })
@@ -198,7 +234,14 @@ export async function POST(
     const currency = studio.stripeCurrency || "usd"
 
     if (bookingType === "recurring") {
-      const weeklyAmountCents = Math.round(classSession.classType.price * 0.85 * 100)
+      const recurringAmountCents = Math.round(
+        calculateBookingFlowPrice({
+          basePrice: classSession.classType.price,
+          bookingType,
+          flow: bookingFlow,
+          offerId: bookingOffer.id,
+        }) * 100
+      )
 
       const existingSubscriptions = await stripe.subscriptions.list(
         {
@@ -218,7 +261,8 @@ export async function POST(
           return false
         }
         return (
-          subscription.metadata?.type === "weekly_class_booking" &&
+          (subscription.metadata?.type === "weekly_class_booking" ||
+            subscription.metadata?.type === "class_booking_subscription") &&
           subscription.metadata?.classSessionId === classSession.id
         )
       })
@@ -231,10 +275,18 @@ export async function POST(
       }
 
       const startDate = new Date(classSession.startTime)
+      const recurringInterval =
+        "billingInterval" in bookingOffer ? bookingOffer.billingInterval : "week"
+      const recurringIntervalCount =
+        "intervalCount" in bookingOffer ? bookingOffer.intervalCount : 1
+      const recurringLabel = bookingOffer.label
+      const recurringCadenceLabel = `${recurringIntervalCount > 1 ? `${recurringIntervalCount} ` : ""}${recurringInterval}${recurringIntervalCount > 1 ? "s" : ""}`
+      const recurringDescription =
+        bookingOffer.description || `${recurringCadenceLabel} access to this class.`
       const recurringProduct = await stripe.products.create(
         {
-          name: `${classSession.classType.name} Weekly Subscription`,
-          description: `Auto-books into the weekly ${classSession.classType.name} class`,
+          name: `${classSession.classType.name} - ${recurringLabel}`,
+          description: recurringDescription,
           metadata: {
             studioId: studio.id,
             classTypeId: classSession.classType.id,
@@ -257,17 +309,17 @@ export async function POST(
             {
               price_data: {
                 currency,
-                unit_amount: weeklyAmountCents,
+                unit_amount: recurringAmountCents,
                 recurring: {
-                  interval: "week",
-                  interval_count: 1,
+                  interval: recurringInterval,
+                  interval_count: recurringIntervalCount,
                 },
                 product: recurringProduct.id,
               },
             },
           ],
           metadata: {
-            type: "weekly_class_booking",
+            type: "class_booking_subscription",
             studioId: studio.id,
             clientId: client.id,
             classSessionId: classSession.id,
@@ -277,6 +329,10 @@ export async function POST(
             anchorWeekdayUtc: String(startDate.getUTCDay()),
             anchorMinutesUtc: String(startDate.getUTCHours() * 60 + startDate.getUTCMinutes()),
             anchorStartTime: startDate.toISOString(),
+            offerId: bookingOffer.id,
+            offerLabel: recurringLabel,
+            recurringInterval,
+            recurringIntervalCount: String(recurringIntervalCount),
             waitlistClaimId: validWaitlistClaimId || "",
             ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
           },
@@ -324,10 +380,14 @@ export async function POST(
             teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
             locationName: classSession.location.name,
             bookingType: "recurring",
+            offerId: bookingOffer.id,
+            offerLabel: recurringLabel,
             creditsPurchased: "1",
             packSize: "",
             autoRenew: "false",
-            unitClassPriceCents: String(weeklyAmountCents),
+            unitClassPriceCents: String(recurringAmountCents),
+            recurringInterval,
+            recurringIntervalCount: String(recurringIntervalCount),
             stripeSubscriptionId: weeklySubscription.id,
             waitlistClaimId: validWaitlistClaimId || "",
             nextChargeAt:
@@ -344,11 +404,11 @@ export async function POST(
 
       const payment = await db.payment.create({
         data: {
-          amount: weeklyAmountCents,
+          amount: recurringAmountCents,
           currency,
           status: "PENDING",
           stripePaymentIntentId: expandedPaymentIntent.id,
-          description: `${classSession.classType.name} - Weekly Subscription`,
+          description: `${classSession.classType.name} - ${recurringLabel}`,
           studioId: studio.id,
           clientId: client.id,
         },
@@ -359,9 +419,10 @@ export async function POST(
         paymentIntentId: expandedPaymentIntent.id,
         paymentId: payment.id,
         connectedAccountId: studio.stripeAccountId,
-        amount: weeklyAmountCents,
+        amount: recurringAmountCents,
         currency,
         bookingType: "recurring",
+        offerId: bookingOffer.id,
         creditsPurchased: 1,
         autoRenew: false,
         subscriptionId: weeklySubscription.id,
@@ -369,13 +430,17 @@ export async function POST(
     }
 
     let creditsPurchased = 1
-    let discountRate = 0
     if (bookingType === "pack") {
       creditsPurchased = packSize
-      discountRate = packSize === 5 ? 0.1 : packSize === 10 ? 0.2 : 0.25
     }
 
-    const totalDollars = classSession.classType.price * creditsPurchased * (1 - discountRate)
+    const totalDollars = calculateBookingFlowPrice({
+      basePrice: classSession.classType.price,
+      bookingType,
+      flow: bookingFlow,
+      packSize,
+      offerId: bookingOffer.id,
+    })
     const amountInCents = Math.round(totalDollars * 100)
     const platformFee = calculatePlatformFee(amountInCents)
 
@@ -398,6 +463,8 @@ export async function POST(
           teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
           locationName: classSession.location.name,
           bookingType,
+          offerId: bookingOffer.id,
+          offerLabel: bookingOffer.label,
           creditsPurchased: String(creditsPurchased),
           packSize: bookingType === "pack" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
@@ -417,7 +484,7 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
-        description: `${classSession.classType.name} - ${new Date(classSession.startTime).toLocaleDateString()}`,
+        description: `${classSession.classType.name} - ${bookingOffer.label}`,
         studioId: studio.id,
         clientId: client.id,
       },
@@ -431,6 +498,7 @@ export async function POST(
       amount: amountInCents,
       currency,
       bookingType,
+      offerId: bookingOffer.id,
       creditsPurchased,
       autoRenew: bookingType === "pack" ? autoRenew : false,
     })

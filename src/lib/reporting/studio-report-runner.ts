@@ -12,6 +12,7 @@ import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import { buildStudioReportPayload } from "./studio-report-payload"
 import { isNonRefundableCancellation } from "@/lib/cancellation-policy"
 import { roundTo } from "./metrics"
+import { buildStudioReportSeries } from "./studio-report-series"
 
 type StudioReportLoadedData = Awaited<ReturnType<typeof loadStudioReportData>>
 
@@ -115,6 +116,15 @@ export async function runStudioReport(args: {
     churnedClients,
   })
 
+  const series = buildStudioReportSeries({
+    bookings,
+    classSessions,
+    studioClients,
+    cancelledBookingsInPeriod,
+    startDate,
+    reportEndDate,
+  })
+
   return NextResponse.json(
     buildStudioReportPayload({
       days,
@@ -135,6 +145,7 @@ export async function runStudioReport(args: {
       },
       marketing,
       social,
+      series,
     })
   )
 }

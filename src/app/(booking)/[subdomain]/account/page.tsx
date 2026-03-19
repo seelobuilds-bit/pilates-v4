@@ -704,7 +704,7 @@ interface Subscription {
 
 interface BookingPlan {
   id: string
-  kind: "PACK" | "WEEKLY"
+  kind: "PACK" | "WEEKLY" | "RECURRING"
   status: string
   title: string
   description?: string | null
@@ -1914,13 +1914,12 @@ export default function AccountPage() {
                               style: "currency",
                               currency: (plan.currency || "usd").toUpperCase(),
                             }).format(plan.pricePerCycle)}
-                            {plan.kind === "WEEKLY" ? "/week" : ""}
                           </span>
                         ) : null}
                         {plan.kind === "PACK" && typeof plan.creditsPerRenewal === "number" ? (
                           <span><span className="font-medium">Credits per renew:</span> {plan.creditsPerRenewal}</span>
                         ) : null}
-                        {plan.kind === "WEEKLY" && plan.nextChargeAt ? (
+                        {plan.kind !== "PACK" && plan.nextChargeAt ? (
                           <span><span className="font-medium">{plan.status === "cancelled" ? "Ends:" : "Renews:"}</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
                         ) : null}
                       </div>
@@ -1937,7 +1936,7 @@ export default function AccountPage() {
                             setShowCancelModal(true)
                           }}
                         >
-                          {plan.kind === "WEEKLY" ? "Cancel Weekly Plan" : "Cancel Auto-Renew"}
+                          {plan.kind === "PACK" ? "Cancel Auto-Renew" : "Cancel Subscription"}
                         </Button>
                       </div>
                     </div>
@@ -2509,9 +2508,9 @@ export default function AccountPage() {
                       <strong>Note:</strong> You will retain access until{" "}
                       <strong>{new Date(subscriptionToCancel.currentPeriodEnd).toLocaleDateString()}</strong>. After that, you will lose access to subscriber-only content and community features.
                     </>
-                  ) : bookingPlanToCancel?.kind === "WEEKLY" ? (
+                  ) : bookingPlanToCancel?.kind !== "PACK" ? (
                     <>
-                      <strong>Note:</strong> Weekly billing will stop at the end of the current billing period.
+                      <strong>Note:</strong> Billing will stop at the end of the current billing period.
                     </>
                   ) : (
                     <>

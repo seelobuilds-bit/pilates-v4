@@ -378,11 +378,16 @@ function matchesAnchorDayAndTime(
   return weekday === anchorWeekdayUtc && minutes === anchorMinutesUtc
 }
 
-async function handleWeeklyClassInvoicePayment(
+async function handleClassBookingSubscriptionInvoicePayment(
   invoice: Stripe.Invoice,
   subscription: Stripe.Subscription
 ) {
-  if (subscription.metadata?.type !== "weekly_class_booking") return false
+  if (
+    subscription.metadata?.type !== "weekly_class_booking" &&
+    subscription.metadata?.type !== "class_booking_subscription"
+  ) {
+    return false
+  }
 
   const studioId = subscription.metadata.studioId
   const clientId = subscription.metadata.clientId
@@ -391,7 +396,7 @@ async function handleWeeklyClassInvoicePayment(
   const locationId = subscription.metadata.locationId
 
   if (!studioId || !clientId || !classTypeId || !teacherId || !locationId) {
-    console.error("[WEBHOOK] Missing weekly booking metadata on subscription:", subscription.id)
+    console.error("[WEBHOOK] Missing class-booking metadata on subscription:", subscription.id)
     return true
   }
 
@@ -414,7 +419,7 @@ async function handleWeeklyClassInvoicePayment(
           status: "SUCCEEDED",
           amount: invoice.amount_paid || invoice.amount_due || 0,
           currency,
-          description: "Weekly class subscription renewal",
+          description: "Class subscription renewal",
         },
       })
     } else {
@@ -424,7 +429,7 @@ async function handleWeeklyClassInvoicePayment(
           currency,
           status: "SUCCEEDED",
           stripePaymentIntentId: paymentIntentId,
-          description: "Weekly class subscription renewal",
+          description: "Class subscription renewal",
           studioId,
           clientId,
         },
@@ -628,10 +633,10 @@ async function handleInvoicePaymentSucceeded(
       const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
         stripeAccount: connectedAccountId,
       })
-      const handled = await handleWeeklyClassInvoicePayment(invoice, subscription)
+      const handled = await handleClassBookingSubscriptionInvoicePayment(invoice, subscription)
       if (handled) return
     } catch (error) {
-      console.error("[WEBHOOK] Failed weekly subscription handling:", error)
+      console.error("[WEBHOOK] Failed class subscription handling:", error)
     }
   }
 

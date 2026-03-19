@@ -13,6 +13,11 @@ import { Switch } from "@/components/ui/switch"
 import { buildStudioBrandCssVariables } from "@/lib/brand-color"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { EMBED_FONT_OPTIONS, EmbedFontKey, isEmbedFontKey } from "@/lib/embed-fonts"
+import {
+  type StudioBookingFlowConfig,
+  DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
+  parseStudioBookingFlowConfig,
+} from "@/lib/booking-flow-config"
 import { 
   Building2, 
   Globe, 
@@ -86,6 +91,7 @@ type StudioSettings = {
     waitlistSmsEnabled: boolean
     waitlistChatEnabled: boolean
   }
+  bookingFlow: StudioBookingFlowConfig
   timeOffPolicy: {
     annualLeaveWeeks: number
     paidSickDaysPerYear: number
@@ -221,6 +227,9 @@ export default function SettingsPage() {
             waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
             waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
           },
+          bookingFlow: parseStudioBookingFlowConfig(
+            data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
+          ),
           timeOffPolicy: {
             annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? 4),
             paidSickDaysPerYear: Number(data.timeOffPolicy?.paidSickDaysPerYear ?? 5),
@@ -362,7 +371,10 @@ export default function SettingsPage() {
           nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
           country: studio.country,
           typography: studio.typography,
-          appConfig: studio.app,
+          appConfig: {
+            ...studio.app,
+            bookingFlowConfig: studio.bookingFlow,
+          },
           timeOffPolicy: studio.timeOffPolicy,
         }),
       })
@@ -416,6 +428,9 @@ export default function SettingsPage() {
           waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
           waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
         },
+        bookingFlow: parseStudioBookingFlowConfig(
+          data.appConfig?.bookingFlowConfig ?? prev.bookingFlow
+        ),
         timeOffPolicy: {
           annualLeaveWeeks: Number(data.timeOffPolicy?.annualLeaveWeeks ?? prev.timeOffPolicy.annualLeaveWeeks),
           paidSickDaysPerYear: Number(data.timeOffPolicy?.paidSickDaysPerYear ?? prev.timeOffPolicy.paidSickDaysPerYear),
@@ -1213,6 +1228,33 @@ export default function SettingsPage() {
               >
                 Copy Code
               </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Settings className="h-5 w-5 text-gray-400" />
+              Booking Flow
+            </CardTitle>
+            <CardDescription>
+              Manage checkout offers, plan structure, and vault/course embeds from the dedicated booking-flow section.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-gray-900">Open the full booking-flow workspace</p>
+                  <p className="max-w-2xl text-sm text-gray-600">
+                    We moved booking flow into its own section so studios can manage multiple offers, recurring plans, packs, and vault embed settings without digging through general studio settings.
+                  </p>
+                </div>
+                <Button asChild className="bg-red-600 hover:bg-red-700">
+                  <Link href="/studio/booking-flow">Open Booking Flow</Link>
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>

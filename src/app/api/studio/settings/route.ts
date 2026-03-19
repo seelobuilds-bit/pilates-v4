@@ -7,6 +7,7 @@ import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
 import { isEmbedFontKey } from "@/lib/embed-fonts"
 import { isDemoStudioId } from "@/lib/demo-studio"
 import { revalidatePath } from "next/cache"
+import { sanitizeStudioBookingFlowConfigInput } from "@/lib/booking-flow-config"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -112,6 +113,7 @@ export async function GET() {
               waitlistEmailEnabled: true,
               waitlistSmsEnabled: true,
               waitlistChatEnabled: true,
+              bookingFlowConfig: true,
             },
           },
         },
@@ -308,6 +310,10 @@ export async function PATCH(request: NextRequest) {
       appConfig?.waitlistSmsEnabled === undefined ? undefined : Boolean(appConfig.waitlistSmsEnabled)
     const nextWaitlistChatEnabled =
       appConfig?.waitlistChatEnabled === undefined ? undefined : Boolean(appConfig.waitlistChatEnabled)
+    const nextBookingFlowConfig =
+      appConfig?.bookingFlowConfig === undefined
+        ? undefined
+        : sanitizeStudioBookingFlowConfigInput(appConfig.bookingFlowConfig)
 
     const studio = await db.studio.update({
       where: { id: auth.studioId },
@@ -396,6 +402,7 @@ export async function PATCH(request: NextRequest) {
             waitlistEmailEnabled: true,
             waitlistSmsEnabled: true,
             waitlistChatEnabled: true,
+            bookingFlowConfig: true,
           },
         },
       }
@@ -456,7 +463,8 @@ export async function PATCH(request: NextRequest) {
       nextSplashBackgroundColor !== undefined ||
       nextWaitlistEmailEnabled !== undefined ||
       nextWaitlistSmsEnabled !== undefined ||
-      nextWaitlistChatEnabled !== undefined
+      nextWaitlistChatEnabled !== undefined ||
+      nextBookingFlowConfig !== undefined
     ) {
       await db.studioAppConfig.upsert({
         where: { studioId: auth.studioId },
@@ -475,6 +483,7 @@ export async function PATCH(request: NextRequest) {
           ...(nextWaitlistEmailEnabled !== undefined && { waitlistEmailEnabled: nextWaitlistEmailEnabled }),
           ...(nextWaitlistSmsEnabled !== undefined && { waitlistSmsEnabled: nextWaitlistSmsEnabled }),
           ...(nextWaitlistChatEnabled !== undefined && { waitlistChatEnabled: nextWaitlistChatEnabled }),
+          ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },
         update: {
           ...(nextAppDisplayName !== undefined && { appDisplayName: nextAppDisplayName }),
@@ -490,6 +499,7 @@ export async function PATCH(request: NextRequest) {
           ...(nextWaitlistEmailEnabled !== undefined && { waitlistEmailEnabled: nextWaitlistEmailEnabled }),
           ...(nextWaitlistSmsEnabled !== undefined && { waitlistSmsEnabled: nextWaitlistSmsEnabled }),
           ...(nextWaitlistChatEnabled !== undefined && { waitlistChatEnabled: nextWaitlistChatEnabled }),
+          ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },
       })
     }
@@ -529,6 +539,7 @@ export async function PATCH(request: NextRequest) {
         waitlistEmailEnabled: nextWaitlistEmailEnabled ?? studio.appConfig?.waitlistEmailEnabled ?? true,
         waitlistSmsEnabled: nextWaitlistSmsEnabled ?? studio.appConfig?.waitlistSmsEnabled ?? false,
         waitlistChatEnabled: nextWaitlistChatEnabled ?? studio.appConfig?.waitlistChatEnabled ?? false,
+        bookingFlowConfig: nextBookingFlowConfig ?? studio.appConfig?.bookingFlowConfig ?? null,
       },
     })
 

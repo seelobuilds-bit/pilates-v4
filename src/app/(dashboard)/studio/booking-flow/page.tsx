@@ -1,0 +1,247 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import { useSession } from "next-auth/react"
+import Link from "next/link"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { StudioBookingFlowEditor } from "@/components/studio/studio-booking-flow-editor"
+import {
+  DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
+  type StudioBookingFlowConfig,
+  parseStudioBookingFlowConfig,
+} from "@/lib/booking-flow-config"
+import { isEmbedFontKey, type EmbedFontKey } from "@/lib/embed-fonts"
+import { ArrowLeft, Copy, ExternalLink, Loader2, Sparkles } from "lucide-react"
+
+type BookingFlowStudioState = {
+  name: string
+  subdomain: string
+  bookingFlow: StudioBookingFlowConfig
+  bodyFontKey: EmbedFontKey
+  primaryColor: string
+}
+
+export default function StudioBookingFlowPage() {
+  const { data: session } = useSession()
+  const isDemoSession = session?.user?.isDemoSession === true
+  const [studio, setStudio] = useState<BookingFlowStudioState | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [baseUrl, setBaseUrl] = useState("")
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setBaseUrl(window.location.origin)
+    }
+    void fetchData()
+  }, [])
+
+  async function fetchData() {
+    setLoading(true)
+    try {
+      const res = await fetch("/api/studio/settings")
+      if (!res.ok) {
+        setMessage({ type: "error", text: "Failed to load booking flow settings." })
+        return
+      }
+      const data = await res.json()
+      setStudio({
+        name: data.name,
+        subdomain: data.subdomain,
+        primaryColor: typeof data.primaryColor === "string" ? data.primaryColor : "#e3120b",
+        bookingFlow: parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG),
+        bodyFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.bodyFontKey)
+          ? data.brandingFoundation.typography.bodyFontKey
+          : "inter",
+      })
+    } catch (error) {
+      console.error("Failed to load booking flow settings", error)
+      setMessage({ type: "error", text: "Failed to load booking flow settings." })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function saveBookingFlow() {
+    if (!studio) return
+    if (isDemoSession) {
+      setMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+    setSaving(true)
+    setMessage(null)
+    try {
+      const res = await fetch("/api/studio/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          appConfig: {
+            bookingFlowConfig: studio.bookingFlow,
+          },
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        setMessage({ type: "error", text: data?.error || "Failed to save booking flow." })
+        return
+      }
+
+      const data = await res.json()
+      setStudio((current) =>
+        current
+          ? {
+              ...current,
+              bookingFlow: parseStudioBookingFlowConfig(
+                data.appConfig?.bookingFlowConfig ?? current.bookingFlow
+              ),
+            }
+          : current
+      )
+      setMessage({ type: "success", text: "Booking flow saved." })
+    } catch (error) {
+      console.error("Failed to save booking flow", error)
+      setMessage({ type: "error", text: "Failed to save booking flow." })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const bookingUrl = studio?.subdomain ? `${baseUrl}/${studio.subdomain}/book` : ""
+  const bookingEmbedUrl = studio?.subdomain
+    ? `${baseUrl}/${studio.subdomain}/embed${studio.bodyFontKey !== "inter" ? `?font=${encodeURIComponent(studio.bodyFontKey)}` : ""}`
+    : ""
+  const accountEmbedUrl = studio?.subdomain ? `${baseUrl}/${studio.subdomain}/embed/account` : ""
+  const vaultEmbedUrl = studio?.subdomain ? `${baseUrl}/${studio.subdomain}/embed/vault` : ""
+
+  const bookingEmbedCode = useMemo(() => {
+    if (!studio?.subdomain) return ""
+    return `<iframe id="sf-booking-embed-${studio.subdomain}" src="${bookingEmbedUrl}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>`
+  }, [bookingEmbedUrl, studio?.subdomain])
+
+  const accountEmbedCode = useMemo(() => {
+    if (!studio?.subdomain) return ""
+    return `<iframe id="sf-account-embed-${studio.subdomain}" src="${accountEmbedUrl}" width="100%" style="display:block;width:100%;height:960px;min-height:960px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>`
+  }, [accountEmbedUrl, studio?.subdomain])
+
+  const vaultEmbedCode = useMemo(() => {
+    if (!studio?.subdomain) return ""
+    return `<iframe id="sf-vault-embed-${studio.subdomain}" src="${vaultEmbedUrl}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>`
+  }, [studio?.subdomain, vaultEmbedUrl])
+
+  const copy = async (value: string) => {
+    if (!value) return
+    await navigator.clipboard.writeText(value)
+    setMessage({ type: "success", text: "Copied to clipboard." })
+  }
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    )
+  }
+
+  if (!studio) {
+    return <div className="p-6 text-sm text-gray-500">Could not load booking flow settings.</div>
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <Link href="/studio/settings" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
+            <ArrowLeft className="h-4 w-4" /> Back to settings
+          </Link>
+          <div className="mt-3 flex items-center gap-3">
+            <h1 className="text-3xl font-bold tracking-tight text-gray-900">Booking Flow</h1>
+            <Badge
+              className="border-0"
+              style={{
+                backgroundColor: `${studio.primaryColor}15`,
+                color: studio.primaryColor,
+              }}
+            >
+              <Sparkles className="mr-1 h-3.5 w-3.5" /> {studio.name}
+            </Badge>
+          </div>
+          <p className="mt-2 max-w-3xl text-sm text-gray-600">
+            Control exactly what checkout options appear for classes and manage the separate vault/course embed from one place.
+          </p>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          {message ? (
+            <span className={`text-sm ${message.type === "success" ? "text-emerald-600" : "text-red-600"}`}>{message.text}</span>
+          ) : null}
+          <Button variant="outline" asChild>
+            <Link href={bookingUrl} target="_blank">
+              Open Booking Flow <ExternalLink className="ml-2 h-4 w-4" />
+            </Link>
+          </Button>
+          <Button
+            onClick={saveBookingFlow}
+            disabled={saving || isDemoSession}
+            className="border-transparent text-white"
+            style={{ backgroundColor: studio.primaryColor }}
+          >
+            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Save Booking Flow
+          </Button>
+        </div>
+      </div>
+
+      <StudioBookingFlowEditor
+        value={studio.bookingFlow}
+        accentColor={studio.primaryColor}
+        disabled={saving || isDemoSession}
+        onChange={(bookingFlow) => setStudio((current) => (current ? { ...current, bookingFlow } : current))}
+      />
+
+      <Card className="border-0 shadow-sm">
+        <CardHeader>
+          <CardTitle>Embed & Share Links</CardTitle>
+          <CardDescription>Everything needed to launch or embed the live booking and vault flows.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {([
+            ["Public booking page", bookingUrl, null],
+            ["Booking embed", bookingEmbedUrl, bookingEmbedCode],
+            ["Account sign-in embed", accountEmbedUrl, accountEmbedCode],
+            ["Vault embed", vaultEmbedUrl, vaultEmbedCode],
+          ] as const).map(([label, url, code]) => (
+            <div key={label} className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <Label>{label}</Label>
+              <div className="flex flex-col gap-2 lg:flex-row">
+                <Input readOnly value={url} className="bg-white" />
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => copy(url)}>
+                    <Copy className="mr-2 h-4 w-4" />Copy
+                  </Button>
+                  <Button type="button" variant="outline" asChild>
+                    <Link href={url} target="_blank">
+                      Open <ExternalLink className="ml-2 h-4 w-4" />
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+              {code ? (
+                <>
+                  <textarea readOnly className="h-28 w-full resize-none rounded-lg border bg-white p-3 font-mono text-xs" value={code} />
+                  <Button type="button" variant="outline" onClick={() => copy(code)}>
+                    <Copy className="mr-2 h-4 w-4" />Copy Embed Code
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

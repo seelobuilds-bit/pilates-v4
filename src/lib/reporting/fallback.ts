@@ -131,6 +131,8 @@ export function buildPartialReportsPayload(params: {
         id: string
         name: string
         classes: number
+        students: number
+        attendance: number
         avgFill: number
         revenue: number
         rating: number | null
@@ -143,6 +145,7 @@ export function buildPartialReportsPayload(params: {
       bookings: buildEmptyBookingsSummary(),
       marketing: buildEmptyMarketingSummary(warningMessage),
       social: buildEmptySocialSummary(),
+      series: [],
     }),
     partial: true,
   }

@@ -9,6 +9,7 @@ export function buildStudioReportPayload<
   Bookings,
   Marketing,
   Social,
+  Series = never,
 >(args: {
   days: number
   startDate: Date
@@ -23,6 +24,7 @@ export function buildStudioReportPayload<
   bookings: Bookings
   marketing: Marketing
   social: Social
+  series?: Series
 }) {
   return {
     revenue: args.revenue,
@@ -33,6 +35,7 @@ export function buildStudioReportPayload<
     bookings: args.bookings,
     marketing: args.marketing,
     social: args.social,
+    ...(args.series !== undefined ? { series: args.series } : {}),
     range: buildReportRangePayload(args.days, args.startDate, args.reportEndDate),
     selectedLocationId: args.locationId ?? null,
     locations: args.locations ?? [],

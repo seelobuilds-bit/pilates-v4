@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
+import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+
+export const dynamic = "force-dynamic"
 
 export async function GET(
   request: NextRequest,
@@ -30,13 +33,26 @@ export async function GET(
             bodyFontSourceUrl: true,
           },
         },
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
         locations: {
           where: { isActive: true },
           orderBy: { name: "asc" }
         },
         classTypes: {
           where: { isActive: true },
-          orderBy: { name: "asc" }
+          orderBy: { name: "asc" },
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            duration: true,
+            price: true,
+            bookingFlowConfig: true,
+          },
         },
         teachers: {
           where: { isActive: true },
@@ -80,12 +96,17 @@ export async function GET(
       stripeCurrency: studio.stripeCurrency || "usd",
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,
+      bookingFlowConfig: parseStudioBookingFlowConfig(studio.appConfig?.bookingFlowConfig),
       locations: studio.locations,
       classTypes: studio.classTypes,
       teachers: studio.teachers,
       stripeEnabled: studio.stripeChargesEnabled && studio.stripeOnboardingComplete,
       hasStore: studio.merchStore?.isEnabled ?? false,
       hasVault: studio.vaultSubscriptionPlans.length > 0
+    }, {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
     })
   } catch (error) {
     console.error("Failed to fetch studio data:", error)

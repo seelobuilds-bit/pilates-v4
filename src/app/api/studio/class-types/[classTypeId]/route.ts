@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveOwnerEntityReportContext } from "@/lib/reporting/entity-route-context"
 import { buildClassTypeEntityResponse } from "@/lib/reporting/entity-response"
 import { loadClassTypeEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
+import { sanitizeClassBookingFlowOverrideInput } from "@/lib/booking-flow-config"
+
+function toJsonField(value: unknown): Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput {
+  return value === null || value === undefined
+    ? Prisma.JsonNull
+    : (value as Prisma.InputJsonValue)
+}
 
 export async function GET(
   request: NextRequest,
@@ -56,7 +64,7 @@ export async function PATCH(
   try {
     const { classTypeId } = await params
     const body = await request.json()
-    const { name, description, duration, capacity, price, isActive } = body
+    const { name, description, duration, capacity, price, isActive, bookingFlowConfig } = body
 
     const classType = await db.classType.updateMany({
       where: {
@@ -69,7 +77,8 @@ export async function PATCH(
         duration,
         capacity,
         price,
-        isActive
+        isActive,
+        bookingFlowConfig: toJsonField(sanitizeClassBookingFlowOverrideInput(bookingFlowConfig)),
       }
     })
 

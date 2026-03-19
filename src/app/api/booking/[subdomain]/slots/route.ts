@@ -4,6 +4,8 @@ import { sendWaitlistNotificationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 
+export const dynamic = "force-dynamic"
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -39,7 +41,16 @@ export async function GET(
                 user: { select: { firstName: true, lastName: true } },
               },
             },
-            classType: true,
+            classType: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                duration: true,
+                price: true,
+                bookingFlowConfig: true,
+              },
+            },
             location: true,
             _count: {
               select: {
@@ -73,7 +84,16 @@ export async function GET(
                 user: { select: { firstName: true, lastName: true } },
               },
             },
-            classType: true,
+            classType: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                duration: true,
+                price: true,
+                bookingFlowConfig: true,
+              },
+            },
             location: true,
             _count: {
               select: {
@@ -158,7 +178,12 @@ export async function GET(
           waitlistCount,
           canJoinWaitlist: isFull
         }
-      })
+      }),
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
     )
   } catch (error) {
     console.error("Failed to fetch slots:", error)
