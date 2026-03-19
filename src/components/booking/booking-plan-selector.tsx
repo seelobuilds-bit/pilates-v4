@@ -28,6 +28,7 @@ export function BookingPlanSelector({
   formatPrice,
   onChoose,
   accentBadgeStyle,
+  primaryColor,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -36,6 +37,7 @@ export function BookingPlanSelector({
   formatPrice: (amount: number) => string
   onChoose: (args: ChooseArgs) => void
   accentBadgeStyle: React.CSSProperties
+  primaryColor: string
 }) {
   const [expandedMode, setExpandedMode] = useState<BookingFlowMode | null>(null)
   const singleOffers = flow.singleOffers
@@ -43,8 +45,21 @@ export function BookingPlanSelector({
   const packOffers = flow.packOffers
 
   useEffect(() => {
+    if (bookingType === "single" && singleOffers.length > 1) {
+      setExpandedMode("single")
+      return
+    }
+    if (bookingType === "recurring" && subscriptionOffers.length > 1) {
+      setExpandedMode("recurring")
+      return
+    }
+    if (bookingType === "pack" && packOffers.length > 1) {
+      setExpandedMode("pack")
+      return
+    }
     setExpandedMode(null)
   }, [
+    bookingType,
     flow.defaultSelection.mode,
     flow.defaultSelection.offerId,
     flow.enabledModes.join("|"),
@@ -91,15 +106,21 @@ export function BookingPlanSelector({
                 setExpandedMode(singleOffers.length > 1 ? "single" : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
-                bookingType === "single" ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
+                bookingType === "single" ? "" : "hover:border-gray-300"
               }`}
+              style={
+                bookingType === "single"
+                  ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` }
+                  : undefined
+              }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      bookingType === "single" ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600"
+                      bookingType === "single" ? "text-white" : "bg-gray-100 text-gray-600"
                     }`}
+                    style={bookingType === "single" ? { backgroundColor: primaryColor } : undefined}
                   >
                     <Calendar className="w-5 h-5" />
                   </div>
@@ -109,7 +130,7 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {singleOffers.length > 1 ? (
-                  <p className="text-sm text-violet-600 font-medium">Choose option →</p>
+                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
                   <p className="font-semibold text-gray-900">
                     {formatPrice(
@@ -148,8 +169,9 @@ export function BookingPlanSelector({
                         }
                       }
                       className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
-                        selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
+                        selected ? "" : "hover:border-gray-300"
                       }`}
+                      style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
@@ -177,15 +199,21 @@ export function BookingPlanSelector({
                 setExpandedMode(subscriptionOffers.length > 1 ? "recurring" : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
-                bookingType === "recurring" ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
+                bookingType === "recurring" ? "" : "hover:border-gray-300"
               }`}
+              style={
+                bookingType === "recurring"
+                  ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` }
+                  : undefined
+              }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      bookingType === "recurring" ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600"
+                      bookingType === "recurring" ? "text-white" : "bg-gray-100 text-gray-600"
                     }`}
+                    style={bookingType === "recurring" ? { backgroundColor: primaryColor } : undefined}
                   >
                     <RefreshCw className="w-5 h-5" />
                   </div>
@@ -200,7 +228,7 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {subscriptionOffers.length > 1 ? (
-                  <p className="text-sm text-violet-600 font-medium">Choose option →</p>
+                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
                   <p className="font-semibold text-gray-900">
                     {formatPrice(
@@ -244,8 +272,9 @@ export function BookingPlanSelector({
                         }
                       }
                       className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
-                        selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
+                        selected ? "" : "hover:border-gray-300"
                       }`}
+                      style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
@@ -287,15 +316,21 @@ export function BookingPlanSelector({
                 setExpandedMode(packOffers.length > 1 ? "pack" : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
-                bookingType === "pack" ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
+                bookingType === "pack" ? "" : "hover:border-gray-300"
               }`}
+              style={
+                bookingType === "pack"
+                  ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` }
+                  : undefined
+              }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      bookingType === "pack" ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600"
+                      bookingType === "pack" ? "text-white" : "bg-gray-100 text-gray-600"
                     }`}
+                    style={bookingType === "pack" ? { backgroundColor: primaryColor } : undefined}
                   >
                     <Sparkles className="w-5 h-5" />
                   </div>
@@ -312,7 +347,7 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {packOffers.length > 1 ? (
-                  <p className="text-sm text-violet-600 font-medium">Choose size →</p>
+                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose size →</p>
                 ) : (
                   <p className="font-semibold text-gray-900">
                     {formatPrice(
@@ -347,8 +382,9 @@ export function BookingPlanSelector({
                           }
                         }
                         className={`p-3 rounded-lg border text-center transition-all ${
-                          selected ? "border-violet-600 bg-white" : "hover:border-gray-300"
+                          selected ? "bg-white" : "hover:border-gray-300"
                         }`}
+                        style={selected ? { borderColor: primaryColor } : undefined}
                       >
                         <p className="font-bold text-gray-900">{offer.packSize}</p>
                         <p className="text-xs text-gray-500">classes</p>

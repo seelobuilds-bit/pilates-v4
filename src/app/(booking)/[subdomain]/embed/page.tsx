@@ -1752,6 +1752,7 @@ export default function BookingPage() {
                   basePrice={selectedClass?.price || 0}
                   formatPrice={formatPrice}
                   accentBadgeStyle={accentBadgeStyle}
+                  primaryColor={primaryColor}
                   onChoose={({ mode, offerId, packSize: nextPackSize }) => {
                     setBookingType(mode)
                     setSelectedOfferId(offerId)
