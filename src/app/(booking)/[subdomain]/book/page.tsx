@@ -623,6 +623,27 @@ export default function BookingPage() {
       ? selectedBookingOffer
       : null
 
+  function applyBookingFlowDefaultsForClass(classType: ClassType | null) {
+    const flow = resolveClassBookingFlow({
+      studioConfig: studioData?.bookingFlowConfig,
+      classOverride: classType?.bookingFlowConfig,
+    })
+    setBookingType(flow.defaultSelection.mode)
+    setSelectedOfferId(flow.defaultSelection.offerId)
+    const defaultOffer = resolveBookingFlowOffer(
+      flow,
+      flow.defaultSelection.mode,
+      flow.defaultSelection.offerId
+    )
+    if (defaultOffer && "packSize" in defaultOffer) {
+      setPackSize(defaultOffer.packSize)
+      setAutoRenew(Boolean(defaultOffer.autoRenewEnabled))
+    } else {
+      setPackSize(flow.packSizes[0] || 1)
+      setAutoRenew(false)
+    }
+  }
+
   useEffect(() => {
     if (!resolvedBookingFlow.enabledModes.includes(bookingType)) {
       setBookingType(resolvedBookingFlow.defaultSelection.mode)
@@ -678,6 +699,7 @@ export default function BookingPage() {
 
         setSelectedLocation(slot.location)
         setSelectedClass(slot.classType)
+        applyBookingFlowDefaultsForClass(slot.classType)
         setSelectedTeacher(slot.teacher)
         setSelectedDate(slot.startTime.split("T")[0] || "")
         setSelectedSlot(slot)
@@ -717,6 +739,7 @@ export default function BookingPage() {
         const slot = data.classSession as TimeSlot
         setSelectedLocation(slot.location)
         setSelectedClass(slot.classType)
+        applyBookingFlowDefaultsForClass(slot.classType)
         setSelectedTeacher(slot.teacher)
         setSelectedDate(slot.startTime.split("T")[0] || "")
         setSelectedSlot(slot)
@@ -810,6 +833,7 @@ export default function BookingPage() {
 
   function selectClassAndContinue(ct: ClassType) {
     setSelectedClass(ct)
+    applyBookingFlowDefaultsForClass(ct)
     setSelectedTeacher(null)
     setSelectedSlot(null)
     setSelectedDate("")
@@ -1688,7 +1712,7 @@ export default function BookingPage() {
                                 setBookingType("single")
                                 setSelectedOfferId(offer.id)
                               }}
-                              className={`w-full rounded-xl border p-4 text-left transition-all ${
+                              className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
                                 selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
                               }`}
                             >
@@ -1731,7 +1755,7 @@ export default function BookingPage() {
                                 setSelectedOfferId(offer.id)
                                 setUseCredit(false)
                               }}
-                              className={`w-full rounded-xl border p-4 text-left transition-all ${
+                              className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
                                 selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
                               }`}
                             >
@@ -1755,7 +1779,9 @@ export default function BookingPage() {
                                 <p className="font-semibold text-gray-900">
                                   {formatPrice(offerPrice)}
                                   <span className="text-sm font-normal text-gray-500">
-                                    /{offer.billingInterval === "month" ? "month" : "week"}
+                                    /{offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}
+                                    {offer.billingInterval}
+                                    {offer.intervalCount > 1 ? "s" : ""}
                                   </span>
                                 </p>
                               </div>
@@ -1785,7 +1811,7 @@ export default function BookingPage() {
                                 setPackSize(offer.packSize)
                                 setUseCredit(false)
                               }}
-                              className={`w-full rounded-xl border p-4 text-left transition-all ${
+                              className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
                                 selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
                               }`}
                             >
@@ -1818,7 +1844,7 @@ export default function BookingPage() {
 
                 {/* Recurring details */}
                 {bookingType === "recurring" && selectedSubscriptionOffer ? (
-                  <div className="mb-6 rounded-xl bg-gray-50 p-4">
+                  <div className="mb-6 rounded-xl bg-white p-4">
                     <div className="mb-3 flex items-center gap-2">
                       <RefreshCw className="h-4 w-4 text-violet-600" />
                       <p className="font-medium text-gray-900">{selectedSubscriptionOffer.label}</p>
@@ -1842,7 +1868,7 @@ export default function BookingPage() {
 
                 {/* Pack details */}
                 {bookingType === "pack" && selectedPackOffer ? (
-                  <div className="mb-6 rounded-xl bg-gray-50 p-4">
+                  <div className="mb-6 rounded-xl bg-white p-4">
                     <div className="mb-3 flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-violet-600" />
                       <p className="font-medium text-gray-900">{selectedPackOffer.label}</p>

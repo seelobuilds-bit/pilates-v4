@@ -650,6 +650,27 @@ export default function BookingPage() {
       ? selectedBookingOffer
       : null
 
+  function applyBookingFlowDefaultsForClass(classType: ClassType | null) {
+    const flow = resolveClassBookingFlow({
+      studioConfig: studioData?.bookingFlowConfig,
+      classOverride: classType?.bookingFlowConfig,
+    })
+    setBookingType(flow.defaultSelection.mode)
+    setSelectedOfferId(flow.defaultSelection.offerId)
+    const defaultOffer = resolveBookingFlowOffer(
+      flow,
+      flow.defaultSelection.mode,
+      flow.defaultSelection.offerId
+    )
+    if (defaultOffer && "packSize" in defaultOffer) {
+      setPackSize(defaultOffer.packSize)
+      setAutoRenew(Boolean(defaultOffer.autoRenewEnabled))
+    } else {
+      setPackSize(flow.packSizes[0] || 1)
+      setAutoRenew(false)
+    }
+  }
+
   useEffect(() => {
     if (!resolvedBookingFlow.enabledModes.includes(bookingType)) {
       setBookingType(resolvedBookingFlow.defaultSelection.mode)
@@ -705,6 +726,7 @@ export default function BookingPage() {
 
         setSelectedLocation(slot.location)
         setSelectedClass(slot.classType)
+        applyBookingFlowDefaultsForClass(slot.classType)
         setSelectedTeacher(slot.teacher)
         setSelectedDate(slot.startTime.split("T")[0] || "")
         setSelectedSlot(slot)
@@ -745,6 +767,7 @@ export default function BookingPage() {
         const slot = data.classSession as TimeSlot
         setSelectedLocation(slot.location)
         setSelectedClass(slot.classType)
+        applyBookingFlowDefaultsForClass(slot.classType)
         setSelectedTeacher(slot.teacher)
         setSelectedDate(slot.startTime.split("T")[0] || "")
         setSelectedSlot(slot)
@@ -843,6 +866,7 @@ export default function BookingPage() {
 
   function selectClassAndContinue(ct: ClassType) {
     setSelectedClass(ct)
+    applyBookingFlowDefaultsForClass(ct)
     setSelectedTeacher(null)
     setSelectedSlot(null)
     setSelectedDate("")
