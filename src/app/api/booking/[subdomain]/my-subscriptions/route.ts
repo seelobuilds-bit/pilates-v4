@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
-import { upsertClientWeeklyBookingPlan } from "@/lib/client-booking-plans"
+import { upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
 import { getStripe } from "@/lib/stripe"
 
 export async function GET(
@@ -39,7 +39,7 @@ export async function GET(
     if (studio.stripeAccountId && client.stripeCustomerId) {
       try {
         const stripe = getStripe()
-        const weeklySubscriptions = await stripe.subscriptions.list(
+        const bookingSubscriptions = await stripe.subscriptions.list(
           {
             customer: client.stripeCustomerId,
             status: "all",
@@ -50,10 +50,11 @@ export async function GET(
           }
         )
 
-        for (const subscription of weeklySubscriptions.data) {
+        for (const subscription of bookingSubscriptions.data) {
           if (
             !["active", "trialing", "past_due", "unpaid", "incomplete"].includes(subscription.status) ||
-            subscription.metadata?.type !== "weekly_class_booking"
+            (subscription.metadata?.type !== "weekly_class_booking" &&
+              subscription.metadata?.type !== "class_booking_subscription")
           ) {
             continue
           }
@@ -77,10 +78,15 @@ export async function GET(
           const currentPeriodEnd =
             (subscription as { current_period_end?: number }).current_period_end
 
-          await upsertClientWeeklyBookingPlan({
+          const interval = firstItem?.price?.recurring?.interval || subscription.metadata?.recurringInterval || "week"
+          const intervalCount = firstItem?.price?.recurring?.interval_count || Number.parseInt(subscription.metadata?.recurringIntervalCount || "1", 10) || 1
+          const title = subscription.metadata?.offerLabel || "Recurring Subscription"
+          const description = `Same ${classSession?.classType.name || "class"} slot every ${intervalCount} ${interval}${intervalCount > 1 ? "s" : ""}.`
+
+          await upsertClientRecurringBookingPlan({
             studioId: studio.id,
             clientId: client.id,
-            classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || "Weekly Subscription",
+            classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
             teacherName: classSession
               ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
               : "Assigned Teacher",
@@ -92,10 +98,12 @@ export async function GET(
               typeof currentPeriodEnd === "number"
                 ? new Date(currentPeriodEnd * 1000)
                 : null,
+            title,
+            description,
           })
         }
       } catch (stripeSyncError) {
-        console.error("Failed to sync weekly class subscriptions:", stripeSyncError)
+        console.error("Failed to sync class subscriptions:", stripeSyncError)
       }
     }
 
@@ -149,7 +157,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-
 
 
 

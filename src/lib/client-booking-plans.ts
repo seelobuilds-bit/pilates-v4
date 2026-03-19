@@ -13,7 +13,7 @@ type UpsertPackPlanInput = {
   stripePaymentMethodId: string
 }
 
-type UpsertWeeklyPlanInput = {
+type UpsertRecurringPlanInput = {
   studioId: string
   clientId: string
   classTypeName: string
@@ -23,6 +23,8 @@ type UpsertWeeklyPlanInput = {
   currency: string
   stripeSubscriptionId: string
   nextChargeAt: Date | null
+  title: string
+  description: string
 }
 
 export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) {
@@ -69,11 +71,11 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
   })
 }
 
-export async function upsertClientWeeklyBookingPlan(input: UpsertWeeklyPlanInput) {
+export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPlanInput) {
   const payload = {
     status: "active",
-    title: "Weekly Subscription",
-    description: `Same ${input.classTypeName} slot every week.`,
+    title: input.title,
+    description: input.description,
     autoRenew: true,
     creditsPerRenewal: null,
     pricePerCycle: input.pricePerCycle,
@@ -108,7 +110,7 @@ export async function upsertClientWeeklyBookingPlan(input: UpsertWeeklyPlanInput
     data: {
       studioId: input.studioId,
       clientId: input.clientId,
-      kind: "WEEKLY",
+      kind: "RECURRING",
       ...payload,
     },
   })
@@ -273,7 +275,7 @@ export async function cancelClientBookingPlan(input: {
   }
 
   let accessUntil = bookingPlan.nextChargeAt
-  if (bookingPlan.kind === "WEEKLY" && bookingPlan.stripeSubscriptionId && bookingPlan.studio.stripeAccountId) {
+  if (bookingPlan.kind !== "PACK" && bookingPlan.stripeSubscriptionId && bookingPlan.studio.stripeAccountId) {
     const stripe = getStripe()
     const updated = await stripe.subscriptions.update(
       bookingPlan.stripeSubscriptionId,
@@ -302,8 +304,8 @@ export async function cancelClientBookingPlan(input: {
     alreadyCancelled: false as const,
     accessUntil,
     message:
-      bookingPlan.kind === "WEEKLY"
-        ? "Weekly subscription will cancel at the end of the current billing period."
+      bookingPlan.kind !== "PACK"
+        ? "Recurring subscription will cancel at the end of the current billing period."
         : "Class pack auto-renew has been cancelled. Your remaining credits stay on your account.",
   }
 }

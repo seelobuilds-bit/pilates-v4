@@ -226,14 +226,15 @@ export function ReportMetricDrilldown(props: {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>{metricCopy?.title || "Metric Trend"}</DialogTitle>
-          {metricCopy ? <p className="text-sm text-gray-500">{metricCopy.description}</p> : null}
-        </DialogHeader>
+      <DialogContent className="max-h-[88vh] max-w-6xl overflow-hidden p-0">
+        <div className="flex h-full max-h-[88vh] flex-col">
+          <DialogHeader className="border-b border-gray-100 px-6 py-5">
+            <DialogTitle>{metricCopy?.title || "Metric Trend"}</DialogTitle>
+            {metricCopy ? <p className="text-sm text-gray-500">{metricCopy.description}</p> : null}
+          </DialogHeader>
 
-        <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-          <div className="space-y-4">
+          <div className="grid min-h-0 flex-1 gap-0 lg:grid-cols-[280px_minmax(0,1fr)]">
+            <div className="min-h-0 space-y-4 overflow-y-auto border-b border-gray-100 px-6 py-5 lg:border-b-0 lg:border-r">
             <Card className="border-0 shadow-sm">
               <CardContent className="space-y-4 p-4">
                 <div>
@@ -299,58 +300,67 @@ export function ReportMetricDrilldown(props: {
                 </CardContent>
               </Card>
             </div>
-          </div>
+            </div>
 
-          <div className="space-y-4">
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4">
+            <div className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">
+              <Card className="border-0 shadow-sm">
+                <CardContent className="p-4">
                 {aggregatedSeries.length === 0 ? (
                   <div className="flex min-h-[280px] items-center justify-center rounded-xl border border-dashed border-gray-200 bg-gray-50 text-sm text-gray-500">
                     No trend data for this range yet.
                   </div>
                 ) : (
-                  <div className="grid min-h-[280px] grid-cols-[repeat(auto-fit,minmax(44px,1fr))] items-end gap-3">
-                    {aggregatedSeries.map((point) => {
-                      const height = maxValue > 0 ? Math.max(12, Math.round((point.value / maxValue) * 220)) : 12
-                      return (
-                        <div key={`${point.date}-${point.label}`} className="flex flex-col items-center gap-2">
-                          <span className="text-[11px] font-medium text-gray-500">
-                            {metricCopy
-                              ? formatMetricValue(point.value, metricCopy.format, currency)
-                              : point.value.toLocaleString()}
-                          </span>
-                          <div className="flex h-[220px] w-full items-end">
-                            <div
-                              className="w-full rounded-t-xl bg-[var(--studio-primary,#7c3aed)]/85"
-                              style={{ height }}
-                            />
+                  <div className="overflow-x-auto">
+                    <div className="grid min-h-[320px] min-w-[720px] grid-cols-[repeat(auto-fit,minmax(72px,1fr))] items-end gap-4">
+                      {aggregatedSeries.map((point) => {
+                        const height = maxValue > 0 ? Math.max(16, Math.round((point.value / maxValue) * 240)) : 16
+                        return (
+                          <div key={`${point.date}-${point.label}`} className="flex flex-col items-center gap-2">
+                            <span className="text-center text-[11px] font-medium text-gray-500">
+                              {metricCopy
+                                ? formatMetricValue(point.value, metricCopy.format, currency)
+                                : point.value.toLocaleString()}
+                            </span>
+                            <div className="flex h-[240px] w-full items-end rounded-2xl bg-gray-50 px-2 pb-2">
+                              <div
+                                className="w-full rounded-xl bg-[var(--studio-primary,#7c3aed)]"
+                                style={{ height }}
+                              />
+                            </div>
+                            <span className="text-center text-[11px] text-gray-500">{point.label}</span>
                           </div>
-                          <span className="text-center text-[11px] text-gray-500">{point.label}</span>
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
+                    </div>
                   </div>
                 )}
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
 
-            {aggregatedSeries.length > 0 ? (
-              <div className="grid gap-2">
-                {aggregatedSeries.slice(-6).reverse().map((point) => (
-                  <div
-                    key={`row-${point.date}-${point.label}`}
-                    className="flex items-center justify-between rounded-xl border border-gray-100 bg-white px-4 py-3"
-                  >
-                    <p className="text-sm font-medium text-gray-700">{point.label}</p>
-                    <p className="text-sm font-semibold text-gray-900">
-                      {metricCopy
-                        ? formatMetricValue(point.value, metricCopy.format, currency)
-                        : point.value.toLocaleString()}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+              {aggregatedSeries.length > 0 ? (
+                <Card className="border-0 shadow-sm">
+                  <CardContent className="space-y-2 p-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold text-gray-900">Most recent points</p>
+                      <p className="text-xs uppercase tracking-[0.18em] text-gray-400">Latest {Math.min(6, aggregatedSeries.length)}</p>
+                    </div>
+                    {aggregatedSeries.slice(-6).reverse().map((point) => (
+                      <div
+                        key={`row-${point.date}-${point.label}`}
+                        className="flex items-center justify-between rounded-xl border border-gray-100 bg-white px-4 py-3"
+                      >
+                        <p className="text-sm font-medium text-gray-700">{point.label}</p>
+                        <p className="text-sm font-semibold text-gray-900">
+                          {metricCopy
+                            ? formatMetricValue(point.value, metricCopy.format, currency)
+                            : point.value.toLocaleString()}
+                        </p>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : null}
+            </div>
           </div>
         </div>
       </DialogContent>

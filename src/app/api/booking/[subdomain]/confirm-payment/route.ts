@@ -4,7 +4,7 @@ import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
-import { upsertClientPackAutoRenewPlan, upsertClientWeeklyBookingPlan } from "@/lib/client-booking-plans"
+import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
 import {
   expireWaitlistHolds,
   getClassAvailabilityWithWaitlist,
@@ -94,6 +94,9 @@ export async function POST(
     const bookingType = paymentIntent.metadata?.bookingType || "single"
     const autoRenewRequested = paymentIntent.metadata?.autoRenew === "true"
     const stripeSubscriptionId = paymentIntent.metadata?.stripeSubscriptionId || null
+    const offerLabel = paymentIntent.metadata?.offerLabel || "Recurring Subscription"
+    const recurringInterval = paymentIntent.metadata?.recurringInterval || null
+    const recurringIntervalCount = Number.parseInt(paymentIntent.metadata?.recurringIntervalCount || "1", 10)
     const waitlistClaimId = paymentIntent.metadata?.waitlistClaimId || null
     const nextChargeAtRaw = paymentIntent.metadata?.nextChargeAt || null
     const nextChargeAt =
@@ -308,7 +311,11 @@ export async function POST(
       }
 
       if (bookingType === "recurring" && stripeSubscriptionId) {
-        await upsertClientWeeklyBookingPlan({
+        const recurringDescription =
+          recurringInterval === "month"
+            ? `Same ${booking.classSession.classType.name} slot every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} month${recurringIntervalCount > 1 ? "s" : ""}.`
+            : `Same ${booking.classSession.classType.name} slot every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} week${recurringIntervalCount > 1 ? "s" : ""}.`
+        await upsertClientRecurringBookingPlan({
           studioId: studio.id,
           clientId,
           classTypeName: booking.classSession.classType.name,
@@ -318,6 +325,8 @@ export async function POST(
           currency: payment.currency,
           stripeSubscriptionId,
           nextChargeAt,
+          title: offerLabel,
+          description: recurringDescription,
         })
       }
     } catch (planError) {
@@ -380,7 +389,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 

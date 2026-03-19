@@ -13,6 +13,7 @@ import {
 import {
   calculateBookingFlowPrice,
   isBookingTypeAllowed,
+  resolveBookingFlowOffer,
   resolveClassBookingFlow,
 } from "@/lib/booking-flow-config"
 
@@ -49,7 +50,7 @@ export async function POST(
     }
 
     const body = await request.json()
-    const { classSessionId, bookingType, packSize, trackingCode, useCredit, waitlistClaimId } = body
+    const { classSessionId, bookingType, offerId, packSize, trackingCode, useCredit, waitlistClaimId } = body
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     const shouldUseCredit = useCredit === true
 
@@ -85,9 +86,21 @@ export async function POST(
         throw new Error("This class does not allow that booking option")
       }
 
-      const resolvedPackSize = bookingFlow.packSizes.includes(Number(packSize))
-        ? Number(packSize)
-        : bookingFlow.packSizes[0] || 1
+      const bookingOffer = resolveBookingFlowOffer(
+        bookingFlow,
+        resolvedBookingType,
+        typeof offerId === "string" ? offerId : null
+      )
+      if (!bookingOffer) {
+        throw new Error("This class does not have a matching booking option")
+      }
+
+      const resolvedPackSize =
+        resolvedBookingType === "pack" && "packSize" in bookingOffer
+          ? bookingOffer.packSize
+          : bookingFlow.packSizes.includes(Number(packSize))
+            ? Number(packSize)
+            : bookingFlow.packSizes[0] || 1
 
       // Check if class has started (can't book past classes)
       if (new Date(classSession.startTime) < new Date()) {
@@ -102,6 +115,7 @@ export async function POST(
         bookingType: resolvedBookingType,
         flow: bookingFlow,
         packSize: resolvedPackSize,
+        offerId: bookingOffer.id,
       })
 
       if (shouldUseCredit && resolvedBookingType !== "single") {
