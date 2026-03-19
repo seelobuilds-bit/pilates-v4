@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { loadStripe } from "@stripe/stripe-js"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
+import { BookingPlanSelector } from "@/components/booking/booking-plan-selector"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -1718,157 +1719,25 @@ export default function BookingPage() {
                   <h2 className="text-lg font-semibold">Complete Booking</h2>
                 </div>
 
-                {/* Plan Selection */}
-                <div className="mb-6">
-                  <p className="mb-3 text-sm font-medium text-gray-700">Choose Your Plan</p>
-                  <div className="space-y-4">
-                    {resolvedBookingFlow.enabledModes.includes("single") && singleOffers.length > 0 ? (
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Single Session</p>
-                        {singleOffers.map((offer) => {
-                          const selected = bookingType === "single" && selectedBookingOffer?.id === offer.id
-                          const offerPrice = calculateBookingFlowPrice({
-                            basePrice: selectedClass?.price || 0,
-                            bookingType: "single",
-                            flow: resolvedBookingFlow,
-                            offerId: offer.id,
-                          })
-                          return (
-                            <button
-                              key={offer.id}
-                              onClick={() => {
-                                setBookingType("single")
-                                setSelectedOfferId(offer.id)
-                              }}
-                              className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
-                                selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
-                              }`}
-                            >
-                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="flex items-center gap-3">
-                                  <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${
-                                    selected ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600"
-                                  }`}>
-                                    <Calendar className="h-5 w-5" />
-                                  </div>
-                                  <div>
-                                    <p className="font-medium text-gray-900">{offer.label}</p>
-                                    <p className="text-sm text-gray-500">{offer.description}</p>
-                                  </div>
-                                </div>
-                                <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
-                              </div>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : null}
-
-                    {resolvedBookingFlow.enabledModes.includes("recurring") && subscriptionOffers.length > 0 ? (
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Subscriptions</p>
-                        {subscriptionOffers.map((offer) => {
-                          const selected = bookingType === "recurring" && selectedBookingOffer?.id === offer.id
-                          const offerPrice = calculateBookingFlowPrice({
-                            basePrice: selectedClass?.price || 0,
-                            bookingType: "recurring",
-                            flow: resolvedBookingFlow,
-                            offerId: offer.id,
-                          })
-                          return (
-                            <button
-                              key={offer.id}
-                              onClick={() => {
-                                setBookingType("recurring")
-                                setSelectedOfferId(offer.id)
-                                setUseCredit(false)
-                              }}
-                              className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
-                                selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
-                              }`}
-                            >
-                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="flex items-center gap-3">
-                                  <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${
-                                    selected ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600"
-                                  }`}>
-                                    <RefreshCw className="h-5 w-5" />
-                                  </div>
-                                  <div>
-                                    <div className="flex items-center gap-2">
-                                      <p className="font-medium text-gray-900">{offer.label}</p>
-                                      <Badge className="border-0" style={accentBadgeStyle}>
-                                        Save {offer.discountPercent}%
-                                      </Badge>
-                                    </div>
-                                    <p className="text-sm text-gray-500">{offer.description}</p>
-                                  </div>
-                                </div>
-                                <p className="font-semibold text-gray-900">
-                                  {formatPrice(offerPrice)}
-                                  <span className="text-sm font-normal text-gray-500">
-                                    /{offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}
-                                    {offer.billingInterval}
-                                    {offer.intervalCount > 1 ? "s" : ""}
-                                  </span>
-                                </p>
-                              </div>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : null}
-
-                    {resolvedBookingFlow.enabledModes.includes("pack") && packOffers.length > 0 ? (
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Class Packs</p>
-                        {packOffers.map((offer) => {
-                          const selected = bookingType === "pack" && selectedBookingOffer?.id === offer.id
-                          const offerPrice = calculateBookingFlowPrice({
-                            basePrice: selectedClass?.price || 0,
-                            bookingType: "pack",
-                            flow: resolvedBookingFlow,
-                            offerId: offer.id,
-                          })
-                          return (
-                            <button
-                              key={offer.id}
-                              onClick={() => {
-                                setBookingType("pack")
-                                setSelectedOfferId(offer.id)
-                                setPackSize(offer.packSize)
-                                setUseCredit(false)
-                              }}
-                              className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
-                                selected ? "border-violet-600 bg-violet-50" : "hover:border-gray-300"
-                              }`}
-                            >
-                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="flex items-center gap-3">
-                                  <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${
-                                    selected ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600"
-                                  }`}>
-                                    <Sparkles className="h-5 w-5" />
-                                  </div>
-                                  <div>
-                                    <div className="flex items-center gap-2">
-                                      <p className="font-medium text-gray-900">{offer.label}</p>
-                                      <Badge className="border-0" style={accentBadgeStyle}>
-                                        {offer.discountPercent}% off
-                                      </Badge>
-                                    </div>
-                                    <p className="text-sm text-gray-500">{offer.description}</p>
-                                  </div>
-                                </div>
-                                <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
-                              </div>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
+                <BookingPlanSelector
+                  flow={resolvedBookingFlow}
+                  bookingType={bookingType}
+                  selectedOfferId={selectedOfferId}
+                  basePrice={selectedClass?.price || 0}
+                  formatPrice={formatPrice}
+                  accentBadgeStyle={accentBadgeStyle}
+                  onChoose={({ mode, offerId, packSize: nextPackSize }) => {
+                    setBookingType(mode)
+                    setSelectedOfferId(offerId)
+                    if (mode !== "single") {
+                      setUseCredit(false)
+                    }
+                    if (mode === "pack") {
+                      const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, "pack", offerId)
+                      setPackSize(nextPackSize ?? (nextOffer && "packSize" in nextOffer ? nextOffer.packSize : resolvedBookingFlow.packSizes[0] || 1))
+                    }
+                  }}
+                />
 
                 {/* Recurring details */}
                 {bookingType === "recurring" && selectedSubscriptionOffer ? (
