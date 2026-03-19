@@ -3,6 +3,8 @@ import { db } from "@/lib/db"
 import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
 import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 
+export const dynamic = "force-dynamic"
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -101,6 +103,10 @@ export async function GET(
       stripeEnabled: studio.stripeChargesEnabled && studio.stripeOnboardingComplete,
       hasStore: studio.merchStore?.isEnabled ?? false,
       hasVault: studio.vaultSubscriptionPlans.length > 0
+    }, {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
     })
   } catch (error) {
     console.error("Failed to fetch studio data:", error)
