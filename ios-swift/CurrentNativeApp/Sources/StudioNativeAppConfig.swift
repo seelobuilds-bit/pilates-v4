@@ -6,7 +6,7 @@ struct StudioNativeAppConfig: Sendable {
 
     static func load(bundle: Bundle = .main) -> StudioNativeAppConfig {
         let fallback = StudioNativeAppConfig(
-            baseURL: URL(string: "https://www.thecurrent.app")!,
+            baseURL: URL(string: "https://staging.thecurrent.app")!,
             studioSubdomain: "current-demo-admin"
         )
 

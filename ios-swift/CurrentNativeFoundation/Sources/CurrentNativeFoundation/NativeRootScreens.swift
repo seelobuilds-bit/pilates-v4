@@ -19,7 +19,7 @@ struct OwnerScheduleRootScreen: View {
                     trailingDetail: snapshot.nextSummary
                 )
 
-                NativeSection(title: "Quick actions", theme: theme) {
+                NativeSection(title: "Jump in", theme: theme) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
                             ForEach(Array(snapshot.quickActions.enumerated()), id: \.offset) { _, action in
@@ -30,7 +30,7 @@ struct OwnerScheduleRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Today timeline", theme: theme) {
+                NativeSection(title: "Today's classes", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.timeline) { block in
                             if let onOpenSession {
@@ -49,7 +49,7 @@ struct OwnerScheduleRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Inbox highlights", theme: theme) {
+                NativeSection(title: "Latest messages", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.inboxHighlights) { thread in
                             NativeConversationCard(thread: thread, theme: theme)
@@ -82,7 +82,7 @@ struct TeacherScheduleRootScreen: View {
                     trailingDetail: nil
                 )
 
-                NativeSection(title: "Today’s teaching", theme: theme) {
+                NativeSection(title: "Your classes", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.timeline) { block in
                             if let onOpenSession {
@@ -101,7 +101,7 @@ struct TeacherScheduleRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Prep", theme: theme) {
+                NativeSection(title: "Get ready", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(Array(snapshot.prepActions.enumerated()), id: \.offset) { _, action in
                             ActionCard(item: action, theme: theme, typography: typography)
@@ -129,14 +129,14 @@ struct ClientBookingsRootScreen: View {
             VStack(alignment: .leading, spacing: 20) {
                 NativeHeroCard(
                     eyebrow: "Bookings",
-                    title: "Your schedule",
+                    title: "Your classes",
                     summary: snapshot.creditSummary,
                     theme: theme,
                     typography: typography,
-                    trailingDetail: "Upcoming first. Book next below."
+                    trailingDetail: "Here's what's coming up"
                 )
 
-                NativeSection(title: "Upcoming bookings", theme: theme) {
+                NativeSection(title: "Coming up", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.upcoming) { booking in
                             NativeBookingCardView(
@@ -159,7 +159,7 @@ struct ClientBookingsRootScreen: View {
                     }
                 )
 
-                NativeSection(title: "Book next", theme: theme) {
+                NativeSection(title: "Book a class", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.bookNext) { booking in
                             NativeBookingCardView(
@@ -190,13 +190,13 @@ struct OwnerReportsRootScreen: View {
                 NativeHeroCard(
                     eyebrow: "Reports",
                     title: snapshot.dateLabel,
-                    summary: "Core business numbers first.",
+                    summary: "Here's how your studio is doing.",
                     theme: theme,
                     typography: typography,
-                    trailingDetail: "Revenue, bookings, occupancy, cancellations, upcoming classes"
+                    trailingDetail: nil
                 )
 
-                NativeSection(title: "At a glance", theme: theme) {
+                NativeSection(title: "The headlines", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(snapshot.metrics) { metric in
                             NativeMetricPanelCard(metric: metric, theme: theme, typography: typography)
@@ -204,7 +204,7 @@ struct OwnerReportsRootScreen: View {
                     }
                 }
 
-                NativeSection(title: "Upcoming classes today", theme: theme) {
+                NativeSection(title: "Still to come today", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.upcomingClassesSummary) { block in
                             NativeTimelineCard(block: block, theme: theme)
@@ -269,7 +269,7 @@ struct WorkspaceRootScreen: View {
                     trailingDetail: nil
                 )
 
-                NativeSection(title: "Modules", theme: theme) {
+                NativeSection(title: "Your tools", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(snapshot.modules) { module in
                             NativeModuleCardButton(module: module, theme: theme, typography: typography, action: onOpenModule)
@@ -322,10 +322,10 @@ struct GrowthAcademyRootScreen: View {
                     summary: snapshot.continueSubtitle,
                     theme: theme,
                     typography: typography,
-                    trailingDetail: "Continue first, then content"
+                    trailingDetail: "Pick up where you left off"
                 )
 
-                NativeSection(title: "Recommended", theme: theme) {
+                NativeSection(title: "Recommended for you", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.tracks) { track in
                             NativeLibraryCardButton(item: track, theme: theme, typography: typography, action: onOpenTrack)
@@ -350,7 +350,7 @@ struct ClassFlowsRootScreen: View {
             VStack(alignment: .leading, spacing: 20) {
                 NativeHeroCard(
                     eyebrow: "Class Flows",
-                    title: "Browse the library",
+                    title: "Find your flow",
                     summary: snapshot.searchHint,
                     theme: theme,
                     typography: typography,
@@ -402,7 +402,7 @@ struct VaultRootScreen: View {
                     summary: snapshot.continueSubtitle,
                     theme: theme,
                     typography: typography,
-                    trailingDetail: "Continue and featured first"
+                    trailingDetail: "Keep going — you're doing great"
                 )
 
                 NativeSection(title: "Featured", theme: theme) {
@@ -470,7 +470,7 @@ struct PlansRootScreen: View {
                     trailingDetail: nil
                 )
 
-                NativeSection(title: "Current plans", theme: theme) {
+                NativeSection(title: "Your plans", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.plans) { plan in
                             NativeBookingCardView(
@@ -507,7 +507,7 @@ struct ProfileRootScreen: View {
                     trailingDetail: nil
                 )
 
-                NativeSection(title: "Summary", theme: theme) {
+                NativeSection(title: "About you", theme: theme) {
                     VStack(spacing: 12) {
                         ForEach(snapshot.items) { item in
                             NativeProfileItemCard(item: item, theme: theme)
@@ -542,8 +542,8 @@ struct NativeHeroCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(eyebrow.uppercased())
                 .font(NativeTypographyResolver.font(for: .heroEyebrow, typography: typography))
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                .tracking(1.1)
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .tracking(1.4)
 
             Text(title)
                 .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
@@ -557,16 +557,26 @@ struct NativeHeroCard: View {
                 Text(trailingDetail)
                     .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                    .padding(.top, 4)
             }
         }
-        .padding(22)
+        .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        .background(
+            ZStack {
+                Color(studioHex: theme.surfaceColorHex)
+                LinearGradient(
+                    colors: [
+                        Color(studioHex: theme.primaryColorHex).opacity(0.06),
+                        Color(studioHex: theme.primaryColorHex).opacity(0.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
         )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 10, x: 0, y: 4)
     }
 }
 
@@ -577,10 +587,15 @@ struct NativeSection<Content: View>: View {
     @Environment(\.nativeTypography) private var typography
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
-                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(Color(studioHex: theme.primaryColorHex))
+                    .frame(width: 4, height: 18)
+                Text(title)
+                    .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            }
             content
         }
     }
@@ -604,10 +619,7 @@ struct NativeMiniActionCard: View {
         .padding(16)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -628,52 +640,56 @@ struct NativeTimelineCard: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(block.startTimeLabel)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                Text(block.endTimeLabel)
+        HStack(alignment: .top, spacing: 0) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(statusColor)
+                .frame(width: 4)
+                .padding(.vertical, 4)
+
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(block.startTimeLabel)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Text(block.endTimeLabel)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                .frame(width: 64, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(block.title)
+                                .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                            Text(block.subtitle)
+                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        }
+                        Spacer(minLength: 0)
+                        Text(block.statusLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(statusColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(statusColor.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+
+                    HStack(spacing: 10) {
+                        Label(block.locationName, systemImage: "mappin.and.ellipse")
+                        Label(block.occupancyLabel, systemImage: "person.2.fill")
+                    }
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
-            }
-            .frame(width: 64, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(block.title)
-                            .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                        Text(block.subtitle)
-                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                    }
-                    Spacer(minLength: 0)
-                    Text(block.statusLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(statusColor)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(statusColor.opacity(0.12))
-                        .clipShape(Capsule())
                 }
-
-                HStack(spacing: 10) {
-                    Label(block.locationName, systemImage: "mappin.and.ellipse")
-                    Label(block.occupancyLabel, systemImage: "person.2.fill")
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
+            .padding(16)
         }
-        .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -718,11 +734,8 @@ struct NativeConversationCard: View {
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -795,11 +808,8 @@ struct NativeBookingCardView: View {
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -820,12 +830,13 @@ struct NativeMetricPanelCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(metric.title)
-                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+        VStack(alignment: .leading, spacing: 6) {
+            Text(metric.title.uppercased())
+                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .tracking(0.6)
             Text(metric.value)
-                .font(.system(size: 24, weight: .bold))
+                .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
             Text(metric.detail)
                 .font(NativeTypographyResolver.font(for: .detail, typography: typography))
@@ -833,12 +844,14 @@ struct NativeMetricPanelCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        .background(
+            ZStack {
+                Color(studioHex: theme.surfaceColorHex)
+                accentColor.opacity(0.04)
+            }
         )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -868,11 +881,8 @@ struct NativeModuleCardView: View {
         .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -907,11 +917,8 @@ struct NativeLibraryCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -933,11 +940,8 @@ struct NativeProfileItemCard: View {
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 

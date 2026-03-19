@@ -145,7 +145,7 @@ struct ScheduleDetailLiveScreen: View {
                     if let response = store.response {
                         let session = response.session
                         NativeHeroCard(
-                            eyebrow: role == .teacher ? "Teaching" : "Class detail",
+                            eyebrow: role == .teacher ? "Teaching" : "Class details",
                             title: session.classType.name,
                             summary: "\(NativeLiveMapper.dayLabel(session.startTime)) • \(NativeLiveMapper.timeLabel(session.startTime))-\(NativeLiveMapper.timeLabel(session.endTime))",
                             theme: theme,
@@ -178,7 +178,7 @@ struct ScheduleDetailLiveScreen: View {
                         }
 
                         if let recentBookings = response.recentBookings, !recentBookings.isEmpty {
-                            NativeSection(title: "Recent bookings", theme: theme) {
+                            NativeSection(title: "Who's booked", theme: theme) {
                                 VStack(spacing: 12) {
                                     ForEach(recentBookings.prefix(6)) { booking in
                                         NativeRecentBookingCard(booking: booking, theme: theme, typography: typography)
@@ -335,7 +335,7 @@ struct InboxThreadLiveScreen: View {
                                 summary: store.snapshot?.threadSummary ?? initialThread.preview,
                                 theme: theme,
                                 typography: typography,
-                                trailingDetail: role == .client ? "Chat with your studio" : "Chat, email, or SMS"
+                                trailingDetail: nil
                             )
 
                             VStack(spacing: 12) {
@@ -552,7 +552,7 @@ private struct WorkspaceModuleLiveScreen: View {
         if let context, let liveMode = liveMode {
             switch liveMode {
             case .teacherInbox:
-                InboxLiveScreen(context: context, role: .teacher, theme: theme, typography: typography, title: "Inbox", summary: "Unread and most recent conversations first.")
+                InboxLiveScreen(context: context, role: .teacher, theme: theme, typography: typography, title: "Inbox", summary: "Your latest conversations.")
             default:
                 WorkspaceEntityListLiveScreen(context: context, module: module, mode: liveMode, theme: theme, typography: typography)
             }
@@ -568,13 +568,11 @@ private struct WorkspaceModuleLiveScreen: View {
                         trailingDetail: module.systemImage.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " ")
                     )
 
-                    NativeSection(title: "What lives here", theme: theme) {
+                    NativeSection(title: "Details", theme: theme) {
                         VStack(spacing: 12) {
-                            NativeProfileItemCard(item: .init(id: "module-role", label: "Role", value: roleLabel), theme: theme)
+                            NativeProfileItemCard(item: .init(id: "module-role", label: "For", value: roleLabel), theme: theme)
                                 .environment(\.nativeTypography, typography)
-                            NativeProfileItemCard(item: .init(id: "module-focus", label: "Focus", value: module.subtitle), theme: theme)
-                                .environment(\.nativeTypography, typography)
-                            NativeProfileItemCard(item: .init(id: "module-status", label: "Status", value: "Ready for deeper native build"), theme: theme)
+                            NativeProfileItemCard(item: .init(id: "module-focus", label: "About", value: module.subtitle), theme: theme)
                                 .environment(\.nativeTypography, typography)
                         }
                     }
@@ -815,7 +813,7 @@ private struct WorkspaceEntityListLiveScreen: View {
         switch mode {
         case .teacherVault: return "Courses"
         case .teacherInbox: return "Threads"
-        default: return "Directory"
+        default: return "All"
         }
     }
 
@@ -1219,10 +1217,7 @@ private struct NativeEntityListRowCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -1355,10 +1350,7 @@ private struct ClientVaultModuleCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -1449,7 +1441,7 @@ struct LiveProfileScreen: View {
                 )
 
                 if let supportSectionItems, !supportSectionItems.isEmpty {
-                    NativeSection(title: "Support & policies", theme: theme) {
+                    NativeSection(title: "Help & policies", theme: theme) {
                         VStack(spacing: 12) {
                             ForEach(supportSectionItems) { item in
                                 if let url = URL(string: item.url) {
@@ -1466,7 +1458,7 @@ struct LiveProfileScreen: View {
                 }
 
                 if let webSectionItems, !webSectionItems.isEmpty {
-                    NativeSection(title: "Open on web", theme: theme) {
+                    NativeSection(title: "On the web", theme: theme) {
                         VStack(spacing: 12) {
                             ForEach(webSectionItems) { item in
                                 if let url = URL(string: item.url) {
@@ -1513,45 +1505,45 @@ struct LiveProfileScreen: View {
         switch role {
         case .owner:
             return ProfileSnapshot(
-                title: "Studio profile",
-                summary: "Account and studio settings at a glance.",
+                title: displayName,
+                summary: "Your studio, your way.",
                 items: [
-                    .init(id: "owner-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
+                    .init(id: "owner-account", label: "Account", value: user?.email ?? ""),
                     .init(id: "owner-studio", label: "Studio", value: studioName),
                     .init(id: "owner-support", label: "Support", value: support),
-                    .init(id: "owner-brand", label: "Branding", value: "Accent, fonts, logos"),
+                    .init(id: "owner-brand", label: "Branding", value: "Colours, fonts, logos"),
                 ],
                 actions: [
-                    .init(title: "Open branding", subtitle: "Theme, fonts, app assets"),
-                    .init(title: "Review settings", subtitle: "Modules, integrations, website"),
+                    .init(title: "Customise your brand", subtitle: "Make it yours"),
+                    .init(title: "Studio settings", subtitle: "Features, integrations, and more"),
                 ]
             )
         case .teacher:
             return ProfileSnapshot(
-                title: "Teacher profile",
-                summary: "Availability, account, and day-to-day preferences.",
+                title: displayName,
+                summary: "Your teaching hub.",
                 items: [
-                    .init(id: "teacher-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
+                    .init(id: "teacher-account", label: "Account", value: user?.email ?? ""),
                     .init(id: "teacher-studio", label: "Studio", value: studioName),
                     .init(id: "teacher-support", label: "Support", value: support),
                 ],
                 actions: [
-                    .init(title: "Update availability", subtitle: "Keep schedule swaps accurate"),
-                    .init(title: "Manage notifications", subtitle: "Inbox and class alerts"),
+                    .init(title: "Update availability", subtitle: "Let your studio know when you're free"),
+                    .init(title: "Notifications", subtitle: "Stay on top of classes and messages"),
                 ]
             )
         case .client:
             return ProfileSnapshot(
-                title: "My profile",
-                summary: "Account, plans, and payment settings.",
+                title: displayName,
+                summary: "Your account and membership.",
                 items: [
-                    .init(id: "client-account", label: "Account", value: "\(displayName) • \(user?.email ?? "")"),
+                    .init(id: "client-account", label: "Account", value: user?.email ?? ""),
                     .init(id: "client-studio", label: "Studio", value: studioName),
                     .init(id: "client-credits", label: "Credits", value: user?.credits.map(String.init) ?? "0"),
                 ],
                 actions: [
-                    .init(title: "Manage payment methods", subtitle: "Billing and plan settings"),
-                    .init(title: "Edit preferences", subtitle: "Notifications and profile info"),
+                    .init(title: "Payment methods", subtitle: "Manage how you pay"),
+                    .init(title: "Preferences", subtitle: "Notifications and personal info"),
                 ]
             )
         }
@@ -1923,10 +1915,7 @@ private struct NativeLoadableContainer<Content: View>: View {
                 .padding(14)
                 .background(Color(studioHex: theme.surfaceColorHex))
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                )
+                .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 2)
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
             }
@@ -2222,10 +2211,7 @@ private struct NativeRecentBookingCard: View {
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 

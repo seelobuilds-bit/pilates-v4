@@ -333,62 +333,91 @@ struct NativePreloginBootstrapView: View {
     let onSelectSubdomain: () -> Void
 
     var body: some View {
-        VStack(spacing: 18) {
-            NativeBrandMark(
-                displayName: store.publicBootstrap?.brandingFoundation.app.appDisplayName ?? "CURRENT",
-                logoURL: store.theme.logoURL,
-                theme: store.theme,
-                typography: store.typography
-            )
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
+                Spacer(minLength: 60)
 
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Studio subdomain")
-                    .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
+                NativeBrandMark(
+                    displayName: store.publicBootstrap?.brandingFoundation.app.appDisplayName ?? "CURRENT",
+                    logoURL: store.theme.logoURL,
+                    theme: store.theme,
+                    typography: store.typography
+                )
+                .padding(.bottom, 12)
+
+                Text("Welcome")
+                    .font(NativeTypographyResolver.font(for: .heroTitle, typography: store.typography))
+                    .foregroundStyle(Color(studioHex: store.theme.textPrimaryHex))
+                    .padding(.bottom, 6)
+
+                Text("Enter your studio to get started.")
+                    .font(NativeTypographyResolver.font(for: .body, typography: store.typography))
                     .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
+                    .padding(.bottom, 32)
 
-                TextField("coastal-motion", text: $subdomain)
-                    .modifier(NativeSubdomainFieldBehavior())
-                    .padding(14)
-                    .background(Color(studioHex: store.theme.surfaceColorHex))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color(studioHex: store.theme.subtleColorHex), lineWidth: 1)
-                    )
-
-                Button {
-                    Task {
-                        onSelectSubdomain()
-                        await store.loadPublicConfig(subdomain: subdomain)
-                    }
-                } label: {
-                    Text(store.isLoading ? "Loading..." : "Load studio")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color(studioHex: store.theme.primaryColorHex))
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                if let studio = store.publicBootstrap?.studio {
-                    Text("Loaded \(studio.name)")
-                        .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
-                        .foregroundStyle(Color(studioHex: store.theme.primaryColorHex))
-                }
-
-                if let errorMessage = store.errorMessage {
-                    Text(errorMessage)
-                        .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
-                        .foregroundStyle(.red)
-                }
-
-                if !recentSubdomains.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Recent studios")
+                VStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Studio name")
                             .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
                             .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
+
+                        TextField("e.g. coastal-motion", text: $subdomain)
+                            .modifier(NativeSubdomainFieldBehavior())
+                            .font(NativeTypographyResolver.font(for: .body, typography: store.typography))
+                            .padding(16)
+                            .background(Color(studioHex: store.theme.surfaceColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(Color(studioHex: store.theme.subtleColorHex), lineWidth: 1)
+                            )
+                    }
+
+                    Button {
+                        Task {
+                            onSelectSubdomain()
+                            await store.loadPublicConfig(subdomain: subdomain)
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if store.isLoading {
+                                ProgressView()
+                                    .tint(.white)
+                                    .controlSize(.small)
+                            }
+                            Text(store.isLoading ? "Finding your studio..." : "Continue")
+                        }
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: store.typography))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(Color(studioHex: store.theme.primaryColorHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isLoading || subdomain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity(store.isLoading || subdomain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.6 : 1)
+
+                    if let errorMessage = store.errorMessage {
+                        Text(errorMessage)
+                            .font(NativeTypographyResolver.font(for: .detail, typography: store.typography))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(24)
+                .background(Color(studioHex: store.theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .shadow(color: Color.black.opacity(0.06), radius: 12, x: 0, y: 4)
+                .padding(.horizontal, 24)
+
+                if !recentSubdomains.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Recent studios")
+                            .font(NativeTypographyResolver.font(for: .caption, typography: store.typography))
+                            .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
+                            .tracking(0.6)
+                            .textCase(.uppercase)
 
                         ForEach(recentSubdomains, id: \.self) { recent in
                             HStack(spacing: 10) {
@@ -403,13 +432,15 @@ struct NativePreloginBootstrapView: View {
                                             .font(NativeTypographyResolver.font(for: .bodyStrong, typography: store.typography))
                                             .foregroundStyle(Color(studioHex: store.theme.textPrimaryHex))
                                         Spacer()
-                                        Image(systemName: "arrow.up.right")
-                                            .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
+                                        Image(systemName: "arrow.right")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(Color(studioHex: store.theme.primaryColorHex))
                                     }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 12)
-                                    .background(Color(studioHex: store.theme.canvasColorHex).opacity(0.6))
-                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 14)
+                                    .background(Color(studioHex: store.theme.surfaceColorHex))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
                                 }
                                 .buttonStyle(.plain)
 
@@ -417,27 +448,23 @@ struct NativePreloginBootstrapView: View {
                                     onRemoveRecent(recent)
                                 } label: {
                                     Image(systemName: "xmark")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(Color(studioHex: store.theme.textMutedHex))
-                                        .frame(width: 34, height: 34)
-                                        .background(Color(studioHex: store.theme.canvasColorHex).opacity(0.6))
+                                        .frame(width: 32, height: 32)
+                                        .background(Color(studioHex: store.theme.surfaceColorHex))
                                         .clipShape(Circle())
+                                        .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 1)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 28)
                 }
+
+                Spacer(minLength: 40)
             }
-            .padding(20)
-            .background(Color(studioHex: store.theme.surfaceColorHex))
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .stroke(Color(studioHex: store.theme.subtleColorHex), lineWidth: 1)
-            )
-            .padding(.horizontal, 20)
         }
     }
 }
@@ -458,100 +485,135 @@ struct NativeLoginView: View {
     @State private var password = ""
 
     var body: some View {
-        VStack(spacing: 20) {
-            NativeBrandMark(
-                displayName: appDisplayName ?? studioName ?? "CURRENT",
-                logoURL: logoURL,
-                theme: theme,
-                typography: typography
-            )
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-
-            HStack {
-                Button(action: onBack) {
-                    Label("Back", systemImage: "chevron.left")
-                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
-
-                Spacer()
-
-                Text(studioName ?? subdomain)
-                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
-            }
-            .padding(.horizontal, 20)
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Sign in")
-                    .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-
-                Text("Use the same login you already use on the web app.")
-                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-
-            VStack(spacing: 12) {
-                TextField("Email", text: $email)
-                    .modifier(NativeEmailFieldBehavior())
-                    .padding(14)
-                    .background(Color(studioHex: theme.surfaceColorHex))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                    )
-
-                SecureField("Password", text: $password)
-                    .padding(14)
-                    .background(Color(studioHex: theme.surfaceColorHex))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                    )
-
-                Button {
-                    Task {
-                        await onSignIn(email.trimmingCharacters(in: .whitespacesAndNewlines), password)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
+                // Top accent gradient
+                LinearGradient(
+                    colors: [
+                        Color(studioHex: theme.primaryColorHex).opacity(0.08),
+                        Color(studioHex: theme.canvasColorHex)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 140)
+                .overlay(alignment: .topLeading) {
+                    Button(action: onBack) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Back")
+                                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        }
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .padding(.top, 60)
+                        .padding(.leading, 24)
                     }
-                } label: {
-                    Text(isLoading ? "Signing in..." : "Continue")
+                    .buttonStyle(.plain)
+                }
+                .overlay(alignment: .bottom) {
+                    NativeBrandMark(
+                        displayName: appDisplayName ?? studioName ?? "CURRENT",
+                        logoURL: logoURL,
+                        theme: theme,
+                        typography: typography
+                    )
+                    .padding(.bottom, 16)
+                }
+
+                VStack(spacing: 8) {
+                    Text("Sign in to \(studioName ?? subdomain)")
+                        .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .multilineTextAlignment(.center)
+
+                    Text("Use your existing account details.")
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 28)
+
+                VStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Email")
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                        TextField("you@example.com", text: $email)
+                            .modifier(NativeEmailFieldBehavior())
+                            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                            .padding(16)
+                            .background(Color(studioHex: theme.surfaceColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Password")
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                        SecureField("Your password", text: $password)
+                            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                            .padding(16)
+                            .background(Color(studioHex: theme.surfaceColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                            )
+                    }
+
+                    Button {
+                        Task {
+                            await onSignIn(email.trimmingCharacters(in: .whitespacesAndNewlines), password)
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isLoading {
+                                ProgressView()
+                                    .tint(.white)
+                                    .controlSize(.small)
+                            }
+                            Text(isLoading ? "Signing in..." : "Sign in")
+                                .foregroundStyle(.white)
+                        }
                         .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, 16)
                         .background(Color(studioHex: theme.primaryColorHex))
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(isLoading || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
-                .opacity(isLoading || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty ? 0.6 : 1)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+                    .opacity(isLoading || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty ? 0.6 : 1)
+                    .padding(.top, 4)
 
-                if let errorMessage, !errorMessage.isEmpty {
-                    Text(errorMessage)
-                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                        .foregroundStyle(.red)
+                    if let errorMessage, !errorMessage.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .foregroundStyle(.red)
+                            Text(errorMessage)
+                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                .foregroundStyle(.red)
+                        }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-            }
-            .padding(20)
-            .background(Color(studioHex: theme.surfaceColorHex))
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-            )
-            .padding(.horizontal, 20)
+                .padding(24)
+                .background(Color(studioHex: theme.surfaceColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .shadow(color: Color.black.opacity(0.06), radius: 12, x: 0, y: 4)
+                .padding(.horizontal, 24)
 
-            Spacer(minLength: 0)
+                Spacer(minLength: 40)
+            }
         }
-        .padding(.top, 20)
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
 

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>BaseURL</key>
-  <string>https://www.thecurrent.app</string>
+  <string>https://staging.thecurrent.app</string>
   <key>StudioSubdomain</key>
   <string>current-demo-admin</string>
   <key>AppDisplayName</key>

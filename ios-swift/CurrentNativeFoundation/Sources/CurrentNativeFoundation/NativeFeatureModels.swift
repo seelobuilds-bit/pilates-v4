@@ -406,7 +406,7 @@ public extension NativePreviewDataFactory {
     static func ownerInbox() -> InboxSnapshot {
         InboxSnapshot(
             title: "Inbox",
-            summary: "Unread and most recent conversations first.",
+            summary: "Your latest conversations.",
             threads: [
                 .init(id: "inbox-1", title: "Ava Murphy", preview: "Can I move my booking to Friday morning?", timestampLabel: "4m", unreadCount: 2),
                 .init(id: "inbox-2", title: "Thomas McCaffery", preview: "I can cover the reformer session if needed.", timestampLabel: "16m", unreadCount: 1),

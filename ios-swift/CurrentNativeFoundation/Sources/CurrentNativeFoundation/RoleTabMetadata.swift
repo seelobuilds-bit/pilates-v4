@@ -19,7 +19,7 @@ public enum RoleTabMetadataFactory {
         workspace.tabs.map { tab in
             switch tab {
             case .schedule:
-                return RoleTabMetadata(tab: tab, title: "Schedule", activeSystemImage: "calendar.circle.fill", inactiveSystemImage: "calendar")
+                return RoleTabMetadata(tab: tab, title: "Schedule", activeSystemImage: "calendar", inactiveSystemImage: "calendar")
             case .reports:
                 return RoleTabMetadata(tab: tab, title: "Reports", activeSystemImage: "chart.bar.fill", inactiveSystemImage: "chart.bar")
             case .inbox:
@@ -29,11 +29,11 @@ public enum RoleTabMetadataFactory {
             case .profile:
                 return RoleTabMetadata(tab: tab, title: "Profile", activeSystemImage: "person.crop.circle.fill", inactiveSystemImage: "person.crop.circle")
             case .growthAcademy:
-                return RoleTabMetadata(tab: tab, title: "Growth", activeSystemImage: "sparkles", inactiveSystemImage: "sparkles")
+                return RoleTabMetadata(tab: tab, title: "Growth", activeSystemImage: "graduationcap.fill", inactiveSystemImage: "graduationcap")
             case .classFlows:
                 return RoleTabMetadata(tab: tab, title: "Flows", activeSystemImage: "play.square.fill", inactiveSystemImage: "play.square")
             case .bookings:
-                return RoleTabMetadata(tab: tab, title: "Bookings", activeSystemImage: "calendar.badge.plus", inactiveSystemImage: "calendar.badge.plus")
+                return RoleTabMetadata(tab: tab, title: "Bookings", activeSystemImage: "calendar.badge.plus", inactiveSystemImage: "calendar")
             case .vault:
                 return RoleTabMetadata(tab: tab, title: "Vault", activeSystemImage: "rectangle.stack.fill", inactiveSystemImage: "rectangle.stack")
             case .plans:

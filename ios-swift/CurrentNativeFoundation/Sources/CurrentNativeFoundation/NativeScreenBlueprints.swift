@@ -45,193 +45,193 @@ public enum NativeScreenBlueprintFactory {
             return ScreenBlueprint(
                 title: "Today",
                 eyebrow: "Schedule",
-                summary: "Operational view first. Owners land on what is running now, what is next, and what needs intervention today.",
+                summary: "See what’s happening right now and what’s coming up next.",
                 metrics: [
-                    .init(title: "Live classes", value: "Now", detail: "See what is running"),
-                    .init(title: "Upcoming", value: "Today", detail: "Next classes"),
-                    .init(title: "Changes", value: "Fast", detail: "Quick actions"),
+                    .init(title: "Live", value: "Now", detail: "Classes running"),
+                    .init(title: "Coming up", value: "Today", detail: "What’s next"),
+                    .init(title: "Actions", value: "Ready", detail: "Jump in fast"),
                 ],
                 actions: [
-                    .init(title: "Day view first", subtitle: "Calendar-led, not list-led"),
-                    .init(title: "Now / next rail", subtitle: "Operational visibility without drilling in"),
-                    .init(title: "Quick add/edit", subtitle: "Owner actions surfaced above the fold"),
+                    .init(title: "Your day at a glance", subtitle: "See what’s on without digging"),
+                    .init(title: "What’s live now", subtitle: "Classes running right this second"),
+                    .init(title: "Make changes quickly", subtitle: "Add, edit, or swap in seconds"),
                 ]
             )
         case (.owner, .reports):
             return ScreenBlueprint(
                 title: "Today’s numbers",
                 eyebrow: "Reports",
-                summary: "Top business metrics above the fold with immediate operational context.",
+                summary: "How your studio is doing today.",
                 metrics: [
-                    .init(title: "Revenue", value: "Today", detail: "Primary metric"),
-                    .init(title: "Bookings", value: "Today", detail: "Operational throughput"),
-                    .init(title: "Occupancy", value: "Live", detail: "Attendance / fill"),
+                    .init(title: "Revenue", value: "Today", detail: "What you’ve earned"),
+                    .init(title: "Bookings", value: "Today", detail: "Classes filled"),
+                    .init(title: "Occupancy", value: "Live", detail: "How full your classes are"),
                 ],
                 actions: [
-                    .init(title: "Cancellations", subtitle: "Visible immediately"),
-                    .init(title: "Upcoming classes", subtitle: "Remaining schedule today"),
-                    .init(title: "Actionable drill-downs", subtitle: "Tap into deeper reports"),
+                    .init(title: "Cancellations", subtitle: "Spot them early"),
+                    .init(title: "Upcoming classes", subtitle: "What’s still to come"),
+                    .init(title: "Dig deeper", subtitle: "Tap into the full picture"),
                 ]
             )
         case (.owner, .inbox):
             return ScreenBlueprint(
                 title: "Conversations",
                 eyebrow: "Inbox",
-                summary: "Most recent and unread conversations first, designed for fast triage.",
+                summary: "Your latest messages — newest first.",
                 metrics: [],
                 actions: [
-                    .init(title: "Unread first", subtitle: "Recent threads float to top"),
-                    .init(title: "Simple thread list", subtitle: "No split view complexity on iPhone"),
-                    .init(title: "Fast replies", subtitle: "Thread -> compose -> back to list"),
+                    .init(title: "New messages first", subtitle: "Never miss anything important"),
+                    .init(title: "All your threads", subtitle: "Everything in one place"),
+                    .init(title: "Reply fast", subtitle: "Get back to people quickly"),
                 ]
             )
         case (.owner, .workspace):
             return ScreenBlueprint(
                 title: "Workspace",
-                eyebrow: "Modules",
-                summary: "Everything else lives here in a simple module grid, not in the bottom navigation.",
+                eyebrow: "Your tools",
+                summary: "Everything you need, all in one place.",
                 metrics: [],
                 actions: [
-                    .init(title: "Simple module grid", subtitle: "No nested complexity at root"),
-                    .init(title: "Admin tools", subtitle: "Classes, teachers, clients, locations"),
-                    .init(title: "Business tools", subtitle: "Marketing, store, leaderboards, employees"),
+                    .init(title: "All your tools", subtitle: "Quick access to everything"),
+                    .init(title: "Studio admin", subtitle: "Classes, teachers, clients, locations"),
+                    .init(title: "Grow your business", subtitle: "Marketing, store, leaderboards"),
                 ]
             )
         case (.owner, .profile):
             return ScreenBlueprint(
-                title: "Studio profile",
+                title: "Your profile",
                 eyebrow: "Profile",
-                summary: "Account state, studio settings summary, and core brand controls.",
+                summary: "Your account and studio settings.",
                 metrics: [],
                 actions: [
-                    .init(title: "Account summary", subtitle: "Owner identity and role"),
+                    .init(title: "Your account", subtitle: "The basics about you"),
                     .init(title: "Studio settings", subtitle: "Branding, support, integrations"),
-                    .init(title: "Operational settings", subtitle: "Notifications and preferences"),
+                    .init(title: "Preferences", subtitle: "Notifications and how things work"),
                 ]
             )
         case (.teacher, .schedule):
             return ScreenBlueprint(
                 title: "Teaching today",
                 eyebrow: "Schedule",
-                summary: "Teachers land on the day view of their teaching schedule and class context.",
+                summary: "Your classes for today, ready to go.",
                 metrics: [
-                    .init(title: "Today", value: "Live", detail: "Teaching schedule first"),
-                    .init(title: "Classes", value: "Upcoming", detail: "What is next"),
+                    .init(title: "Today", value: "Live", detail: "Your teaching day"),
+                    .init(title: "Classes", value: "Upcoming", detail: "What’s next"),
                 ],
                 actions: [
-                    .init(title: "Day view first", subtitle: "No extra navigation to reach teaching schedule"),
-                    .init(title: "Class context", subtitle: "Quick access to clients, notes, health flags"),
-                    .init(title: "Teaching focus", subtitle: "Built for daily use"),
+                    .init(title: "Your day", subtitle: "Jump straight to what matters"),
+                    .init(title: "Class details", subtitle: "Clients, notes, and anything to know"),
+                    .init(title: "Built for you", subtitle: "Made for your daily flow"),
                 ]
             )
         case (.teacher, .growthAcademy):
             return ScreenBlueprint(
                 title: "Keep growing",
                 eyebrow: "Growth Academy",
-                summary: "Resume where the teacher left off, then surface relevant training content.",
+                summary: "Pick up where you left off and keep building your skills.",
                 metrics: [],
                 actions: [
-                    .init(title: "Continue card first", subtitle: "Progress before catalogue"),
-                    .init(title: "Recommended tracks", subtitle: "Relevant training surfaced next"),
-                    .init(title: "Simple library below", subtitle: "No clutter"),
+                    .init(title: "Continue learning", subtitle: "Pick up right where you stopped"),
+                    .init(title: "Recommended for you", subtitle: "Content that fits your journey"),
+                    .init(title: "Browse everything", subtitle: "Explore the full library"),
                 ]
             )
         case (.teacher, .classFlows):
             return ScreenBlueprint(
                 title: "Class flows",
                 eyebrow: "Library",
-                summary: "The core browse screen with search and category access near the top.",
+                summary: "Find the perfect flow for your next class.",
                 metrics: [],
                 actions: [
-                    .init(title: "Search first", subtitle: "Fast retrieval"),
-                    .init(title: "Categories near top", subtitle: "Reformer, Mat, Tower, etc."),
-                    .init(title: "Browse library", subtitle: "Preview and continue states"),
+                    .init(title: "Search", subtitle: "Find exactly what you need"),
+                    .init(title: "By category", subtitle: "Reformer, Mat, Tower, and more"),
+                    .init(title: "Browse all", subtitle: "See everything available"),
                 ]
             )
         case (.teacher, .workspace):
             return ScreenBlueprint(
                 title: "Workspace",
-                eyebrow: "Modules",
-                summary: "Everything outside the core daily teacher loop lives here.",
+                eyebrow: "Your tools",
+                summary: "Your toolkit beyond the schedule.",
                 metrics: [],
                 actions: [
-                    .init(title: "Simple module list", subtitle: "Low friction access to everything else"),
-                    .init(title: "Secondary tools", subtitle: "Leaderboards, inbox extras, payments"),
+                    .init(title: "All your extras", subtitle: "Everything else you need"),
+                    .init(title: "More tools", subtitle: "Leaderboards, inbox, pay"),
                 ]
             )
         case (.teacher, .profile):
             return ScreenBlueprint(
                 title: "My profile",
                 eyebrow: "Profile",
-                summary: "Personal settings, availability, and account controls.",
+                summary: "Your account and teaching preferences.",
                 metrics: [],
                 actions: [
-                    .init(title: "Availability", subtitle: "Teacher-specific settings surfaced"),
-                    .init(title: "Account", subtitle: "Profile and preferences"),
+                    .init(title: "Availability", subtitle: "Let the studio know when you’re free"),
+                    .init(title: "Account", subtitle: "Your details and preferences"),
                 ]
             )
         case (.client, .bookings):
             return ScreenBlueprint(
                 title: "Bookings",
-                eyebrow: "Book and manage",
-                summary: "Upcoming bookings first, then available classes to book next.",
+                eyebrow: "Your classes",
+                summary: "See what you’ve booked and find your next class.",
                 metrics: [
-                    .init(title: "Upcoming", value: "First", detail: "What have I got booked"),
-                    .init(title: "Book next", value: "Second", detail: "Available classes below"),
+                    .init(title: "Upcoming", value: "First", detail: "What you’ve got booked"),
+                    .init(title: "Book next", value: "Below", detail: "Find your next class"),
                 ],
                 actions: [
-                    .init(title: "Upcoming rail", subtitle: "Manage current bookings quickly"),
-                    .init(title: "Available classes", subtitle: "Book from the same screen"),
-                    .init(title: "One-tap booking flow", subtitle: "No buried entry point"),
+                    .init(title: "Your upcoming classes", subtitle: "Manage what’s booked"),
+                    .init(title: "Available classes", subtitle: "Find and book your next one"),
+                    .init(title: "Book in one tap", subtitle: "Quick and easy"),
                 ]
             )
         case (.client, .vault):
             return ScreenBlueprint(
                 title: "Vault",
-                eyebrow: "Library",
-                summary: "Continue and featured content first, then the broader library.",
+                eyebrow: "On demand",
+                summary: "Keep going with your courses or discover something new.",
                 metrics: [],
                 actions: [
-                    .init(title: "Continue where relevant", subtitle: "Resume quickly"),
-                    .init(title: "Featured content", subtitle: "Discovery above the fold"),
-                    .init(title: "Library browse", subtitle: "Simple and clean"),
+                    .init(title: "Pick up where you left off", subtitle: "Continue your journey"),
+                    .init(title: "Featured", subtitle: "Handpicked content for you"),
+                    .init(title: "Browse all", subtitle: "Explore the full library"),
                 ]
             )
         case (.client, .inbox):
             return ScreenBlueprint(
                 title: "Inbox",
                 eyebrow: "Messages",
-                summary: "Thread list first, simple messaging flow.",
+                summary: "Chat with your studio.",
                 metrics: [],
                 actions: [
-                    .init(title: "Thread list", subtitle: "Recent conversations first"),
-                    .init(title: "Direct reply", subtitle: "Minimal friction messaging"),
+                    .init(title: "Your conversations", subtitle: "All your messages in one place"),
+                    .init(title: "Reply quickly", subtitle: "Get back to your studio fast"),
                 ]
             )
         case (.client, .plans):
             return ScreenBlueprint(
                 title: "Plans",
-                eyebrow: "Memberships and credits",
-                summary: "Current plan, available credits, and membership state first.",
+                eyebrow: "Your membership",
+                summary: "Your plan, credits, and membership details.",
                 metrics: [
-                    .init(title: "Credits", value: "First", detail: "Always visible"),
-                    .init(title: "Current plan", value: "Active", detail: "Membership status"),
+                    .init(title: "Credits", value: "First", detail: "What you’ve got to spend"),
+                    .init(title: "Your plan", value: "Active", detail: "Membership details"),
                 ],
                 actions: [
-                    .init(title: "Plan state", subtitle: "Active, cancelling, expired"),
-                    .init(title: "Credits first", subtitle: "Core utility for bookings"),
-                    .init(title: "Renewal controls", subtitle: "Manage plan directly"),
+                    .init(title: "Plan status", subtitle: "See where you stand"),
+                    .init(title: "Your credits", subtitle: "How many you have left"),
+                    .init(title: "Manage your plan", subtitle: "Renew, change, or cancel"),
                 ]
             )
         case (.client, .profile):
             return ScreenBlueprint(
                 title: "My profile",
                 eyebrow: "Profile",
-                summary: "Account, settings, and payment info.",
+                summary: "Your account and payment details.",
                 metrics: [],
                 actions: [
-                    .init(title: "Account", subtitle: "Personal profile and preferences"),
-                    .init(title: "Payments", subtitle: "Stored methods and billing info"),
+                    .init(title: "Account", subtitle: "Your personal details"),
+                    .init(title: "Payments", subtitle: "How you pay for classes"),
                 ]
             )
         default:

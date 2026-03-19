@@ -78,12 +78,11 @@ public struct SwiftUIAppShell: View {
                 .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
                 .tag(item.tab)
                 .tabItem {
-                    Image(systemName: selectedTab == item.tab ? item.activeSystemImage : item.inactiveSystemImage)
-                    Text(item.title)
+                    Label(item.title, systemImage: item.inactiveSystemImage)
                 }
             }
         }
-        .tint(Color.primary)
+        .tint(Color(studioHex: theme.primaryColorHex))
         .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
     }
 
@@ -137,7 +136,7 @@ public struct CurrentRootScreen: View {
             }
         case (.owner, .inbox):
             if let context {
-                InboxLiveScreen(context: context, role: .owner, theme: theme, typography: typography, title: "Inbox", summary: "Unread and most recent conversations first.")
+                InboxLiveScreen(context: context, role: .owner, theme: theme, typography: typography, title: "Inbox", summary: "Your latest conversations.")
             } else {
                 InboxRootScreen(snapshot: NativePreviewDataFactory.ownerInbox(), theme: theme, typography: typography)
             }
@@ -189,12 +188,12 @@ public struct CurrentRootScreen: View {
             }
         case (.client, .inbox):
             if let context {
-                InboxLiveScreen(context: context, role: .client, theme: theme, typography: typography, title: "Inbox", summary: "Messages with your studio in one simple thread list.")
+                InboxLiveScreen(context: context, role: .client, theme: theme, typography: typography, title: "Inbox", summary: "Chat with your studio.")
             } else {
                 InboxRootScreen(
                     snapshot: InboxSnapshot(
                         title: "Inbox",
-                        summary: "Messages with your studio in one simple thread list.",
+                        summary: "Chat with your studio.",
                         threads: [
                             .init(id: "client-thread-1", title: "Current", preview: "We’ve held your spot for tomorrow’s 09:30 class.", timestampLabel: "9m", unreadCount: 1),
                             .init(id: "client-thread-2", title: "Mia Turner", preview: "Bring your long loop band for today’s session.", timestampLabel: "1h", unreadCount: 0),
@@ -268,11 +267,12 @@ struct MetricCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(metric.title)
-                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+            Text(metric.title.uppercased())
+                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .tracking(0.6)
             Text(metric.value)
-                .font(.system(size: 24, weight: .bold, design: NativeTypographyCatalog.isSerif(typography.displayFontKey) ? .serif : .default))
+                .font(.system(size: 28, weight: .bold, design: NativeTypographyCatalog.isSerif(typography.displayFontKey) ? .serif : .default))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
             Text(metric.detail)
                 .font(NativeTypographyResolver.font(for: .detail, typography: typography))
@@ -280,12 +280,14 @@ struct MetricCard: View {
         }
         .frame(width: 170, alignment: .leading)
         .padding(18)
-        .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        .background(
+            ZStack {
+                Color(studioHex: theme.surfaceColorHex)
+                Color(studioHex: theme.primaryColorHex).opacity(0.04)
+            }
         )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -318,11 +320,8 @@ struct ActionCard: View {
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -424,8 +423,8 @@ private struct FloatingTabBar: View {
                     }
             )
         }
-        .frame(height: 92)
-        .shadow(color: .black.opacity(shellIsDark ? 0.2 : 0.08), radius: 18, x: 0, y: 8)
+        .frame(height: 72)
+        .shadow(color: .black.opacity(shellIsDark ? 0.10 : 0.05), radius: 6, x: 0, y: 2)
     }
 
     private var shellIsDark: Bool {
@@ -466,14 +465,8 @@ private struct FloatingTabBar: View {
 
     @ViewBuilder
     private func tabIcon(for item: RoleTabMetadata, isSelected: Bool) -> some View {
-        if item.tab == .bookings {
-            Image(systemName: item.inactiveSystemImage)
-                .font(.system(size: 20, weight: isSelected ? .semibold : .medium))
-                .symbolVariant(isSelected ? .fill : .none)
-        } else {
-            Image(systemName: isSelected ? item.activeSystemImage : item.inactiveSystemImage)
-                .font(.system(size: 20, weight: isSelected ? .semibold : .medium))
-        }
+        Image(systemName: isSelected ? item.activeSystemImage : item.inactiveSystemImage)
+            .font(.system(size: 20, weight: isSelected ? .semibold : .medium))
     }
 
     private func perceivedLuminance(hex: String) -> Double {
