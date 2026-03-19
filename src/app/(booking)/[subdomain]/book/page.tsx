@@ -444,6 +444,7 @@ export default function BookingPage() {
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([])
   const slotsRequestIdRef = useRef(0)
   const [dateOffset, setDateOffset] = useState(0)
+  const [isCompactMobile, setIsCompactMobile] = useState(false)
   const [waitlistIntent, setWaitlistIntent] = useState(false)
   const [waitlistClaim, setWaitlistClaim] = useState<WaitlistClaim | null>(null)
   const [waitlistClaimLoading, setWaitlistClaimLoading] = useState(false)
@@ -530,6 +531,14 @@ export default function BookingPage() {
       window.sessionStorage.removeItem(dedupeKey)
     })
   }, [subdomain, trackingCodeFromUrl])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const syncMobileState = () => setIsCompactMobile(window.innerWidth < 430)
+    syncMobileState()
+    window.addEventListener("resize", syncMobileState)
+    return () => window.removeEventListener("resize", syncMobileState)
+  }, [])
 
   useEffect(() => {
     if ((!bookingComplete && !paymentSuccess) || typeof window === "undefined") return
@@ -813,7 +822,7 @@ export default function BookingPage() {
 
   const availableDates = getAvailableDates()
   const tomorrowDate = availableDates.find((d) => d.isTomorrow)?.date ?? availableDates[0]?.date ?? ""
-  const visibleDateCount = 5
+  const visibleDateCount = isCompactMobile ? 3 : 5
   const maxDateOffset = Math.max(0, availableDates.length - visibleDateCount)
   const visibleDates = availableDates.slice(dateOffset, dateOffset + visibleDateCount)
 
@@ -1057,7 +1066,7 @@ export default function BookingPage() {
   if (loading || !studioData) {
     return (
       <div
-        className="booking-font-scope min-h-screen flex items-center justify-center bg-gray-50"
+        className="booking-font-scope flex items-center justify-center bg-transparent py-10"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
         <div className="text-center">
@@ -1072,10 +1081,10 @@ export default function BookingPage() {
   if (bookingComplete || paymentSuccess) {
     return (
       <div
-        className="booking-font-scope min-h-screen bg-gray-50 flex items-center justify-center p-4"
+        className="booking-font-scope bg-transparent flex items-center justify-center p-4"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
-        <Card className="border-0 shadow-lg max-w-md w-full">
+        <Card className="border-0 shadow-none bg-transparent max-w-md w-full">
           <CardContent className="p-8 text-center">
             {/* Success Icon */}
             <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
@@ -1149,10 +1158,10 @@ export default function BookingPage() {
   if (waitlistSuccess) {
     return (
       <div
-        className="booking-font-scope min-h-screen bg-gray-50 flex items-center justify-center p-4"
+        className="booking-font-scope bg-transparent flex items-center justify-center p-4"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
-        <Card className="border-0 shadow-lg max-w-md w-full">
+        <Card className="border-0 shadow-none bg-transparent max-w-md w-full">
           <CardContent className="p-8 text-center">
             <div className="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <Clock className="h-10 w-10 text-amber-600" />
@@ -1161,7 +1170,7 @@ export default function BookingPage() {
             <h1 className="text-2xl font-bold text-gray-900 mb-2">You&apos;re On The Waitlist</h1>
             <p className="text-gray-500 mb-6">{waitlistSuccess.message}</p>
 
-            <div className="bg-gray-50 rounded-xl p-4 mb-6 text-left space-y-2">
+            <div className="bg-white rounded-xl p-4 mb-6 text-left space-y-2">
               <p className="text-sm text-gray-500">Position</p>
               <p className="text-lg font-semibold text-gray-900">#{waitlistSuccess.position}</p>
               <div className="pt-3 border-t border-gray-200 space-y-1">
@@ -1211,10 +1220,10 @@ export default function BookingPage() {
   if (paymentCanceled) {
     return (
       <div
-        className="booking-font-scope min-h-screen bg-gray-50 flex items-center justify-center p-4"
+        className="booking-font-scope bg-transparent flex items-center justify-center p-4"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
-        <Card className="border-0 shadow-lg max-w-md w-full">
+        <Card className="border-0 shadow-none bg-transparent max-w-md w-full">
           <CardContent className="p-8 text-center">
             <div className="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <CreditCard className="h-10 w-10 text-amber-600" />
@@ -1238,11 +1247,11 @@ export default function BookingPage() {
   if (waitlistClaimIdFromUrl && waitlistClaimLoading && !selectedSlot) {
     return (
       <div
-        className="booking-font-scope min-h-screen flex items-center justify-center bg-gray-50"
+        className="booking-font-scope flex items-center justify-center bg-transparent py-10"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
         <div className="text-center">
-          <Loader2 className="w-8 h-8 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <Loader2 className="w-8 h-8 text-violet-600 animate-spin mx-auto mb-4" />
           <p className="text-gray-500">Checking your waitlist claim...</p>
         </div>
       </div>
@@ -1252,16 +1261,11 @@ export default function BookingPage() {
   if (step === "checkout" && waitlistIntent && selectedSlot) {
     return (
       <div
-        className="booking-font-scope min-h-screen bg-gray-50"
+        className="booking-font-scope bg-transparent p-4"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
-        <div className="max-w-2xl mx-auto px-4 pt-8 pb-6 text-center">
-          <h1 className="text-2xl font-bold text-gray-900">Join The Waitlist</h1>
-          <p className="text-gray-500 mt-1">{studioData.name}</p>
-        </div>
-
-        <div className="max-w-2xl mx-auto px-4 pb-10 space-y-4">
-          <Card className="border-0 shadow-sm">
+        <div className="mx-auto max-w-lg space-y-4">
+          <Card className="border-0 shadow-none bg-transparent">
             <CardContent className="p-4 sm:p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-5 h-5 text-amber-600" />
@@ -1271,7 +1275,7 @@ export default function BookingPage() {
                 Join the waitlist and we&apos;ll email you as soon as a spot opens up.
               </p>
 
-              <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4 space-y-2">
+              <div className="rounded-2xl border border-gray-200 bg-white p-4 space-y-2">
                 <p className="font-semibold text-gray-900">{selectedSlot.classType.name}</p>
                 <p className="text-sm text-gray-500">
                   {new Date(selectedSlot.startTime).toLocaleDateString("en-US", {
@@ -1304,7 +1308,7 @@ export default function BookingPage() {
           </Card>
 
           {!client ? (
-            <Card className="border-0 shadow-sm">
+            <Card className="border-0 shadow-none bg-transparent">
               <CardContent className="p-4 sm:p-6">
                 <p className="font-medium text-gray-900 mb-4">
                   {authMode === "login" ? "Sign in to join the waitlist" : "Create an account to join the waitlist"}
@@ -1363,11 +1367,11 @@ export default function BookingPage() {
               </CardContent>
             </Card>
           ) : (
-            <Card className="border-0 shadow-sm">
+            <Card className="border-0 shadow-none bg-transparent">
               <CardContent className="p-4 sm:p-6 space-y-4">
                 <div>
                   <p className="font-medium text-gray-900">Joining as</p>
-                  <p className="text-sm text-violet-600">{client.email}</p>
+                  <p className="text-sm text-violet-600 break-all">{client.email}</p>
                 </div>
                 <Button
                   onClick={handleJoinWaitlist}
@@ -1398,17 +1402,25 @@ export default function BookingPage() {
 
   return (
     <div
-      className="booking-font-scope min-h-screen bg-gray-50"
-      style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
+      className="booking-font-scope bg-transparent"
+      style={
+        {
+          "--booking-font-family": bookingFontFamily,
+          background: "transparent",
+        } as React.CSSProperties
+      }
     >
       {/* Header */}
-      <div className="max-w-2xl mx-auto px-4 pt-8 pb-6 text-center">
+      <div
+        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-8 pb-6 text-center"
+        style={{ background: "transparent" }}
+      >
         <h1 className="text-2xl font-bold text-gray-900">Book a Class</h1>
         <p className="text-gray-500 mt-1">{studioData.name}</p>
       </div>
 
       {waitlistClaim ? (
-        <div className="max-w-2xl mx-auto px-4 pb-4">
+        <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4">
           <div className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
             Your waitlist spot is reserved until{" "}
             <strong>
@@ -1422,7 +1434,7 @@ export default function BookingPage() {
       ) : null}
 
       {!waitlistClaim && waitlistClaimError ? (
-        <div className="max-w-2xl mx-auto px-4 pb-4">
+        <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4">
           <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
             {waitlistClaimError}
           </div>
@@ -1454,7 +1466,10 @@ export default function BookingPage() {
 
       {/* Breadcrumb */}
       {(selectedLocation || selectedClass) && step !== "location" && (
-        <div className="max-w-2xl mx-auto px-4 pb-4">
+        <div
+          className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4"
+          style={{ background: "transparent" }}
+        >
           <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-sm">
             {selectedLocation && (
               <span className="flex items-center gap-1.5 text-gray-500">
@@ -1473,7 +1488,10 @@ export default function BookingPage() {
       )}
 
       {/* Content */}
-      <div className="max-w-2xl mx-auto px-4 py-6">
+      <div
+        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 py-6"
+        style={{ background: "transparent" }}
+      >
         {/* Back Button */}
         {step !== "location" && (
           <button
@@ -1487,8 +1505,8 @@ export default function BookingPage() {
 
         {/* Location Step */}
         {step === "location" && (
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4 sm:p-6">
+          <Card className="border-0 shadow-none bg-transparent">
+            <CardContent className="p-3 sm:p-6">
               <div className="flex items-center gap-2 mb-6">
                 <MapPin className="w-5 h-5 text-violet-600" />
                 <h2 className="text-lg font-semibold">Select Location</h2>
@@ -1498,7 +1516,7 @@ export default function BookingPage() {
                   <button
                     key={loc.id}
                     onClick={() => selectLocationAndContinue(loc)}
-                    className="w-full p-4 border border-gray-200 rounded-2xl hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
+                    className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
                   >
                     <div>
                       <p className="font-medium text-gray-900">{loc.name}</p>
@@ -1514,8 +1532,8 @@ export default function BookingPage() {
 
         {/* Class Step */}
         {step === "class" && (
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4 sm:p-6">
+          <Card className="border-0 shadow-none bg-transparent">
+            <CardContent className="p-3 sm:p-6">
               <div className="flex items-center gap-2 mb-6">
                 <Link2 className="w-5 h-5 text-violet-600" />
                 <h2 className="text-lg font-semibold">Select Class Type</h2>
@@ -1525,7 +1543,7 @@ export default function BookingPage() {
                   <button
                     key={ct.id}
                     onClick={() => selectClassAndContinue(ct)}
-                    className="w-full p-4 border border-gray-200 rounded-2xl hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
+                    className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex-1">
@@ -1550,8 +1568,8 @@ export default function BookingPage() {
 
         {/* Teacher Step */}
         {step === "teacher" && (
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4 sm:p-6">
+          <Card className="border-0 shadow-none bg-transparent">
+            <CardContent className="p-3 sm:p-6">
               <div className="flex items-center gap-2 mb-6">
                 <User className="w-5 h-5 text-violet-600" />
                 <h2 className="text-lg font-semibold">Select Teacher</h2>
@@ -1559,7 +1577,7 @@ export default function BookingPage() {
               <div className="space-y-3">
                 <button
                   onClick={() => selectTeacherAndContinue(null)}
-                  className="w-full p-4 border border-gray-200 rounded-2xl hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
+                  className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
                 >
                   <div>
                     <p className="font-medium text-gray-900">Any Available Teacher</p>
@@ -1571,7 +1589,7 @@ export default function BookingPage() {
                   <button
                     key={t.id}
                     onClick={() => selectTeacherAndContinue(t)}
-                    className="w-full p-4 border border-gray-200 rounded-2xl hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
+                    className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full bg-violet-600 text-white flex items-center justify-center text-sm font-medium shrink-0">
@@ -1592,8 +1610,8 @@ export default function BookingPage() {
 
         {/* Time Step */}
         {step === "time" && (
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4 sm:p-6">
+          <Card className="border-0 shadow-none bg-transparent">
+            <CardContent className="p-3 sm:p-6">
               <div className="flex items-center gap-2 mb-6">
                 <Calendar className="w-5 h-5 text-violet-600" />
                 <h2 className="text-lg font-semibold">Select Date & Time</h2>
@@ -1622,18 +1640,18 @@ export default function BookingPage() {
                           <button
                             key={d.date}
                             onClick={() => setSelectedDate(d.date)}
-                            className={`min-w-[84px] rounded-xl px-2 py-2 text-center transition-all sm:min-w-0 sm:flex-1 ${
+                            className={`min-h-[64px] min-w-[84px] rounded-xl px-2 py-2 text-center transition-all sm:min-w-0 sm:flex-1 ${
                               isSelected
                                 ? "bg-violet-600 text-white"
                                 : "bg-gray-100 hover:bg-gray-200 text-gray-700"
                             }`}
                           >
                             {d.isToday || d.isTomorrow ? (
-                              <p className="text-sm font-medium whitespace-nowrap">{d.label}</p>
+                              <p className={`font-medium whitespace-nowrap ${isCompactMobile ? "text-xs" : "text-sm"}`}>{d.label}</p>
                             ) : (
                               <>
                                 <p className="text-xs font-medium">{weekday}, {month}</p>
-                                <p className="text-sm font-semibold">{day}</p>
+                                <p className={`${isCompactMobile ? "text-xs" : "text-sm"} font-semibold`}>{day}</p>
                               </>
                             )}
                           </button>
@@ -1664,7 +1682,7 @@ export default function BookingPage() {
                         className={`py-4 px-6 border rounded-2xl transition-all text-center ${
                           slot.isFull
                             ? "border-amber-200 bg-amber-50/70 hover:border-amber-300 hover:bg-amber-50"
-                            : "border-gray-200 hover:border-violet-300 hover:bg-violet-50/30"
+                            : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/30"
                         }`}
                       >
                         <p className="font-bold text-gray-900">
@@ -1693,8 +1711,8 @@ export default function BookingPage() {
         {/* Checkout Step */}
         {step === "checkout" && (
           <div className="space-y-4">
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-4 sm:p-6">
+            <Card className="border-0 shadow-none bg-transparent">
+              <CardContent className="p-3 sm:p-6">
                 <div className="flex items-center gap-2 mb-6">
                   <CreditCard className="w-5 h-5 text-violet-600" />
                   <h2 className="text-lg font-semibold">Complete Booking</h2>
@@ -1912,6 +1930,7 @@ export default function BookingPage() {
                     </div>
                     <p className="mt-3 text-xs text-gray-500">
                       Your selected class will be booked now, and the remaining {Math.max(selectedPackOffer.packSize - 1, 0)} credit{selectedPackOffer.packSize - 1 === 1 ? "" : "s"} will be added to your account for future bookings.
+                      Book as normal after this and your credits will apply automatically when you choose to use one.
                     </p>
                   </div>
                 ) : null}
@@ -1996,8 +2015,8 @@ export default function BookingPage() {
 
             {/* Auth / Booking */}
             {!client ? (
-              <Card className="border-0 shadow-sm">
-                <CardContent className="p-4 sm:p-6">
+              <Card className="border-0 shadow-none bg-transparent">
+                <CardContent className="p-6">
                   <p className="font-medium text-gray-900 mb-4">{authMode === "login" ? "Sign in to complete booking" : "Create an account"}</p>
                   <form onSubmit={handleAuth} className="space-y-4">
                     {authError && <div className="p-3 text-sm text-red-600 bg-red-50 rounded-lg">{authError}</div>}
@@ -2065,7 +2084,7 @@ export default function BookingPage() {
             ) : (
               <>
                 {/* Booking As */}
-                <Card className="border-0 shadow-sm">
+                <Card className="border-0 shadow-none bg-transparent">
                   <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium text-gray-900">Booking as</p>
@@ -2082,7 +2101,7 @@ export default function BookingPage() {
                 </Card>
 
                 {bookingType === "single" && (client.credits || 0) > 0 && (
-                  <Card className="border-0 shadow-sm">
+                  <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="flex items-center justify-between gap-4 p-4">
                       <div>
                         <p className="text-sm font-medium text-gray-900">Use class credit</p>
@@ -2101,8 +2120,8 @@ export default function BookingPage() {
                 )}
 
                 {/* Payment */}
-                <Card className="border-0 shadow-sm">
-                  <CardContent className="p-4 sm:p-6">
+                <Card className="border-0 shadow-none bg-transparent">
+                  <CardContent className="p-6">
                     <div className="flex items-center gap-2 mb-4">
                       <CreditCard className="w-5 h-5 text-violet-600" />
                       <p className="font-medium text-gray-900">Payment Details</p>
