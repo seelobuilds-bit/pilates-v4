@@ -6,6 +6,8 @@ import { loadStripe } from "@stripe/stripe-js"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
 import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-panel"
+import { BookingFlowChrome } from "@/components/booking/booking-flow-chrome"
+import { BookingSelectionSteps } from "@/components/booking/booking-selection-steps"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -400,14 +402,6 @@ interface ClientInfo {
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
 const STEPS: Step[] = ["location", "class", "teacher", "time", "checkout"]
-
-const stepIcons = {
-  location: MapPin,
-  class: Link2,
-  teacher: User,
-  time: Calendar,
-  checkout: CreditCard
-}
 
 interface BookingDetails {
   className: string
@@ -1415,7 +1409,6 @@ export default function BookingPage() {
     )
   }
 
-  const currentStepIndex = STEPS.indexOf(step)
   const primaryColor = resolveStudioPrimaryColor(studioData.primaryColor)
   const studioCurrency = (studioData.stripeCurrency || "usd").toLowerCase()
   const formatPrice = (amount: number) => formatCurrency(amount, studioCurrency)
@@ -1446,303 +1439,38 @@ export default function BookingPage() {
         } as React.CSSProperties
       }
     >
-      {/* Header */}
-      <div
-        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-8 pb-6 text-center"
-        style={{ background: "transparent" }}
+      <BookingFlowChrome
+        studioName={studioData.name}
+        step={step}
+        selectedLocationName={selectedLocation?.name}
+        selectedClassName={selectedClass?.name}
+        waitlistReservedUntil={waitlistClaim?.expiresAt ? new Date(waitlistClaim.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null}
+        waitlistError={waitlistClaim ? null : waitlistClaimError}
+        onBack={step !== "location" ? () => setStep(STEPS[Math.max(0, STEPS.indexOf(step) - 1)]) : null}
       >
-        <h1 className="text-2xl font-bold text-gray-900">Book a Class</h1>
-        <p className="text-gray-500 mt-1">{studioData.name}</p>
-      </div>
-
-      {waitlistClaim ? (
-        <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4">
-          <div className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            Your waitlist spot is reserved until{" "}
-            <strong>
-              {waitlistClaim.expiresAt
-                ? new Date(waitlistClaim.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-                : "soon"}
-            </strong>
-            . Complete your booking before it expires.
-          </div>
-        </div>
-      ) : null}
-
-      {!waitlistClaim && waitlistClaimError ? (
-        <div className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4">
-          <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {waitlistClaimError}
-          </div>
-        </div>
-      ) : null}
-
-      {/* Progress Steps */}
-      <div className="flex flex-wrap items-center justify-center gap-3 pb-6">
-        {STEPS.map((s, i) => {
-          const Icon = stepIcons[s]
-          const isCompleted = i < currentStepIndex
-          const isCurrent = i === currentStepIndex
-          return (
-            <div
-              key={s}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
-                isCompleted
-                  ? "bg-violet-600 text-white"
-                  : isCurrent
-                  ? "bg-violet-600 text-white"
-                  : "bg-white border-2 border-gray-200 text-gray-400"
-              }`}
-            >
-              {isCompleted ? <Check className="w-5 h-5" /> : <Icon className="w-5 h-5" />}
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Breadcrumb */}
-      {(selectedLocation || selectedClass) && step !== "location" && (
-        <div
-          className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4"
-          style={{ background: "transparent" }}
-        >
-          <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-sm">
-            {selectedLocation && (
-              <span className="flex items-center gap-1.5 text-gray-500">
-                <MapPin className="w-4 h-4" />
-                {selectedLocation.name}
-              </span>
-            )}
-            {selectedClass && (
-              <span className="flex items-center gap-1.5 text-gray-500">
-                <Link2 className="w-4 h-4" />
-                {selectedClass.name}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Content */}
-      <div
-        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 py-6"
-        style={{ background: "transparent" }}
-      >
-        {/* Back Button */}
-        {step !== "location" && (
-          <button
-            onClick={() => setStep(STEPS[currentStepIndex - 1])}
-            className="flex items-center gap-1 text-gray-500 hover:text-gray-700 mb-5 text-sm"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            Back
-          </button>
-        )}
-
-        {/* Location Step */}
-        {step === "location" && (
-          <Card className="border-0 shadow-none bg-transparent">
-            <CardContent className="p-3 sm:p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <MapPin className="w-5 h-5 text-violet-600" />
-                <h2 className="text-lg font-semibold">Select Location</h2>
-              </div>
-              <div className="space-y-3">
-                {studioData.locations.map((loc) => (
-                  <button
-                    key={loc.id}
-                    onClick={() => selectLocationAndContinue(loc)}
-                    className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
-                  >
-                    <div>
-                      <p className="font-medium text-gray-900">{loc.name}</p>
-                      <p className="text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
-                    </div>
-                    <ChevronRight className="w-5 h-5 text-gray-300" />
-                  </button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Class Step */}
-        {step === "class" && (
-          <Card className="border-0 shadow-none bg-transparent">
-            <CardContent className="p-3 sm:p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <Link2 className="w-5 h-5 text-violet-600" />
-                <h2 className="text-lg font-semibold">Select Class Type</h2>
-              </div>
-              <div className="space-y-3">
-                {studioData.classTypes.map((ct) => (
-                  <button
-                    key={ct.id}
-                    onClick={() => selectClassAndContinue(ct)}
-                    className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <p className="font-medium text-gray-900">{ct.name}</p>
-                        <p className="text-sm text-gray-500 mt-1">{ct.description}</p>
-                        <div className="flex items-center gap-3 mt-2 text-sm text-gray-500">
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-4 h-4" />
-                            {ct.duration} min
-                          </span>
-                          <span className="font-medium text-gray-900">{formatPrice(ct.price)}</span>
-                        </div>
-                      </div>
-                      <ChevronRight className="w-5 h-5 text-gray-300 mt-1" />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Teacher Step */}
-        {step === "teacher" && (
-          <Card className="border-0 shadow-none bg-transparent">
-            <CardContent className="p-3 sm:p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <User className="w-5 h-5 text-violet-600" />
-                <h2 className="text-lg font-semibold">Select Teacher</h2>
-              </div>
-              <div className="space-y-3">
-                <button
-                  onClick={() => selectTeacherAndContinue(null)}
-                  className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
-                >
-                  <div>
-                    <p className="font-medium text-gray-900">Any Available Teacher</p>
-                    <p className="text-sm text-gray-500">Show all available time slots</p>
-                  </div>
-                  <ChevronRight className="w-5 h-5 text-gray-300" />
-                </button>
-                {studioData.teachers.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => selectTeacherAndContinue(t)}
-                    className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-violet-600 text-white flex items-center justify-center text-sm font-medium shrink-0">
-                        {t.user.firstName[0]}{t.user.lastName[0]}
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-900">{t.user.firstName} {t.user.lastName}</p>
-                        <p className="text-sm text-gray-500">{t.bio || "Certified Pilates instructor."}</p>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-5 h-5 text-gray-300" />
-                  </button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Time Step */}
-        {step === "time" && (
-          <Card className="border-0 shadow-none bg-transparent">
-            <CardContent className="p-3 sm:p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <Calendar className="w-5 h-5 text-violet-600" />
-                <h2 className="text-lg font-semibold">Select Date & Time</h2>
-              </div>
-
-              <div className="mb-6">
-                <p className="text-sm font-medium text-gray-700 mb-3">Select Date</p>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setDateOffset(Math.max(0, dateOffset - 1))}
-                    disabled={dateOffset === 0}
-                    className="p-1 disabled:opacity-20 transition-opacity"
-                  >
-                    <ChevronLeft className="w-5 h-5 text-gray-400" />
-                  </button>
-                  <div className="app-scrollbar flex-1 overflow-x-auto">
-                    <div className="flex min-w-max gap-2 pr-1 sm:min-w-0 sm:pr-0">
-                      {visibleDates.map((d) => {
-                        const isSelected = selectedDate === d.date
-                        const dateParts = d.label.split(", ")
-                        const weekday = dateParts[0]
-                        const monthDay = dateParts[1] || ""
-                        const month = monthDay.split(" ")[0]
-                        const day = monthDay.split(" ")[1]
-                        return (
-                          <button
-                            key={d.date}
-                            onClick={() => setSelectedDate(d.date)}
-                            className={`min-h-[64px] min-w-[84px] rounded-xl px-2 py-2 text-center transition-all sm:min-w-0 sm:flex-1 ${
-                              isSelected
-                                ? "bg-violet-600 text-white"
-                                : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-                            }`}
-                          >
-                            {d.isToday || d.isTomorrow ? (
-                              <p className={`font-medium whitespace-nowrap ${isCompactMobile ? "text-xs" : "text-sm"}`}>{d.label}</p>
-                            ) : (
-                              <>
-                                <p className="text-xs font-medium">{weekday}, {month}</p>
-                                <p className={`${isCompactMobile ? "text-xs" : "text-sm"} font-semibold`}>{day}</p>
-                              </>
-                            )}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
-                    disabled={dateOffset >= maxDateOffset}
-                    className="p-1 disabled:opacity-20 transition-opacity"
-                  >
-                    <ChevronRight className="w-5 h-5 text-gray-400" />
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm font-medium text-gray-700 mb-3">Available Times</p>
-                {slotsLoading ? (
-                  <p className="text-gray-500 text-center py-8">Loading times...</p>
-                ) : timeSlots.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {timeSlots.map((slot) => (
-                      <button
-                        key={slot.id}
-                        onClick={() => selectSlotAndContinue(slot)}
-                        className={`py-4 px-6 border rounded-2xl transition-all text-center ${
-                          slot.isFull
-                            ? "border-amber-200 bg-amber-50/70 hover:border-amber-300 hover:bg-amber-50"
-                            : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/30"
-                        }`}
-                      >
-                        <p className="font-bold text-gray-900">
-                          {new Date(slot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-                        </p>
-                        <p className="text-sm text-gray-500">{slot.teacher.user.firstName}</p>
-                        <p className={`text-sm ${slot.isFull ? "text-amber-700 font-medium" : "text-gray-400"}`}>
-                          {slot.isFull ? "Class full" : `${slot.spotsLeft} spots`}
-                        </p>
-                        {slot.isFull ? (
-                          <p className="text-xs text-amber-700 mt-1">
-                            {slot.waitlistCount ? `${slot.waitlistCount} waiting` : "Join waitlist"}
-                          </p>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-gray-500 text-center py-8">No classes available. Try another date.</p>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
+        {step !== "checkout" ? (
+          <BookingSelectionSteps
+            step={step}
+            locations={studioData.locations}
+            classTypes={studioData.classTypes}
+            teachers={studioData.teachers}
+            visibleDates={visibleDates}
+            selectedDate={selectedDate}
+            isCompactMobile={isCompactMobile}
+            dateOffset={dateOffset}
+            maxDateOffset={maxDateOffset}
+            slotsLoading={slotsLoading}
+            timeSlots={timeSlots}
+            formatPrice={formatPrice}
+            onSelectLocation={selectLocationAndContinue}
+            onSelectClass={selectClassAndContinue}
+            onSelectTeacher={selectTeacherAndContinue}
+            onSelectDate={setSelectedDate}
+            onPrevDates={() => setDateOffset(Math.max(0, dateOffset - 1))}
+            onNextDates={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
+            onSelectSlot={selectSlotAndContinue}
+          />
+        ) : null}
 
         {/* Checkout Step */}
         {step === "checkout" && (
@@ -1975,7 +1703,7 @@ export default function BookingPage() {
             )}
           </div>
         )}
-      </div>
+      </BookingFlowChrome>
     </div>
   )
 }
