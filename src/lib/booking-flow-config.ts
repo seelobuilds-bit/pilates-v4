@@ -345,13 +345,28 @@ function normalizeSubscriptionOffers(value: unknown, fallbackSource: Record<stri
   return next.length > 0 ? next : deriveSubscriptionOffersFromLegacy(fallbackSource)
 }
 
+function inferPackSizeFromMetadata(source: Record<string, unknown>, fallback: number) {
+  const idText = normalizeOptionalText(source.id)
+  const labelText = normalizeOptionalText(source.label)
+  const idMatch = idText?.match(/^pack-(\d+)$/i)
+  const labelMatch = labelText?.match(/^(\d+)\s+class\s+pack\b/i)
+  const hintedValue = idMatch?.[1] ?? labelMatch?.[1]
+  if (!hintedValue) return fallback
+  const parsed = Number(hintedValue)
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100) return fallback
+  return Math.round(parsed)
+}
+
 function normalizePackOffers(value: unknown, fallbackSource: Record<string, unknown>) {
   if (!Array.isArray(value)) return derivePackOffersFromLegacy(fallbackSource)
 
   const next = value
     .map((entry, index) => {
       const source = isRecord(entry) ? entry : {}
-      const packSize = normalizeIntervalCount(source.packSize, index + 1)
+      const packSize = inferPackSizeFromMetadata(
+        source,
+        normalizeIntervalCount(source.packSize, index + 1)
+      )
       return {
         id: normalizeId(source.id, `pack-${packSize}`),
         label: normalizeOptionalText(source.label) || `${packSize} Class Pack`,
