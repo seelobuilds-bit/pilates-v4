@@ -11,10 +11,6 @@
     {
       "path": "/api/cron/social-hooks",
       "schedule": "15 0 * * *"
-    },
-    {
-      "path": "/api/cron/automations",
-      "schedule": "*/30 * * * *"
     }
   ]
 }
