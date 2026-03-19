@@ -81,6 +81,18 @@ interface TeacherStats {
   topClients: { name: string; bookings: number }[]
 }
 
+interface TeacherReviewRecord {
+  id: string
+  status: "REQUESTED" | "SUBMITTED" | "APPROVED" | "REJECTED"
+  clientName: string
+  rating: number
+  comment: string
+  date: string
+  submittedAt: string | null
+  publishedAt: string | null
+  className: string
+}
+
 const DEFAULT_REPORT_PERIOD = "30"
 const CUSTOM_PERIOD_VALUE = "custom"
 
@@ -138,6 +150,7 @@ export default function TeacherDetailPage({
   const [teacher, setTeacher] = useState<Teacher | null>(null)
   const [specialtiesInput, setSpecialtiesInput] = useState("")
   const [extendedStats, setExtendedStats] = useState<TeacherStats | null>(null)
+  const [teacherReviews, setTeacherReviews] = useState<TeacherReviewRecord[]>([])
   const [scheduleWeekOffset, setScheduleWeekOffset] = useState(0)
   const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([])
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
@@ -149,6 +162,7 @@ export default function TeacherDetailPage({
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [savingPayRate, setSavingPayRate] = useState(false)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
+  const [moderatingReviewId, setModeratingReviewId] = useState<string | null>(null)
 
   useEffect(() => {
     async function fetchTeacher() {
@@ -183,6 +197,21 @@ export default function TeacherDetailPage({
     }
     fetchTeacher()
   }, [resolvedParams.teacherId, reportPeriod, customStartDate, customEndDate])
+
+  useEffect(() => {
+    async function fetchTeacherReviews() {
+      try {
+        const res = await fetch(`/api/studio/teachers/${resolvedParams.teacherId}/reviews`)
+        if (!res.ok) return
+        const data = await res.json()
+        setTeacherReviews(Array.isArray(data.reviews) ? data.reviews : [])
+      } catch (error) {
+        console.error("Failed to fetch teacher reviews:", error)
+      }
+    }
+
+    fetchTeacherReviews()
+  }, [resolvedParams.teacherId])
 
   // Fetch blocked times when week offset changes
   useEffect(() => {
@@ -265,6 +294,34 @@ export default function TeacherDetailPage({
       }
     } catch (error) {
       console.error("Failed to update invoice:", error)
+    }
+  }
+
+  async function handleModerateReview(reviewId: string, action: "approve" | "reject") {
+    try {
+      setModeratingReviewId(reviewId)
+      const res = await fetch(`/api/studio/teachers/${resolvedParams.teacherId}/reviews`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviewId, action }),
+      })
+      if (!res.ok) throw new Error("Failed to moderate review")
+
+      setTeacherReviews((prev) =>
+        prev.map((review) =>
+          review.id === reviewId
+            ? {
+                ...review,
+                status: action === "approve" ? "APPROVED" : "REJECTED",
+                publishedAt: action === "approve" ? new Date().toISOString() : null,
+              }
+            : review
+        )
+      )
+    } catch (error) {
+      console.error("Failed to moderate review:", error)
+    } finally {
+      setModeratingReviewId(null)
     }
   }
 
@@ -359,6 +416,7 @@ export default function TeacherDetailPage({
     safeExtendedStats.classBreakdown.length > 0 ||
     safeExtendedStats.locationBreakdown.length > 0 ||
     safeExtendedStats.monthlyClasses.some((month) => month.count > 0)
+  const pendingReviews = teacherReviews.filter((review) => review.status === "SUBMITTED")
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -710,6 +768,72 @@ export default function TeacherDetailPage({
                       </div>
                     )}
                   </div>
+                </CardContent>
+              </Card>
+
+              <Card className="border-0 shadow-sm lg:col-span-2">
+                <CardContent className="p-6">
+                  <div className="mb-4 flex items-center gap-2">
+                    <AlertCircle className="h-5 w-5 text-gray-400" />
+                    <div>
+                      <h3 className="font-semibold text-gray-900">Review Moderation</h3>
+                      <p className="text-sm text-gray-500">
+                        Lower-rated reviews stay here until you approve or reject them.
+                      </p>
+                    </div>
+                  </div>
+
+                  {pendingReviews.length > 0 ? (
+                    <div className="space-y-4">
+                      {pendingReviews.map((review) => (
+                        <div key={review.id} className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-medium text-gray-900">{review.clientName}</span>
+                                <Badge className="bg-amber-100 text-amber-700">Pending</Badge>
+                              </div>
+                              <p className="mt-1 text-sm text-gray-500">
+                                {review.className} • {review.date}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-0.5">
+                              {[...Array(5)].map((_, index) => (
+                                <Star
+                                  key={`${review.id}-${index}`}
+                                  className={`h-4 w-4 ${index < review.rating ? "fill-amber-400 text-amber-400" : "text-gray-200"}`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                          <p className="text-sm text-gray-700">{review.comment}</p>
+                          <div className="mt-4 flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() => handleModerateReview(review.id, "approve")}
+                              disabled={moderatingReviewId === review.id}
+                              className="bg-emerald-600 hover:bg-emerald-700"
+                            >
+                              {moderatingReviewId === review.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                              Approve and publish
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleModerateReview(review.id, "reject")}
+                              disabled={moderatingReviewId === review.id}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500">
+                      No reviews are waiting for moderation right now.
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

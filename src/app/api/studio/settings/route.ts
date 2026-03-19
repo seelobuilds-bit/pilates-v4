@@ -113,6 +113,7 @@ export async function GET() {
               waitlistEmailEnabled: true,
               waitlistSmsEnabled: true,
               waitlistChatEnabled: true,
+              reviewAutoPublishMinRating: true,
               bookingFlowConfig: true,
             },
           },
@@ -310,6 +311,10 @@ export async function PATCH(request: NextRequest) {
       appConfig?.waitlistSmsEnabled === undefined ? undefined : Boolean(appConfig.waitlistSmsEnabled)
     const nextWaitlistChatEnabled =
       appConfig?.waitlistChatEnabled === undefined ? undefined : Boolean(appConfig.waitlistChatEnabled)
+    const nextReviewAutoPublishMinRating =
+      appConfig?.reviewAutoPublishMinRating === undefined
+        ? undefined
+        : Math.min(5, Math.max(1, Math.round(Number(appConfig.reviewAutoPublishMinRating))))
     const nextBookingFlowConfig =
       appConfig?.bookingFlowConfig === undefined
         ? undefined
@@ -402,6 +407,7 @@ export async function PATCH(request: NextRequest) {
             waitlistEmailEnabled: true,
             waitlistSmsEnabled: true,
             waitlistChatEnabled: true,
+            reviewAutoPublishMinRating: true,
             bookingFlowConfig: true,
           },
         },
@@ -464,6 +470,7 @@ export async function PATCH(request: NextRequest) {
       nextWaitlistEmailEnabled !== undefined ||
       nextWaitlistSmsEnabled !== undefined ||
       nextWaitlistChatEnabled !== undefined ||
+      nextReviewAutoPublishMinRating !== undefined ||
       nextBookingFlowConfig !== undefined
     ) {
       await db.studioAppConfig.upsert({
@@ -483,6 +490,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextWaitlistEmailEnabled !== undefined && { waitlistEmailEnabled: nextWaitlistEmailEnabled }),
           ...(nextWaitlistSmsEnabled !== undefined && { waitlistSmsEnabled: nextWaitlistSmsEnabled }),
           ...(nextWaitlistChatEnabled !== undefined && { waitlistChatEnabled: nextWaitlistChatEnabled }),
+          ...(nextReviewAutoPublishMinRating !== undefined && {
+            reviewAutoPublishMinRating: nextReviewAutoPublishMinRating,
+          }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },
         update: {
@@ -499,6 +509,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextWaitlistEmailEnabled !== undefined && { waitlistEmailEnabled: nextWaitlistEmailEnabled }),
           ...(nextWaitlistSmsEnabled !== undefined && { waitlistSmsEnabled: nextWaitlistSmsEnabled }),
           ...(nextWaitlistChatEnabled !== undefined && { waitlistChatEnabled: nextWaitlistChatEnabled }),
+          ...(nextReviewAutoPublishMinRating !== undefined && {
+            reviewAutoPublishMinRating: nextReviewAutoPublishMinRating,
+          }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },
       })
@@ -539,6 +552,8 @@ export async function PATCH(request: NextRequest) {
         waitlistEmailEnabled: nextWaitlistEmailEnabled ?? studio.appConfig?.waitlistEmailEnabled ?? true,
         waitlistSmsEnabled: nextWaitlistSmsEnabled ?? studio.appConfig?.waitlistSmsEnabled ?? false,
         waitlistChatEnabled: nextWaitlistChatEnabled ?? studio.appConfig?.waitlistChatEnabled ?? false,
+        reviewAutoPublishMinRating:
+          nextReviewAutoPublishMinRating ?? studio.appConfig?.reviewAutoPublishMinRating ?? 5,
         bookingFlowConfig: nextBookingFlowConfig ?? studio.appConfig?.bookingFlowConfig ?? null,
       },
     })

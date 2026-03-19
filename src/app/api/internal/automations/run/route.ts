@@ -9,6 +9,7 @@ import {
   fallbackAutomationStep,
 } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
+import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
 
 function renderTemplate(template: string, vars: Record<string, string>) {
   return template.replace(/\{\{(\w+)\}\}/g, (_full, key: string) => vars[key] ?? "")
@@ -422,6 +423,93 @@ async function getCandidates(
         idempotencyKey: `automation:${automation.id}:class_followup:${booking.id}`,
         triggeredAt: new Date(booking.classSession.endTime),
       }))
+  }
+
+  if (automation.trigger === "REVIEW_REQUEST") {
+    const frequency = Math.max(1, automation.reviewRequestFrequency ?? 5)
+    const bookings = await db.booking.findMany({
+      where: {
+        studioId,
+        status: {
+          in: ["COMPLETED", "CONFIRMED"],
+        },
+        classSession: {
+          endTime: {
+            lte: now,
+          },
+        },
+      },
+      include: {
+        teacherReview: true,
+        client: true,
+        classSession: {
+          include: {
+            classType: true,
+            teacher: { include: { user: true } },
+            location: true,
+          },
+        },
+      },
+      orderBy: [
+        { clientId: "asc" },
+        { classSession: { endTime: "asc" } },
+      ],
+    })
+
+    const eligible: Candidate[] = []
+    const completedClassCounts = new Map<string, number>()
+
+    for (const booking of bookings) {
+      if (automation.locationId && booking.classSession.locationId !== automation.locationId) {
+        continue
+      }
+
+      const count = (completedClassCounts.get(booking.clientId) || 0) + 1
+      completedClassCounts.set(booking.clientId, count)
+
+      if (count % frequency !== 0) {
+        continue
+      }
+
+      if (
+        booking.teacherReview &&
+        booking.teacherReview.status !== "REQUESTED"
+      ) {
+        continue
+      }
+
+      const review =
+        booking.teacherReview ||
+        (await db.teacherReview.create({
+          data: {
+            reviewToken: createTeacherReviewToken(),
+            studioId,
+            teacherId: booking.classSession.teacherId,
+            clientId: booking.clientId,
+            classSessionId: booking.classSessionId,
+            bookingId: booking.id,
+          },
+        }))
+
+      eligible.push({
+        client: booking.client,
+        vars: {
+          ...defaultVars,
+          firstName: booking.client.firstName,
+          lastName: booking.client.lastName,
+          className: booking.classSession.classType.name,
+          classDate: toDateLabel(new Date(booking.classSession.startTime)),
+          classTime: toTimeLabel(new Date(booking.classSession.startTime)),
+          locationName: booking.classSession.location.name,
+          teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+          reviewLink: buildTeacherReviewLink(review.reviewToken),
+        },
+        idempotencyKey: `automation:${automation.id}:review_request:${booking.id}`,
+        triggeredAt: new Date(booking.classSession.endTime),
+      })
+    }
+
+    return eligible
   }
 
   if (automation.trigger === "CLIENT_INACTIVE") {

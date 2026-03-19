@@ -30,6 +30,7 @@ type ExistingStudioBrandSource = {
     waitlistEmailEnabled?: boolean | null
     waitlistSmsEnabled?: boolean | null
     waitlistChatEnabled?: boolean | null
+    reviewAutoPublishMinRating?: number | null
     bookingFlowConfig?: unknown
   } | null
   brandingConfig?: {
@@ -85,6 +86,7 @@ export type StudioBrandingFoundation = {
     waitlistEmailEnabled: boolean
     waitlistSmsEnabled: boolean
     waitlistChatEnabled: boolean
+    reviewAutoPublishMinRating: number
     bookingFlowConfig?: unknown
   }
 }
@@ -167,6 +169,7 @@ export function buildStudioBrandingFoundation(studio: ExistingStudioBrandSource)
       waitlistEmailEnabled: studio.appConfig?.waitlistEmailEnabled !== false,
       waitlistSmsEnabled: studio.appConfig?.waitlistSmsEnabled === true,
       waitlistChatEnabled: studio.appConfig?.waitlistChatEnabled === true,
+      reviewAutoPublishMinRating: studio.appConfig?.reviewAutoPublishMinRating ?? 5,
       bookingFlowConfig: studio.appConfig?.bookingFlowConfig ?? null,
     },
   }

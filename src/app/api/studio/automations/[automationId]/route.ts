@@ -168,6 +168,7 @@ export async function PATCH(
           triggerDelay: firstStep.delayMinutes,
           triggerDays: body.triggerDays,
           reminderHours: body.reminderHours,
+          reviewRequestFrequency: body.reviewRequestFrequency,
           locationId: body.locationId,
           templateId: body.templateId,
           status: body.status,

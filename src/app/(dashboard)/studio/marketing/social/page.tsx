@@ -11,6 +11,10 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { GrowthAcademyBookingPanel } from "@/components/social/growth-academy-booking-panel"
+import { GrowthAcademySupportPanel } from "@/components/social/growth-academy-support-panel"
+import { TrainingModuleComments } from "@/components/social/training-module-comments"
+import { TrainingModuleRegistration } from "@/components/social/training-module-registration"
 import { getPublicSocialMediaMode } from "@/lib/social-media-mode"
 import { 
   Video, 
@@ -750,6 +754,11 @@ export default function SocialMediaPage() {
               </CardContent>
             </Card>
           )}
+
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+            <GrowthAcademySupportPanel />
+            <GrowthAcademyBookingPanel role="OWNER" />
+          </div>
 
           {/* Training Categories */}
           {categories.length === 0 ? (
@@ -1712,6 +1721,17 @@ export default function SocialMediaPage() {
                     </div>
                   )}
 
+                  <TrainingModuleRegistration
+                    moduleId={selectedModule.id}
+                    isLive={selectedModule.isLive}
+                    isInPerson={selectedModule.isInPerson}
+                    liveDate={selectedModule.liveDate}
+                    liveUrl={selectedModule.liveUrl}
+                    eventLocation={selectedModule.eventLocation}
+                    maxAttendees={selectedModule.maxAttendees}
+                    viewerRole="OWNER"
+                  />
+
                   {/* Key Takeaways */}
                   {selectedModule.keyTakeaways && (
                     <div className="p-4 bg-emerald-50 rounded-xl">
@@ -1729,6 +1749,8 @@ export default function SocialMediaPage() {
                       </ul>
                     </div>
                   )}
+
+                  <TrainingModuleComments moduleId={selectedModule.id} />
 
                   {/* Homework Assignment */}
                   {selectedModule.homework.length > 0 && (

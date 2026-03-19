@@ -84,6 +84,8 @@ model User {
   
   // Support conversations
   supportConversations    SupportConversation[]
+  socialTrainingComments  SocialTrainingModuleComment[]
+  moderatedTeacherReviews TeacherReview[] @relation("TeacherReviewModerator")
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
@@ -160,6 +162,7 @@ model Studio {
   classFlowCategories ClassFlowCategory[]
   classFlowProgress ClassFlowProgress[]
   trainingRequests  TrainingRequest[]
+  teacherReviews    TeacherReview[]
   classSwapRequests ClassSwapRequest[]
   timeOffRequests   TimeOffRequest[]
   timeOffBalances   TimeOffBalance[]
@@ -168,6 +171,7 @@ model Studio {
   // Social Media Marketing
   socialAccounts      SocialMediaAccount[]
   socialTrackingLinks SocialMediaTrackingLink[]
+  socialTrainingComments SocialTrainingModuleComment[]
   
   // The Vault - Course Platform
   vaultCourses        VaultCourse[]
@@ -266,6 +270,7 @@ model StudioAppConfig {
   waitlistEmailEnabled  Boolean  @default(true)
   waitlistSmsEnabled    Boolean  @default(false)
   waitlistChatEnabled   Boolean  @default(false)
+  reviewAutoPublishMinRating Int @default(5)
   bookingFlowConfig     Json?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -535,6 +540,7 @@ enum AutomationTrigger {
   WELCOME           // New client signup
   CLASS_REMINDER    // Before class
   CLASS_FOLLOWUP    // After class
+  REVIEW_REQUEST    // After every X completed classes
   BOOKING_CONFIRMED // When booking is made
   BOOKING_CANCELLED // When booking is cancelled
   CLIENT_INACTIVE   // Client hasn't booked in X days
@@ -558,6 +564,7 @@ model Automation {
   triggerDelay  Int               @default(0) // minutes before/after trigger
   triggerDays   Int?              // for CLIENT_INACTIVE - days of inactivity
   reminderHours Int?              // for CLASS_REMINDER - hours before class
+  reviewRequestFrequency Int?     // for REVIEW_REQUEST - send after every X completed classes
   
   // Stats
   totalSent     Int               @default(0)
@@ -787,6 +794,7 @@ model Teacher {
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
   classSessions     ClassSession[]
+  reviews           TeacherReview[]
   blockedTimes      TeacherBlockedTime[]
   payRate           TeacherPayRate?
   invoices          TeacherInvoice[]
@@ -803,6 +811,7 @@ model Teacher {
   socialTrainingProgress  SocialTrainingProgress[]
   socialHomeworkSubmissions SocialHomeworkSubmission[]
   socialEventRegistrations  SocialEventRegistration[]
+  socialTrainingComments  SocialTrainingModuleComment[]
   
   // The Vault - Course Platform
   createdCourses          VaultCourse[] @relation("VaultCourseCreator")
@@ -933,6 +942,7 @@ model Client {
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
   bookings Booking[]
+  teacherReviews TeacherReview[]
   messages Message[]
   payments Payment[]
   
@@ -1065,6 +1075,7 @@ model ClassSession {
   location    Location  @relation(fields: [locationId], references: [id])
 
   bookings  Booking[]
+  reviews   TeacherReview[]
   waitlists Waitlist[]
   swapRequests ClassSwapRequest[]
   
@@ -1097,6 +1108,7 @@ model Booking {
   client         Client       @relation(fields: [clientId], references: [id])
   classSessionId String
   classSession   ClassSession @relation(fields: [classSessionId], references: [id])
+  teacherReview  TeacherReview?
   
   // Payment
   paymentId      String?
@@ -1917,6 +1929,7 @@ model SocialTrainingModule {
   
   // Event registrations
   registrations   SocialEventRegistration[]
+  comments        SocialTrainingModuleComment[]
 
   @@index([categoryId])
 }
@@ -2100,6 +2113,75 @@ model SocialTrainingProgress {
 
   @@unique([moduleId, teacherId])
   @@index([teacherId])
+}
+
+enum TeacherReviewStatus {
+  REQUESTED
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model TeacherReview {
+  id               String   @id @default(cuid())
+  reviewToken      String   @unique
+  status           TeacherReviewStatus @default(REQUESTED)
+  rating           Int?
+  comment          String?  @db.Text
+  requestedAt      DateTime @default(now())
+  submittedAt      DateTime?
+  approvedAt       DateTime?
+  rejectedAt       DateTime?
+  publishedAt      DateTime?
+  approvedByUserId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  studioId         String
+  studio           Studio   @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  teacherId        String
+  teacher          Teacher  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  clientId         String
+  client           Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  classSessionId   String
+  classSession     ClassSession @relation(fields: [classSessionId], references: [id], onDelete: Cascade)
+
+  bookingId        String   @unique
+  booking          Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  approvedBy       User?    @relation("TeacherReviewModerator", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([studioId, teacherId, status])
+  @@index([teacherId, publishedAt])
+  @@index([clientId, requestedAt])
+}
+
+model SocialTrainingModuleComment {
+  id         String   @id @default(cuid())
+  content    String   @db.Text
+  authorName String
+  authorRole String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  studioId   String
+  studio     Studio   @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  moduleId   String
+  module     SocialTrainingModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  teacherId  String?
+  teacher    Teacher? @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, moduleId, createdAt])
+  @@index([teacherId, createdAt])
+  @@index([userId, createdAt])
 }
 
 // Event registrations

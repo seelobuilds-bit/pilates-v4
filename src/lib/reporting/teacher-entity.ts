@@ -7,6 +7,7 @@ import { roundTo } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
 import { buildClientVisitCounts } from "./retention"
 import { buildTeacherBookingSnapshot } from "./teacher-metrics"
+import { formatTeacherReview } from "@/lib/teacher-reviews"
 
 export type TeacherEntitySessionLike = {
   startTime: Date
@@ -34,10 +35,19 @@ export function buildTeacherEntityReportSummary(params: {
   reportClassSessions: TeacherEntitySessionLike[]
   reportBookings: TeacherEntityBookingLike[]
   allClassSessions: TeacherEntitySessionLike[]
+  approvedReviews?: Array<{
+    rating: number | null
+    comment: string | null
+    publishedAt?: Date | null
+    submittedAt?: Date | null
+    requestedAt?: Date | null
+    client: { firstName: string; lastName: string }
+  }>
   endDate: Date
   monthOffsets?: number[]
 }) {
   const { reportClassSessions, reportBookings, allClassSessions, endDate } = params
+  const approvedReviews = params.approvedReviews || []
   const monthOffsets = params.monthOffsets || DEFAULT_MONTH_OFFSETS
 
   const thisMonthStart = new Date()
@@ -90,12 +100,20 @@ export function buildTeacherEntityReportSummary(params: {
     .sort((a, b) => b.bookings - a.bookings)
     .slice(0, 5)
 
+  const approvedRatings = approvedReviews
+    .map((review) => review.rating)
+    .filter((rating): rating is number => typeof rating === "number" && rating > 0)
+  const averageRating =
+    approvedRatings.length > 0
+      ? roundTo(approvedRatings.reduce((sum, rating) => sum + rating, 0) / approvedRatings.length, 1)
+      : null
+
   return {
     stats: {
       totalClasses: reportClassSessions.length,
       totalStudents: uniqueStudents.size,
-      averageRating: null,
-      ratingDataAvailable: false,
+      averageRating,
+      ratingDataAvailable: averageRating !== null,
       thisMonth: classesThisMonth,
     },
     extendedStats: {
@@ -110,8 +128,17 @@ export function buildTeacherEntityReportSummary(params: {
         .map(([name, count]) => ({ name, count }))
         .sort((a, b) => b.count - a.count),
       monthlyClasses: monthlyBuckets.map(({ month, count }) => ({ month, count })),
-      ratingDataAvailable: false,
-      recentReviews: [] as Array<{ clientName: string; rating: number; comment: string; date: string }>,
+      ratingDataAvailable: averageRating !== null,
+      recentReviews: approvedReviews.slice(0, 8).map((review) =>
+        formatTeacherReview({
+          client: review.client,
+          rating: review.rating,
+          comment: review.comment,
+          publishedAt: review.publishedAt,
+          submittedAt: review.submittedAt,
+          requestedAt: review.requestedAt,
+        })
+      ),
       topClients,
     },
   }

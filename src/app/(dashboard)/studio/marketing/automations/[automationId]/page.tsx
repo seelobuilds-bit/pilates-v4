@@ -39,6 +39,7 @@ type AutomationResponse = {
   id: string
   name: string
   trigger:
+    | "REVIEW_REQUEST"
     | "WELCOME"
     | "BOOKING_CONFIRMED"
     | "BOOKING_CANCELLED"
@@ -50,6 +51,7 @@ type AutomationResponse = {
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
   triggerDays: number | null
   reminderHours: number | null
+  reviewRequestFrequency?: number | null
   locationId: string | null
   stopOnBooking?: boolean
   channel: "EMAIL" | "SMS"
@@ -67,6 +69,7 @@ type AutomationResponse = {
 }
 
 const TRIGGERS = [
+  { value: "REVIEW_REQUEST", label: "Review Request" },
   { value: "WELCOME", label: "Client Signs Up" },
   { value: "BOOKING_CONFIRMED", label: "Booking Confirmed" },
   { value: "BOOKING_CANCELLED", label: "Booking Cancelled" },
@@ -101,6 +104,7 @@ export default function AutomationConfigPage({
   const [status, setStatus] = useState<"DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED">("DRAFT")
   const [triggerDays, setTriggerDays] = useState(30)
   const [reminderHours, setReminderHours] = useState(24)
+  const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [locationId, setLocationId] = useState<string>("all")
   const [steps, setSteps] = useState<StepForm[]>([getDefaultStep(0)])
@@ -137,6 +141,7 @@ export default function AutomationConfigPage({
         setStatus(automation.status)
         setTriggerDays(automation.triggerDays ?? 30)
         setReminderHours(automation.reminderHours ?? 24)
+        setReviewRequestFrequency((automation as AutomationResponse & { reviewRequestFrequency?: number | null }).reviewRequestFrequency ?? 5)
         setStopOnBooking(Boolean(automation.stopOnBooking))
         setLocationId(automation.locationId ?? "all")
 
@@ -219,6 +224,7 @@ export default function AutomationConfigPage({
     status,
     triggerDays: trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING" ? triggerDays : undefined,
     reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
+    reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
     locationId: locationId === "all" ? null : locationId,
     stopOnBooking,
     replaceAllSteps: true,
@@ -393,6 +399,23 @@ export default function AutomationConfigPage({
                   max={168}
                   className="w-full max-w-[220px]"
                 />
+              </div>
+            )}
+
+            {trigger === "REVIEW_REQUEST" && (
+              <div className="space-y-2">
+                <Label>Send after every X completed classes</Label>
+                <Input
+                  type="number"
+                  value={reviewRequestFrequency}
+                  onChange={(e) => setReviewRequestFrequency(Math.max(1, Number(e.target.value || 1)))}
+                  min={1}
+                  max={100}
+                  className="w-full max-w-[220px]"
+                />
+                <p className="text-xs text-gray-500">
+                  This fires on the matching class milestones for each client and sends them to the teacher review page.
+                </p>
               </div>
             )}
 

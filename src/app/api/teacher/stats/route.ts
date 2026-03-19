@@ -8,6 +8,7 @@ import {
   buildMonthlyCountBuckets,
 } from "@/lib/reporting/monthly"
 import { getSession } from "@/lib/session"
+import { formatTeacherReview } from "@/lib/teacher-reviews"
 
 export async function GET() {
   const session = await getSession()
@@ -29,7 +30,7 @@ export async function GET() {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
     const sixMonthWindowStart = new Date(now.getFullYear(), now.getMonth() - 5, 1)
 
-    const [studio, upcomingClassesRaw, recentClasses, monthPerformance, sixMonthClasses] = await Promise.all([
+    const [studio, upcomingClassesRaw, recentClasses, monthPerformance, sixMonthClasses, approvedReviews] = await Promise.all([
       db.studio.findUnique({
         where: { id: studioId },
         select: {
@@ -100,7 +101,26 @@ export async function GET() {
         select: {
           startTime: true
         }
-      })
+      }),
+      db.teacherReview.findMany({
+        where: {
+          studioId,
+          teacherId,
+          status: "APPROVED",
+          rating: { not: null },
+          publishedAt: { not: null },
+        },
+        include: {
+          client: {
+            select: {
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
+        orderBy: [{ publishedAt: "desc" }, { submittedAt: "desc" }],
+        take: 6,
+      }),
     ])
 
     const upcomingClasses = upcomingClassesRaw.map((classSession) => {
@@ -117,6 +137,13 @@ export async function GET() {
     })
 
     const performance = buildTeacherPerformanceSummary(monthPerformance.sessions, monthPerformance.bookings, 0)
+    const approvedRatings = approvedReviews
+      .map((review) => review.rating)
+      .filter((rating): rating is number => typeof rating === "number" && rating > 0)
+    const avgRating =
+      approvedRatings.length > 0
+        ? Number((approvedRatings.reduce((sum, rating) => sum + rating, 0) / approvedRatings.length).toFixed(1))
+        : null
 
     const monthlyClasses = buildMonthlyCountBuckets(now, 6)
     const monthlyClassesLookup = buildMonthlyBucketLookup(monthlyClasses)
@@ -128,8 +155,8 @@ export async function GET() {
       currency: (studio?.stripeCurrency || "usd").toLowerCase(),
       totalClasses: performance.totalClasses,
       totalStudents: performance.totalStudents,
-      avgRating: null,
-      ratingDataAvailable: false,
+      avgRating,
+      ratingDataAvailable: avgRating !== null,
       revenue: performance.revenue,
       retentionRate: performance.retentionRate,
       avgFillRate: performance.avgFillRate,
@@ -137,7 +164,16 @@ export async function GET() {
       completionRate: performance.completionRate,
       monthlyClasses,
       topClasses: performance.topClasses,
-      recentReviews: [],
+      recentReviews: approvedReviews.map((review) =>
+        formatTeacherReview({
+          client: review.client,
+          rating: review.rating,
+          comment: review.comment,
+          publishedAt: review.publishedAt,
+          submittedAt: review.submittedAt,
+          requestedAt: review.requestedAt,
+        })
+      ),
       upcomingClasses,
       recentClasses
     })
@@ -146,7 +182,6 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to fetch stats" }, { status: 500 })
   }
 }
-
 
 
 

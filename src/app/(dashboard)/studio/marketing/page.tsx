@@ -89,6 +89,15 @@ const defaultAutomationTemplates = [
     smsEnabled: true
   },
   {
+    icon: Star,
+    iconBg: "bg-amber-50",
+    title: "Review Request",
+    trigger: "REVIEW_REQUEST",
+    description: "Collect teacher reviews after every X completed classes",
+    emailEnabled: true,
+    smsEnabled: true
+  },
+  {
     icon: Bell,
     iconBg: "bg-blue-50",
     title: "Class Reminder (24h)",
@@ -243,6 +252,7 @@ export default function MarketingPage() {
 
   const getTriggerIcon = (trigger: string) => {
     switch (trigger) {
+      case "REVIEW_REQUEST": return Star
       case "CLIENT_INACTIVE": return TrendingUp
       case "BIRTHDAY": return Gift
       case "CLASS_REMINDER": return Bell
@@ -255,6 +265,7 @@ export default function MarketingPage() {
 
   const getTriggerLabel = (trigger: string) => {
     switch (trigger) {
+      case "REVIEW_REQUEST": return "Review Request"
       case "CLIENT_INACTIVE": return "Client Inactive"
       case "BIRTHDAY": return "Birthday"
       case "CLASS_REMINDER": return "Class Reminder"
