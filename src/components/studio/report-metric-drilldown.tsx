@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import {
   Dialog,
   DialogContent,
@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { formatCurrency } from "@/lib/utils"
 
@@ -120,7 +119,7 @@ function formatLabel(date: Date, granularity: Granularity) {
     case "month":
       return date.toLocaleDateString("en-US", { month: "short", year: "numeric" })
     case "week":
-      return `Week of ${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+      return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
     default:
       return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
   }
@@ -150,6 +149,7 @@ export function ReportMetricDrilldown(props: {
   defaultEndDate?: string | null
 }) {
   const { open, onOpenChange, metric, series, currency, defaultStartDate, defaultEndDate } = props
+  const gradientId = useId().replace(/:/g, "")
   const [granularity, setGranularity] = useState<Granularity>("day")
   const [startDate, setStartDate] = useState(defaultStartDate || series[0]?.date || "")
   const [endDate, setEndDate] = useState(
@@ -219,28 +219,67 @@ export function ReportMetricDrilldown(props: {
       }))
   }, [filteredSeries, granularity, metric])
 
-  const maxValue = aggregatedSeries.reduce((max, point) => Math.max(max, point.value), 0)
   const totalValue = aggregatedSeries.reduce((sum, point) => sum + point.value, 0)
   const averageValue =
     aggregatedSeries.length > 0 ? Math.round((totalValue / aggregatedSeries.length) * 10) / 10 : 0
+  const highestPoint = aggregatedSeries.reduce(
+    (max, point) => (point.value > max.value ? point : max),
+    aggregatedSeries[0] || null
+  )
+  const latestPoint = aggregatedSeries[aggregatedSeries.length - 1] || null
+  const maxValue = Math.max(...aggregatedSeries.map((point) => point.value), 0)
+
+  const chartGeometry = useMemo(() => {
+    const width = Math.max(720, aggregatedSeries.length * 96)
+    const height = 320
+    const padding = { top: 24, right: 24, bottom: 40, left: 20 }
+    const innerWidth = width - padding.left - padding.right
+    const innerHeight = height - padding.top - padding.bottom
+
+    const points = aggregatedSeries.map((point, index) => {
+      const x =
+        aggregatedSeries.length === 1
+          ? padding.left + innerWidth / 2
+          : padding.left + (index / (aggregatedSeries.length - 1)) * innerWidth
+      const y =
+        maxValue <= 0
+          ? padding.top + innerHeight
+          : padding.top + innerHeight - (point.value / maxValue) * innerHeight
+      return { ...point, x, y }
+    })
+
+    const linePath = points
+      .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
+      .join(" ")
+
+    const areaPath =
+      points.length > 0
+        ? `${linePath} L ${points[points.length - 1].x} ${padding.top + innerHeight} L ${points[0].x} ${padding.top + innerHeight} Z`
+        : ""
+
+    const gridLines = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({
+      y: padding.top + innerHeight - innerHeight * fraction,
+    }))
+
+    return { width, height, padding, innerHeight, points, linePath, areaPath, gridLines }
+  }, [aggregatedSeries, maxValue])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] max-w-6xl overflow-hidden p-0">
-        <div className="flex h-full max-h-[88vh] flex-col">
-          <DialogHeader className="border-b border-gray-100 px-6 py-5">
+      <DialogContent className="max-h-[88vh] max-w-5xl overflow-hidden p-0">
+        <div className="flex max-h-[88vh] flex-col">
+          <DialogHeader className="border-b border-gray-100 px-5 py-5 sm:px-6">
             <DialogTitle>{metricCopy?.title || "Metric Trend"}</DialogTitle>
             {metricCopy ? <p className="text-sm text-gray-500">{metricCopy.description}</p> : null}
           </DialogHeader>
 
-          <div className="grid min-h-0 flex-1 gap-0 lg:grid-cols-[280px_minmax(0,1fr)]">
-            <div className="min-h-0 space-y-4 overflow-y-auto border-b border-gray-100 px-6 py-5 lg:border-b-0 lg:border-r">
+          <div className="space-y-5 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
             <Card className="border-0 shadow-sm">
-              <CardContent className="space-y-4 p-4">
-                <div>
+              <CardContent className="grid gap-4 p-4 md:grid-cols-4">
+                <div className="space-y-2">
                   <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">View</p>
                   <Select value={granularity} onValueChange={(value) => setGranularity(value as Granularity)}>
-                    <SelectTrigger className="mt-2">
+                    <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -251,116 +290,152 @@ export function ReportMetricDrilldown(props: {
                     </SelectContent>
                   </Select>
                 </div>
-
-                <div className="grid gap-3">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">From</p>
-                    <Input className="mt-2" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">To</p>
-                    <Input className="mt-2" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-                  </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">From</p>
+                  <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
                 </div>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => {
-                    setStartDate(defaultStartDate || series[0]?.date || "")
-                    setEndDate(defaultEndDate || series[series.length - 1]?.date || "")
-                    setGranularity("day")
-                  }}
-                >
-                  Reset Range
-                </Button>
+                <div className="space-y-2">
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">To</p>
+                  <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                </div>
+                <div className="rounded-2xl border border-gray-100 bg-gray-50 px-4 py-3">
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">Points</p>
+                  <p className="mt-2 text-2xl font-semibold text-gray-900">{aggregatedSeries.length}</p>
+                </div>
               </CardContent>
             </Card>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-              <Card className="border-0 shadow-sm">
-                <CardContent className="p-4">
-                  <p className="text-sm text-gray-500">Total</p>
-                  <p className="mt-1 text-2xl font-bold text-gray-900">
-                    {metricCopy
-                      ? formatMetricValue(totalValue, metricCopy.format, currency)
-                      : totalValue.toLocaleString()}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card className="border-0 shadow-sm">
-                <CardContent className="p-4">
-                  <p className="text-sm text-gray-500">Average per {granularity}</p>
-                  <p className="mt-1 text-2xl font-bold text-gray-900">
-                    {metricCopy
-                      ? formatMetricValue(averageValue, metricCopy.format, currency)
-                      : averageValue.toLocaleString()}
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                {
+                  label: "Total",
+                  value: metricCopy ? formatMetricValue(totalValue, metricCopy.format, currency) : totalValue.toLocaleString(),
+                },
+                {
+                  label: `Average per ${granularity}`,
+                  value: metricCopy ? formatMetricValue(averageValue, metricCopy.format, currency) : averageValue.toLocaleString(),
+                },
+                {
+                  label: "Highest point",
+                  value:
+                    highestPoint && metricCopy
+                      ? `${formatMetricValue(highestPoint.value, metricCopy.format, currency)}`
+                      : highestPoint
+                        ? highestPoint.value.toLocaleString()
+                        : "N/A",
+                },
+                {
+                  label: "Latest point",
+                  value:
+                    latestPoint && metricCopy
+                      ? `${formatMetricValue(latestPoint.value, metricCopy.format, currency)}`
+                      : latestPoint
+                        ? latestPoint.value.toLocaleString()
+                        : "N/A",
+                },
+              ].map((item) => (
+                <Card key={item.label} className="border-0 shadow-sm">
+                  <CardContent className="p-4">
+                    <p className="text-sm text-gray-500">{item.label}</p>
+                    <p className="mt-2 text-2xl font-semibold text-gray-900">{item.value}</p>
+                  </CardContent>
+                </Card>
+              ))}
             </div>
 
-            <div className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">
-              <Card className="border-0 shadow-sm">
-                <CardContent className="p-4">
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-4 sm:p-5">
                 {aggregatedSeries.length === 0 ? (
-                  <div className="flex min-h-[280px] items-center justify-center rounded-xl border border-dashed border-gray-200 bg-gray-50 text-sm text-gray-500">
+                  <div className="flex min-h-[320px] items-center justify-center rounded-2xl border border-dashed border-gray-200 bg-gray-50 text-sm text-gray-500">
                     No trend data for this range yet.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <div className="grid min-h-[320px] min-w-[720px] grid-cols-[repeat(auto-fit,minmax(72px,1fr))] items-end gap-4">
-                      {aggregatedSeries.map((point) => {
-                        const height = maxValue > 0 ? Math.max(16, Math.round((point.value / maxValue) * 240)) : 16
-                        return (
-                          <div key={`${point.date}-${point.label}`} className="flex flex-col items-center gap-2">
-                            <span className="text-center text-[11px] font-medium text-gray-500">
-                              {metricCopy
-                                ? formatMetricValue(point.value, metricCopy.format, currency)
-                                : point.value.toLocaleString()}
-                            </span>
-                            <div className="flex h-[240px] w-full items-end rounded-2xl bg-gray-50 px-2 pb-2">
-                              <div
-                                className="w-full rounded-xl bg-[var(--studio-primary,#7c3aed)]"
-                                style={{ height }}
+                  <div className="space-y-4">
+                    <div className="overflow-x-auto">
+                      <div style={{ minWidth: chartGeometry.width }}>
+                        <svg
+                          viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
+                          className="h-[320px] w-full"
+                          role="img"
+                          aria-label={metricCopy?.title || "Metric trend chart"}
+                        >
+                          <defs>
+                            <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+                              <stop offset="0%" stopColor="var(--studio-primary, #7c3aed)" stopOpacity="0.22" />
+                              <stop offset="100%" stopColor="var(--studio-primary, #7c3aed)" stopOpacity="0.02" />
+                            </linearGradient>
+                          </defs>
+
+                          {chartGeometry.gridLines.map((line, index) => (
+                            <line
+                              key={index}
+                              x1={chartGeometry.padding.left}
+                              x2={chartGeometry.width - chartGeometry.padding.right}
+                              y1={line.y}
+                              y2={line.y}
+                              stroke="#e5e7eb"
+                              strokeDasharray={index === chartGeometry.gridLines.length - 1 ? "0" : "4 6"}
+                            />
+                          ))}
+
+                          {chartGeometry.areaPath ? (
+                            <path d={chartGeometry.areaPath} fill={`url(#${gradientId})`} />
+                          ) : null}
+
+                          {chartGeometry.linePath ? (
+                            <path
+                              d={chartGeometry.linePath}
+                              fill="none"
+                              stroke="var(--studio-primary, #7c3aed)"
+                              strokeWidth="4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          ) : null}
+
+                          {chartGeometry.points.map((point) => (
+                            <g key={`${point.date}-${point.label}`}>
+                              <circle
+                                cx={point.x}
+                                cy={point.y}
+                                r="5"
+                                fill="white"
+                                stroke="var(--studio-primary, #7c3aed)"
+                                strokeWidth="3"
                               />
-                            </div>
-                            <span className="text-center text-[11px] text-gray-500">{point.label}</span>
-                          </div>
-                        )
-                      })}
+                              <text
+                                x={point.x}
+                                y={chartGeometry.height - 12}
+                                textAnchor="middle"
+                                className="fill-gray-500 text-[11px]"
+                              >
+                                {point.label}
+                              </text>
+                            </g>
+                          ))}
+                        </svg>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                      {aggregatedSeries.slice(-6).reverse().map((point) => (
+                        <div
+                          key={`row-${point.date}-${point.label}`}
+                          className="flex items-center justify-between rounded-xl border border-gray-100 bg-white px-4 py-3"
+                        >
+                          <p className="text-sm font-medium text-gray-700">{point.label}</p>
+                          <p className="text-sm font-semibold text-gray-900">
+                            {metricCopy
+                              ? formatMetricValue(point.value, metricCopy.format, currency)
+                              : point.value.toLocaleString()}
+                          </p>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
-                </CardContent>
-              </Card>
-
-              {aggregatedSeries.length > 0 ? (
-                <Card className="border-0 shadow-sm">
-                  <CardContent className="space-y-2 p-4">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-semibold text-gray-900">Most recent points</p>
-                      <p className="text-xs uppercase tracking-[0.18em] text-gray-400">Latest {Math.min(6, aggregatedSeries.length)}</p>
-                    </div>
-                    {aggregatedSeries.slice(-6).reverse().map((point) => (
-                      <div
-                        key={`row-${point.date}-${point.label}`}
-                        className="flex items-center justify-between rounded-xl border border-gray-100 bg-white px-4 py-3"
-                      >
-                        <p className="text-sm font-medium text-gray-700">{point.label}</p>
-                        <p className="text-sm font-semibold text-gray-900">
-                          {metricCopy
-                            ? formatMetricValue(point.value, metricCopy.format, currency)
-                            : point.value.toLocaleString()}
-                        </p>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              ) : null}
-            </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </DialogContent>

@@ -37,9 +37,10 @@ function commitFlow(next: StudioBookingFlowConfig, onChange: (value: StudioBooki
 export function StudioBookingFlowEditor(props: {
   value: StudioBookingFlowConfig
   disabled?: boolean
+  accentColor?: string
   onChange: (value: StudioBookingFlowConfig) => void
 }) {
-  const { value, disabled, onChange } = props
+  const { value, disabled, accentColor = "#e3120b", onChange } = props
 
   const setNormal = (updater: (normal: StudioBookingFlowConfig["normal"]) => StudioBookingFlowConfig["normal"]) => {
     commitFlow(
@@ -336,6 +337,8 @@ export function StudioBookingFlowEditor(props: {
                     size="sm"
                     onClick={() => setDefaultSelection("single", offer.id)}
                     disabled={disabled}
+                    className={value.normal.defaultSelection.mode === "single" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
+                    style={value.normal.defaultSelection.mode === "single" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
                   >
                     Default
                   </Button>
@@ -407,6 +410,8 @@ export function StudioBookingFlowEditor(props: {
                     size="sm"
                     onClick={() => setDefaultSelection("recurring", offer.id)}
                     disabled={disabled}
+                    className={value.normal.defaultSelection.mode === "recurring" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
+                    style={value.normal.defaultSelection.mode === "recurring" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
                   >
                     Default
                   </Button>
@@ -473,6 +478,8 @@ export function StudioBookingFlowEditor(props: {
                     size="sm"
                     onClick={() => setDefaultSelection("pack", offer.id)}
                     disabled={disabled}
+                    className={value.normal.defaultSelection.mode === "pack" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
+                    style={value.normal.defaultSelection.mode === "pack" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
                   >
                     Default
                   </Button>

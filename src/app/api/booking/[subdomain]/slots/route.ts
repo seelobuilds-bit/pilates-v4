@@ -39,7 +39,16 @@ export async function GET(
                 user: { select: { firstName: true, lastName: true } },
               },
             },
-            classType: true,
+            classType: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                duration: true,
+                price: true,
+                bookingFlowConfig: true,
+              },
+            },
             location: true,
             _count: {
               select: {
@@ -73,7 +82,16 @@ export async function GET(
                 user: { select: { firstName: true, lastName: true } },
               },
             },
-            classType: true,
+            classType: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                duration: true,
+                price: true,
+                bookingFlowConfig: true,
+              },
+            },
             location: true,
             _count: {
               select: {

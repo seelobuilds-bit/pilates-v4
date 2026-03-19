@@ -1720,7 +1720,7 @@ export default function BookingPage() {
                 <div className="mb-6">
                   <p className="mb-3 text-sm font-medium text-gray-700">Choose Your Plan</p>
                   <div className="space-y-4">
-                    {singleOffers.length > 0 ? (
+                    {resolvedBookingFlow.enabledModes.includes("single") && singleOffers.length > 0 ? (
                       <div className="space-y-3">
                         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Single Session</p>
                         {singleOffers.map((offer) => {
@@ -1762,7 +1762,7 @@ export default function BookingPage() {
                       </div>
                     ) : null}
 
-                    {subscriptionOffers.length > 0 ? (
+                    {resolvedBookingFlow.enabledModes.includes("recurring") && subscriptionOffers.length > 0 ? (
                       <div className="space-y-3">
                         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Subscriptions</p>
                         {subscriptionOffers.map((offer) => {
@@ -1817,7 +1817,7 @@ export default function BookingPage() {
                       </div>
                     ) : null}
 
-                    {packOffers.length > 0 ? (
+                    {resolvedBookingFlow.enabledModes.includes("pack") && packOffers.length > 0 ? (
                       <div className="space-y-3">
                         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Class Packs</p>
                         {packOffers.map((offer) => {

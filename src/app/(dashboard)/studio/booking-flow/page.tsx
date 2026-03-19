@@ -22,6 +22,7 @@ type BookingFlowStudioState = {
   subdomain: string
   bookingFlow: StudioBookingFlowConfig
   bodyFontKey: EmbedFontKey
+  primaryColor: string
 }
 
 export default function StudioBookingFlowPage() {
@@ -52,6 +53,7 @@ export default function StudioBookingFlowPage() {
       setStudio({
         name: data.name,
         subdomain: data.subdomain,
+        primaryColor: typeof data.primaryColor === "string" ? data.primaryColor : "#e3120b",
         bookingFlow: parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG),
         bodyFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.bodyFontKey)
           ? data.brandingFoundation.typography.bodyFontKey
@@ -151,7 +153,7 @@ export default function StudioBookingFlowPage() {
   }
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <Link href="/studio/settings" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
@@ -159,7 +161,13 @@ export default function StudioBookingFlowPage() {
           </Link>
           <div className="mt-3 flex items-center gap-3">
             <h1 className="text-3xl font-bold tracking-tight text-gray-900">Booking Flow</h1>
-            <Badge className="border-0 bg-red-50 text-red-700">
+            <Badge
+              className="border-0"
+              style={{
+                backgroundColor: `${studio.primaryColor}15`,
+                color: studio.primaryColor,
+              }}
+            >
               <Sparkles className="mr-1 h-3.5 w-3.5" /> {studio.name}
             </Badge>
           </div>
@@ -167,7 +175,7 @@ export default function StudioBookingFlowPage() {
             Control exactly what checkout options appear for classes and manage the separate vault/course embed from one place.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           {message ? (
             <span className={`text-sm ${message.type === "success" ? "text-emerald-600" : "text-red-600"}`}>{message.text}</span>
           ) : null}
@@ -176,7 +184,12 @@ export default function StudioBookingFlowPage() {
               Open Booking Flow <ExternalLink className="ml-2 h-4 w-4" />
             </Link>
           </Button>
-          <Button onClick={saveBookingFlow} disabled={saving || isDemoSession} className="bg-red-600 hover:bg-red-700">
+          <Button
+            onClick={saveBookingFlow}
+            disabled={saving || isDemoSession}
+            className="border-transparent text-white"
+            style={{ backgroundColor: studio.primaryColor }}
+          >
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             Save Booking Flow
           </Button>
@@ -185,6 +198,7 @@ export default function StudioBookingFlowPage() {
 
       <StudioBookingFlowEditor
         value={studio.bookingFlow}
+        accentColor={studio.primaryColor}
         disabled={saving || isDemoSession}
         onChange={(bookingFlow) => setStudio((current) => (current ? { ...current, bookingFlow } : current))}
       />

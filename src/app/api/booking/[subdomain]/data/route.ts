@@ -42,7 +42,15 @@ export async function GET(
         },
         classTypes: {
           where: { isActive: true },
-          orderBy: { name: "asc" }
+          orderBy: { name: "asc" },
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            duration: true,
+            price: true,
+            bookingFlowConfig: true,
+          },
         },
         teachers: {
           where: { isActive: true },
