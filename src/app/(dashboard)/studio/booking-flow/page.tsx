@@ -112,7 +112,9 @@ export default function StudioBookingFlowPage() {
     }
   }
 
-  const bookingUrl = studio?.subdomain ? `${baseUrl}/${studio.subdomain}/book` : ""
+  const bookingUrl = studio?.subdomain
+    ? `${baseUrl}/${studio.subdomain}/book${studio.bodyFontKey !== "inter" ? `?font=${encodeURIComponent(studio.bodyFontKey)}` : ""}`
+    : ""
   const bookingEmbedUrl = studio?.subdomain
     ? `${baseUrl}/${studio.subdomain}/embed${studio.bodyFontKey !== "inter" ? `?font=${encodeURIComponent(studio.bodyFontKey)}` : ""}`
     : ""

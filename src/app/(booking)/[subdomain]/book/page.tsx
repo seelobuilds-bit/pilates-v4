@@ -1819,12 +1819,6 @@ export default function BookingPage() {
                 <div className="border-t pt-4">
                   <p className="font-medium text-gray-900 mb-3">Order Summary</p>
                   <div className="space-y-2 text-sm">
-                    {selectedBookingOffer ? (
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Plan</span>
-                        <span className="text-gray-900">{selectedBookingOffer.label}</span>
-                      </div>
-                    ) : null}
                     <div className="flex justify-between">
                       <span className="text-gray-500">Class</span>
                       <span className="text-gray-900">{selectedClass?.name}</span>

@@ -45,23 +45,19 @@ export function BookingPlanSelector({
   const packOffers = flow.packOffers
 
   useEffect(() => {
-    if (bookingType === "single" && singleOffers.length > 1) {
-      setExpandedMode("single")
+    if (expandedMode === "single" && (!flow.enabledModes.includes("single") || singleOffers.length <= 1)) {
+      setExpandedMode(null)
       return
     }
-    if (bookingType === "recurring" && subscriptionOffers.length > 1) {
-      setExpandedMode("recurring")
+    if (expandedMode === "recurring" && (!flow.enabledModes.includes("recurring") || subscriptionOffers.length <= 1)) {
+      setExpandedMode(null)
       return
     }
-    if (bookingType === "pack" && packOffers.length > 1) {
-      setExpandedMode("pack")
-      return
+    if (expandedMode === "pack" && (!flow.enabledModes.includes("pack") || packOffers.length <= 1)) {
+      setExpandedMode(null)
     }
-    setExpandedMode(null)
   }, [
-    bookingType,
-    flow.defaultSelection.mode,
-    flow.defaultSelection.offerId,
+    expandedMode,
     flow.enabledModes.join("|"),
     singleOffers.length,
     subscriptionOffers.length,
@@ -73,6 +69,8 @@ export function BookingPlanSelector({
     "single",
     bookingType === "single" ? selectedOfferId : flow.defaultSelection.mode === "single" ? flow.defaultSelection.offerId : null
   )
+  const normalizedSingleOffer =
+    selectedSingleOffer && "pricingMode" in selectedSingleOffer ? selectedSingleOffer : null
   const selectedRecurringOfferRaw = resolveBookingFlowOffer(
     flow,
     "recurring",
@@ -90,6 +88,18 @@ export function BookingPlanSelector({
 
   const maxSubscriptionDiscount = subscriptionOffers.reduce((max, offer) => Math.max(max, offer.discountPercent), 0)
   const maxPackDiscount = packOffers.reduce((max, offer) => Math.max(max, offer.discountPercent), 0)
+  const singleHeadline =
+    normalizedSingleOffer?.pricingMode === "classPrice" &&
+    !normalizedSingleOffer.fixedPrice &&
+    (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
+      ? "Drop-in Class"
+      : normalizedSingleOffer?.label ?? "Single Session"
+  const singleDescription =
+    normalizedSingleOffer?.pricingMode === "classPrice" &&
+    !normalizedSingleOffer.fixedPrice &&
+    (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
+      ? "Pay for just this class"
+      : normalizedSingleOffer?.description ?? "Book this class as a one-off drop-in."
 
   return (
     <div className="mb-6">
@@ -103,7 +113,7 @@ export function BookingPlanSelector({
                   mode: "single",
                   offerId: selectedSingleOffer.id,
                 })
-                setExpandedMode(singleOffers.length > 1 ? "single" : null)
+                setExpandedMode(singleOffers.length > 1 ? (expandedMode === "single" ? null : "single") : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
                 bookingType === "single" ? "" : "hover:border-gray-300"
@@ -125,8 +135,8 @@ export function BookingPlanSelector({
                     <Calendar className="w-5 h-5" />
                   </div>
                   <div className="text-left">
-                    <p className="font-medium text-gray-900">{selectedSingleOffer.label}</p>
-                    <p className="text-sm text-gray-500">{selectedSingleOffer.description}</p>
+                    <p className="font-medium text-gray-900">{singleHeadline}</p>
+                    <p className="text-sm text-gray-500">{singleDescription}</p>
                   </div>
                 </div>
                 {singleOffers.length > 1 ? (
@@ -196,7 +206,7 @@ export function BookingPlanSelector({
                   mode: "recurring",
                   offerId: selectedRecurringOffer.id,
                 })
-                setExpandedMode(subscriptionOffers.length > 1 ? "recurring" : null)
+                setExpandedMode(subscriptionOffers.length > 1 ? (expandedMode === "recurring" ? null : "recurring") : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
                 bookingType === "recurring" ? "" : "hover:border-gray-300"
@@ -313,7 +323,7 @@ export function BookingPlanSelector({
                   offerId: selectedPackOffer?.id ?? packOffers[0]?.id ?? null,
                   packSize: selectedPackOffer && "packSize" in selectedPackOffer ? selectedPackOffer.packSize : packOffers[0]?.packSize,
                 })
-                setExpandedMode(packOffers.length > 1 ? "pack" : null)
+                setExpandedMode(packOffers.length > 1 ? (expandedMode === "pack" ? null : "pack") : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
                 bookingType === "pack" ? "" : "hover:border-gray-300"
