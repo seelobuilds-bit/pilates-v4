@@ -12,6 +12,7 @@ import {
   Mail,
   MessageSquare,
   Plus,
+  Star,
   Trash2,
   UserPlus,
   UserX,
@@ -34,6 +35,13 @@ import {
 } from "@/lib/automation-delay"
 
 const TRIGGERS = [
+  {
+    value: "REVIEW_REQUEST",
+    label: "Review Request",
+    description: "Ask for teacher feedback after every X completed classes",
+    icon: Star,
+    badgeClass: "bg-amber-100 text-amber-700",
+  },
   {
     value: "WELCOME",
     label: "Client Signs Up",
@@ -130,6 +138,7 @@ export default function NewAutomationPage() {
   const [trigger, setTrigger] = useState<TriggerValue>("WELCOME")
   const [triggerDays, setTriggerDays] = useState(30)
   const [reminderHours, setReminderHours] = useState(24)
+  const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [locationId, setLocationId] = useState<string>("all")
   const [steps, setSteps] = useState<StepForm[]>([makeStep(0)])
@@ -214,6 +223,7 @@ export default function NewAutomationPage() {
         trigger,
         triggerDays: trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING" ? triggerDays : undefined,
         reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
+        reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
         locationId: locationId === "all" ? null : locationId,
         stopOnBooking,
         steps: steps.map((step, index) => ({
@@ -367,6 +377,23 @@ export default function NewAutomationPage() {
                   max={168}
                   className="w-full max-w-[220px] bg-white"
                 />
+              </div>
+            )}
+
+            {trigger === "REVIEW_REQUEST" && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <Label>Send after every X completed classes</Label>
+                <Input
+                  type="number"
+                  value={reviewRequestFrequency}
+                  onChange={(e) => setReviewRequestFrequency(Math.max(1, Number(e.target.value || 1)))}
+                  min={1}
+                  max={100}
+                  className="w-full max-w-[220px] bg-white"
+                />
+                <p className="text-xs text-amber-700">
+                  Example: setting this to 5 sends a review request after a client completes their 5th, 10th, 15th class and so on.
+                </p>
               </div>
             )}
 

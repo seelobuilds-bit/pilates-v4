@@ -18,6 +18,7 @@ function buildSearchWhere(search: string) {
 }
 
 const VALID_AUTOMATION_TRIGGERS = new Set<AutomationTrigger>([
+  "REVIEW_REQUEST",
   "WELCOME",
   "CLASS_REMINDER",
   "CLASS_FOLLOWUP",

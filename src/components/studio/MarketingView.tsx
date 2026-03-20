@@ -34,6 +34,7 @@ import { MarketingData, Automation } from "./types"
 
 // Automation templates for empty state
 const defaultAutomationTemplates = [
+  { icon: Star, iconBg: "bg-amber-50", title: "Review Request", trigger: "REVIEW_REQUEST", description: "Collect teacher reviews after every X completed classes", emailEnabled: true, smsEnabled: true },
   { icon: TrendingUp, iconBg: "bg-orange-50", title: "Win-back 30 Days", trigger: "CLIENT_INACTIVE", description: "Re-engage clients who haven't booked in 30 days", emailEnabled: true, smsEnabled: false },
   { icon: Gift, iconBg: "bg-pink-50", title: "Birthday Message", trigger: "BIRTHDAY", description: "Celebrate clients on their special day", emailEnabled: true, smsEnabled: true },
   { icon: Bell, iconBg: "bg-blue-50", title: "Class Reminder (24h)", trigger: "CLASS_REMINDER", description: "Remind clients about upcoming class", emailEnabled: true, smsEnabled: true },
@@ -78,6 +79,7 @@ export function MarketingView({
 
   const getTriggerIcon = (trigger: string) => {
     switch (trigger) {
+      case "REVIEW_REQUEST": return Star
       case "CLIENT_INACTIVE": return TrendingUp
       case "BIRTHDAY": return Gift
       case "CLASS_REMINDER": return Bell
@@ -90,6 +92,7 @@ export function MarketingView({
 
   const getTriggerLabel = (trigger: string) => {
     switch (trigger) {
+      case "REVIEW_REQUEST": return "Review Request"
       case "CLIENT_INACTIVE": return "Client Inactive"
       case "BIRTHDAY": return "Birthday"
       case "CLASS_REMINDER": return "Class Reminder"
@@ -642,6 +645,5 @@ export function MarketingView({
     </div>
   )
 }
-
 
 

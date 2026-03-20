@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
+import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 
 export async function POST(
   request: NextRequest,
@@ -131,13 +132,16 @@ export async function POST(
       })
     }
 
+    void resyncMembershipExpiringAutomationJobsForClient(studio.id, client.id).catch((automationError) => {
+      console.error("Failed to resync membership-expiring automations:", automationError)
+    })
+
     return NextResponse.json({ subscription })
   } catch (error) {
     console.error("Failed to subscribe:", error)
     return NextResponse.json({ error: "Failed to subscribe" }, { status: 500 })
   }
 }
-
 
 
 

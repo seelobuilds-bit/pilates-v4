@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { sendSystemTemplateEmail } from "@/lib/email"
 import { createClientToken } from "@/lib/client-auth"
+import { scheduleAutomationJobsForClientSignup } from "@/lib/automation-jobs"
 
 export async function POST(
   request: NextRequest,
@@ -100,6 +101,10 @@ export async function POST(
     }).catch(err => {
       console.error("Failed to send welcome email:", err)
       // Don't fail registration if email fails
+    })
+
+    void scheduleAutomationJobsForClientSignup(client.id).catch((automationError) => {
+      console.error("Failed to schedule signup automations:", automationError)
     })
 
     return NextResponse.json({

@@ -90,6 +90,7 @@ type StudioSettings = {
     waitlistEmailEnabled: boolean
     waitlistSmsEnabled: boolean
     waitlistChatEnabled: boolean
+    reviewAutoPublishMinRating: number
   }
   bookingFlow: StudioBookingFlowConfig
   timeOffPolicy: {
@@ -226,6 +227,7 @@ export default function SettingsPage() {
             waitlistEmailEnabled: data.brandingFoundation?.app?.waitlistEmailEnabled !== false,
             waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
             waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
+            reviewAutoPublishMinRating: Number(data.brandingFoundation?.app?.reviewAutoPublishMinRating ?? 5),
           },
           bookingFlow: parseStudioBookingFlowConfig(
             data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
@@ -427,6 +429,7 @@ export default function SettingsPage() {
           waitlistEmailEnabled: data.brandingFoundation?.app?.waitlistEmailEnabled !== false,
           waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
           waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
+          reviewAutoPublishMinRating: Number(data.brandingFoundation?.app?.reviewAutoPublishMinRating ?? prev.app.reviewAutoPublishMinRating ?? 5),
         },
         bookingFlow: parseStudioBookingFlowConfig(
           data.appConfig?.bookingFlowConfig ?? prev.bookingFlow
@@ -1571,6 +1574,55 @@ export default function SettingsPage() {
                       )
                     }
                   />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900">Teacher Review Moderation</h3>
+                <p className="mt-1 text-xs text-gray-500">
+                  Choose the minimum star rating that publishes automatically to teacher-facing profiles. Anything below this threshold stays pending for review in studio admin.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,240px)_1fr] sm:items-center">
+                <div className="space-y-2">
+                  <Label htmlFor="review-threshold">Auto-publish threshold</Label>
+                  <Select
+                    value={String(studio?.app.reviewAutoPublishMinRating ?? 5)}
+                    onValueChange={(value) =>
+                      setStudio((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              app: {
+                                ...prev.app,
+                                reviewAutoPublishMinRating: Number(value),
+                              },
+                            }
+                          : prev
+                      )
+                    }
+                    disabled={isDemoSession}
+                  >
+                    <SelectTrigger id="review-threshold" className="bg-white">
+                      <SelectValue placeholder="Choose rating" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5">5 stars only</SelectItem>
+                      <SelectItem value="4">4 stars and up</SelectItem>
+                      <SelectItem value="3">3 stars and up</SelectItem>
+                      <SelectItem value="2">2 stars and up</SelectItem>
+                      <SelectItem value="1">1 star and up</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="rounded-lg border border-dashed border-gray-200 bg-white px-4 py-3 text-sm text-gray-600">
+                  Reviews at{" "}
+                  <span className="font-semibold text-gray-900">
+                    {studio?.app.reviewAutoPublishMinRating ?? 5}+
+                  </span>{" "}
+                  stars publish automatically. Lower ratings stay private until a studio owner approves them.
                 </div>
               </div>
             </div>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { cancelClientBookingPlan } from "@/lib/client-booking-plans"
+import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 import { getStripe } from "@/lib/stripe"
 
 // POST - Cancel a subscription
@@ -125,6 +126,10 @@ export async function POST(
       },
     })
 
+    void resyncMembershipExpiringAutomationJobsForClient(studio.id, decoded.clientId).catch((automationError) => {
+      console.error("Failed to resync membership-expiring automations:", automationError)
+    })
+
     return NextResponse.json({
       success: true,
       message: "Subscription will cancel at the end of your current billing period.",
@@ -135,7 +140,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to cancel subscription" }, { status: 500 })
   }
 }
-
 
 
 

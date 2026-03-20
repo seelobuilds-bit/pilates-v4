@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { triggerClientPackAutoRenew } from "@/lib/client-booking-plans"
+import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -205,6 +206,10 @@ export async function POST(request: NextRequest) {
           }
         }
 
+        void scheduleAutomationJobsForBookingCreated(reactivated.id).catch((automationError) => {
+          console.error("Failed to schedule automation jobs for reactivated booking:", automationError)
+        })
+
         return NextResponse.json({ success: true, bookingId: reactivated.id, status: reactivated.status })
       }
 
@@ -236,6 +241,10 @@ export async function POST(request: NextRequest) {
           status: true,
         },
       })
+    })
+
+    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
+      console.error("Failed to schedule automation jobs for mobile booking:", automationError)
     })
 
     try {

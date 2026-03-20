@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
+import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 
 // POST - Confirm subscription payment and create subscription
 export async function POST(
@@ -185,6 +186,10 @@ export async function POST(
       })
     }
 
+    void resyncMembershipExpiringAutomationJobsForClient(studio.id, clientId).catch((automationError) => {
+      console.error("Failed to resync membership-expiring automations:", automationError)
+    })
+
     return NextResponse.json({
       success: true,
       subscription: {
@@ -199,7 +204,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm subscription" }, { status: 500 })
   }
 }
-
 
 
 

@@ -57,7 +57,7 @@ export async function loadTeacherEntityReport(args: {
   monthlyWindowEnd.setDate(1)
   monthlyWindowEnd.setHours(0, 0, 0, 0)
 
-  const [reportClassSessions, reportBookings, monthlyClassSessions, scheduleClasses] = await Promise.all([
+  const [reportClassSessions, reportBookings, monthlyClassSessions, scheduleClasses, approvedReviews] = await Promise.all([
     db.classSession.findMany({
       where: {
         teacherId: teacher.id,
@@ -128,12 +128,32 @@ export async function loadTeacherEntityReport(args: {
           orderBy: { startTime: "desc" },
         })
       : Promise.resolve(undefined),
+    db.teacherReview.findMany({
+      where: {
+        studioId: args.studioId,
+        teacherId: teacher.id,
+        status: "APPROVED",
+        rating: { not: null },
+        publishedAt: { not: null },
+      },
+      include: {
+        client: {
+          select: {
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+      orderBy: [{ publishedAt: "desc" }, { submittedAt: "desc" }],
+      take: 8,
+    }),
   ])
 
   const { stats, extendedStats } = buildTeacherEntityReportSummary({
     reportClassSessions,
     reportBookings,
     allClassSessions: monthlyClassSessions,
+    approvedReviews,
     endDate: args.endDate,
   })
 

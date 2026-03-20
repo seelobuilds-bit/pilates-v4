@@ -4,6 +4,14 @@ import { resolveOwnerEntityReportContext } from "@/lib/reporting/entity-route-co
 import { buildClientEntityResponse } from "@/lib/reporting/entity-response"
 import { loadClientEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
+import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
+
+function parseOptionalBirthday(value: unknown, fallback: Date | null) {
+  if (value === undefined) return fallback
+  if (value === null || value === "") return null
+  const parsed = new Date(String(value))
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed
+}
 
 export async function GET(
   request: NextRequest,
@@ -74,6 +82,7 @@ export async function PATCH(
         firstName: body.firstName,
         lastName: body.lastName,
         phone: body.phone,
+        birthday: parseOptionalBirthday(body.birthday, existingClient.birthday),
         credits: body.credits,
         isActive: body.isActive,
         healthIssues:
@@ -90,6 +99,12 @@ export async function PATCH(
             : existingClient.staffNotes,
       }
     })
+
+    if (body.birthday !== undefined) {
+      void resyncClientBirthdayAutomationJobs(session.user.studioId, clientId).catch((automationError) => {
+        console.error("Failed to resync birthday automations:", automationError)
+      })
+    }
 
     return NextResponse.json(updatedClient)
   } catch (error) {

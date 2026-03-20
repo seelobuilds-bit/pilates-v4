@@ -10,6 +10,7 @@ import {
   getClassAvailabilityWithWaitlist,
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
+import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 
 // POST - Confirm payment succeeded and create booking
 export async function POST(
@@ -373,6 +374,10 @@ export async function POST(
       console.error('[BOOKING] Failed to send booking confirmation:', err)
     })
 
+    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
+      console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
+    })
+
     return NextResponse.json({
       success: true,
       booking: {
@@ -389,7 +394,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 

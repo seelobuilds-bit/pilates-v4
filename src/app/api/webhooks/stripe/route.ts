@@ -5,6 +5,11 @@ import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
+import {
+  resyncMembershipExpiringAutomationJobsForClient,
+  scheduleAutomationJobsForBookingCancelled,
+  scheduleAutomationJobsForBookingCreated,
+} from "@/lib/automation-jobs"
 import Stripe from "stripe"
 
 // Disable body parsing, we need the raw body for webhook verification
@@ -226,6 +231,10 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session) {
         },
         manageBookingUrl,
       }).catch((e) => console.error("Failed to send booking confirmation email:", e))
+
+      void scheduleAutomationJobsForBookingCreated(result.booking.id).catch((automationError) => {
+        console.error("[WEBHOOK] Failed to schedule automation jobs:", automationError)
+      })
     } else {
       console.log("[WEBHOOK] checkout.session.completed booking skipped:", result.kind)
     }
@@ -297,13 +306,18 @@ async function handleRefund(charge: Stripe.Charge) {
       })
 
       if (booking) {
-        await db.booking.update({
+        const cancelled = await db.booking.update({
           where: { id: booking.id },
           data: {
             status: "CANCELLED",
             cancelledAt: new Date(),
             cancellationReason: "Cancelled after Stripe refund webhook (full refund)",
           },
+          select: { id: true },
+        })
+
+        void scheduleAutomationJobsForBookingCancelled(cancelled.id).catch((automationError) => {
+          console.error("[WEBHOOK] Failed to schedule cancellation automation jobs:", automationError)
         })
       }
     }
@@ -562,10 +576,19 @@ async function handleClassBookingSubscriptionInvoicePayment(
     console.error("[WEBHOOK] Failed sending weekly booking email:", error)
   })
 
+  void scheduleAutomationJobsForBookingCreated(bookingResult.booking.id).catch((automationError) => {
+    console.error("[WEBHOOK] Failed to schedule weekly automation jobs:", automationError)
+  })
+
   return true
 }
 
 async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
+  const affectedSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscription.id },
+    select: { clientId: true, plan: { select: { studioId: true } } },
+  })
+
   const status = normalizeSubscriptionStatus(subscription.status)
   const shouldSetCancelledAt =
     status === "cancelled" ||
@@ -594,9 +617,21 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
     where: { stripeSubscriptionId: subscription.id },
     data: updateData,
   })
+
+  for (const subscriber of affectedSubscribers) {
+    if (!subscriber.clientId) continue
+    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
+      console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
+    })
+  }
 }
 
 async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
+  const affectedSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscription.id },
+    select: { clientId: true, plan: { select: { studioId: true } } },
+  })
+
   const period = getSubscriptionPeriod(subscription)
 
   const updateData: {
@@ -618,6 +653,13 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
     where: { stripeSubscriptionId: subscription.id },
     data: updateData,
   })
+
+  for (const subscriber of affectedSubscribers) {
+    if (!subscriber.clientId) continue
+    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
+      console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
+    })
+  }
 }
 
 async function handleInvoicePaymentSucceeded(
@@ -658,15 +700,32 @@ async function handleInvoicePaymentSucceeded(
     updateData.currentPeriodEnd = new Date(invoice.period_end * 1000)
   }
 
+  const affectedSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscriptionId },
+    select: { clientId: true, plan: { select: { studioId: true } } },
+  })
+
   await db.vaultSubscriber.updateMany({
     where: { stripeSubscriptionId: subscriptionId },
     data: updateData,
   })
+
+  for (const subscriber of affectedSubscribers) {
+    if (!subscriber.clientId) continue
+    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
+      console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
+    })
+  }
 }
 
 async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
   const subscriptionId = getSubscriptionIdFromInvoice(invoice)
   if (!subscriptionId) return
+
+  const affectedSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscriptionId },
+    select: { clientId: true, plan: { select: { studioId: true } } },
+  })
 
   await db.vaultSubscriber.updateMany({
     where: { stripeSubscriptionId: subscriptionId },
@@ -674,4 +733,11 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
       status: "past_due",
     },
   })
+
+  for (const subscriber of affectedSubscribers) {
+    if (!subscriber.clientId) continue
+    void resyncMembershipExpiringAutomationJobsForClient(subscriber.plan.studioId, subscriber.clientId).catch((automationError) => {
+      console.error("[WEBHOOK] Failed to resync membership-expiring automations:", automationError)
+    })
+  }
 }
