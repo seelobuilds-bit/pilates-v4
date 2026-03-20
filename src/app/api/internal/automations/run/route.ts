@@ -1,15 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { processDueAutomationJobs } from "@/lib/automation-jobs"
+import { hasAutomationWorkerAccess } from "@/lib/automation-worker-auth"
 
 export async function POST(request: NextRequest) {
-  const secret = process.env.AUTOMATION_WORKER_SECRET
-  if (!secret) {
-    return NextResponse.json({ error: "AUTOMATION_WORKER_SECRET is not configured" }, { status: 500 })
-  }
-
-  const incoming = request.headers.get("x-automation-secret")
-  if (incoming !== secret) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const auth = hasAutomationWorkerAccess(request)
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status })
   }
 
   try {

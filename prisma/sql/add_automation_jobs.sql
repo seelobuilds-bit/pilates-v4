@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS "AutomationJob" (
   "processedAt" TIMESTAMP(3),
   "sentAt" TIMESTAMP(3),
   "cancelledAt" TIMESTAMP(3),
+  "dispatchScheduledAt" TIMESTAMP(3),
+  "dispatchProviderMessageId" TEXT,
   "skippedReason" TEXT,
   "error" TEXT,
   "stopOnBooking" BOOLEAN NOT NULL DEFAULT false,
@@ -97,3 +99,7 @@ BEGIN
   END IF;
 END
 $$;
+
+ALTER TABLE "AutomationJob"
+  ADD COLUMN IF NOT EXISTS "dispatchScheduledAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "dispatchProviderMessageId" TEXT;

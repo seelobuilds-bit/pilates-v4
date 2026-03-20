@@ -622,6 +622,8 @@ model AutomationJob {
   processedAt    DateTime?
   sentAt         DateTime?
   cancelledAt    DateTime?
+  dispatchScheduledAt DateTime?
+  dispatchProviderMessageId String?
   skippedReason  String?
   error          String?             @db.Text
   stopOnBooking  Boolean             @default(false)

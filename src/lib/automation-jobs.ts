@@ -17,6 +17,7 @@ import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-
 const ACTIVE_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 const CANCELLABLE_JOB_STATUSES = ["PENDING", "PROCESSING"] as const
 const DAY_IN_MS = 24 * 60 * 60 * 1000
+const MAX_AUTOMATION_JOB_ATTEMPTS = 5
 const SUPPORTED_EVENT_TRIGGERS: AutomationTrigger[] = [
   "WELCOME",
   "BOOKING_CONFIRMED",
@@ -55,6 +56,10 @@ type JobSeed = {
   classSessionId?: string | null
   teacherReviewId?: string | null
 }
+
+type DispatchResult =
+  | { ok: true; messageId: string | null }
+  | { ok: false; reason: string }
 
 function renderTemplate(template: string, vars: TemplateVars) {
   return template.replace(/\{\{(\w+)\}\}/g, (_full, key: string) => vars[key] ?? "")
@@ -260,7 +265,7 @@ async function cancelPendingJobsForTrigger(params: {
 async function createJobs(seeds: JobSeed[]) {
   if (seeds.length === 0) return 0
 
-  const created = await db.automationJob.createMany({
+  await db.automationJob.createMany({
     data: seeds.map((seed) => ({
       studioId: seed.automation.studioId,
       automationId: seed.automation.id,
@@ -284,7 +289,96 @@ async function createJobs(seeds: JobSeed[]) {
     skipDuplicates: true,
   })
 
-  return created.count
+  await scheduleExternalDispatchForSeeds(seeds)
+
+  return seeds.length
+}
+
+function getQstashConfig() {
+  const token = process.env.QSTASH_TOKEN?.trim()
+  if (!token) return null
+
+  const workerSecret = process.env.AUTOMATION_WORKER_SECRET?.trim()
+  if (!workerSecret) return null
+
+  const baseUrl =
+    process.env.AUTOMATION_BASE_URL?.trim() ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
+    process.env.NEXTAUTH_URL?.trim() ||
+    ""
+
+  if (!baseUrl) return null
+
+  return {
+    token,
+    workerSecret,
+    qstashUrl: (process.env.QSTASH_URL?.trim() || "https://qstash.upstash.io").replace(/\/$/, ""),
+    baseUrl: baseUrl.replace(/\/$/, ""),
+  }
+}
+
+async function dispatchAutomationJob(jobId: string, runAt: Date): Promise<DispatchResult> {
+  const config = getQstashConfig()
+  if (!config) {
+    return { ok: false, reason: "QStash is not configured" }
+  }
+
+  const destination = `${config.baseUrl}/api/internal/automations/jobs/${jobId}/run`
+
+  const response = await fetch(`${config.qstashUrl}/v2/publish/${encodeURIComponent(destination)}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      "Content-Type": "application/json",
+      "Upstash-Method": "POST",
+      "Upstash-Not-Before": String(Math.max(Math.floor(runAt.getTime() / 1000), Math.floor(Date.now() / 1000))),
+      "Upstash-Retries": "5",
+      "Upstash-Retry-Delay": "pow(2, retried) * 1000",
+      "Upstash-Forward-x-automation-secret": config.workerSecret,
+      "Upstash-Label": "automation-job",
+    },
+    body: JSON.stringify({ jobId }),
+  })
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "")
+    return { ok: false, reason: text || `QStash publish failed with ${response.status}` }
+  }
+
+  const payload = (await response.json().catch(() => null)) as { messageId?: string } | null
+  return { ok: true, messageId: payload?.messageId || null }
+}
+
+async function scheduleExternalDispatchForSeeds(seeds: JobSeed[]) {
+  const config = getQstashConfig()
+  if (!config || seeds.length === 0) return
+
+  const jobs = await db.automationJob.findMany({
+    where: {
+      idempotencyKey: { in: seeds.map((seed) => seed.idempotencyKey) },
+      dispatchScheduledAt: null,
+    },
+    select: {
+      id: true,
+      runAt: true,
+    },
+  })
+
+  for (const job of jobs) {
+    const result = await dispatchAutomationJob(job.id, job.runAt)
+    if (!result.ok) {
+      console.error("Failed to schedule automation job dispatch:", result.reason, job.id)
+      continue
+    }
+
+    await db.automationJob.update({
+      where: { id: job.id },
+      data: {
+        dispatchScheduledAt: new Date(),
+        dispatchProviderMessageId: result.messageId,
+      },
+    })
+  }
 }
 
 function buildJobSeeds(params: {
@@ -1301,13 +1395,24 @@ async function sendAutomationJob(jobId: string) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Automation job failed"
 
+    const shouldRetry = job.attempts < MAX_AUTOMATION_JOB_ATTEMPTS
+
     await db.message.update({
       where: { id: queued.id },
       data: {
-        status: "FAILED",
+        status: shouldRetry ? "QUEUED" : "FAILED",
         failedReason: message,
       },
     })
+
+    if (shouldRetry) {
+      await markJob(job.id, {
+        status: "PENDING",
+        error: message,
+        processedAt: null,
+      })
+      return { handled: true, status: "retry" as const }
+    }
 
     await markJob(job.id, {
       status: "FAILED",
@@ -1317,6 +1422,10 @@ async function sendAutomationJob(jobId: string) {
 
     return { handled: true, status: "failed" as const }
   }
+}
+
+export async function processAutomationJobById(jobId: string) {
+  return sendAutomationJob(jobId)
 }
 
 export async function processDueAutomationJobs(limit = 100) {
