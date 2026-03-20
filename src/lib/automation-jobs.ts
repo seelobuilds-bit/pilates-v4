@@ -325,7 +325,7 @@ async function dispatchAutomationJob(jobId: string, runAt: Date): Promise<Dispat
 
   const destination = `${config.baseUrl}/api/internal/automations/jobs/${jobId}/run`
 
-  const response = await fetch(`${config.qstashUrl}/v2/publish/${encodeURIComponent(destination)}`, {
+  const response = await fetch(`${config.qstashUrl}/v2/publish/${destination}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${config.token}`,
