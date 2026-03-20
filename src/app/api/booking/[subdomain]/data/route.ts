@@ -18,6 +18,7 @@ export async function GET(
         id: true,
         name: true,
         primaryColor: true,
+        timezone: true,
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,

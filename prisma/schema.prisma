@@ -126,6 +126,7 @@ model Studio {
   teacherReportsEnabled Boolean   @default(true)
   nonRefundableCancellationHours Int @default(12)
   country               StudioCountry @default(IE)
+  timezone              String?
 
   locations     Location[]
   classTypes    ClassType[]
@@ -807,6 +808,7 @@ model Location {
   state     String
   zipCode   String
   phone     String?
+  timezone  String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1121,6 +1123,7 @@ model ClassSession {
   id        String   @id @default(cuid())
   startTime DateTime
   endTime   DateTime
+  timezone  String?
   capacity  Int
   notes     String?
   createdAt DateTime @default(now())

@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import crypto from "crypto"
 import { buildStudioScheduleWhere, fetchStudioScheduleClasses } from "@/lib/studio-read-models"
+import { getDatePartsInTimeZone, resolveLocationTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -81,10 +82,10 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { classTypeId, teacherId, locationId, startTime, endTime, capacity, recurring } = body
+    const { classTypeId, teacherId, locationId, startTime, endTime, capacity, recurring, timeZone } = body
 
     // Verify the class type, teacher, and location belong to this studio
-    const [classType, teacher, location] = await Promise.all([
+    const [classType, teacher, location, studio] = await Promise.all([
       db.classType.findFirst({
         where: { id: classTypeId, studioId: session.user.studioId }
       }),
@@ -93,12 +94,22 @@ export async function POST(request: NextRequest) {
       }),
       db.location.findFirst({
         where: { id: locationId, studioId: session.user.studioId }
+      }),
+      db.studio.findUnique({
+        where: { id: session.user.studioId },
+        select: { timezone: true, country: true },
       })
     ])
 
-    if (!classType || !teacher || !location) {
+    if (!classType || !teacher || !location || !studio) {
       return NextResponse.json({ error: "Invalid class type, teacher, or location" }, { status: 400 })
     }
+
+    const effectiveTimeZone = resolveLocationTimeZone({
+      locationTimeZone: location.timezone,
+      studioTimeZone: typeof timeZone === "string" ? timeZone : studio.timezone,
+      country: studio.country,
+    })
 
     // Helper function to check for blocked time conflicts
     const checkBlockedTimeConflict = async (teacherIdToCheck: string, start: Date, end: Date) => {
@@ -139,15 +150,15 @@ export async function POST(request: NextRequest) {
       const recurringGroupId = crypto.randomUUID()
       
       // Generate all dates for the recurring series
-      const startDate = new Date(startTime)
-      startDate.setHours(0, 0, 0, 0)
+      const { date: recurringStartDate } = getDatePartsInTimeZone(new Date(startTime), effectiveTimeZone)
+      const startDate = new Date(`${recurringStartDate}T00:00:00.000Z`)
       
       // If skipFirst is true, start from the next day (for adding recurring to existing class)
       if (skipFirst) {
         startDate.setDate(startDate.getDate() + 1)
       }
       
-      const endDateObj = new Date(recurringEndDate + "T23:59:59")
+      const endDateObj = new Date(`${recurringEndDate}T23:59:59.999Z`)
       
       const classesToCreate: Array<{
         studioId: string
@@ -156,6 +167,7 @@ export async function POST(request: NextRequest) {
         locationId: string
         startTime: Date
         endTime: Date
+        timezone: string
         capacity: number
         recurringGroupId: string
       }> = []
@@ -166,10 +178,13 @@ export async function POST(request: NextRequest) {
       // Iterate through each day from start to end
       const current = new Date(startDate)
       while (current <= endDateObj) {
-        if (days.includes(current.getDay())) {
-          const classStart = new Date(current)
-          classStart.setHours(hours, minutes, 0, 0)
-          
+        if (days.includes(current.getUTCDay())) {
+          const currentDate = current.toISOString().slice(0, 10)
+          const classStart = zonedDateTimeToUtc({
+            date: currentDate,
+            time: `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`,
+            timeZone: recurring.timeZone || effectiveTimeZone,
+          })
           const classEnd = new Date(classStart.getTime() + duration * 60000)
           
           classesToCreate.push({
@@ -179,11 +194,12 @@ export async function POST(request: NextRequest) {
             locationId,
             startTime: classStart,
             endTime: classEnd,
+            timezone: recurring.timeZone || effectiveTimeZone,
             capacity,
             recurringGroupId
           })
         }
-        current.setDate(current.getDate() + 1)
+        current.setUTCDate(current.getUTCDate() + 1)
       }
       
       // Check for blocked time conflicts and existing class conflicts
@@ -306,6 +322,7 @@ export async function POST(request: NextRequest) {
         locationId,
         startTime: new Date(startTime),
         endTime: new Date(endTime),
+        timezone: effectiveTimeZone,
         capacity
       },
       include: {

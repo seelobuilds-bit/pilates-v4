@@ -1,0 +1,8 @@
+ALTER TABLE "Studio"
+  ADD COLUMN IF NOT EXISTS "timezone" TEXT;
+
+ALTER TABLE "Location"
+  ADD COLUMN IF NOT EXISTS "timezone" TEXT;
+
+ALTER TABLE "ClassSession"
+  ADD COLUMN IF NOT EXISTS "timezone" TEXT;

@@ -4,6 +4,7 @@ import { resolveOwnerEntityReportContext } from "@/lib/reporting/entity-route-co
 import { buildLocationEntityResponse } from "@/lib/reporting/entity-response"
 import { loadLocationEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
+import { normalizeTimeZone } from "@/lib/timezone"
 
 export async function GET(
   request: NextRequest,
@@ -45,7 +46,13 @@ export async function PATCH(
   try {
     const { locationId } = await params
     const body = await request.json()
-    const { name, address, city, state, zipCode, isActive } = body
+    const { name, address, city, state, zipCode, phone, timezone, isActive } = body
+    const normalizedTimeZone =
+      timezone === undefined ? undefined : normalizeTimeZone(typeof timezone === "string" ? timezone : null)
+
+    if (timezone !== undefined && !normalizedTimeZone) {
+      return NextResponse.json({ error: "Invalid timezone" }, { status: 400 })
+    }
 
     const location = await db.location.updateMany({
       where: {
@@ -58,6 +65,8 @@ export async function PATCH(
         city,
         state,
         zipCode,
+        phone,
+        timezone: normalizedTimeZone,
         isActive
       }
     })

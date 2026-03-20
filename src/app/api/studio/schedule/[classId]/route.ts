@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sendSystemTemplateEmail } from "@/lib/email"
 import { getStripe } from "@/lib/stripe"
+import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
 
 export async function GET(
   request: NextRequest,
@@ -64,7 +65,7 @@ export async function PATCH(
 
   try {
     const body = await request.json()
-    const { startTime, endTime, capacity, teacherId, locationId } = body
+    const { startTime, endTime, capacity, teacherId, locationId, timeZone } = body
 
     // Verify the class belongs to this studio
     const existingClass = await db.classSession.findFirst({
@@ -73,6 +74,9 @@ export async function PATCH(
         studioId
       },
       include: {
+        location: {
+          select: { timezone: true },
+        },
         _count: { select: { bookings: true } }
       }
     })
@@ -88,6 +92,23 @@ export async function PATCH(
       }, { status: 400 })
     }
 
+    const nextLocation = locationId
+      ? await db.location.findFirst({
+          where: { id: locationId, studioId },
+          select: { timezone: true },
+        })
+      : null
+    const studio = await db.studio.findUnique({
+      where: { id: studioId },
+      select: { timezone: true, country: true },
+    })
+
+    const nextTimeZone = resolveLocationTimeZone({
+      locationTimeZone: nextLocation?.timezone ?? existingClass.location?.timezone,
+      studioTimeZone: typeof timeZone === "string" ? timeZone : studio?.timezone,
+      country: studio?.country,
+    })
+
     const updated = await db.classSession.update({
       where: { id: classId },
       data: {
@@ -95,7 +116,8 @@ export async function PATCH(
         endTime: endTime ? new Date(endTime) : undefined,
         capacity,
         teacherId,
-        locationId
+        locationId,
+        timezone: nextTimeZone,
       },
       include: {
         classType: true,
@@ -137,10 +159,10 @@ export async function DELETE(
         studioId
       },
       include: {
-        studio: { select: { name: true, stripeAccountId: true } },
+        studio: { select: { name: true, stripeAccountId: true, timezone: true, country: true } },
         classType: { select: { name: true } },
         teacher: { include: { user: { select: { firstName: true, lastName: true } } } },
-        location: { select: { name: true } },
+        location: { select: { name: true, timezone: true } },
         bookings: {
           where: { status: { in: ["CONFIRMED", "PENDING"] } },
           include: {
@@ -218,15 +240,19 @@ export async function DELETE(
       }
     }
 
-    const dateStr = existingClass.startTime.toLocaleDateString('en-US', { 
-      weekday: 'long', 
-      month: 'long', 
-      day: 'numeric' 
+    const classTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: existingClass.timezone,
+      locationTimeZone: existingClass.location.timezone,
+      studioTimeZone: existingClass.studio.timezone,
+      country: existingClass.studio.country,
     })
-    const timeStr = existingClass.startTime.toLocaleTimeString('en-US', { 
-      hour: 'numeric', 
-      minute: '2-digit',
-      hour12: true
+    const dateStr = formatDateInTimeZone(existingClass.startTime, classTimeZone, {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric'
+    })
+    const timeStr = formatTimeInTimeZone(existingClass.startTime, classTimeZone, {
+      hour12: true,
     })
     const teacherName = `${existingClass.teacher.user.firstName} ${existingClass.teacher.user.lastName}`
 

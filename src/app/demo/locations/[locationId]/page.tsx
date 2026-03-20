@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
 import { 
   ArrowLeft, 
   Loader2, 
@@ -36,6 +37,7 @@ interface Location {
   state: string
   zipCode: string
   phone: string | null
+  timezone: string | null
   isActive: boolean
 }
 
@@ -88,6 +90,7 @@ export default function EditLocationPage({
     state: "",
     zipCode: "",
     phone: "",
+    timezone: "Europe/Dublin",
     isActive: true
   })
 
@@ -122,6 +125,7 @@ export default function EditLocationPage({
           state: data.state,
           zipCode: data.zipCode,
           phone: data.phone || "",
+          timezone: data.timezone || "Europe/Dublin",
           isActive: data.isActive
         })
       } catch (error) {
@@ -546,6 +550,25 @@ export default function EditLocationPage({
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="(555) 123-4567"
                   />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="timezone">Timezone</Label>
+                  <Select
+                    value={formData.timezone}
+                    onValueChange={(value) => setFormData({ ...formData, timezone: value })}
+                  >
+                    <SelectTrigger id="timezone">
+                      <SelectValue placeholder="Select timezone" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {COMMON_TIMEZONE_OPTIONS.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="flex flex-col gap-3 p-4 bg-gray-50 rounded-lg sm:flex-row sm:items-center sm:justify-between">

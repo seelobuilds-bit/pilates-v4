@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { fetchStudioLocations } from "@/lib/studio-directory-query"
+import { normalizeTimeZone } from "@/lib/timezone"
 
 export async function GET() {
   const auth = await requireOwnerStudioAccess()
@@ -18,7 +19,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { name, address, city, state, zipCode, phone } = body
+    const { name, address, city, state, zipCode, phone, timezone } = body
+    const normalizedTimeZone = normalizeTimeZone(typeof timezone === "string" ? timezone : null)
+
+    if (timezone !== undefined && !normalizedTimeZone) {
+      return NextResponse.json({ error: "Invalid timezone" }, { status: 400 })
+    }
 
     const location = await db.location.create({
       data: {
@@ -28,6 +34,7 @@ export async function POST(request: NextRequest) {
         state,
         zipCode,
         phone,
+        timezone: normalizedTimeZone,
         studioId: auth.studioId
       }
     })

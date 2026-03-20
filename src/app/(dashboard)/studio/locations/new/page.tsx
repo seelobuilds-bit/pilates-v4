@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
 
 export default function NewLocationPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [timeZone, setTimeZone] = useState("Europe/Dublin")
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -25,6 +28,7 @@ export default function NewLocationPage() {
       state: formData.get("state") as string,
       zipCode: formData.get("zipCode") as string,
       phone: formData.get("phone") as string,
+      timezone: timeZone,
     }
 
     try {
@@ -93,6 +97,22 @@ export default function NewLocationPage() {
               <Input id="phone" name="phone" type="tel" />
             </div>
 
+            <div className="space-y-2">
+              <Label htmlFor="timezone">Location Timezone</Label>
+              <Select value={timeZone} onValueChange={setTimeZone}>
+                <SelectTrigger id="timezone">
+                  <SelectValue placeholder="Select timezone" />
+                </SelectTrigger>
+                <SelectContent>
+                  {COMMON_TIMEZONE_OPTIONS.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Button type="submit" disabled={loading} className="w-full sm:w-auto">
                 {loading ? "Creating..." : "Create Location"}
@@ -107,5 +127,4 @@ export default function NewLocationPage() {
     </div>
   )
 }
-
 

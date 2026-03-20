@@ -30,6 +30,12 @@ import {
   Send,
   X
 } from "lucide-react"
+import {
+  formatTimeZoneAbbreviation,
+  getDatePartsInTimeZone,
+  toDateTimeLocalInputValue,
+  zonedDateTimeToUtc,
+} from "@/lib/timezone"
 
 const DAYS_OF_WEEK = [
   { id: 0, name: "Sun", fullName: "Sunday" },
@@ -45,11 +51,12 @@ interface ClassSession {
   id: string
   startTime: string
   endTime: string
+  timezone?: string | null
   capacity: number
   recurringGroupId?: string | null
   classType: { id: string; name: string }
   teacher: { id: string; user: { firstName: string; lastName: string } }
-  location: { id: string; name: string }
+  location: { id: string; name: string; timezone?: string | null }
   bookings: { id: string; client: { id: string; firstName: string; lastName: string; email: string; phone?: string | null } }[]
   _count: { bookings: number }
 }
@@ -62,6 +69,7 @@ interface Teacher {
 interface Location {
   id: string
   name: string
+  timezone?: string | null
 }
 
 export default function ClassSessionDetailPage({
@@ -76,6 +84,7 @@ export default function ClassSessionDetailPage({
   const [classSession, setClassSession] = useState<ClassSession | null>(null)
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [locations, setLocations] = useState<Location[]>([])
+  const [studioTimeZone, setStudioTimeZone] = useState("Europe/Dublin")
   const [showCancelDialog, setShowCancelDialog] = useState(false)
   
   // Form state
@@ -111,12 +120,20 @@ export default function ClassSessionDetailPage({
     async function fetchData() {
       try {
         // Fetch class session
-        const classRes = await fetch(`/api/studio/schedule/${resolvedParams.classId}`)
+        const [classRes, settingsRes] = await Promise.all([
+          fetch(`/api/studio/schedule/${resolvedParams.classId}`),
+          fetch("/api/studio/settings"),
+        ])
+        if (settingsRes.ok) {
+          const settings = await settingsRes.json()
+          setStudioTimeZone(settings.timezone || "Europe/Dublin")
+        }
         if (classRes.ok) {
           const data = await classRes.json()
           setClassSession(data)
-          setStartTime(new Date(data.startTime).toISOString().slice(0, 16))
-          setEndTime(new Date(data.endTime).toISOString().slice(0, 16))
+          const sessionTimeZone = data.timezone || data.location?.timezone || studioTimeZone
+          setStartTime(toDateTimeLocalInputValue(data.startTime, sessionTimeZone))
+          setEndTime(toDateTimeLocalInputValue(data.endTime, sessionTimeZone))
           setCapacity(data.capacity)
           setSelectedTeacher(data.teacher.id)
           setSelectedLocation(data.location.id)
@@ -273,8 +290,13 @@ export default function ClassSessionDetailPage({
     setRecurringCreatedCount(null)
     
     try {
+      const effectiveTimeZone =
+        locations.find((location) => location.id === selectedLocation)?.timezone ||
+        classSession.timezone ||
+        classSession.location.timezone ||
+        studioTimeZone
       const classDate = new Date(classSession.startTime)
-      const classTime = classDate.toTimeString().slice(0, 5) // HH:MM format
+      const classTime = getDatePartsInTimeZone(classDate, effectiveTimeZone).time
       const duration = Math.round((new Date(classSession.endTime).getTime() - classDate.getTime()) / 60000)
       
       const res = await fetch("/api/studio/schedule", {
@@ -286,11 +308,13 @@ export default function ClassSessionDetailPage({
           locationId: selectedLocation,
           startTime: classDate.toISOString(),
           endTime: classSession.endTime,
+          timeZone: effectiveTimeZone,
           capacity: capacity,
           recurring: {
             days: recurringDays,
             endDate: recurringEndDate,
             time: classTime,
+            timeZone: effectiveTimeZone,
             duration: duration,
             skipFirst: true // Skip the first occurrence since we already have this class
           }
@@ -320,15 +344,29 @@ export default function ClassSessionDetailPage({
   const handleSave = async () => {
     setSaving(true)
     try {
+      const effectiveTimeZone =
+        locations.find((location) => location.id === selectedLocation)?.timezone ||
+        classSession?.timezone ||
+        classSession?.location.timezone ||
+        studioTimeZone
       const res = await fetch(`/api/studio/schedule/${resolvedParams.classId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          startTime: new Date(startTime).toISOString(),
-          endTime: new Date(endTime).toISOString(),
+          startTime: zonedDateTimeToUtc({
+            date: startTime.slice(0, 10),
+            time: startTime.slice(11, 16),
+            timeZone: effectiveTimeZone,
+          }).toISOString(),
+          endTime: zonedDateTimeToUtc({
+            date: endTime.slice(0, 10),
+            time: endTime.slice(11, 16),
+            timeZone: effectiveTimeZone,
+          }).toISOString(),
           capacity,
           teacherId: selectedTeacher,
-          locationId: selectedLocation
+          locationId: selectedLocation,
+          timeZone: effectiveTimeZone,
         })
       })
       if (res.ok) {

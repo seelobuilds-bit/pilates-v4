@@ -8,6 +8,7 @@ import { isEmbedFontKey } from "@/lib/embed-fonts"
 import { isDemoStudioId } from "@/lib/demo-studio"
 import { revalidatePath } from "next/cache"
 import { sanitizeStudioBookingFlowConfigInput } from "@/lib/booking-flow-config"
+import { normalizeTimeZone } from "@/lib/timezone"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -63,6 +64,7 @@ export async function GET() {
           teacherReportsEnabled: true,
           nonRefundableCancellationHours: true,
           country: true,
+          timezone: true,
           timeOffPolicyOverride: {
             select: {
               annualLeaveWeeksOverride: true,
@@ -187,6 +189,7 @@ export async function PATCH(request: NextRequest) {
       teacherReportsEnabled,
       nonRefundableCancellationHours,
       country,
+      timezone,
       timeOffPolicy,
       typography,
       appConfig,
@@ -201,6 +204,11 @@ export async function PATCH(request: NextRequest) {
       country === undefined || country === null ? undefined : String(country).toUpperCase()
     if (normalizedCountry && !ALLOWED_COUNTRIES.includes(normalizedCountry as StudioCountry)) {
       return NextResponse.json({ error: "Invalid country" }, { status: 400 })
+    }
+    const normalizedTimeZone =
+      timezone === undefined ? undefined : normalizeTimeZone(typeof timezone === "string" ? timezone : null)
+    if (timezone !== undefined && !normalizedTimeZone) {
+      return NextResponse.json({ error: "Invalid timezone" }, { status: 400 })
     }
 
     const [currentStudio, isDemoStudio] = await Promise.all([
@@ -340,6 +348,7 @@ export async function PATCH(request: NextRequest) {
           nonRefundableCancellationHours: normalizedNonRefundableCancellationHours,
         }),
         ...(normalizedCountry !== undefined && { country: targetCountry }),
+        ...(normalizedTimeZone !== undefined && { timezone: normalizedTimeZone }),
       },
       select: {
         id: true,
@@ -357,6 +366,7 @@ export async function PATCH(request: NextRequest) {
         teacherReportsEnabled: true,
         nonRefundableCancellationHours: true,
         country: true,
+        timezone: true,
         timeOffPolicyOverride: {
           select: {
             annualLeaveWeeksOverride: true,

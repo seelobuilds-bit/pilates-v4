@@ -279,6 +279,7 @@ export async function POST(
         locationAddress: booking.classSession.location.address || undefined,
         startTime: booking.classSession.startTime,
         endTime: booking.classSession.endTime,
+        timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
         amount: undefined,
         status: booking.status
       },

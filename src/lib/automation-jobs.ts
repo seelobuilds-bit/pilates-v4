@@ -13,6 +13,7 @@ import { sendStudioEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
+import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 
 const ACTIVE_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 const CANCELLABLE_JOB_STATUSES = ["PENDING", "PROCESSING"] as const
@@ -35,6 +36,8 @@ type AutomationWithSteps = Automation & {
   studio: {
     id: string
     name: string
+    timezone?: string | null
+    country?: string | null
   }
 }
 
@@ -65,8 +68,8 @@ function renderTemplate(template: string, vars: TemplateVars) {
   return template.replace(/\{\{(\w+)\}\}/g, (_full, key: string) => vars[key] ?? "")
 }
 
-function toDateLabel(date: Date) {
-  return date.toLocaleDateString("en-US", {
+function toDateLabel(date: Date, timeZone?: string | null) {
+  return formatDateInTimeZone(date, timeZone || "UTC", {
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -74,11 +77,8 @@ function toDateLabel(date: Date) {
   })
 }
 
-function toTimeLabel(date: Date) {
-  return date.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  })
+function toTimeLabel(date: Date, timeZone?: string | null) {
+  return formatTimeInTimeZone(date, timeZone || "UTC")
 }
 
 function supportsStopOnBooking(trigger: AutomationTrigger) {
@@ -125,7 +125,7 @@ async function loadActiveAutomation(automationId: string) {
     where: { id: automationId },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -139,7 +139,7 @@ async function loadClientForWelcomeAutomation(clientId: string) {
     where: { id: clientId },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
     },
   })
@@ -150,7 +150,7 @@ async function loadClientForLifecycleAutomation(clientId: string) {
     where: { id: clientId },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
     },
   })
@@ -170,7 +170,7 @@ async function loadBookingForAutomation(bookingId: string) {
         },
       },
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
     },
   })
@@ -194,12 +194,18 @@ async function createTeacherReviewForBooking(booking: NonNullable<BookingRecord>
 }
 
 function buildBookingTemplateVars(booking: NonNullable<BookingRecord>): TemplateVars {
+  const classTimeZone = resolveClassSessionTimeZone({
+    classSessionTimeZone: booking.classSession.timezone,
+    locationTimeZone: booking.classSession.location.timezone,
+    studioTimeZone: booking.studio.timezone,
+    country: booking.studio.country,
+  })
   return {
     firstName: booking.client.firstName,
     lastName: booking.client.lastName,
     className: booking.classSession.classType.name,
-    classDate: toDateLabel(new Date(booking.classSession.startTime)),
-    classTime: toTimeLabel(new Date(booking.classSession.startTime)),
+    classDate: toDateLabel(new Date(booking.classSession.startTime), classTimeZone),
+    classTime: toTimeLabel(new Date(booking.classSession.startTime), classTimeZone),
     locationName: booking.classSession.location.name,
     teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
   }
@@ -229,14 +235,25 @@ function lastDayOfMonthUtc(year: number, monthIndex: number) {
   return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
 }
 
-function buildBirthdayOccurrence(birthday: Date, year: number) {
+function buildBirthdayOccurrence(birthday: Date, year: number, timeZone: string) {
   const month = birthday.getUTCMonth()
   const safeDay = Math.min(birthday.getUTCDate(), lastDayOfMonthUtc(year, month))
-  return new Date(Date.UTC(year, month, safeDay, 9, 0, 0, 0))
+  return zonedDateTimeToUtc({
+    date: `${year}-${String(month + 1).padStart(2, "0")}-${String(safeDay).padStart(2, "0")}`,
+    time: "09:00",
+    timeZone,
+  })
 }
 
 function sameUtcMonthAndDay(left: Date, right: Date) {
   return left.getUTCMonth() === right.getUTCMonth() && left.getUTCDate() === right.getUTCDate()
+}
+
+function sameMonthAndDayInTimeZone(left: Date, right: Date, timeZone: string) {
+  return (
+    formatDateInTimeZone(left, timeZone, { month: "2-digit", day: "2-digit" }) ===
+    formatDateInTimeZone(right, timeZone, { month: "2-digit", day: "2-digit" })
+  )
 }
 
 async function cancelPendingJobsForTrigger(params: {
@@ -431,7 +448,7 @@ async function queueWelcomeJobsForClient(clientId: string) {
     },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -465,7 +482,7 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
     },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -517,8 +534,8 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
         client,
         templateVars: buildLifecycleTemplateVars(client, {
           inactiveDays: String(inactivityDays),
-          lastActivityDate: toDateLabel(lastActivity),
-          lastBookingDate: toDateLabel(lastActivity),
+          lastActivityDate: toDateLabel(lastActivity, client.studio.timezone),
+          lastBookingDate: toDateLabel(lastActivity, client.studio.timezone),
         }),
         triggeredAt,
         idempotencyPrefix: `automation:${automation.id}:client_inactive:${client.id}:${automation.locationId || "all"}:${lastActivity.toISOString()}:${inactivityDays}`,
@@ -545,7 +562,7 @@ async function queueBirthdayJobsForClient(
     },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -565,7 +582,8 @@ async function queueBirthdayJobsForClient(
   if (automations.length === 0) return 0
 
   const now = new Date()
-  const currentYear = now.getUTCFullYear()
+  const birthdayTimeZone = client.studio.timezone || "UTC"
+  const currentYear = Number(formatDateInTimeZone(now, birthdayTimeZone, { year: "numeric" }))
   const firstYear = options?.startYear ?? currentYear
   const yearCount = Math.max(1, options?.yearCount ?? 2)
   const seeds: JobSeed[] = []
@@ -573,14 +591,14 @@ async function queueBirthdayJobsForClient(
   for (const automation of automations) {
     for (let offset = 0; offset < yearCount; offset += 1) {
       const year = firstYear + offset
-      const scheduledBirthday = buildBirthdayOccurrence(client.birthday, year)
+      const scheduledBirthday = buildBirthdayOccurrence(client.birthday, year, birthdayTimeZone)
 
-      if (year === currentYear && scheduledBirthday.getTime() < now.getTime() && !sameUtcMonthAndDay(scheduledBirthday, now)) {
+      if (year === currentYear && scheduledBirthday.getTime() < now.getTime() && !sameMonthAndDayInTimeZone(scheduledBirthday, now, birthdayTimeZone)) {
         continue
       }
 
       const triggeredAt =
-        year === currentYear && sameUtcMonthAndDay(scheduledBirthday, now) && scheduledBirthday.getTime() < now.getTime()
+        year === currentYear && sameMonthAndDayInTimeZone(scheduledBirthday, now, birthdayTimeZone) && scheduledBirthday.getTime() < now.getTime()
           ? now
           : scheduledBirthday
 
@@ -589,7 +607,7 @@ async function queueBirthdayJobsForClient(
           automation,
           client,
           templateVars: buildLifecycleTemplateVars(client, {
-            birthdayDate: toDateLabel(scheduledBirthday),
+            birthdayDate: toDateLabel(scheduledBirthday, birthdayTimeZone),
           }),
           triggeredAt,
           idempotencyPrefix: `automation:${automation.id}:birthday:${client.id}:${year}`,
@@ -737,8 +755,8 @@ async function queueMembershipExpiringJobsForClient(studioId: string, clientId: 
           templateVars: buildLifecycleTemplateVars(client, {
             membershipName: membership.title,
             membershipType: membership.kind === "booking_plan" ? "Class subscription" : "Vault subscription",
-            expiryDate: toDateLabel(membership.expiresAt),
-            expiryTime: toTimeLabel(membership.expiresAt),
+            expiryDate: toDateLabel(membership.expiresAt, client.studio.timezone),
+            expiryTime: toTimeLabel(membership.expiresAt, client.studio.timezone),
             daysBeforeExpiry: String(daysBeforeExpiry),
           }),
           triggeredAt,
@@ -869,7 +887,7 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
         },
       },
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
       },
     },
     orderBy: [

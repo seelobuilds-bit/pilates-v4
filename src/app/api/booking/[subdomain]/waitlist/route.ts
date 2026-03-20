@@ -26,6 +26,7 @@ async function notifyPromotedWaitlistClient(args: {
     }
     classSession: {
       startTime: Date
+      timezone?: string | null
       classType: {
         name: string
       }
@@ -37,6 +38,7 @@ async function notifyPromotedWaitlistClient(args: {
       }
       location: {
         name: string
+        timezone?: string | null
       }
     }
   }
@@ -54,6 +56,7 @@ async function notifyPromotedWaitlistClient(args: {
     teacherName: `${args.promoted.classSession.teacher.user.firstName} ${args.promoted.classSession.teacher.user.lastName}`,
     locationName: args.promoted.classSession.location.name,
     startTime: args.promoted.classSession.startTime,
+    timeZone: args.promoted.classSession.timezone || args.promoted.classSession.location.timezone || undefined,
     position: args.promoted.position,
     claimUrl: `https://${args.subdomain}.thecurrent.app/book?claim=${args.promoted.id}`,
     expiresAt: args.promoted.expiresAt,
@@ -269,6 +272,7 @@ export async function POST(
       classDetails: {
         name: result.entry.classSession.classType.name,
         startTime: result.entry.classSession.startTime,
+        timeZone: result.entry.classSession.timezone || result.entry.classSession.location.timezone,
         location: result.entry.classSession.location.name,
         teacher: `${result.entry.classSession.teacher.user.firstName} ${result.entry.classSession.teacher.user.lastName}`,
       },

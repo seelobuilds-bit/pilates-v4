@@ -364,6 +364,7 @@ export async function POST(
         locationAddress: booking.classSession.location.address || undefined,
         startTime: booking.classSession.startTime,
         endTime: booking.classSession.endTime,
+        timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
         amount: payment.amount / 100,
         status: booking.status
       },
@@ -394,7 +395,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 

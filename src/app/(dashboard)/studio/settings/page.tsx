@@ -18,6 +18,7 @@ import {
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
+import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
 import { 
   Building2, 
   Globe, 
@@ -70,6 +71,7 @@ type StudioSettings = {
   teacherReportsEnabled: boolean
   nonRefundableCancellationHours: number
   country: CountryCode
+  timezone: string
   typography: {
     displayFontKey: EmbedFontKey
     bodyFontKey: EmbedFontKey
@@ -205,6 +207,7 @@ export default function SettingsPage() {
           teacherReportsEnabled: data.teacherReportsEnabled !== false,
           nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
+          timezone: String(data.timezone || "Europe/Dublin"),
           typography: {
             displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
               ? data.brandingFoundation.typography.displayFontKey
@@ -372,6 +375,7 @@ export default function SettingsPage() {
           teacherReportsEnabled: studio.teacherReportsEnabled,
           nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
           country: studio.country,
+          timezone: studio.timezone,
           typography: studio.typography,
           appConfig: {
             ...studio.app,
@@ -405,6 +409,7 @@ export default function SettingsPage() {
         teacherReportsEnabled: data.teacherReportsEnabled !== false,
         nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? prev.nonRefundableCancellationHours),
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
+        timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
         typography: {
           displayFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.displayFontKey)
             ? data.brandingFoundation.typography.displayFontKey
@@ -979,6 +984,30 @@ export default function SettingsPage() {
                   <SelectItem value="US">United States</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="timezone">Studio Timezone</Label>
+              <Select
+                value={studio?.timezone || "Europe/Dublin"}
+                onValueChange={(value) =>
+                  setStudio((prev) => (prev ? { ...prev, timezone: value } : prev))
+                }
+              >
+                <SelectTrigger id="timezone">
+                  <SelectValue placeholder="Select timezone" />
+                </SelectTrigger>
+                <SelectContent>
+                  {COMMON_TIMEZONE_OPTIONS.map((timeZone) => (
+                    <SelectItem key={timeZone} value={timeZone}>
+                      {timeZone}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-gray-500">
+                Used as the default business timezone for campaigns, reports, and any classes without a location-specific timezone.
+              </p>
             </div>
 
             {studio?.employeesEnabled && studio?.timeOffEnabled && (

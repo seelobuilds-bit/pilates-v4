@@ -4,6 +4,7 @@ import { SystemEmailType } from "@prisma/client"
 import { sendSMS } from "@/lib/communications"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily } from "@/lib/embed-fonts"
+import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -661,6 +662,7 @@ interface BookingDetails {
   locationAddress?: string
   startTime: Date
   endTime: Date
+  timeZone?: string
   amount?: number
   status: string
 }
@@ -679,21 +681,14 @@ export async function sendBookingConfirmationEmail(params: {
 }): Promise<SendEmailResult> {
   const { studioId, studioName, clientEmail, clientName, booking, manageBookingUrl } = params
 
-  const dateStr = booking.startTime.toLocaleDateString('en-US', { 
-    weekday: 'long', 
-    month: 'long', 
-    day: 'numeric' 
+  const timeZone = booking.timeZone || "UTC"
+  const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric'
   })
-  const timeStr = booking.startTime.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
-    hour12: true
-  })
-  const endTimeStr = booking.endTime.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
-    hour12: true
-  })
+  const timeStr = formatTimeInTimeZone(booking.startTime, timeZone, { hour12: true })
+  const endTimeStr = formatTimeInTimeZone(booking.endTime, timeZone, { hour12: true })
 
   // Try using system template first
   const templateResult = await sendSystemTemplateEmail({
@@ -802,16 +797,13 @@ export async function sendClassReminderEmail(params: {
 }): Promise<SendEmailResult> {
   const { studioId, studioName, clientEmail, clientName, booking, reminderType, manageBookingUrl } = params
 
-  const dateStr = booking.startTime.toLocaleDateString('en-US', { 
-    weekday: 'long', 
-    month: 'long', 
-    day: 'numeric' 
+  const timeZone = booking.timeZone || "UTC"
+  const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric'
   })
-  const timeStr = booking.startTime.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
-    hour12: true
-  })
+  const timeStr = formatTimeInTimeZone(booking.startTime, timeZone, { hour12: true })
 
   const reminderText = reminderType === '24hr' 
     ? "Your class is coming up tomorrow!"
@@ -850,7 +842,7 @@ export async function sendClassReminderEmail(params: {
 
     ${reminderType === '24hr' ? `
     <p style="color: #6b7280; font-size: 14px;">
-      Need to cancel? You can still cancel for free until ${new Date(booking.startTime.getTime() - 24*60*60*1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })} today.
+      Need to cancel? You can still cancel for free until ${formatTimeInTimeZone(new Date(booking.startTime.getTime() - 24*60*60*1000), timeZone, { hour12: true })} today.
     </p>
     ` : ''}
 
@@ -884,6 +876,7 @@ export async function sendWaitlistNotificationEmail(params: {
   teacherName: string
   locationName: string
   startTime: Date
+  timeZone?: string
   position: number
   claimUrl: string
   expiresAt: Date
@@ -937,21 +930,14 @@ export async function sendWaitlistNotificationEmail(params: {
   const bodyFontFamily = resolveEmbedFontFamily(studio?.typographyConfig?.bodyFontKey)
   const effectiveStudioName = studio?.name || studioName
 
-  const dateStr = startTime.toLocaleDateString('en-US', { 
-    weekday: 'long', 
-    month: 'long', 
-    day: 'numeric' 
+  const timeZone = params.timeZone || "UTC"
+  const dateStr = formatDateInTimeZone(startTime, timeZone, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric'
   })
-  const timeStr = startTime.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
-    hour12: true
-  })
-  const expiresStr = expiresAt.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
-    hour12: true
-  })
+  const timeStr = formatTimeInTimeZone(startTime, timeZone, { hour12: true })
+  const expiresStr = formatTimeInTimeZone(expiresAt, timeZone, { hour12: true })
   const claimMessage = `A spot opened for ${className} on ${dateStr} at ${timeStr} with ${teacherName} in ${locationName}. Claim it before ${expiresStr}: ${claimUrl}`
 
   const html = `
@@ -1060,14 +1046,13 @@ export async function sendBookingCancellationEmail(params: {
 }): Promise<SendEmailResult> {
   const { studioId, studioName, clientEmail, clientName, booking, refundAmount, cancellationType } = params
 
-  const dateStr = booking.startTime.toLocaleDateString('en-US', { 
-    weekday: 'long', 
-    month: 'long', 
-    day: 'numeric' 
+  const timeZone = booking.timeZone || "UTC"
+  const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric'
   })
-  const timeStr = booking.startTime.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
+  const timeStr = formatTimeInTimeZone(booking.startTime, timeZone, {
     hour12: true
   })
 

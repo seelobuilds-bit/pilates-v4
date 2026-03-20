@@ -228,6 +228,7 @@ export async function DELETE(
         locationName: updatedBooking.classSession.location.name,
         startTime: updatedBooking.classSession.startTime,
         endTime: updatedBooking.classSession.endTime,
+        timeZone: updatedBooking.classSession.timezone || updatedBooking.classSession.location.timezone || undefined,
         status: updatedBooking.status
       },
       refundAmount,
@@ -251,6 +252,7 @@ export async function DELETE(
         teacherName: `${promoted.classSession.teacher.user.firstName} ${promoted.classSession.teacher.user.lastName}`,
         locationName: promoted.classSession.location.name,
         startTime: promoted.classSession.startTime,
+        timeZone: promoted.classSession.timezone || promoted.classSession.location.timezone || undefined,
         position: promoted.position,
         claimUrl: `https://${subdomain}.thecurrent.app/book?claim=${promoted.id}`,
         expiresAt: promoted.expiresAt!,

@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { startEmbedAutoResize } from "@/lib/embed-resize"
+import { formatDateInTimeZone, formatTimeInTimeZone, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
 import {
   type BookingFlowMode,
   type StudioBookingFlowConfig,
@@ -163,17 +164,15 @@ function EmbeddedPaymentForm({
       const data = await res.json()
       
       // Call success handler
+      const slotTimeZone = resolveSlotTimeZone(selectedSlot, null)
       onSuccess({
         className: selectedClass?.name || data.booking.className,
-        date: selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { 
-          weekday: "long", 
-          month: "long", 
-          day: "numeric" 
+        date: selectedSlot ? formatDateInTimeZone(selectedSlot.startTime, slotTimeZone, {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
         }) : "",
-        time: selectedSlot ? new Date(selectedSlot.startTime).toLocaleTimeString([], { 
-          hour: "numeric", 
-          minute: "2-digit" 
-        }) : "",
+        time: selectedSlot ? formatTimeInTimeZone(selectedSlot.startTime, slotTimeZone) : "",
         location: selectedLocation?.name || data.booking.location,
         teacher: selectedSlot ? `${selectedSlot.teacher.user.firstName} ${selectedSlot.teacher.user.lastName}` : data.booking.teacher,
         price: amount,
@@ -326,6 +325,7 @@ interface Location {
   address: string
   city: string
   state: string
+  timezone?: string | null
 }
 
 interface ClassType {
@@ -347,6 +347,7 @@ interface TimeSlot {
   id: string
   startTime: string
   endTime: string
+  timezone?: string | null
   teacher: Teacher
   classType: ClassType
   location: Location
@@ -372,6 +373,7 @@ interface WaitlistSuccess {
   classDetails: {
     name: string
     startTime: string
+    timeZone?: string | null
     location: string
     teacher: string
   }
@@ -381,6 +383,7 @@ interface StudioData {
   id: string
   name: string
   primaryColor: string
+  timezone?: string | null
   bookingFontKey?: string | null
   stripeCurrency?: string | null
   bookingFlowConfig?: StudioBookingFlowConfig
@@ -410,6 +413,24 @@ interface BookingDetails {
   location: string
   teacher: string
   price: number
+}
+
+function resolveSlotTimeZone(slot: TimeSlot | null, studioTimeZone?: string | null) {
+  if (!slot) return studioTimeZone || "UTC"
+  return resolveLocationTimeZone({
+    locationTimeZone: slot.timezone || slot.location.timezone,
+    studioTimeZone,
+  })
+}
+
+function formatSlotDate(slot: TimeSlot | null, studioTimeZone?: string | null, options: Intl.DateTimeFormatOptions = {}) {
+  if (!slot) return ""
+  return formatDateInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), options)
+}
+
+function formatSlotTime(slot: TimeSlot | null, studioTimeZone?: string | null, options: Intl.DateTimeFormatOptions = {}) {
+  if (!slot) return ""
+  return formatTimeInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), options)
 }
 
 export default function BookingPage() {
@@ -816,12 +837,16 @@ export default function BookingPage() {
   function getAvailableDates() {
     const dates: { date: string; label: string; subLabel?: string; isToday: boolean; isTomorrow: boolean }[] = []
     const today = new Date()
+    const calendarTimeZone =
+      selectedLocation?.timezone ||
+      studioData?.timezone ||
+      "UTC"
     for (let i = 0; i < 14; i++) {
       const date = new Date(today)
       date.setDate(today.getDate() + i)
-      const dateStr = date.toISOString().split("T")[0]
-      const weekday = date.toLocaleDateString("en-US", { weekday: "short" })
-      const monthDay = date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      const dateStr = getDatePartsInTimeZone(date, calendarTimeZone).date
+      const weekday = formatDateInTimeZone(date, calendarTimeZone, { weekday: "short" })
+      const monthDay = formatDateInTimeZone(date, calendarTimeZone, { month: "short", day: "numeric" })
       dates.push({
         date: dateStr,
         label: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${weekday}, ${monthDay}`,
@@ -1197,16 +1222,13 @@ export default function BookingPage() {
               <div className="pt-3 border-t border-gray-200 space-y-1">
                 <p className="font-medium text-gray-900">{waitlistSuccess.classDetails.name}</p>
                 <p className="text-sm text-gray-500">
-                  {new Date(waitlistSuccess.classDetails.startTime).toLocaleDateString("en-US", {
+                  {formatDateInTimeZone(waitlistSuccess.classDetails.startTime, waitlistSuccess.classDetails.timeZone || studioData.timezone || "UTC", {
                     month: "short",
                     day: "numeric",
                     weekday: "long",
                   })}{" "}
                   at{" "}
-                  {new Date(waitlistSuccess.classDetails.startTime).toLocaleTimeString([], {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
+                  {formatTimeInTimeZone(waitlistSuccess.classDetails.startTime, waitlistSuccess.classDetails.timeZone || studioData.timezone || "UTC")}
                 </p>
                 <p className="text-sm text-gray-500">
                   {waitlistSuccess.classDetails.location} • {waitlistSuccess.classDetails.teacher}
@@ -1299,16 +1321,13 @@ export default function BookingPage() {
               <div className="rounded-2xl border border-gray-200 bg-white p-4 space-y-2">
                 <p className="font-semibold text-gray-900">{selectedSlot.classType.name}</p>
                 <p className="text-sm text-gray-500">
-                  {new Date(selectedSlot.startTime).toLocaleDateString("en-US", {
+                  {formatSlotDate(selectedSlot, studioData.timezone || "UTC", {
                     weekday: "long",
                     month: "short",
                     day: "numeric",
                   })}{" "}
                   at{" "}
-                  {new Date(selectedSlot.startTime).toLocaleTimeString([], {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
+                  {formatSlotTime(selectedSlot, studioData.timezone || "UTC")}
                 </p>
                 <p className="text-sm text-gray-500">
                   {selectedSlot.location.name} • {selectedSlot.teacher.user.firstName} {selectedSlot.teacher.user.lastName}
@@ -1444,7 +1463,7 @@ export default function BookingPage() {
         step={step}
         selectedLocationName={selectedLocation?.name}
         selectedClassName={selectedClass?.name}
-        waitlistReservedUntil={waitlistClaim?.expiresAt ? new Date(waitlistClaim.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null}
+        waitlistReservedUntil={waitlistClaim?.expiresAt ? formatTimeInTimeZone(waitlistClaim.expiresAt, resolveSlotTimeZone(waitlistClaim.classSession, studioData.timezone || "UTC")) : null}
         waitlistError={waitlistClaim ? null : waitlistClaimError}
         onBack={step !== "location" ? () => setStep(STEPS[Math.max(0, STEPS.indexOf(step) - 1)]) : null}
       >
@@ -1496,15 +1515,15 @@ export default function BookingPage() {
                 }
               }}
               selectedSubscriptionOffer={selectedSubscriptionOffer}
-              recurringClassSummary={`Same class every ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { weekday: "long" }) : "cycle"} at ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}`}
+              recurringClassSummary={`Same class every ${selectedSlot ? formatSlotDate(selectedSlot, studioData.timezone || "UTC", { weekday: "long" }) : "cycle"} at ${selectedSlot ? formatSlotTime(selectedSlot, studioData.timezone || "UTC") : ""}`}
               selectedPackOffer={selectedPackOffer}
               autoRenew={autoRenew}
               onAutoRenewChange={setAutoRenew}
               className={selectedClass?.name}
               locationName={selectedLocation?.name}
               dateTimeLabel={bookingType === "pack" ? "First Class" : "Date & Time"}
-              dateTimeValue={`${selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}`}
-              scheduleValue={bookingType === "recurring" ? `Every ${selectedSlot ? new Date(selectedSlot.startTime).toLocaleDateString("en-US", { weekday: "long" }) : ""}` : null}
+              dateTimeValue={`${selectedSlot ? formatSlotDate(selectedSlot, studioData.timezone || "UTC", { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? formatSlotTime(selectedSlot, studioData.timezone || "UTC") : ""}`}
+              scheduleValue={bookingType === "recurring" ? `Every ${selectedSlot ? formatSlotDate(selectedSlot, studioData.timezone || "UTC", { weekday: "long" }) : ""}` : null}
               instructorName={`${selectedSlot?.teacher.user.firstName ?? ""} ${selectedSlot?.teacher.user.lastName ?? ""}`.trim()}
               totalLabel={
                 bookingType === "recurring"

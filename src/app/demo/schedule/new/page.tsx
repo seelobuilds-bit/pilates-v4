@@ -21,6 +21,7 @@ import {
   DialogTrigger
 } from "@/components/ui/dialog"
 import { ArrowLeft, Calendar, Clock, Repeat, Info } from "lucide-react"
+import { formatTimeZoneAbbreviation, zonedDateTimeToUtc } from "@/lib/timezone"
 
 interface ClassType {
   id: string
@@ -37,6 +38,7 @@ interface Teacher {
 interface Location {
   id: string
   name: string
+  timezone?: string | null
 }
 
 const DAYS_OF_WEEK = [
@@ -67,6 +69,7 @@ export default function NewSchedulePage() {
   const [classTypes, setClassTypes] = useState<ClassType[]>([])
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [locations, setLocations] = useState<Location[]>([])
+  const [studioTimeZone, setStudioTimeZone] = useState("Europe/Dublin")
   
   const [formData, setFormData] = useState({
     classTypeId: "",
@@ -90,15 +93,20 @@ export default function NewSchedulePage() {
   useEffect(() => {
     async function fetchData() {
       try {
-        const [classTypesRes, teachersRes, locationsRes] = await Promise.all([
+        const [classTypesRes, teachersRes, locationsRes, settingsRes] = await Promise.all([
           fetch("/api/demo/class-types"),
           fetch("/api/demo/teachers"),
-          fetch("/api/demo/locations")
+          fetch("/api/demo/locations"),
+          fetch("/api/demo/settings"),
         ])
         
         if (classTypesRes.ok) setClassTypes(await classTypesRes.json())
         if (teachersRes.ok) setTeachers(await teachersRes.json())
         if (locationsRes.ok) setLocations(await locationsRes.json())
+        if (settingsRes.ok) {
+          const settings = await settingsRes.json()
+          setStudioTimeZone(settings.timezone || "Europe/Dublin")
+        }
       } catch (error) {
         console.error("Failed to fetch data:", error)
       }
@@ -125,17 +133,24 @@ export default function NewSchedulePage() {
   }, [formData.date, isRecurring, endDate])
 
   const selectedClassType = classTypes.find(ct => ct.id === formData.classTypeId)
+  const selectedLocationTimeZone =
+    locations.find((location) => location.id === formData.locationId)?.timezone || studioTimeZone
   const startDateTimeLabel = (() => {
     if (!formData.date || !formData.time) return "Select date & time"
-    const dateTime = new Date(`${formData.date}T${formData.time}`)
+    const dateTime = zonedDateTimeToUtc({
+      date: formData.date,
+      time: formData.time,
+      timeZone: selectedLocationTimeZone,
+    })
     if (Number.isNaN(dateTime.getTime())) return `${formData.date} ${formData.time}`
-    return dateTime.toLocaleString("en-US", {
+    return `${dateTime.toLocaleString("en-US", {
+      timeZone: selectedLocationTimeZone,
       weekday: "short",
       month: "short",
       day: "numeric",
       hour: "numeric",
       minute: "2-digit"
-    })
+    })} ${formatTimeZoneAbbreviation(dateTime, selectedLocationTimeZone)}`
   })()
 
   const applyStartDateTime = (value: string) => {
@@ -204,7 +219,11 @@ export default function NewSchedulePage() {
     setCreatedCount(null)
 
     try {
-      const startTime = new Date(`${formData.date}T${formData.time}`)
+      const startTime = zonedDateTimeToUtc({
+        date: formData.date,
+        time: formData.time,
+        timeZone: selectedLocationTimeZone,
+      })
       const duration = selectedClassType?.duration || 60
       const endTime = new Date(startTime.getTime() + duration * 60000)
 
@@ -214,6 +233,7 @@ export default function NewSchedulePage() {
         locationId: formData.locationId,
         startTime: startTime.toISOString(),
         endTime: endTime.toISOString(),
+        timeZone: selectedLocationTimeZone,
         capacity: parseInt(formData.capacity) || selectedClassType?.capacity || 10
       }
 
@@ -223,6 +243,7 @@ export default function NewSchedulePage() {
           days: selectedDays,
           endDate: endDate,
           time: formData.time,
+          timeZone: selectedLocationTimeZone,
           duration: duration
         }
       }
