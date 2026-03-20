@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
+import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 import { getStripe } from "@/lib/stripe"
 
 // POST - Resume subscription auto-renew before current period ends
@@ -94,6 +95,10 @@ export async function POST(
         status: "active",
         cancelledAt: null,
       },
+    })
+
+    void resyncMembershipExpiringAutomationJobsForClient(studio.id, decoded.clientId).catch((automationError) => {
+      console.error("Failed to resync membership-expiring automations:", automationError)
     })
 
     return NextResponse.json({

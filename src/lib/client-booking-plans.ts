@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 import { calculatePlatformFee, getStripe } from "@/lib/stripe"
 
 type UpsertPackPlanInput = {
@@ -55,13 +56,15 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
   }
 
   if (existing) {
-    return db.clientBookingPlan.update({
+    const plan = await db.clientBookingPlan.update({
       where: { id: existing.id },
       data: payload,
     })
+    await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
+    return plan
   }
 
-  return db.clientBookingPlan.create({
+  const plan = await db.clientBookingPlan.create({
     data: {
       studioId: input.studioId,
       clientId: input.clientId,
@@ -69,6 +72,8 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
       ...payload,
     },
   })
+  await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
+  return plan
 }
 
 export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPlanInput) {
@@ -100,13 +105,15 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
   })
 
   if (existing) {
-    return db.clientBookingPlan.update({
+    const plan = await db.clientBookingPlan.update({
       where: { id: existing.id },
       data: payload,
     })
+    await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
+    return plan
   }
 
-  return db.clientBookingPlan.create({
+  const plan = await db.clientBookingPlan.create({
     data: {
       studioId: input.studioId,
       clientId: input.clientId,
@@ -114,6 +121,8 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
       ...payload,
     },
   })
+  await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
+  return plan
 }
 
 export async function triggerClientPackAutoRenew(planId: string) {
@@ -298,6 +307,8 @@ export async function cancelClientBookingPlan(input: {
       nextChargeAt: accessUntil,
     },
   })
+
+  await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
 
   return {
     ok: true as const,

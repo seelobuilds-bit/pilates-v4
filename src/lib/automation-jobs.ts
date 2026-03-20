@@ -16,6 +16,7 @@ import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-
 
 const ACTIVE_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
 const CANCELLABLE_JOB_STATUSES = ["PENDING", "PROCESSING"] as const
+const DAY_IN_MS = 24 * 60 * 60 * 1000
 const SUPPORTED_EVENT_TRIGGERS: AutomationTrigger[] = [
   "WELCOME",
   "BOOKING_CONFIRMED",
@@ -23,6 +24,9 @@ const SUPPORTED_EVENT_TRIGGERS: AutomationTrigger[] = [
   "CLASS_REMINDER",
   "CLASS_FOLLOWUP",
   "REVIEW_REQUEST",
+  "CLIENT_INACTIVE",
+  "BIRTHDAY",
+  "MEMBERSHIP_EXPIRING",
 ]
 
 type AutomationWithSteps = Automation & {
@@ -35,6 +39,7 @@ type AutomationWithSteps = Automation & {
 
 type BookingRecord = Awaited<ReturnType<typeof loadBookingForAutomation>>
 type WelcomeClientRecord = Awaited<ReturnType<typeof loadClientForWelcomeAutomation>>
+type LifecycleClientRecord = Awaited<ReturnType<typeof loadClientForLifecycleAutomation>>
 
 type TemplateVars = Record<string, string>
 
@@ -135,6 +140,17 @@ async function loadClientForWelcomeAutomation(clientId: string) {
   })
 }
 
+async function loadClientForLifecycleAutomation(clientId: string) {
+  return db.client.findUnique({
+    where: { id: clientId },
+    include: {
+      studio: {
+        select: { id: true, name: true },
+      },
+    },
+  })
+}
+
 async function loadBookingForAutomation(bookingId: string) {
   return db.booking.findUnique({
     where: { id: bookingId },
@@ -190,6 +206,55 @@ function buildWelcomeTemplateVars(client: NonNullable<WelcomeClientRecord>): Tem
     lastName: client.lastName,
     studioName: client.studio.name,
   }
+}
+
+function buildLifecycleTemplateVars(
+  client: NonNullable<LifecycleClientRecord>,
+  extra: TemplateVars = {}
+): TemplateVars {
+  return {
+    firstName: client.firstName,
+    lastName: client.lastName,
+    studioName: client.studio.name,
+    ...extra,
+  }
+}
+
+function lastDayOfMonthUtc(year: number, monthIndex: number) {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
+}
+
+function buildBirthdayOccurrence(birthday: Date, year: number) {
+  const month = birthday.getUTCMonth()
+  const safeDay = Math.min(birthday.getUTCDate(), lastDayOfMonthUtc(year, month))
+  return new Date(Date.UTC(year, month, safeDay, 9, 0, 0, 0))
+}
+
+function sameUtcMonthAndDay(left: Date, right: Date) {
+  return left.getUTCMonth() === right.getUTCMonth() && left.getUTCDate() === right.getUTCDate()
+}
+
+async function cancelPendingJobsForTrigger(params: {
+  studioId: string
+  clientId: string
+  trigger: AutomationTrigger
+  reason: string
+}) {
+  const result = await db.automationJob.updateMany({
+    where: {
+      studioId: params.studioId,
+      clientId: params.clientId,
+      trigger: params.trigger,
+      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+    },
+    data: {
+      status: "CANCELLED",
+      cancelledAt: new Date(),
+      skippedReason: params.reason,
+    },
+  })
+
+  return result.count
 }
 
 async function createJobs(seeds: JobSeed[]) {
@@ -290,6 +355,304 @@ async function queueWelcomeJobsForClient(clientId: string) {
       idempotencyPrefix: `automation:${automation.id}:welcome:${client.id}`,
     })
   )
+
+  return createJobs(seeds)
+}
+
+async function queueInactiveJobsForClient(studioId: string, clientId: string) {
+  const client = await loadClientForLifecycleAutomation(clientId)
+  if (!client || client.studioId !== studioId) return 0
+
+  const automations = await db.automation.findMany({
+    where: {
+      studioId,
+      status: "ACTIVE",
+      trigger: "CLIENT_INACTIVE",
+    },
+    include: {
+      studio: {
+        select: { id: true, name: true },
+      },
+      steps: {
+        orderBy: { stepOrder: "asc" },
+      },
+    },
+  })
+
+  await cancelPendingJobsForTrigger({
+    studioId,
+    clientId,
+    trigger: "CLIENT_INACTIVE",
+    reason: "Inactive jobs resynced",
+  })
+
+  if (automations.length === 0) return 0
+
+  const now = Date.now()
+  const seeds: JobSeed[] = []
+
+  for (const automation of automations) {
+    const lastBooking = await db.booking.findFirst({
+      where: {
+        studioId,
+        clientId,
+        ...(automation.locationId
+          ? {
+              classSession: {
+                locationId: automation.locationId,
+              },
+            }
+          : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    })
+
+    if (automation.locationId && !lastBooking) {
+      continue
+    }
+
+    const inactivityDays = Math.max(1, automation.triggerDays ?? 30)
+    const lastActivity = lastBooking?.createdAt ?? client.createdAt
+    const targetRunAt = new Date(lastActivity.getTime() + inactivityDays * DAY_IN_MS)
+    const triggeredAt = targetRunAt.getTime() > now ? targetRunAt : new Date(now)
+
+    seeds.push(
+      ...buildJobSeeds({
+        automation,
+        client,
+        templateVars: buildLifecycleTemplateVars(client, {
+          inactiveDays: String(inactivityDays),
+          lastActivityDate: toDateLabel(lastActivity),
+          lastBookingDate: toDateLabel(lastActivity),
+        }),
+        triggeredAt,
+        idempotencyPrefix: `automation:${automation.id}:client_inactive:${client.id}:${automation.locationId || "all"}:${lastActivity.toISOString()}:${inactivityDays}`,
+      })
+    )
+  }
+
+  return createJobs(seeds)
+}
+
+async function queueBirthdayJobsForClient(
+  studioId: string,
+  clientId: string,
+  options?: { resetExisting?: boolean; startYear?: number; yearCount?: number }
+) {
+  const client = await loadClientForLifecycleAutomation(clientId)
+  if (!client || client.studioId !== studioId || !client.birthday) return 0
+
+  const automations = await db.automation.findMany({
+    where: {
+      studioId,
+      status: "ACTIVE",
+      trigger: "BIRTHDAY",
+    },
+    include: {
+      studio: {
+        select: { id: true, name: true },
+      },
+      steps: {
+        orderBy: { stepOrder: "asc" },
+      },
+    },
+  })
+
+  if (options?.resetExisting) {
+    await cancelPendingJobsForTrigger({
+      studioId,
+      clientId,
+      trigger: "BIRTHDAY",
+      reason: "Birthday jobs resynced",
+    })
+  }
+
+  if (automations.length === 0) return 0
+
+  const now = new Date()
+  const currentYear = now.getUTCFullYear()
+  const firstYear = options?.startYear ?? currentYear
+  const yearCount = Math.max(1, options?.yearCount ?? 2)
+  const seeds: JobSeed[] = []
+
+  for (const automation of automations) {
+    for (let offset = 0; offset < yearCount; offset += 1) {
+      const year = firstYear + offset
+      const scheduledBirthday = buildBirthdayOccurrence(client.birthday, year)
+
+      if (year === currentYear && scheduledBirthday.getTime() < now.getTime() && !sameUtcMonthAndDay(scheduledBirthday, now)) {
+        continue
+      }
+
+      const triggeredAt =
+        year === currentYear && sameUtcMonthAndDay(scheduledBirthday, now) && scheduledBirthday.getTime() < now.getTime()
+          ? now
+          : scheduledBirthday
+
+      seeds.push(
+        ...buildJobSeeds({
+          automation,
+          client,
+          templateVars: buildLifecycleTemplateVars(client, {
+            birthdayDate: toDateLabel(scheduledBirthday),
+          }),
+          triggeredAt,
+          idempotencyPrefix: `automation:${automation.id}:birthday:${client.id}:${year}`,
+        })
+      )
+    }
+  }
+
+  return createJobs(seeds)
+}
+
+type ExpiringMembershipSource =
+  | {
+      kind: "booking_plan"
+      id: string
+      title: string
+      locationName: string | null
+      expiresAt: Date
+    }
+  | {
+      kind: "vault_subscription"
+      id: string
+      title: string
+      locationName: null
+      expiresAt: Date
+    }
+
+async function loadExpiringMembershipSources(studioId: string, clientId: string) {
+  const now = new Date()
+  const [bookingPlans, vaultSubscriptions] = await Promise.all([
+    db.clientBookingPlan.findMany({
+      where: {
+        studioId,
+        clientId,
+        kind: "RECURRING",
+        status: "cancelled",
+        nextChargeAt: { gt: now },
+      },
+      select: {
+        id: true,
+        title: true,
+        locationName: true,
+        nextChargeAt: true,
+      },
+    }),
+    db.vaultSubscriber.findMany({
+      where: {
+        clientId,
+        status: "cancelled",
+        currentPeriodEnd: { gt: now },
+      },
+      include: {
+        plan: {
+          select: {
+            name: true,
+            studioId: true,
+          },
+        },
+      },
+    }),
+  ])
+
+  const sources: ExpiringMembershipSource[] = []
+
+  for (const plan of bookingPlans) {
+    if (!plan.nextChargeAt) continue
+    sources.push({
+      kind: "booking_plan",
+      id: plan.id,
+      title: plan.title,
+      locationName: plan.locationName || null,
+      expiresAt: plan.nextChargeAt,
+    })
+  }
+
+  for (const subscription of vaultSubscriptions) {
+    if (subscription.plan.studioId !== studioId) continue
+    sources.push({
+      kind: "vault_subscription",
+      id: subscription.id,
+      title: subscription.plan.name,
+      locationName: null,
+      expiresAt: subscription.currentPeriodEnd,
+    })
+  }
+
+  return sources
+}
+
+async function queueMembershipExpiringJobsForClient(studioId: string, clientId: string) {
+  const client = await loadClientForLifecycleAutomation(clientId)
+  if (!client || client.studioId !== studioId) return 0
+
+  const automations = await db.automation.findMany({
+    where: {
+      studioId,
+      status: "ACTIVE",
+      trigger: "MEMBERSHIP_EXPIRING",
+    },
+    include: {
+      studio: {
+        select: { id: true, name: true },
+      },
+      steps: {
+        orderBy: { stepOrder: "asc" },
+      },
+      location: {
+        select: { id: true, name: true },
+      },
+    },
+  })
+
+  await cancelPendingJobsForTrigger({
+    studioId,
+    clientId,
+    trigger: "MEMBERSHIP_EXPIRING",
+    reason: "Membership jobs resynced",
+  })
+
+  if (automations.length === 0) return 0
+
+  const memberships = await loadExpiringMembershipSources(studioId, clientId)
+  if (memberships.length === 0) return 0
+
+  const now = Date.now()
+  const seeds: JobSeed[] = []
+
+  for (const automation of automations) {
+    for (const membership of memberships) {
+      if (automation.location?.name && membership.locationName && automation.location.name !== membership.locationName) {
+        continue
+      }
+      if (automation.locationId && membership.locationName === null) {
+        continue
+      }
+
+      const daysBeforeExpiry = Math.max(0, automation.triggerDays ?? 7)
+      const plannedRunAt = new Date(membership.expiresAt.getTime() - daysBeforeExpiry * DAY_IN_MS)
+      const triggeredAt = plannedRunAt.getTime() > now ? plannedRunAt : new Date(now)
+
+      seeds.push(
+        ...buildJobSeeds({
+          automation,
+          client,
+          templateVars: buildLifecycleTemplateVars(client, {
+            membershipName: membership.title,
+            membershipType: membership.kind === "booking_plan" ? "Class subscription" : "Vault subscription",
+            expiryDate: toDateLabel(membership.expiresAt),
+            expiryTime: toTimeLabel(membership.expiresAt),
+            daysBeforeExpiry: String(daysBeforeExpiry),
+          }),
+          triggeredAt,
+          idempotencyPrefix: `automation:${automation.id}:membership_expiring:${membership.kind}:${membership.id}:${membership.expiresAt.toISOString()}:${daysBeforeExpiry}`,
+        })
+      )
+    }
+  }
 
   return createJobs(seeds)
 }
@@ -469,11 +832,23 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
 }
 
 export async function scheduleAutomationJobsForClientSignup(clientId: string) {
-  return queueWelcomeJobsForClient(clientId)
+  const client = await db.client.findUnique({
+    where: { id: clientId },
+    select: { studioId: true },
+  })
+  if (!client) return 0
+
+  const [welcome, inactive, birthday] = await Promise.all([
+    queueWelcomeJobsForClient(clientId),
+    queueInactiveJobsForClient(client.studioId, clientId),
+    queueBirthdayJobsForClient(client.studioId, clientId, { resetExisting: true }),
+  ])
+
+  return welcome + inactive + birthday
 }
 
 export async function scheduleAutomationJobsForBookingCreated(bookingId: string) {
-  const [confirmed, reminders, followUps, reviews] = await Promise.all([
+  const [confirmed, reminders, followUps, reviews, inactive] = await Promise.all([
     queueBookingEventJobs(bookingId, "BOOKING_CONFIRMED"),
     queueBookingEventJobs(bookingId, "CLASS_REMINDER"),
     queueBookingEventJobs(bookingId, "CLASS_FOLLOWUP"),
@@ -482,9 +857,14 @@ export async function scheduleAutomationJobsForBookingCreated(bookingId: string)
       if (!booking) return 0
       return resyncReviewJobsForClient(booking.studioId, booking.clientId)
     })(),
+    (async () => {
+      const booking = await db.booking.findUnique({ where: { id: bookingId }, select: { studioId: true, clientId: true } })
+      if (!booking) return 0
+      return queueInactiveJobsForClient(booking.studioId, booking.clientId)
+    })(),
   ])
 
-  return confirmed + reminders + followUps + reviews
+  return confirmed + reminders + followUps + reviews + inactive
 }
 
 export async function scheduleAutomationJobsForBookingCancelled(bookingId: string) {
@@ -492,11 +872,30 @@ export async function scheduleAutomationJobsForBookingCancelled(bookingId: strin
   if (!booking) return 0
 
   await cancelPendingAutomationJobsForBooking(bookingId, "Booking cancelled")
-  const [cancelled, reviews] = await Promise.all([
+  const [cancelled, reviews, inactive] = await Promise.all([
     queueBookingEventJobs(bookingId, "BOOKING_CANCELLED"),
     resyncReviewJobsForClient(booking.studioId, booking.clientId),
+    queueInactiveJobsForClient(booking.studioId, booking.clientId),
   ])
-  return cancelled + reviews
+  return cancelled + reviews + inactive
+}
+
+export async function resyncClientLifecycleAutomationJobs(studioId: string, clientId: string) {
+  const [inactive, birthday, membership] = await Promise.all([
+    queueInactiveJobsForClient(studioId, clientId),
+    queueBirthdayJobsForClient(studioId, clientId, { resetExisting: true }),
+    queueMembershipExpiringJobsForClient(studioId, clientId),
+  ])
+
+  return inactive + birthday + membership
+}
+
+export async function resyncClientBirthdayAutomationJobs(studioId: string, clientId: string) {
+  return queueBirthdayJobsForClient(studioId, clientId, { resetExisting: true })
+}
+
+export async function resyncMembershipExpiringAutomationJobsForClient(studioId: string, clientId: string) {
+  return queueMembershipExpiringJobsForClient(studioId, clientId)
 }
 
 export async function cancelPendingAutomationJobsForBooking(bookingId: string, reason = "Booking changed") {
@@ -565,6 +964,76 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
     let total = 0
     for (const row of clientRows) {
       total += await resyncReviewJobsForClient(automation.studioId, row.clientId)
+    }
+    return total
+  }
+
+  if (automation.trigger === "CLIENT_INACTIVE") {
+    const clientRows = await db.client.findMany({
+      where: {
+        studioId: automation.studioId,
+      },
+      select: { id: true },
+    })
+
+    let total = 0
+    for (const row of clientRows) {
+      total += await queueInactiveJobsForClient(automation.studioId, row.id)
+    }
+    return total
+  }
+
+  if (automation.trigger === "BIRTHDAY") {
+    const clientRows = await db.client.findMany({
+      where: {
+        studioId: automation.studioId,
+        birthday: { not: null },
+      },
+      select: { id: true },
+    })
+
+    let total = 0
+    for (const row of clientRows) {
+      total += await queueBirthdayJobsForClient(automation.studioId, row.id, { resetExisting: true })
+    }
+    return total
+  }
+
+  if (automation.trigger === "MEMBERSHIP_EXPIRING") {
+    const [planClients, vaultClients] = await Promise.all([
+      db.clientBookingPlan.findMany({
+        where: {
+          studioId: automation.studioId,
+          kind: "RECURRING",
+          status: "cancelled",
+          nextChargeAt: { gt: new Date() },
+        },
+        select: { clientId: true },
+        distinct: ["clientId"],
+      }),
+      db.vaultSubscriber.findMany({
+        where: {
+          clientId: { not: null },
+          status: "cancelled",
+          currentPeriodEnd: { gt: new Date() },
+          plan: {
+            studioId: automation.studioId,
+          },
+        },
+        select: { clientId: true },
+        distinct: ["clientId"],
+      }),
+    ])
+
+    const clientIds = new Set<string>()
+    for (const row of planClients) clientIds.add(row.clientId)
+    for (const row of vaultClients) {
+      if (row.clientId) clientIds.add(row.clientId)
+    }
+
+    let total = 0
+    for (const clientId of clientIds) {
+      total += await queueMembershipExpiringJobsForClient(automation.studioId, clientId)
     }
     return total
   }
@@ -818,6 +1287,15 @@ async function sendAutomationJob(jobId: string) {
       processedAt: new Date(),
       error: null,
     })
+
+    if (job.trigger === "BIRTHDAY") {
+      void queueBirthdayJobsForClient(job.studioId, job.clientId, {
+        startYear: job.runAt.getUTCFullYear() + 2,
+        yearCount: 1,
+      }).catch((birthdayError) => {
+        console.error("Failed to top up birthday automation jobs:", birthdayError)
+      })
+    }
 
     return { handled: true, status: "sent" as const }
   } catch (error) {
