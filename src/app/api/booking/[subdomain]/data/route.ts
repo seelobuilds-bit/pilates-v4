@@ -92,6 +92,7 @@ export async function GET(
       id: studio.id,
       name: studio.name,
       primaryColor: studio.primaryColor,
+      timezone: studio.timezone,
       logoUrl: studio.logoUrl,
       logoScale: studio.logoScale,
       stripeCurrency: studio.stripeCurrency || "usd",
