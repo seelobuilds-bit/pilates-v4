@@ -6,7 +6,7 @@ export default function AuthLayout({
   return (
     <div
       className="app-ui-scope min-h-screen flex items-center justify-center"
-      style={{ backgroundColor: "var(--brand-bg)" }}
+      style={{ backgroundColor: "#F0ECE6" }}
     >
       {children}
     </div>
