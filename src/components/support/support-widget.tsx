@@ -40,7 +40,11 @@ interface Message {
   isSystemMessage: boolean
 }
 
-export function SupportWidget() {
+interface SupportWidgetProps {
+  contained?: boolean
+}
+
+export function SupportWidget({ contained = false }: SupportWidgetProps) {
   const { data: session } = useSession()
   const pathname = usePathname()
   const [isOpen, setIsOpen] = useState(false)
@@ -199,7 +203,7 @@ export function SupportWidget() {
   const isInboxRoute = pathname?.includes("/inbox")
 
   // Don't render for HQ admins or Sales agents (internal staff)
-  if (session?.user?.role === "HQ_ADMIN" || session?.user?.role === "SALES_AGENT" || isInboxRoute) {
+  if (!contained && (session?.user?.role === "HQ_ADMIN" || session?.user?.role === "SALES_AGENT" || isInboxRoute)) {
     return null
   }
 
@@ -208,7 +212,7 @@ export function SupportWidget() {
       {/* Floating Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="fixed bottom-4 right-4 z-50 bg-gradient-to-r from-violet-600 to-purple-600 text-white p-3.5 sm:bottom-6 sm:right-6 sm:p-4 rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 group"
+        className={`${contained ? "absolute bottom-4 right-4" : "fixed bottom-4 right-4 sm:bottom-6 sm:right-6 sm:p-4"} z-50 bg-[#E3120B] text-white p-3.5 rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 group`}
       >
         {isOpen ? (
           <X className="h-6 w-6" />
@@ -226,9 +230,9 @@ export function SupportWidget() {
 
       {/* Chat Panel */}
       {isOpen && (
-        <Card className="fixed inset-x-3 bottom-20 top-[4.5rem] z-50 shadow-2xl border-0 overflow-hidden flex flex-col sm:inset-x-auto sm:top-auto sm:bottom-24 sm:right-6 sm:w-[380px] sm:h-[520px]">
+        <Card className={`${contained ? "absolute inset-x-3 top-3 bottom-16" : "fixed inset-x-3 bottom-20 top-[4.5rem] sm:inset-x-auto sm:top-auto sm:bottom-24 sm:right-6 sm:w-[380px] sm:h-[520px]"} z-50 shadow-2xl border-0 overflow-hidden flex flex-col`}>
           {/* Header */}
-          <CardHeader className="p-4 bg-gradient-to-r from-violet-600 to-purple-600 text-white">
+          <CardHeader className="p-4 bg-[#E3120B] text-white">
             <div className="flex items-center justify-between">
               {view !== "list" && (
                 <button
@@ -275,7 +279,7 @@ export function SupportWidget() {
                 <div className="p-4 border-b">
                   <Button
                     onClick={() => setView("new")}
-                    className="w-full bg-violet-600 hover:bg-violet-700"
+                    className="w-full bg-[#E3120B] hover:bg-[#B10E08]"
                   >
                     <Plus className="h-4 w-4 mr-2" />
                     Start New Conversation
@@ -285,7 +289,7 @@ export function SupportWidget() {
                 <div className="flex-1 overflow-y-auto">
                   {loading ? (
                     <div className="flex items-center justify-center h-32">
-                      <Loader2 className="h-6 w-6 animate-spin text-violet-600" />
+                      <Loader2 className="h-6 w-6 animate-spin text-[#E3120B]" />
                     </div>
                   ) : conversations.length === 0 ? (
                     <div className="flex flex-col items-center justify-center h-full text-gray-500 p-6">
@@ -300,14 +304,14 @@ export function SupportWidget() {
                           key={conversation.id}
                           onClick={() => openConversation(conversation)}
                           className={`w-full p-4 text-left hover:bg-gray-50 transition-colors ${
-                            conversation.unreadByUser ? "bg-violet-50" : ""
+                            conversation.unreadByUser ? "bg-red-50" : ""
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2">
                                 {conversation.unreadByUser && (
-                                  <span className="w-2 h-2 bg-violet-600 rounded-full" />
+                                  <span className="w-2 h-2 bg-[#E3120B] rounded-full" />
                                 )}
                                 <span className="font-medium text-sm line-clamp-1">
                                   {conversation.subject}
@@ -348,14 +352,14 @@ export function SupportWidget() {
                       value={newMessage}
                       onChange={(e) => setNewMessage(e.target.value)}
                       placeholder="Describe your question or issue..."
-                      className="mt-1 w-full h-32 px-3 py-2 border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-violet-500"
+                      className="mt-1 w-full h-32 px-3 py-2 border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-[#E3120B]"
                     />
                   </div>
                 </div>
                 <Button
                   onClick={createConversation}
                   disabled={sending || !newSubject.trim() || !newMessage.trim()}
-                  className="w-full mt-4 bg-violet-600 hover:bg-violet-700"
+                  className="w-full mt-4 bg-[#E3120B] hover:bg-[#B10E08]"
                 >
                   {sending ? (
                     <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -388,12 +392,12 @@ export function SupportWidget() {
                           <div
                             className={`max-w-[80%] rounded-2xl px-4 py-2 ${
                               isUser
-                                ? "bg-violet-600 text-white rounded-br-md"
+                                ? "bg-[#E3120B] text-white rounded-br-md"
                                 : "bg-gray-100 text-gray-800 rounded-bl-md"
                             }`}
                           >
                             {!isUser && (
-                              <p className="text-xs font-medium text-violet-600 mb-1">
+                              <p className="text-xs font-medium text-[#E3120B] mb-1">
                                 {msg.senderName}
                               </p>
                             )}
@@ -438,7 +442,7 @@ export function SupportWidget() {
                         onClick={sendMessage}
                         disabled={sending || !message.trim()}
                         size="icon"
-                        className="bg-violet-600 hover:bg-violet-700"
+                        className="bg-[#E3120B] hover:bg-[#B10E08]"
                       >
                         {sending ? (
                           <Loader2 className="h-4 w-4 animate-spin" />

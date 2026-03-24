@@ -215,7 +215,7 @@ export function BookingSelectionSteps({
                 <ChevronLeft className="w-5 h-5 text-gray-400" />
               </button>
               <div className="app-scrollbar flex-1 overflow-x-auto">
-                <div className="flex min-w-max gap-2 pr-1 sm:min-w-0 sm:pr-0">
+                <div className="flex gap-2 justify-center">
                   {visibleDates.map((d) => {
                     const isSelected = selectedDate === d.date
                     const dateParts = d.label.split(", ")
@@ -227,7 +227,7 @@ export function BookingSelectionSteps({
                       <button
                         key={d.date}
                         onClick={() => onSelectDate(d.date)}
-                        className={`min-h-[64px] min-w-[84px] rounded-xl px-2 py-2 text-center transition-all sm:min-w-0 sm:flex-1 ${
+                        className={`min-h-[64px] flex-1 min-w-0 rounded-xl px-2 py-2 text-center transition-all ${
                           isSelected
                             ? "bg-violet-600 text-white"
                             : "bg-gray-100 hover:bg-gray-200 text-gray-700"

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 import { ArrowRight, LogOut, Menu, Play, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -52,6 +52,9 @@ export default function DemoLayout({
   children: React.ReactNode
 }) {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const isEmbed = searchParams.get("embed") === "true"
+
   const [showBanner, setShowBanner] = useState(true)
   const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("full")
@@ -172,6 +175,14 @@ export default function DemoLayout({
         <Icon className={cn("h-5 w-5", isActive ? "text-violet-600" : "text-gray-400")} />
         {link.label}
       </Link>
+    )
+  }
+
+  if (isEmbed) {
+    return (
+      <div className="min-h-screen bg-transparent">
+        {children}
+      </div>
     )
   }
 

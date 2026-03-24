@@ -4,6 +4,8 @@ import { sendWaitlistNotificationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 
+const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
+
 export const dynamic = "force-dynamic"
 
 export async function GET(
@@ -109,6 +111,53 @@ export async function GET(
           orderBy: { startTime: "asc" },
           take: 20,
         })
+
+    // Demo studio fallback: generate synthetic slots when none exist for the selected filters
+    if (sessions.length === 0 && subdomain === DEMO_SUBDOMAIN && !classSessionId && date) {
+      const [teacher, classType, location] = await Promise.all([
+        teacherId
+          ? db.teacher.findUnique({ where: { id: teacherId }, include: { user: { select: { firstName: true, lastName: true } } } })
+          : db.teacher.findFirst({ where: { studioId: studio.id }, include: { user: { select: { firstName: true, lastName: true } } } }),
+        classTypeId
+          ? db.classType.findUnique({ where: { id: classTypeId }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true } })
+          : db.classType.findFirst({ where: { studioId: studio.id }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true } }),
+        locationId
+          ? db.location.findUnique({ where: { id: locationId } })
+          : db.location.findFirst({ where: { studioId: studio.id } }),
+      ])
+
+      if (teacher && classType && location) {
+        const demoTimes = [
+          { hour: 7, minute: 0 },
+          { hour: 9, minute: 30 },
+          { hour: 12, minute: 0 },
+          { hour: 17, minute: 30 },
+          { hour: 19, minute: 0 },
+        ]
+        const syntheticSlots = demoTimes.map((t, i) => {
+          const start = new Date(`${date}T00:00:00`)
+          start.setHours(t.hour, t.minute, 0, 0)
+          const end = new Date(start.getTime() + (classType.duration || 55) * 60 * 1000)
+          return {
+            id: `demo-synthetic-${date}-${i}`,
+            startTime: start,
+            endTime: end,
+            timezone: null,
+            teacher,
+            classType,
+            location,
+            capacity: 12,
+            spotsLeft: 4 + (i % 5),
+            isFull: false,
+            waitlistCount: 0,
+            canJoinWaitlist: false,
+          }
+        })
+        return NextResponse.json(syntheticSlots, {
+          headers: { "Cache-Control": "no-store, max-age=0" },
+        })
+      }
+    }
 
     const sessionRows = await Promise.all(
       sessions.map(async (session) => {

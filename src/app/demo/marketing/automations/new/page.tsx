@@ -1,0 +1,472 @@
+"use client"
+
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
+import { useEffect, useMemo, useState } from "react"
+import {
+  ArrowLeft,
+  Bell,
+  CalendarClock,
+  Gift,
+  Mail,
+  MessageSquare,
+  Plus,
+  Star,
+  Trash2,
+  UserPlus,
+  UserX,
+  Zap,
+} from "lucide-react"
+import { Card, CardContent } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import {
+  DELAY_UNIT_OPTIONS,
+  DelayUnit,
+  formatDelayLabel,
+  splitDelayMinutes,
+  toDelayMinutes,
+} from "@/lib/automation-delay"
+
+const TRIGGERS = [
+  {
+    value: "REVIEW_REQUEST",
+    label: "Review Request",
+    description: "Ask for teacher feedback after every X completed classes",
+    icon: Star,
+    badgeClass: "bg-amber-100 text-amber-700",
+  },
+  {
+    value: "WELCOME",
+    label: "Client Signs Up",
+    description: "Start onboarding when a new client joins",
+    icon: UserPlus,
+    badgeClass: "bg-violet-100 text-violet-700",
+  },
+  {
+    value: "BOOKING_CONFIRMED",
+    label: "Booking Confirmed",
+    description: "Send sequence after a booking is made",
+    icon: CalendarClock,
+    badgeClass: "bg-blue-100 text-blue-700",
+  },
+  {
+    value: "BOOKING_CANCELLED",
+    label: "Booking Cancelled",
+    description: "Recover cancelled bookings with follow-ups",
+    icon: UserX,
+    badgeClass: "bg-rose-100 text-rose-700",
+  },
+  {
+    value: "CLASS_REMINDER",
+    label: "Class Reminder",
+    description: "Remind clients before upcoming classes",
+    icon: Bell,
+    badgeClass: "bg-amber-100 text-amber-700",
+  },
+  {
+    value: "CLASS_FOLLOWUP",
+    label: "Class Follow-up",
+    description: "Send message after class completion",
+    icon: MessageSquare,
+    badgeClass: "bg-teal-100 text-teal-700",
+  },
+  {
+    value: "CLIENT_INACTIVE",
+    label: "Client Inactive",
+    description: "Win-back clients inactive for X days",
+    icon: Zap,
+    badgeClass: "bg-orange-100 text-orange-700",
+  },
+  {
+    value: "BIRTHDAY",
+    label: "Birthday",
+    description: "Celebrate clients on their birthday",
+    icon: Gift,
+    badgeClass: "bg-pink-100 text-pink-700",
+  },
+  {
+    value: "MEMBERSHIP_EXPIRING",
+    label: "Membership Expiring",
+    description: "Nudge renewals before plan expiry",
+    icon: CalendarClock,
+    badgeClass: "bg-indigo-100 text-indigo-700",
+  },
+] as const
+
+type TriggerValue = (typeof TRIGGERS)[number]["value"]
+
+type StepForm = {
+  id: string
+  channel: "EMAIL" | "SMS"
+  delayValue: number
+  delayUnit: DelayUnit
+  subject: string
+  body: string
+}
+
+function makeStep(index: number): StepForm {
+  const seedDelay = index === 0 ? 1 : index * 24 * 60
+  const initialDelay = splitDelayMinutes(seedDelay)
+  return {
+    id: `step-${index + 1}`,
+    channel: index % 2 === 0 ? "EMAIL" : "SMS",
+    delayValue: initialDelay.value,
+    delayUnit: initialDelay.unit,
+    subject: index === 0 ? "Welcome to {{studioName}}" : "",
+    body: "",
+  }
+}
+
+export default function DemoNewAutomationPage() {
+  const searchParams = useSearchParams()
+  const isEmbed = searchParams.get("embed") === "true"
+
+  const [name, setName] = useState("")
+  const [trigger, setTrigger] = useState<TriggerValue>("WELCOME")
+  const [triggerDays, setTriggerDays] = useState(30)
+  const [reminderHours, setReminderHours] = useState(24)
+  const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
+  const [stopOnBooking, setStopOnBooking] = useState(true)
+  const [locationId, setLocationId] = useState<string>("all")
+  const [steps, setSteps] = useState<StepForm[]>([makeStep(0)])
+
+  const selectedTrigger = useMemo(
+    () => TRIGGERS.find((item) => item.value === trigger) ?? TRIGGERS[0],
+    [trigger]
+  )
+
+  const DEMO_LOCATIONS = [
+    { id: "all", name: "All locations" },
+    { id: "loc-1", name: "Main Studio" },
+    { id: "loc-2", name: "West Side" },
+    { id: "loc-3", name: "Downtown" },
+  ]
+
+  useEffect(() => {
+    const triggerFromQuery = searchParams.get("trigger")
+    if (!triggerFromQuery) return
+    const matched = TRIGGERS.find((item) => item.value === triggerFromQuery)
+    if (matched) setTrigger(matched.value)
+  }, [searchParams])
+
+  const updateStep = (stepId: string, patch: Partial<StepForm>) => {
+    setSteps((prev) => prev.map((step) => (step.id === stepId ? { ...step, ...patch } : step)))
+  }
+
+  const addStep = () => {
+    setSteps((prev) => [...prev, makeStep(prev.length)])
+  }
+
+  const removeStep = (stepId: string) => {
+    setSteps((prev) => {
+      if (prev.length <= 1) return prev
+      return prev.filter((step) => step.id !== stepId)
+    })
+  }
+
+  const stopRuleSummary = stopOnBooking ? "Stops when client books" : "No stop rules"
+
+  return (
+    <div className={`min-h-screen px-3 py-4 sm:px-4 sm:py-5 lg:p-8 ${isEmbed ? "bg-transparent" : "bg-gray-50/50"}`}>
+      {isEmbed && (
+        <style>{`
+          html, body { background: transparent !important; }
+          .border-0.shadow-sm { background: transparent !important; box-shadow: none !important; border: 1px solid rgba(12,12,12,0.1) !important; border-radius: 12px !important; }
+          .rounded-xl.border.p-4.text-left { background: transparent !important; }
+          .rounded-xl.border.p-4.text-left.border-gray-200 { border-color: rgba(12,12,12,0.12) !important; }
+          .rounded-xl.border.p-4.text-left.border-violet-400 { background: rgba(139,92,246,0.06) !important; }
+          .rounded-xl.border.border-gray-200.bg-white.p-4 { background: transparent !important; border-color: rgba(12,12,12,0.12) !important; }
+        `}</style>
+      )}
+      {!isEmbed && (
+        <div className="mb-8">
+          <Link href="/demo/marketing" className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
+            <ArrowLeft className="h-4 w-4" />
+            Back to Marketing
+          </Link>
+        </div>
+      )}
+      <div className="mb-6">
+        <h1 className={`font-bold text-gray-900 ${isEmbed ? "text-xl" : "text-2xl"}`}>Create Automation Chain</h1>
+        <p className="mt-1 text-gray-500 text-sm">Build multi-step email and SMS sequences from one trigger.</p>
+      </div>
+
+      <div className="max-w-5xl space-y-6">
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-violet-600">Step 1</p>
+            <p className="text-sm font-medium text-violet-900">Choose Trigger</p>
+          </div>
+          <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">Step 2</p>
+            <p className="text-sm font-medium text-blue-900">Build Sequence</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Step 3</p>
+            <p className="text-sm font-medium text-emerald-900">Activate</p>
+          </div>
+        </div>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="space-y-5 p-6">
+            <div className="flex items-center gap-2">
+              <selectedTrigger.icon className="h-5 w-5 text-violet-600" />
+              <h2 className="text-lg font-semibold text-gray-900">Trigger & Rules</h2>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="automation-name">Automation Name</Label>
+              <Input
+                id="automation-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. New Client Onboarding"
+                className="text-base"
+              />
+            </div>
+
+            <div className="space-y-3">
+              <Label>Trigger</Label>
+              <div className="grid gap-3 md:grid-cols-2">
+                {TRIGGERS.map((item) => {
+                  const Icon = item.icon
+                  const isActive = trigger === item.value
+
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => setTrigger(item.value)}
+                      className={`rounded-xl border p-4 text-left transition-all ${
+                        isActive
+                          ? "border-violet-400 bg-violet-50 shadow-sm"
+                          : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/40"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className={`inline-flex h-9 w-9 items-center justify-center rounded-lg ${item.badgeClass}`}>
+                          <Icon className="h-4 w-4" />
+                        </div>
+                      </div>
+                      <p className="mt-3 text-sm font-semibold text-gray-900">{item.label}</p>
+                      <p className="mt-1 text-xs text-gray-500">{item.description}</p>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Location</Label>
+                <Select value={locationId} onValueChange={setLocationId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="All locations" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DEMO_LOCATIONS.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <Label>{trigger === "CLIENT_INACTIVE" ? "Inactive days" : "Days before expiry"}</Label>
+                <Input
+                  type="number"
+                  value={triggerDays}
+                  onChange={(e) => setTriggerDays(Math.max(1, Number(e.target.value || 1)))}
+                  min={1}
+                  max={365}
+                  className="w-full max-w-[220px] bg-white"
+                />
+              </div>
+            )}
+
+            {trigger === "CLASS_REMINDER" && (
+              <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                <Label>Hours before class</Label>
+                <Input
+                  type="number"
+                  value={reminderHours}
+                  onChange={(e) => setReminderHours(Math.max(1, Number(e.target.value || 1)))}
+                  min={1}
+                  max={168}
+                  className="w-full max-w-[220px] bg-white"
+                />
+              </div>
+            )}
+
+            {trigger === "REVIEW_REQUEST" && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <Label>Send after every X completed classes</Label>
+                <Input
+                  type="number"
+                  value={reviewRequestFrequency}
+                  onChange={(e) => setReviewRequestFrequency(Math.max(1, Number(e.target.value || 1)))}
+                  min={1}
+                  max={100}
+                  className="w-full max-w-[220px] bg-white"
+                />
+                <p className="text-xs text-amber-700">
+                  Example: setting this to 5 sends a review request after a client completes their 5th, 10th, 15th class and so on.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-emerald-900">Stop chain conditions</p>
+                  <p className="text-xs text-emerald-700">Control when this automation should stop sending future steps.</p>
+                </div>
+                <Badge className="border-0 bg-white/80 text-emerald-800">{stopRuleSummary}</Badge>
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-emerald-900">Stop if client books</p>
+                  <p className="text-xs text-emerald-700">
+                    If the client books after entering this chain, all unsent steps are cancelled immediately.
+                  </p>
+                </div>
+                <Switch checked={stopOnBooking} onCheckedChange={setStopOnBooking} />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="space-y-5 p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-lg font-semibold text-gray-900">Sequence Steps</h2>
+              <Button type="button" variant="outline" onClick={addStep} className="w-full sm:w-auto">
+                <Plus className="mr-2 h-4 w-4" />
+                Add Step
+              </Button>
+            </div>
+
+            <div className="space-y-4">
+              {steps.map((step, index) => (
+                <div key={step.id} className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="mb-4 flex items-center justify-between">
+                    <p className="text-sm font-semibold text-gray-900">Step {index + 1}</p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeStep(step.id)}
+                      disabled={steps.length <= 1}
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-5">
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>Channel</Label>
+                      <Select value={step.channel} onValueChange={(value) => updateStep(step.id, { channel: value as "EMAIL" | "SMS" })}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="EMAIL">
+                            <div className="flex items-center gap-2">
+                              <Mail className="h-4 w-4" />
+                              Email
+                            </div>
+                          </SelectItem>
+                          <SelectItem value="SMS">
+                            <div className="flex items-center gap-2">
+                              <MessageSquare className="h-4 w-4" />
+                              SMS
+                            </div>
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>Send after trigger event</Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          type="number"
+                          value={step.delayValue}
+                          min={1}
+                          onChange={(e) => updateStep(step.id, { delayValue: Math.max(1, Number(e.target.value || 1)) })}
+                        />
+                        <Select
+                          value={step.delayUnit}
+                          onValueChange={(value) => updateStep(step.id, { delayUnit: value as DelayUnit })}
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {DELAY_UNIT_OPTIONS.map((option) => (
+                              <SelectItem key={option} value={option}>
+                                {option[0].toUpperCase() + option.slice(1)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="mt-2 text-xs text-gray-500">
+                    Choose a delay greater than 0. This step sends {formatDelayLabel(step.delayValue, step.delayUnit)} after trigger.
+                  </p>
+
+                  {step.channel === "EMAIL" && (
+                    <div className="mt-4 space-y-2">
+                      <Label>Subject</Label>
+                      <Input
+                        value={step.subject}
+                        onChange={(e) => updateStep(step.id, { subject: e.target.value })}
+                        placeholder="e.g. Quick check-in from {{studioName}}"
+                      />
+                    </div>
+                  )}
+
+                  <div className="mt-4 space-y-2">
+                    <Label>Message</Label>
+                    <Textarea
+                      rows={5}
+                      value={step.body}
+                      onChange={(e) => updateStep(step.id, { body: e.target.value })}
+                      placeholder="Use variables like {{firstName}}, {{studioName}}, {{className}}"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="flex flex-col items-stretch justify-end gap-3 sm:flex-row sm:items-center">
+          {!isEmbed && (
+            <Link href="/demo/marketing">
+              <Button variant="outline" className="w-full sm:w-auto">Cancel</Button>
+            </Link>
+          )}
+          <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+            Create Automation
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

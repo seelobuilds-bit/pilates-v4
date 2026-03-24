@@ -1130,42 +1130,25 @@ async function main() {
   const today = startOfDay(new Date())
   const historyDays = 120
   const futureDays = 180
+  const dailySlots: Array<{ hour: number; minute: number; location: number; classType: number; teacher: number }> = [
+    { hour: 6, minute: 30, location: 0, classType: 0, teacher: 0 },
+    { hour: 7, minute: 15, location: 1, classType: 1, teacher: 1 },
+    { hour: 9, minute: 0, location: 2, classType: 2, teacher: 2 },
+    { hour: 10, minute: 30, location: 0, classType: 3, teacher: 3 },
+    { hour: 12, minute: 15, location: 1, classType: 5, teacher: 4 },
+    { hour: 17, minute: 30, location: 2, classType: 0, teacher: 5 },
+    { hour: 18, minute: 30, location: 0, classType: 1, teacher: 0 },
+    { hour: 19, minute: 15, location: 1, classType: 4, teacher: 1 },
+    { hour: 19, minute: 45, location: 2, classType: 2, teacher: 3 },
+  ]
   const scheduleTemplate: Record<number, Array<{ hour: number; minute: number; location: number; classType: number; teacher: number }>> = {
-    1: [
-      { hour: 6, minute: 30, location: 0, classType: 0, teacher: 0 },
-      { hour: 12, minute: 15, location: 1, classType: 3, teacher: 1 },
-      { hour: 18, minute: 0, location: 0, classType: 1, teacher: 3 },
-      { hour: 19, minute: 15, location: 2, classType: 2, teacher: 2 },
-    ],
-    2: [
-      { hour: 7, minute: 0, location: 1, classType: 0, teacher: 4 },
-      { hour: 9, minute: 30, location: 2, classType: 5, teacher: 3 },
-      { hour: 17, minute: 45, location: 0, classType: 1, teacher: 1 },
-      { hour: 19, minute: 0, location: 1, classType: 3, teacher: 5 },
-    ],
-    3: [
-      { hour: 6, minute: 30, location: 0, classType: 0, teacher: 0 },
-      { hour: 10, minute: 0, location: 2, classType: 2, teacher: 2 },
-      { hour: 18, minute: 30, location: 1, classType: 1, teacher: 4 },
-      { hour: 19, minute: 30, location: 0, classType: 3, teacher: 5 },
-    ],
-    4: [
-      { hour: 7, minute: 15, location: 1, classType: 0, teacher: 1 },
-      { hour: 12, minute: 30, location: 0, classType: 5, teacher: 3 },
-      { hour: 18, minute: 0, location: 2, classType: 1, teacher: 0 },
-      { hour: 19, minute: 15, location: 1, classType: 4, teacher: 4 },
-    ],
-    5: [
-      { hour: 6, minute: 30, location: 0, classType: 0, teacher: 2 },
-      { hour: 9, minute: 0, location: 2, classType: 5, teacher: 3 },
-      { hour: 17, minute: 30, location: 0, classType: 1, teacher: 1 },
-      { hour: 18, minute: 45, location: 1, classType: 3, teacher: 5 },
-    ],
-    6: [
-      { hour: 8, minute: 30, location: 0, classType: 0, teacher: 4 },
-      { hour: 9, minute: 45, location: 1, classType: 1, teacher: 0 },
-      { hour: 11, minute: 0, location: 2, classType: 2, teacher: 2 },
-    ],
+    0: dailySlots,
+    1: dailySlots,
+    2: dailySlots,
+    3: dailySlots,
+    4: dailySlots,
+    5: dailySlots,
+    6: dailySlots,
   }
 
   const contractorTeacherIds = teacherRows.filter((teacher) => teacher.engagementType === TeacherEngagementType.CONTRACTOR).map((teacher) => teacher.id)

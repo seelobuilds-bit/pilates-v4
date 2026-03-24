@@ -1,0 +1,2298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CURRENT — V6 Editorial</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Urbanist:wght@200;300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --red: #E3120B;
+      --dark-red: #B10E08;
+      --ink: #0C0C0C;
+      --muted: #666;
+      --cream: #F0ECE6;
+      --off: #E8E4DE;
+      --dark: #0C0C0C;
+      --serif: "Instrument Serif", Georgia, serif;
+      --body: "Urbanist", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; overflow-x: hidden; }
+
+    body {
+      font-family: var(--body);
+      color: var(--ink);
+      background: var(--cream);
+      -webkit-font-smoothing: antialiased;
+      cursor: default;
+    }
+
+
+    .container { width: min(1280px, calc(100% - 48px)); margin: 0 auto; }
+
+    /* ─── HEADER — TRANSPARENT + MIX BLEND ─── */
+    .header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      padding: 0 32px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      mix-blend-mode: difference;
+    }
+
+    .header-wordmark {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 2.2rem;
+      letter-spacing: -0.04em;
+      color: #fff;
+      text-decoration: none;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .header-signin {
+      font: 400 0.82rem/1 var(--body);
+      color: rgba(255,255,255,0.65);
+      text-decoration: none;
+      transition: color 0.2s ease;
+    }
+    .header-signin:hover { color: #fff; }
+
+    .header-cta {
+      font: 600 0.72rem/1 var(--body);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--dark);
+      background: #fff;
+      padding: 12px 24px;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.3s ease;
+    }
+    .header-cta:hover { opacity: 0.85; }
+    .header-cta span { position: relative; z-index: 1; }
+
+    /* ─── DEMO MODAL ─── */
+    .demo-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s cubic-bezier(0.16,1,0.3,1);
+    }
+    .demo-overlay.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .demo-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(12,12,12,0.6);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .demo-modal {
+      position: relative;
+      width: min(520px, calc(100% - 32px));
+      background: var(--cream);
+      border: 1px solid rgba(12,12,12,0.06);
+      padding: 56px 48px;
+      transform: translateY(24px) scale(0.97);
+      transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    .demo-overlay.open .demo-modal {
+      transform: translateY(0) scale(1);
+    }
+
+    .demo-close {
+      position: absolute;
+      top: 20px; right: 20px;
+      width: 36px; height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 1px solid rgba(12,12,12,0.08);
+      cursor: pointer;
+      font-size: 1.2rem;
+      color: var(--muted);
+      transition: all 0.25s ease;
+    }
+    .demo-close:hover { border-color: var(--red); color: var(--red); }
+
+    .demo-tag {
+      font: 600 0.58rem/1 var(--body);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: var(--red);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .demo-tag::before {
+      content: "";
+      width: 32px; height: 1px;
+      background: var(--red);
+    }
+
+    .demo-heading {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 2.4rem;
+      line-height: 0.95;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+
+    .demo-sub {
+      font: 300 0.92rem/1.5 var(--body);
+      color: var(--muted);
+      margin-bottom: 36px;
+    }
+
+    .demo-form { display: grid; gap: 14px; }
+
+    .demo-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .demo-input {
+      width: 100%;
+      padding: 16px 18px;
+      font: 400 0.88rem/1 var(--body);
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid rgba(12,12,12,0.08);
+      outline: none;
+      transition: border-color 0.25s ease;
+    }
+    .demo-input::placeholder { color: rgba(12,12,12,0.3); }
+    .demo-input:focus { border-color: var(--red); }
+
+    .demo-textarea {
+      width: 100%;
+      padding: 16px 18px;
+      font: 400 0.88rem/1.5 var(--body);
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid rgba(12,12,12,0.08);
+      outline: none;
+      resize: vertical;
+      min-height: 100px;
+      transition: border-color 0.25s ease;
+    }
+    .demo-textarea::placeholder { color: rgba(12,12,12,0.3); }
+    .demo-textarea:focus { border-color: var(--red); }
+
+    .demo-submit {
+      width: 100%;
+      height: 56px;
+      margin-top: 8px;
+      font: 600 0.78rem/1 var(--body);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #fff;
+      background: var(--ink);
+      border: none;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.3s ease;
+    }
+    .demo-submit::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--red);
+      transform: translateX(-101%);
+      transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    .demo-submit:hover::after { transform: translateX(0); }
+    .demo-submit span { position: relative; z-index: 1; }
+
+    .demo-footer {
+      margin-top: 20px;
+      text-align: center;
+      font: 300 0.75rem/1.4 var(--body);
+      color: rgba(12,12,12,0.3);
+    }
+
+    /* ─── MARQUEE ─── */
+    .marquee-bar {
+      overflow: hidden;
+      white-space: nowrap;
+      background: var(--ink);
+      padding: 16px 0;
+    }
+
+    .marquee-track {
+      display: inline-flex;
+      animation: marq 35s linear infinite;
+    }
+
+    .marquee-track span {
+      font: 500 0.85rem/1 var(--body);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.55);
+      padding: 0 40px;
+    }
+
+    .marquee-track span::after {
+      content: "///";
+      margin-left: 40px;
+      color: var(--red);
+    }
+
+    @keyframes marq { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+
+    /* ─── HERO — LIGHT ─── */
+    .hero {
+      min-height: 100svh;
+      background: var(--cream);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 140px 32px 100px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-glow {
+      position: absolute;
+      width: 900px; height: 900px;
+      border-radius: 50%;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(circle, rgba(227,18,11,0.05), transparent 60%);
+      animation: heroGlow 12s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    @keyframes heroGlow {
+      0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.6; }
+      50% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+      max-width: 1000px;
+    }
+
+    .hero-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      font: 600 0.62rem/1 var(--body);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 36px;
+      opacity: 0;
+      animation: fadeIn 0.8s ease 0.3s forwards;
+    }
+
+    .hero-tag::before {
+      content: "";
+      width: 40px; height: 1px;
+      background: rgba(12,12,12,0.25);
+    }
+
+    .hero-headline {
+      font-family: var(--serif);
+      font-style: italic;
+      font-weight: 400;
+      font-size: clamp(3rem, 6.5vw, 6.8rem);
+      line-height: 0.92;
+      letter-spacing: -0.04em;
+      color: var(--ink);
+    }
+
+    .hero-line {
+      display: block;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateY(50px) skewY(2deg);
+      animation: heroLine 0.9s cubic-bezier(0.16,1,0.3,1) forwards;
+    }
+    .hero-line:nth-child(1) { animation-delay: 0.4s; }
+    .hero-line:nth-child(2) { animation-delay: 0.55s; }
+    .hero-line:nth-child(3) { animation-delay: 0.7s; }
+
+    @keyframes heroLine {
+      to { opacity: 1; transform: translateY(0) skewY(0); }
+    }
+
+    .hero-accent { color: var(--red); }
+
+    .hero-desc {
+      margin: 36px auto 0;
+      max-width: 540px;
+      font: 300 1.12rem/1.7 var(--body);
+      color: var(--muted);
+      opacity: 0;
+      animation: fadeUp 0.8s ease 1s forwards;
+    }
+    .hero-desc strong { color: var(--ink); font-weight: 500; }
+
+    .hero-actions {
+      margin-top: 44px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      opacity: 0;
+      animation: fadeUp 0.8s ease 1.2s forwards;
+    }
+
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+    .hero-proofs {
+      margin-top: 64px;
+      display: flex;
+      justify-content: center;
+      gap: 48px;
+      opacity: 0;
+      animation: fadeUp 0.8s ease 1.5s forwards;
+    }
+
+    .hero-proof { text-align: center; }
+
+    .hero-proof-val {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 2.4rem;
+      line-height: 1;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+
+    .hero-proof-label {
+      margin-top: 6px;
+      font: 500 0.62rem/1 var(--body);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* ─── BUTTONS ─── */
+    .btn-block {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      height: 58px;
+      padding: 0 36px;
+      font: 600 0.78rem/1 var(--body);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: all 0.35s cubic-bezier(0.16,1,0.3,1);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-block::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-101%);
+      transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    .btn-block:hover::after { transform: translateX(0); }
+    .btn-block span, .btn-block svg { position: relative; z-index: 1; }
+
+    .btn-red-block { background: var(--red); color: #fff; }
+    .btn-red-block::after { background: var(--ink); }
+    .btn-red-block:hover { color: #fff; }
+
+    .btn-outline-dark {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid rgba(12,12,12,0.2);
+    }
+    .btn-outline-dark::after { background: rgba(12,12,12,0.04); }
+    .btn-outline-dark:hover { border-color: rgba(12,12,12,0.4); }
+
+    .btn-outline-block {
+      background: transparent;
+      color: rgba(255,255,255,0.6);
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+    .btn-outline-block::after { background: rgba(255,255,255,0.08); }
+    .btn-outline-block:hover { color: #fff; border-color: rgba(255,255,255,0.35); }
+
+    .btn-cream-block { background: var(--ink); color: var(--cream); }
+    .btn-cream-block::after { background: var(--red); }
+    .btn-cream-block:hover { color: #fff; }
+
+    /* ─── COMPARISON LAYOUT ─── */
+    .compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+      margin-top: 80px;
+      border: 1px solid rgba(12,12,12,0.08);
+    }
+    .sec-dark .compare { border-color: rgba(255,255,255,0.1); }
+
+    .compare-side {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .compare-label {
+      padding: 14px 24px;
+      font: 600 0.58rem/1 var(--body);
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      border-bottom: 1px solid rgba(12,12,12,0.08);
+    }
+    .sec-dark .compare-label { border-color: rgba(255,255,255,0.1); }
+
+    .compare-label-them {
+      color: var(--muted);
+      background: rgba(12,12,12,0.02);
+    }
+    .sec-dark .compare-label-them { background: rgba(255,255,255,0.03); color: rgba(255,255,255,0.4); }
+
+    .compare-label-us {
+      color: var(--red);
+      background: rgba(227,18,11,0.03);
+    }
+    .sec-dark .compare-label-us { background: rgba(227,18,11,0.06); }
+
+    .compare-them {
+      border-right: 1px solid rgba(12,12,12,0.08);
+      background: rgba(12,12,12,0.015);
+    }
+    .sec-dark .compare-them { border-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.02); }
+
+    .compare-them-body {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      color: var(--muted);
+      font: 300 0.92rem/1.5 var(--body);
+      text-align: center;
+    }
+    .sec-dark .compare-them-body { color: rgba(255,255,255,0.4); }
+
+    .compare-screenshots {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      width: 100%;
+    }
+
+    .compare-shot {
+      position: relative;
+    }
+
+    .compare-shot-label {
+      font: 600 0.55rem/1 var(--body);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .compare-shot img {
+      width: 100%;
+      height: auto;
+      border: 1px solid rgba(12,12,12,0.08);
+      border-radius: 4px;
+    }
+
+    .compare-us {
+      background: transparent;
+    }
+    .sec-dark .compare-us { background: rgba(255,255,255,0.03); }
+
+    .compare-embed {
+      flex: 1;
+      display: flex;
+    }
+
+    .compare-embed iframe {
+      flex: 1;
+      width: 100%;
+      border: 0 !important;
+      outline: 0 !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      overflow: hidden;
+      transition: height 0.3s ease;
+    }
+
+    @media (max-width: 980px) {
+      .compare { grid-template-columns: 1fr; min-height: auto; }
+      .compare-them { border-right: none; border-bottom: 1px solid rgba(12,12,12,0.08); }
+      .sec-dark .compare-them { border-bottom-color: rgba(255,255,255,0.1); }
+      .compare-them-body { min-height: 200px; }
+    }
+
+    /* ─── NON-EXISTENT COMPETITOR STATE ─── */
+    .compare-nonexistent {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 60px 32px;
+      text-align: center;
+    }
+    .compare-nonexistent-title {
+      font: 600 1.1rem/1 var(--body);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    .sec-dark .compare-nonexistent-title { color: rgba(255,255,255,0.85); }
+    .compare-nonexistent-desc {
+      font: 300 0.85rem/1.6 var(--body);
+      max-width: 280px;
+    }
+    .sec-dark .compare-nonexistent-desc { color: rgba(255,255,255,0.5); }
+
+    /* ─── INVOICE DEMO MOCKUP ─── */
+    .compare-invoice-demo {
+      padding: 24px;
+    }
+    .sec-dark .compare-invoice-demo { padding: 24px; }
+
+    .inv-card {
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.04);
+    }
+
+    .inv-card-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 16px 20px;
+      font: 600 0.85rem/1 var(--body);
+      color: rgba(255,255,255,0.7);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .inv-card-header svg { opacity: 0.5; }
+
+    .inv-dates {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .inv-field {}
+    .inv-label {
+      display: block;
+      font: 500 0.65rem/1 var(--body);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 6px;
+    }
+    .inv-date-input {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 6px;
+      background: rgba(255,255,255,0.04);
+      font: 400 0.8rem/1 var(--body);
+      color: rgba(255,255,255,0.8);
+    }
+    .inv-date-input svg { opacity: 0.4; flex-shrink: 0; }
+
+    .inv-preview {
+      margin: 16px 20px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+
+    .inv-preview-header {
+      background: linear-gradient(135deg, var(--red), #c90f09);
+      padding: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .inv-preview-title {
+      font: 700 1.3rem/1 var(--body);
+      color: #fff;
+      letter-spacing: 0.04em;
+    }
+    .inv-preview-period {
+      font: 400 0.75rem/1 var(--body);
+      color: rgba(255,255,255,0.6);
+      margin-top: 6px;
+    }
+    .inv-preview-bill { text-align: right; }
+    .inv-preview-bill-label {
+      font: 400 0.65rem/1 var(--body);
+      color: rgba(255,255,255,0.5);
+      margin-bottom: 3px;
+    }
+    .inv-preview-bill-name {
+      font: 600 0.8rem/1 var(--body);
+      color: #fff;
+    }
+
+    .inv-preview-body {
+      padding: 16px 20px 20px;
+      background: rgba(255,255,255,0.03);
+    }
+
+    .inv-table {
+      width: 100%;
+      border-collapse: collapse;
+      font: 400 0.75rem/1.4 var(--body);
+      color: rgba(255,255,255,0.7);
+    }
+    .inv-table thead th {
+      font-weight: 500;
+      color: rgba(255,255,255,0.4);
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      text-align: left;
+      font-size: 0.65rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .inv-table tbody td {
+      padding: 7px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .inv-table tbody tr:last-child td { border-bottom: none; }
+
+    .inv-summary {
+      border-top: 1px solid rgba(255,255,255,0.1);
+      margin-top: 12px;
+      padding-top: 10px;
+    }
+    .inv-summary-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      font: 400 0.75rem/1.4 var(--body);
+      color: rgba(255,255,255,0.5);
+    }
+    .inv-summary-row span:last-child {
+      font-weight: 500;
+      color: rgba(255,255,255,0.7);
+    }
+    .inv-summary-total {
+      border-top: 1px solid rgba(255,255,255,0.1);
+      margin-top: 6px;
+      padding-top: 8px;
+      font-size: 1rem !important;
+      font-weight: 700 !important;
+    }
+    .inv-summary-total span:first-child { color: rgba(255,255,255,0.8); font-weight: 700; }
+    .inv-summary-total span:last-child { color: var(--red); font-weight: 700; font-size: 1rem; }
+
+    .inv-actions {
+      display: flex;
+      gap: 10px;
+      padding: 16px 20px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+    }
+    .inv-btn {
+      flex: 1;
+      padding: 10px 16px;
+      border-radius: 6px;
+      font: 600 0.72rem/1 var(--body);
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border: none;
+    }
+    .inv-btn-draft {
+      background: rgba(255,255,255,0.06);
+      color: rgba(255,255,255,0.6);
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    .inv-btn-draft:hover { background: rgba(255,255,255,0.1); }
+    .inv-btn-submit {
+      background: var(--red);
+      color: #fff;
+    }
+    .inv-btn-submit:hover { background: var(--dark-red); }
+
+    /* ─── PHONE FRAME MOCKUP ─── */
+    .compare-phone-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 24px;
+    }
+
+    .phone-frame {
+      width: 280px;
+      background: #000;
+      border-radius: 36px;
+      padding: 8px;
+      position: relative;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.15), 0 0 0 1px rgba(0,0,0,0.06);
+    }
+
+    .phone-notch {
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 90px;
+      height: 24px;
+      background: #000;
+      border-radius: 0 0 16px 16px;
+      z-index: 5;
+    }
+
+    .phone-screen {
+      background: #fff;
+      border-radius: 28px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .phone-status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px 6px;
+      font: 600 0.7rem/1 var(--body);
+      color: #000;
+    }
+    .phone-status-icons {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      color: #000;
+    }
+
+    .app-header {
+      padding: 8px 18px 14px;
+    }
+    .app-studio-name {
+      font: 700 1.05rem/1.2 var(--body);
+      color: #0C0C0C;
+    }
+    .app-role-label {
+      font: 400 0.65rem/1 var(--body);
+      color: #999;
+      margin-top: 2px;
+    }
+    .app-date-range {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 10px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: #f5f5f5;
+      font: 500 0.6rem/1 var(--body);
+      color: #666;
+    }
+    .app-date-range svg { opacity: 0.5; }
+
+    .app-section-title {
+      font: 600 0.6rem/1 var(--body);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #999;
+      padding: 0 18px;
+      margin-top: 14px;
+      margin-bottom: 8px;
+    }
+
+    .app-metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 0 18px;
+    }
+    .app-metric-card {
+      background: #f9f9f9;
+      border: 1px solid #eee;
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .app-metric-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+    .app-metric-label {
+      font: 400 0.55rem/1 var(--body);
+      color: #888;
+    }
+    .app-metric-delta {
+      font: 600 0.5rem/1 var(--body);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    .app-delta-pos { color: #16a34a; background: #f0fdf4; }
+    .app-delta-neg { color: #dc2626; background: #fef2f2; }
+    .app-metric-value {
+      font: 700 1rem/1.2 var(--body);
+      color: #0C0C0C;
+    }
+
+    .app-highlights {
+      padding: 0 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .app-highlight-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font: 400 0.58rem/1.3 var(--body);
+      color: #555;
+    }
+    .app-highlight-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .app-quick-actions {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding: 0 18px;
+    }
+    .app-action-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 10px 4px;
+      border-radius: 10px;
+      background: #f5f5f5;
+      border: 1px solid #eee;
+      font: 500 0.5rem/1 var(--body);
+      color: #555;
+    }
+    .app-action-btn svg { color: var(--red); opacity: 0.8; }
+
+    .app-tab-bar {
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      margin-top: 16px;
+      padding: 8px 8px 6px;
+      border-top: 1px solid #eee;
+      background: #fff;
+    }
+    .app-tab {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font: 500 0.42rem/1 var(--body);
+      color: #aaa;
+    }
+    .app-tab svg { color: #aaa; }
+    .app-tab-active { color: var(--red); }
+    .app-tab-active svg { color: var(--red); }
+
+    .phone-screenshot {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 28px;
+    }
+
+    .phone-home-bar {
+      width: 100px;
+      height: 4px;
+      background: #555;
+      border-radius: 2px;
+      margin: 6px auto 4px;
+    }
+
+    /* ─── SUPPORT CTA ─── */
+    .support-cta {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 60px 32px 50px;
+      position: relative;
+      min-height: 480px;
+    }
+
+    .support-cta-content {
+      display: flex;
+      flex-direction: column;
+      text-align: center;
+    }
+    .support-cta-line1 {
+      font: 300 1rem/1.2 var(--body);
+      color: rgba(255,255,255,0.45);
+      letter-spacing: 0.03em;
+    }
+    .support-cta-line2 {
+      font: 400 3.4rem/1 var(--serif);
+      font-style: italic;
+      color: #fff;
+      letter-spacing: -0.02em;
+      margin-top: 4px;
+    }
+    .support-cta-line3 {
+      font: 400 0.78rem/1.6 var(--body);
+      color: rgba(255,255,255,0.35);
+      margin-top: 16px;
+      letter-spacing: 0.02em;
+    }
+
+    .support-cta-arrow {
+      position: absolute;
+      bottom: 16px;
+      right: 24px;
+    }
+
+    /* ─── COUNTER ROW ─── */
+    .counter-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .counter-cell {
+      padding: 56px 32px;
+      text-align: center;
+      border-right: 1px solid rgba(12,12,12,0.08);
+      position: relative;
+      overflow: hidden;
+      transition: background 0.3s ease;
+    }
+    .counter-cell:last-child { border-right: none; }
+    .counter-cell:hover { background: rgba(255,255,255,0.5); }
+
+    .counter-cell::before {
+      content: "";
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--red);
+      transform: scaleX(0);
+      transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    .counter-cell:hover::before { transform: scaleX(1); }
+
+    .counter-val {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 3.6rem;
+      line-height: 1;
+      color: var(--ink);
+      letter-spacing: -0.03em;
+    }
+    .counter-label {
+      margin-top: 8px;
+      font: 500 0.66rem/1 var(--body);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* ─── SECTIONS ─── */
+    .sec { padding: 160px 0; position: relative; overflow: hidden; }
+    .sec-dark { background: var(--dark); color: #f5f5f5; }
+    .sec-compact { padding: 120px 0; }
+
+    .sec-num {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 12rem;
+      line-height: 0.8;
+      color: rgba(12,12,12,0.04);
+      position: absolute;
+      top: 80px;
+      right: 48px;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .sec-dark .sec-num { color: rgba(255,255,255,0.04); }
+
+    .sec-tag {
+      font: 600 0.62rem/1 var(--body);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: var(--red);
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .sec-tag::before {
+      content: "";
+      width: 48px;
+      height: 1px;
+      background: var(--red);
+    }
+
+    .sec-heading {
+      font-family: var(--serif);
+      font-style: italic;
+      font-weight: 400;
+      font-size: clamp(3.2rem, 5.4vw, 5.6rem);
+      line-height: 0.9;
+      letter-spacing: -0.035em;
+      color: var(--ink);
+      position: relative;
+    }
+    .sec-dark .sec-heading { color: #f5f5f5; }
+    .sec-heading .accent { color: var(--red); }
+    .sec-heading .stroke {
+      -webkit-text-stroke: 1px var(--ink);
+      color: transparent;
+    }
+    .sec-dark .sec-heading .stroke { -webkit-text-stroke: 1px rgba(255,255,255,0.5); }
+
+    .sec-desc {
+      margin-top: 24px;
+      font: 300 1.08rem/1.7 var(--body);
+      color: var(--muted);
+      max-width: 520px;
+    }
+    .sec-dark .sec-desc { color: rgba(255,255,255,0.8); }
+
+    /* ─── FEATURES RAIL — CLICKABLE ─── */
+    .features-rail {
+      display: flex;
+      gap: 0;
+      margin-top: 80px;
+      border-top: 1px solid rgba(12,12,12,0.1);
+      border-bottom: 1px solid rgba(12,12,12,0.1);
+    }
+
+    .feat-item {
+      flex: 1;
+      padding: 48px 36px;
+      border-right: 1px solid rgba(12,12,12,0.1);
+      position: relative;
+      transition: all 0.4s ease;
+      overflow: hidden;
+      text-decoration: none;
+      color: inherit;
+      display: block;
+      cursor: pointer;
+    }
+    .feat-item:last-child { border-right: none; }
+    .feat-item:hover { background: rgba(255,255,255,0.6); }
+
+    .feat-item::after {
+      content: "";
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 3px;
+      background: var(--red);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.6s cubic-bezier(0.16,1,0.3,1);
+    }
+    .feat-item:hover::after { transform: scaleX(1); }
+
+    .feat-num {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 5rem;
+      line-height: 1;
+      color: rgba(227,18,11,0.15);
+      margin-bottom: 16px;
+      transition: color 0.3s ease;
+    }
+    .feat-item:hover .feat-num { color: rgba(227,18,11,0.3); }
+
+    .feat-title {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 1.4rem;
+      line-height: 1.15;
+      color: var(--ink);
+      margin-bottom: 12px;
+    }
+
+    .feat-body {
+      font: 300 0.88rem/1.6 var(--body);
+      color: var(--muted);
+    }
+
+    .feat-arrow {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 16px;
+      font: 500 0.68rem/1 var(--body);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--red);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: all 0.35s cubic-bezier(0.16,1,0.3,1);
+    }
+    .feat-item:hover .feat-arrow { opacity: 1; transform: translateY(0); }
+
+    /* ─── WHY — QUOTE + CARDS ─── */
+    .why-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 80px;
+      margin-top: 80px;
+      align-items: start;
+    }
+
+    .why-big-text {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: clamp(3rem, 4.5vw, 4.8rem);
+      line-height: 0.95;
+      color: rgba(255,255,255,0.55);
+      letter-spacing: -0.03em;
+    }
+
+    .why-cards { display: grid; gap: 20px; }
+
+    .why-card {
+      padding: 40px 36px;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 4px;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.4s ease;
+    }
+    .why-card:hover {
+      border-color: rgba(227,18,11,0.25);
+      transform: translateX(8px);
+    }
+
+    .why-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0;
+      width: 3px; height: 0;
+      background: var(--red);
+      transition: height 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    .why-card:hover::before { height: 100%; }
+
+    .why-card-title {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 1.4rem;
+      color: #f5f5f5;
+      margin-bottom: 12px;
+    }
+
+    .why-card-body {
+      font: 300 0.88rem/1.6 var(--body);
+      color: rgba(255,255,255,0.75);
+    }
+
+    /* ─── SPLIT ─── */
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 100px;
+      align-items: center;
+    }
+
+    .check-list { list-style: none; margin-top: 36px; display: grid; gap: 0; }
+
+    .check-item {
+      display: flex;
+      gap: 20px;
+      align-items: flex-start;
+      padding: 18px 0;
+      border-bottom: 1px solid rgba(12,12,12,0.06);
+      font: 300 0.95rem/1.6 var(--body);
+      color: var(--muted);
+      transition: all 0.3s ease;
+    }
+    .check-item:first-child { border-top: 1px solid rgba(12,12,12,0.06); }
+    .check-item:hover { padding-left: 12px; }
+    .check-item strong { color: var(--ink); font-weight: 500; }
+
+    .sec-dark .check-item { border-color: rgba(255,255,255,0.12); color: rgba(255,255,255,0.8); }
+    .sec-dark .check-item:first-child { border-color: rgba(255,255,255,0.1); }
+    .sec-dark .check-item strong { color: #fff; }
+
+    .check-slash {
+      flex: 0 0 auto;
+      font: 600 0.65rem/1 var(--body);
+      letter-spacing: 0.1em;
+      color: var(--red);
+      margin-top: 4px;
+    }
+
+    /* ─── MOCK PANEL ─── */
+    .panel {
+      background: #fff;
+      border: 1px solid rgba(12,12,12,0.08);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .panel-dark {
+      background: rgba(255,255,255,0.04);
+      border-color: rgba(255,255,255,0.1);
+    }
+
+    .panel::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 36px;
+      background: rgba(12,12,12,0.02);
+      border-bottom: 1px solid rgba(12,12,12,0.06);
+    }
+    .panel-dark::before { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.08); }
+
+    .panel-dots {
+      display: flex;
+      gap: 6px;
+      padding: 10px 16px;
+      position: relative;
+      z-index: 1;
+    }
+    .panel-dots span { width: 8px; height: 8px; border-radius: 50%; }
+    .panel-dots span:nth-child(1) { background: #ff5f57; }
+    .panel-dots span:nth-child(2) { background: #ffbd2e; }
+    .panel-dots span:nth-child(3) { background: #28c840; }
+
+    .panel-body { padding: 48px 28px 28px; }
+
+    .panel-title {
+      font: 500 0.62rem/1 var(--body);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+    .panel-dark .panel-title { color: rgba(255,255,255,0.5); }
+
+    .panel-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2px;
+      margin-bottom: 20px;
+    }
+
+    .panel-stat {
+      text-align: center;
+      padding: 20px 8px;
+      background: rgba(12,12,12,0.02);
+    }
+    .panel-dark .panel-stat { background: rgba(255,255,255,0.04); }
+
+    .panel-stat-val {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 2.2rem;
+      line-height: 1;
+      color: var(--ink);
+    }
+    .panel-dark .panel-stat-val { color: #f5f5f5; }
+
+    .panel-stat-label {
+      margin-top: 4px;
+      font: 300 0.72rem/1.2 var(--body);
+      color: var(--muted);
+    }
+    .panel-dark .panel-stat-label { color: rgba(255,255,255,0.5); }
+
+    .panel-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 0;
+      border-bottom: 1px solid rgba(12,12,12,0.04);
+      font: 400 0.88rem/1.3 var(--body);
+      color: var(--ink);
+      transition: all 0.2s ease;
+    }
+    .panel-row:hover { padding-left: 8px; }
+    .panel-row:last-child { border-bottom: none; }
+    .panel-dark .panel-row { border-color: rgba(255,255,255,0.08); color: rgba(255,255,255,0.8); }
+
+    .panel-arrow { color: var(--muted); transition: all 0.25s ease; }
+    .panel-row:hover .panel-arrow { color: var(--red); transform: translateX(4px); }
+
+    /* ─── TEACHER CARDS ─── */
+    .teacher-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0;
+      margin-top: 80px;
+      border: 1px solid rgba(12,12,12,0.08);
+    }
+
+    .teacher-cell {
+      padding: 56px 40px;
+      border-right: 1px solid rgba(12,12,12,0.08);
+      transition: all 0.4s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .teacher-cell:last-child { border-right: none; }
+    .teacher-cell:hover { background: rgba(255,255,255,0.5); }
+
+    .teacher-cell::before {
+      content: "";
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 0;
+      background: rgba(227,18,11,0.04);
+      transition: height 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    .teacher-cell:hover::before { height: 100%; }
+
+    .teacher-icon {
+      width: 44px; height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 28px;
+      color: var(--red);
+      position: relative;
+    }
+
+    .teacher-icon::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border: 1px solid rgba(227,18,11,0.15);
+      border-radius: 50%;
+      transition: all 0.4s ease;
+    }
+    .teacher-cell:hover .teacher-icon::after { inset: -10px; border-color: rgba(227,18,11,0.25); }
+
+    .teacher-title {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 1.4rem;
+      line-height: 1.15;
+      color: var(--ink);
+      margin-bottom: 12px;
+      position: relative;
+    }
+
+    .teacher-body {
+      font: 300 0.88rem/1.6 var(--body);
+      color: var(--muted);
+      position: relative;
+    }
+
+    /* ─── GROW SECTION ─── */
+    .grow-rail {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0;
+      margin-top: 80px;
+    }
+
+    .grow-cell {
+      padding: 56px 40px;
+      border-right: 1px solid rgba(255,255,255,0.12);
+      position: relative;
+      transition: background 0.3s ease;
+    }
+    .grow-cell:last-child { border-right: none; }
+    .grow-cell:hover { background: rgba(255,255,255,0.04); }
+
+    .grow-cell::before {
+      content: attr(data-num);
+      font: 800 6rem/1 var(--body);
+      color: rgba(227,18,11,0.06);
+      position: absolute;
+      bottom: 20px; right: 24px;
+      transition: color 0.3s ease;
+    }
+    .grow-cell:hover::before { color: rgba(227,18,11,0.12); }
+
+    .grow-tag {
+      font: 600 0.6rem/1 var(--body);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: var(--red);
+      margin-bottom: 20px;
+    }
+
+    .grow-title {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 1.5rem;
+      line-height: 1.15;
+      color: #fff;
+      margin-bottom: 14px;
+      position: relative;
+    }
+
+    .grow-body {
+      font: 300 0.88rem/1.6 var(--body);
+      color: rgba(255,255,255,0.8);
+      position: relative;
+    }
+
+    /* ─── FAQ ─── */
+    .faq-list { max-width: 780px; margin: 80px auto 0; }
+
+    .faq-item { border-bottom: 1px solid rgba(12,12,12,0.08); }
+    .faq-item.open { border-color: var(--red); }
+
+    .faq-trigger {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      padding: 24px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      cursor: pointer;
+      text-align: left;
+      font: 400 1rem/1.4 var(--body);
+      color: var(--ink);
+      transition: all 0.25s ease;
+    }
+    .faq-trigger:hover { padding-left: 12px; }
+    .faq-item.open .faq-trigger { color: var(--red); font-weight: 500; }
+
+    .faq-plus {
+      flex: 0 0 auto;
+      width: 24px; height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font: 300 1.4rem/1 var(--body);
+      color: var(--muted);
+      transition: all 0.35s cubic-bezier(0.16,1,0.3,1);
+    }
+    .faq-item.open .faq-plus { transform: rotate(45deg); color: var(--red); }
+
+    .faq-content {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.4s cubic-bezier(0.16,1,0.3,1), padding 0.4s ease;
+      padding: 0;
+    }
+    .faq-item.open .faq-content { max-height: 200px; padding: 0 0 24px; }
+
+    .faq-answer { font: 300 0.92rem/1.65 var(--body); color: var(--muted); max-width: 620px; }
+
+    /* ─── FINAL CTA ─── */
+    .final-cta {
+      padding: 200px 0;
+      background: var(--red);
+      position: relative;
+      overflow: hidden;
+      text-align: center;
+    }
+
+    .final-cta-bg {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .final-cta-bg-text {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 22vw;
+      color: rgba(255,255,255,0.06);
+      white-space: nowrap;
+      letter-spacing: -0.05em;
+      animation: ctaDrift 20s linear infinite;
+    }
+
+    @keyframes ctaDrift {
+      0% { transform: translateX(10%); }
+      100% { transform: translateX(-10%); }
+    }
+
+    .final-heading {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: clamp(3.4rem, 5.8vw, 6rem);
+      line-height: 0.9;
+      color: #fff;
+      letter-spacing: -0.03em;
+      position: relative;
+    }
+
+    .final-sub {
+      margin: 28px auto 0;
+      max-width: 440px;
+      font: 300 1.08rem/1.65 var(--body);
+      color: rgba(255,255,255,0.7);
+      position: relative;
+    }
+
+    .final-actions {
+      margin-top: 48px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      position: relative;
+    }
+
+    .btn-white-block {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      height: 58px;
+      padding: 0 36px;
+      background: #fff;
+      color: var(--ink);
+      font: 600 0.78rem/1 var(--body);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: all 0.35s cubic-bezier(0.16,1,0.3,1);
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-white-block::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--ink);
+      transform: translateX(-101%);
+      transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    .btn-white-block:hover::after { transform: translateX(0); }
+    .btn-white-block:hover { color: #fff; }
+    .btn-white-block span, .btn-white-block svg { position: relative; z-index: 1; }
+
+    .btn-glass-block {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      height: 58px;
+      padding: 0 32px;
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      font: 500 0.78rem/1 var(--body);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-decoration: none;
+      border: 1px solid rgba(255,255,255,0.2);
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    .btn-glass-block:hover { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.4); }
+
+    /* ─── FOOTER ─── */
+    footer {
+      background: var(--dark);
+      padding: 80px 0 48px;
+      color: #f5f5f5;
+    }
+
+    .footer-top {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr 1fr;
+      gap: 40px;
+      margin-bottom: 64px;
+    }
+
+    .footer-wordmark {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 2.4rem;
+      letter-spacing: -0.04em;
+      color: #fff;
+      margin-bottom: 14px;
+    }
+
+    .footer-desc {
+      font: 300 0.9rem/1.6 var(--body);
+      color: rgba(255,255,255,0.45);
+      max-width: 300px;
+    }
+
+    .footer-col-title {
+      font: 600 0.6rem/1 var(--body);
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.25);
+      margin-bottom: 20px;
+    }
+
+    .footer-links { list-style: none; display: grid; gap: 12px; }
+    .footer-links a {
+      font: 300 0.9rem/1.3 var(--body);
+      color: rgba(255,255,255,0.55);
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+    .footer-links a:hover { color: #fff; }
+
+    .footer-line {
+      padding-top: 28px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 300 0.75rem/1 var(--body);
+      color: rgba(255,255,255,0.2);
+    }
+
+    /* ─── SCROLL REVEAL ─── */
+    .r {
+      opacity: 0;
+      transform: translateY(48px);
+      transition: opacity 1s cubic-bezier(0.16,1,0.3,1), transform 1s cubic-bezier(0.16,1,0.3,1);
+    }
+    .r.v { opacity: 1; transform: translateY(0); }
+    .r-d1 { transition-delay: 0.1s; }
+    .r-d2 { transition-delay: 0.2s; }
+    .r-d3 { transition-delay: 0.3s; }
+
+    /* ─── RESPONSIVE ─── */
+    @media (max-width: 1080px) {
+      .features-rail { flex-wrap: wrap; }
+      .feat-item { flex: 1 1 calc(50% - 1px); }
+    }
+
+    @media (max-width: 980px) {
+      .split, .why-layout, .footer-top { grid-template-columns: 1fr; }
+      .features-rail { flex-direction: column; }
+      .feat-item { border-right: none; border-bottom: 1px solid rgba(12,12,12,0.1); }
+      .teacher-strip, .grow-rail { grid-template-columns: 1fr; }
+      .teacher-cell { border-right: none; border-bottom: 1px solid rgba(12,12,12,0.08); }
+      .grow-cell { border-right: none; border-bottom: 1px solid rgba(255,255,255,0.08); }
+      .counter-row { grid-template-columns: 1fr 1fr 1fr; }
+      .why-big-text { margin-bottom: 40px; }
+      .hero-proofs { gap: 32px; }
+    }
+
+    @media (max-width: 720px) {
+      .container { width: calc(100% - 24px); }
+      .header { padding: 0 16px; }
+      .header-wordmark { font-size: 1.6rem; }
+      .header-cta { font-size: 0.65rem; padding: 10px 16px; }
+      .sec { padding: 100px 0; }
+      .sec-compact { padding: 80px 0; }
+      .sec-num { font-size: 7rem; top: 40px; right: 16px; }
+      .hero { padding: 120px 24px 80px; }
+      .hero-headline { font-size: clamp(3.2rem, 12vw, 5rem); }
+      .hero-line { white-space: normal; }
+      .hero-actions { flex-direction: column; width: 100%; }
+      .hero-actions a { width: 100%; }
+      .hero-proofs { flex-wrap: wrap; gap: 24px; }
+      .final-actions { flex-direction: column; align-items: center; }
+      .final-actions a { width: 100%; max-width: 320px; }
+      .counter-row { grid-template-columns: 1fr; }
+      .counter-cell { padding: 36px 16px; }
+      .counter-val { font-size: 2.4rem; }
+      .demo-modal { padding: 40px 24px; }
+      .demo-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="header">
+      <a href="/" class="header-wordmark">CURRENT</a>
+      <div class="header-right">
+        <a class="header-signin" href="/login">Sign In</a>
+        <a class="header-cta" href="/book-demo"><span>Book a Demo</span></a>
+      </div>
+    </header>
+
+    <!-- ─── DEMO MODAL ─── -->
+    <div class="demo-overlay" id="demoOverlay">
+      <div class="demo-backdrop" id="demoBackdrop"></div>
+      <div class="demo-modal">
+        <button class="demo-close" id="demoClose">&times;</button>
+        <div class="demo-tag">Get Started</div>
+        <h2 class="demo-heading">Let's talk about<br>your studio.</h2>
+        <p class="demo-sub">Book a personalised demo and see how CURRENT can simplify your operations and grow your revenue.</p>
+        <form class="demo-form" id="demoForm">
+          <input class="demo-input" type="text" name="studioName" placeholder="Studio name" required />
+          <div class="demo-row">
+            <input class="demo-input" type="text" name="firstName" placeholder="First name" required />
+            <input class="demo-input" type="text" name="lastName" placeholder="Last name" required />
+          </div>
+          <input class="demo-input" type="email" name="email" placeholder="Email address" required />
+          <textarea class="demo-textarea" name="message" placeholder="What's your biggest challenge right now? (Optional)&#10;Managing schedules, retaining clients, too much admin..."></textarea>
+          <button class="demo-submit" type="submit"><span>Book My Demo</span></button>
+        </form>
+        <p class="demo-footer">No commitment. No pressure. Just a conversation.</p>
+      </div>
+    </div>
+    <!-- ─── HERO (LIGHT) ─── -->
+    <section class="hero">
+      <div class="hero-glow"></div>
+      <div class="hero-content">
+        <div class="hero-tag"><span>The Studio Platform Built for Growth</span></div>
+        <h1 class="hero-headline">
+          <span class="hero-line">Stop managing software.</span>
+          <span class="hero-line hero-accent">Start growing your studio.</span>
+        </h1>
+        <p class="hero-desc">
+          Bookings, payments, marketing, and reporting — <strong>all handled</strong>. You focus on teaching. We focus on everything else.
+        </p>
+        <div class="hero-actions">
+          <a class="btn-block btn-red-block" href="/book-demo"><span>Book a Demo</span> <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></a>
+          <a class="btn-block btn-outline-dark" href="/demo/access?next=/studio"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="8 5 19 12 8 19 8 5"/></svg> <span>See It Live</span></a>
+        </div>
+        <div class="hero-proofs">
+          <div class="hero-proof"><div class="hero-proof-val">48h</div><div class="hero-proof-label">Setup Time</div></div>
+          <div class="hero-proof"><div class="hero-proof-val">24/7</div><div class="hero-proof-label">Human Support</div></div>
+          <div class="hero-proof"><div class="hero-proof-val">Free</div><div class="hero-proof-label">Migration</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── MARQUEE ─── -->
+    <div class="marquee-bar">
+      <div class="marquee-track">
+        <span>Booking</span><span>Invoicing</span><span>Custom App</span><span>Reporting</span><span>Marketing</span><span>The Vault</span><span>Growth Academy</span><span>Branded Store</span>
+        <span>Booking</span><span>Invoicing</span><span>Custom App</span><span>Reporting</span><span>Marketing</span><span>The Vault</span><span>Growth Academy</span><span>Branded Store</span>
+      </div>
+    </div>
+
+    <!-- ─── FEATURES OVERVIEW — CLICKABLE ─── -->
+    <section id="features" class="sec" style="background:var(--cream);">
+      <div class="container">
+        <div class="sec-tag r">Features</div>
+        <h2 class="sec-heading r r-d1">Everything you need.<br><span class="stroke">Nothing you don't.</span></h2>
+        <div class="features-rail r r-d2">
+          <a class="feat-item" href="#booking"><div class="feat-num">01</div><div class="feat-title">Clean embed booking</div><div class="feat-body">Seamless booking inside your site. No redirects. Fully branded to you.</div><div class="feat-arrow">Learn more <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div></a>
+          <a class="feat-item" href="#invoicing"><div class="feat-num">02</div><div class="feat-title">Invoicing on autopilot</div><div class="feat-body">Teachers pick dates. CURRENT generates invoices. You approve. Done.</div><div class="feat-arrow">Learn more <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div></a>
+          <a class="feat-item" href="#custom-app"><div class="feat-num">03</div><div class="feat-title">Custom app</div><div class="feat-body">Your name on the App Store and Google Play. Clients connected.</div><div class="feat-arrow">Learn more <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div></a>
+          <a class="feat-item" href="#easy-reporting"><div class="feat-num">04</div><div class="feat-title">Easy reporting</div><div class="feat-body">Revenue. Retention. Teacher performance. One clean view.</div><div class="feat-arrow">Learn more <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div></a>
+          <a class="feat-item" href="#email-sms"><div class="feat-num">05</div><div class="feat-title">Email & SMS</div><div class="feat-body">Simple flows. Real engagement. Or let us manage it entirely.</div><div class="feat-arrow">Learn more <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div></a>
+          <a class="feat-item" href="#support"><div class="feat-num">06</div><div class="feat-title">24/7 support</div><div class="feat-body">Real humans. Under 2 minutes. No asterisks.</div><div class="feat-arrow">Learn more <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── WHY CURRENT ─── -->
+    <section id="why" class="sec sec-dark" style="background:#111;">
+      <div class="container">
+        <div class="why-layout">
+          <div>
+            <div class="sec-tag r">Why CURRENT</div>
+            <h2 class="sec-heading r r-d1">Built for studios.<br><span class="stroke">Not for software.</span></h2>
+            <p class="sec-desc r r-d2">The problem isn't finding software — it's finding software that doesn't create more work.</p>
+            <div class="why-big-text r" style="margin-top:48px;">"The best technology<br>is invisible."</div>
+          </div>
+          <div class="why-cards">
+            <div class="why-card r"><div class="why-card-title">Booking that feels like you</div><div class="why-card-body">Your booking lives inside your site. Same fonts. Same colours. Same vibe. Clients never know we're behind it.</div></div>
+            <div class="why-card r r-d1"><div class="why-card-title">Reporting that makes sense</div><div class="why-card-body">Clean, visual, built for studio owners — not accountants. See what's working and act on it immediately.</div></div>
+            <div class="why-card r r-d2"><div class="why-card-title">Your software, your way</div><div class="why-card-body">Strip it back or show every metric. CURRENT moulds around how you work — not the other way around.</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════ -->
+    <!--        FEATURE DEEP-DIVE SECTIONS       -->
+    <!-- ═══════════════════════════════════════ -->
+
+    <!-- ─── 01 BOOKING ─── -->
+    <section id="booking" class="sec sec-compact" style="background:var(--off);">
+      <div class="sec-num">01</div>
+      <div class="container">
+        <div class="sec-tag r">01 — Booking</div>
+        <h2 class="sec-heading r r-d1" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Booking that<br><span class="accent">feels like you.</span></h2>
+
+        <div class="compare r r-d2">
+          <div class="compare-side compare-them">
+            <div class="compare-label compare-label-them">Competitors</div>
+            <div class="compare-them-body">
+              <div class="compare-screenshots">
+                <div class="compare-shot">
+                  <div class="compare-shot-label">Mindbody</div>
+                  <img src="/homepage-v6/competitors/mindbody-booking.png" alt="Mindbody booking flow" />
+                </div>
+                <div class="compare-shot">
+                  <div class="compare-shot-label">Momence</div>
+                  <img src="/homepage-v6/competitors/momence-booking%20copy.png" alt="Momence booking flow" />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="compare-side compare-us">
+            <div class="compare-label compare-label-us">Current</div>
+            <div class="compare-embed">
+              <iframe id="v6-booking-embed" src="/current-demo-admin/embed?font=instrument-serif&seamless=true" title="CURRENT Booking" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── 02 INVOICING ─── -->
+    <section id="invoicing" class="sec sec-compact sec-dark">
+      <div class="sec-num">02</div>
+      <div class="container">
+        <div class="sec-tag r">02 — Invoicing</div>
+        <h2 class="sec-heading r r-d1" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Stop chasing<br><span class="accent">invoices.</span></h2>
+
+        <div class="compare r r-d2">
+          <div class="compare-side compare-them">
+            <div class="compare-label compare-label-them">Competitors</div>
+            <div class="compare-them-body">
+              <div class="compare-nonexistent">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.3;margin-bottom:16px;">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="12" y1="12" x2="12" y2="18"/>
+                </svg>
+                <div class="compare-nonexistent-title">Non-existent</div>
+                <div class="compare-nonexistent-desc">No built-in invoicing.<br>Studios rely on spreadsheets, email threads, and third-party tools to manage teacher pay.</div>
+              </div>
+            </div>
+          </div>
+          <div class="compare-side compare-us">
+            <div class="compare-label compare-label-us">Current</div>
+            <div class="compare-invoice-demo">
+              <!-- Invoice Generator UI -->
+              <div class="inv-card">
+                <div class="inv-card-header">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <span>Generate Invoice</span>
+                </div>
+
+                <!-- Date pickers -->
+                <div class="inv-dates">
+                  <div class="inv-field">
+                    <label class="inv-label">Period Start</label>
+                    <div class="inv-date-input">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <span>Mar 1, 2026</span>
+                    </div>
+                  </div>
+                  <div class="inv-field">
+                    <label class="inv-label">Period End</label>
+                    <div class="inv-date-input">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <span>Mar 15, 2026</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Invoice Preview -->
+                <div class="inv-preview">
+                  <div class="inv-preview-header">
+                    <div>
+                      <div class="inv-preview-title">INVOICE</div>
+                      <div class="inv-preview-period">Mar 1 – Mar 15, 2026</div>
+                    </div>
+                    <div class="inv-preview-bill">
+                      <div class="inv-preview-bill-label">Bill To</div>
+                      <div class="inv-preview-bill-name">Flex &amp; Flow Studio</div>
+                    </div>
+                  </div>
+
+                  <div class="inv-preview-body">
+                    <!-- Table -->
+                    <table class="inv-table">
+                      <thead>
+                        <tr>
+                          <th>Class</th>
+                          <th style="text-align:center;">Date</th>
+                          <th style="text-align:center;">Students</th>
+                          <th style="text-align:right;">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr><td>Reformer Pilates</td><td style="text-align:center;">Mar 1</td><td style="text-align:center;">8</td><td style="text-align:right;">$80.00</td></tr>
+                        <tr><td>Mat Fundamentals</td><td style="text-align:center;">Mar 2</td><td style="text-align:center;">12</td><td style="text-align:right;">$80.00</td></tr>
+                        <tr><td>Reformer Pilates</td><td style="text-align:center;">Mar 4</td><td style="text-align:center;">10</td><td style="text-align:right;">$80.00</td></tr>
+                        <tr><td>Barre Sculpt</td><td style="text-align:center;">Mar 6</td><td style="text-align:center;">6</td><td style="text-align:right;">$80.00</td></tr>
+                        <tr><td>Mat Fundamentals</td><td style="text-align:center;">Mar 8</td><td style="text-align:center;">11</td><td style="text-align:right;">$80.00</td></tr>
+                        <tr><td>Reformer Pilates</td><td style="text-align:center;">Mar 10</td><td style="text-align:center;">9</td><td style="text-align:right;">$80.00</td></tr>
+                        <tr><td>Yoga Flow</td><td style="text-align:center;">Mar 12</td><td style="text-align:center;">14</td><td style="text-align:right;">$80.00</td></tr>
+                        <tr><td>Reformer Pilates</td><td style="text-align:center;">Mar 15</td><td style="text-align:center;">7</td><td style="text-align:right;">$80.00</td></tr>
+                      </tbody>
+                    </table>
+
+                    <!-- Summary -->
+                    <div class="inv-summary">
+                      <div class="inv-summary-row"><span>Total Classes</span><span>8</span></div>
+                      <div class="inv-summary-row"><span>Total Students</span><span>77</span></div>
+                      <div class="inv-summary-row"><span>Subtotal</span><span>$640.00</span></div>
+                      <div class="inv-summary-row inv-summary-total"><span>Total</span><span>$640.00</span></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="inv-actions">
+                  <button class="inv-btn inv-btn-draft">Save as Draft</button>
+                  <button class="inv-btn inv-btn-submit">Create &amp; Submit</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── 03 CUSTOM APP ─── -->
+    <section id="custom-app" class="sec sec-compact" style="background:var(--off);">
+      <div class="sec-num">03</div>
+      <div class="container">
+        <div class="sec-tag r">03 — Your App</div>
+        <h2 class="sec-heading r r-d1" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Your name.<br><span class="accent">Your app.</span></h2>
+
+        <div class="compare r r-d2">
+          <div class="compare-side compare-them">
+            <div class="compare-label compare-label-them">Competitors</div>
+            <div class="compare-them-body">
+              <div class="compare-nonexistent">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.3;margin-bottom:16px;">
+                  <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>
+                </svg>
+                <div class="compare-nonexistent-title">Coming soon</div>
+                <div class="compare-nonexistent-desc">Competitor screenshots coming soon.</div>
+              </div>
+            </div>
+          </div>
+          <div class="compare-side compare-us">
+            <div class="compare-label compare-label-us">Current</div>
+            <div class="compare-phone-wrap">
+              <img src="/homepage-v6/app-owner-dashboard.png" alt="CURRENT iOS App — Owner Dashboard" class="phone-screenshot" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── 04 EASY REPORTING ─── -->
+    <section id="easy-reporting" class="sec sec-compact sec-dark">
+      <div class="sec-num">04</div>
+      <div class="container">
+        <div class="sec-tag r">04 — Reporting</div>
+        <h2 class="sec-heading r r-d1" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Answers, not<br><span class="accent">spreadsheets.</span></h2>
+
+        <div class="compare r r-d2">
+          <div class="compare-side compare-them">
+            <div class="compare-label compare-label-them">Competitors</div>
+            <div class="compare-them-body">
+              <div class="compare-screenshots">
+                <div class="compare-shot">
+                  <img src="/homepage-v6/competitors/competitor-reporting.png" alt="Competitor reporting experience" />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="compare-side compare-us">
+            <div class="compare-label compare-label-us">Current</div>
+            <div class="compare-them-body" style="padding:24px;">
+              <img src="/homepage-v6/reporting-dashboard.png" alt="CURRENT Reports & Analytics Dashboard" style="width:100%;height:auto;border-radius:6px;border:1px solid rgba(255,255,255,0.1);" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── 05 EMAIL & SMS ─── -->
+    <section id="email-sms" class="sec sec-compact" style="background:var(--off);">
+      <div class="sec-num">05</div>
+      <div class="container">
+        <div class="sec-tag r">05 — Marketing</div>
+        <h2 class="sec-heading r r-d1" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Reach clients<br><span class="accent">where they are.</span></h2>
+
+        <div class="compare r r-d2">
+          <div class="compare-side compare-them">
+            <div class="compare-label compare-label-them">Competitors</div>
+            <div class="compare-them-body">
+              <div class="compare-nonexistent">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.3;margin-bottom:16px;">
+                  <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
+                </svg>
+                <div class="compare-nonexistent-title">Coming soon</div>
+                <div class="compare-nonexistent-desc">Competitor screenshots coming soon.</div>
+              </div>
+            </div>
+          </div>
+          <div class="compare-side compare-us">
+            <div class="compare-label compare-label-us">Current</div>
+            <div class="compare-embed">
+              <iframe id="v6-automation-embed" src="/demo/marketing/automations/new?embed=true" title="CURRENT Automation Builder" frameborder="0" scrolling="yes" loading="lazy" allowtransparency="true" style="min-height:800px;background:transparent !important;"></iframe>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── 06 SUPPORT ─── -->
+    <section id="support" class="sec sec-compact sec-dark">
+      <div class="sec-num">06</div>
+      <div class="container">
+        <div class="sec-tag r">06 — Support</div>
+        <h2 class="sec-heading r r-d1" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Always<br><span class="accent">there.</span></h2>
+
+        <div class="compare r r-d2">
+          <div class="compare-side compare-them">
+            <div class="compare-label compare-label-them">Competitors</div>
+            <div class="compare-them-body">
+              <div class="compare-nonexistent">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.3;margin-bottom:16px;">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+                <div class="compare-nonexistent-title">Coming soon</div>
+                <div class="compare-nonexistent-desc">Competitor screenshots coming soon.</div>
+              </div>
+            </div>
+          </div>
+          <div class="compare-side compare-us">
+            <div class="compare-label compare-label-us">Current</div>
+            <div class="support-cta">
+              <div class="support-cta-content">
+                <span class="support-cta-line1">Go on,</span>
+                <span class="support-cta-line2">test us.</span>
+                <span class="support-cta-line3">Click the chat below.<br>Real humans. Under 2 minutes. Every time.</span>
+              </div>
+              <div class="support-cta-arrow">
+                <svg width="120" height="80" viewBox="0 0 120 80" fill="none">
+                  <path d="M20 10 C 50 10, 90 30, 105 65" stroke="rgba(255,255,255,0.35)" stroke-width="1.5" stroke-dasharray="5 4" stroke-linecap="round" fill="none"/>
+                  <polygon points="100,62 108,70 104,58" fill="rgba(255,255,255,0.35)"/>
+                </svg>
+              </div>
+              <div id="v6-support-widget-mount"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════ -->
+    <!--          REMAINING SECTIONS             -->
+    <!-- ═══════════════════════════════════════ -->
+
+    <!-- ─── MARKETING ─── -->
+    <section class="sec" style="background:var(--off);">
+      <div class="container">
+        <div class="split">
+          <div class="r">
+            <div class="sec-tag">Marketing</div>
+            <h2 class="sec-heading" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Social media.<br><span class="accent">Finally figured out.</span></h2>
+            <p class="sec-desc">TikTok and Instagram are the most powerful tools your studio has — most studios just don't know how to use them yet.</p>
+            <ul class="check-list">
+              <li class="check-item"><span class="check-slash">//</span><span><strong>Growth Academy</strong> — Structured courses to fill classes and grow a real following</span></li>
+              <li class="check-item"><span class="check-slash">//</span><span><strong>Daily Inspiration</strong> — Trend library and daily hooks so you can post</span></li>
+              <li class="check-item"><span class="check-slash">//</span><span><strong>Teacher Commissions</strong> — Teachers earn on every sale</span></li>
+              <li class="check-item"><span class="check-slash">//</span><span><strong>Live Weekly Q&As</strong> — With pilates influencers worldwide</span></li>
+            </ul>
+          </div>
+          <div class="panel r r-d2">
+            <div class="panel-dots"><span></span><span></span><span></span></div>
+            <div class="panel-body">
+              <div class="panel-title">This Month's Growth</div>
+              <div class="panel-stats">
+                <div class="panel-stat"><div class="panel-stat-val">+340</div><div class="panel-stat-label">classes filled</div></div>
+                <div class="panel-stat"><div class="panel-stat-val">186</div><div class="panel-stat-label">teacher posts</div></div>
+                <div class="panel-stat"><div class="panel-stat-val">2.4k</div><div class="panel-stat-label">new followers</div></div>
+              </div>
+              <div class="panel-row"><span>3 courses ready to publish</span><svg class="panel-arrow" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div>
+              <div class="panel-row"><span>Thursday 7am most profitable</span><svg class="panel-arrow" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div>
+              <div class="panel-row"><span>12 store sales this week</span><svg class="panel-arrow" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── TEACHERS ─── -->
+    <section class="sec" style="background:var(--cream);">
+      <div class="container">
+        <div class="sec-tag r">For Teachers</div>
+        <h2 class="sec-heading r r-d1">When teachers grow,<br><span class="accent">your studio grows.</span></h2>
+        <p class="sec-desc r r-d2">Give your teachers the tools, motivation, and rewards to perform at their best.</p>
+        <div class="teacher-strip r r-d2">
+          <div class="teacher-cell">
+            <div class="teacher-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg></div>
+            <div class="teacher-title">Class flows</div>
+            <div class="teacher-body">Internal content library packed with new class styles and formats. Fresh inspiration always on hand.</div>
+          </div>
+          <div class="teacher-cell">
+            <div class="teacher-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14 2 9.27l6.91-1.01z"/></svg></div>
+            <div class="teacher-title">Leaderboards & prizes</div>
+            <div class="teacher-body">Compete across all studios on CURRENT. Trips to Bali. Cash prizes. Lululemon sets. Real rewards.</div>
+          </div>
+          <div class="teacher-cell">
+            <div class="teacher-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+            <div class="teacher-title">Request training</div>
+            <div class="teacher-body">One-on-one training with expert instructors or growth specialists. Any problem, solved fast.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── THE VAULT ─── -->
+    <section class="sec" style="background:var(--off);">
+      <div class="container">
+        <div class="split">
+          <div class="r">
+            <div class="sec-tag">The Vault</div>
+            <h2 class="sec-heading" style="font-size:clamp(2.8rem,4.2vw,4.4rem);">Your knowledge.<br><span class="accent">Your empire.</span></h2>
+            <p class="sec-desc">You've spent years building expertise — The Vault turns it into a platform that earns while you sleep.</p>
+            <ul class="check-list">
+              <li class="check-item"><span class="check-slash">//</span><span>Build courses — sell individually or as subscriptions</span></li>
+              <li class="check-item"><span class="check-slash">//</span><span>Sell to clients, independent teachers, or the wider community</span></li>
+              <li class="check-item"><span class="check-slash">//</span><span>Built-in community chat for every tier</span></li>
+              <li class="check-item"><span class="check-slash">//</span><span>A brand new revenue stream that runs 24/7</span></li>
+            </ul>
+          </div>
+          <div class="panel r r-d2">
+            <div class="panel-dots"><span></span><span></span><span></span></div>
+            <div class="panel-body">
+              <div class="panel-title">Vault Growth</div>
+              <div class="panel-stats">
+                <div class="panel-stat"><div class="panel-stat-val">128</div><div class="panel-stat-label">subscribers</div></div>
+                <div class="panel-stat"><div class="panel-stat-val">9</div><div class="panel-stat-label">courses</div></div>
+                <div class="panel-stat"><div class="panel-stat-val">460</div><div class="panel-stat-label">community</div></div>
+              </div>
+              <div class="panel-row"><span>Beginner Reformer is top seller</span><svg class="panel-arrow" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div>
+              <div class="panel-row"><span>18 new subscribers this week</span><svg class="panel-arrow" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── GROW & EARN ─── -->
+    <section class="sec sec-dark" style="background:#0E0D0B;">
+      <div class="container">
+        <div class="sec-tag r">Grow & Earn</div>
+        <h2 class="sec-heading r r-d1">More revenue.<br><span class="accent">Zero extra work.</span></h2>
+        <p class="sec-desc r r-d2">CURRENT isn't just software — it's an entire ecosystem built to make your studio more profitable from every angle.</p>
+        <div class="grow-rail r r-d2">
+          <div class="grow-cell" data-num="01"><div class="grow-tag">01</div><div class="grow-title">Your branded store</div><div class="grow-body">We source products — reformer covers, sets, socks — brand them as yours, set up your shop. Teachers post. Someone orders. We fulfil. You earn. Zero logistics.</div></div>
+          <div class="grow-cell" data-num="02"><div class="grow-tag">02</div><div class="grow-title">We run your ads</div><div class="grow-body">The organic content your teachers create through Growth Academy makes the best ad creative. Less spend. Better results. We handle everything.</div></div>
+          <div class="grow-cell" data-num="03"><div class="grow-tag">03</div><div class="grow-title">Free custom website</div><div class="grow-body">When you join CURRENT we build you a full custom website — designed exactly how you want it. No templates. No compromises.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── FAQ ─── -->
+    <section id="faq" class="sec" style="background:var(--cream);">
+      <div class="container" style="max-width:960px;">
+        <div style="text-align:center;">
+          <div class="sec-tag r" style="justify-content:center;">FAQ</div>
+          <h2 class="sec-heading r r-d1" style="font-size:clamp(3rem,4.4vw,4.8rem);">Questions?<br><span class="accent">Answered.</span></h2>
+        </div>
+        <div class="faq-list r r-d2">
+          <div class="faq-item open"><button class="faq-trigger"><span>How fast can I get started?</span><div class="faq-plus">+</div></button><div class="faq-content"><p class="faq-answer">Most studios are live within 48 hours. We handle everything — importing your clients, setting up your schedule, configuring automations. You just review and approve.</p></div></div>
+          <div class="faq-item"><button class="faq-trigger"><span>I'm on Mindbody. Is switching a nightmare?</span><div class="faq-plus">+</div></button><div class="faq-content"><p class="faq-answer">The opposite. We handle the full data transfer — clients, history, memberships — so nothing gets lost. Most owners tell us they wish they'd switched sooner.</p></div></div>
+          <div class="faq-item"><button class="faq-trigger"><span>I'm not technical. Will I be able to use this?</span><div class="faq-plus">+</div></button><div class="faq-content"><p class="faq-answer">If you can scroll Instagram, you can use CURRENT. It's designed for studio owners, not engineers. And our support team is available 24/7 via chat.</p></div></div>
+          <div class="faq-item"><button class="faq-trigger"><span>What does it cost?</span><div class="faq-plus">+</div></button><div class="faq-content"><p class="faq-answer">Simple, transparent pricing based on your studio size. No hidden fees, no per-booking charges, no lock-in contracts. Book a demo and we'll build you a custom quote.</p></div></div>
+          <div class="faq-item"><button class="faq-trigger"><span>Can my teachers see their own performance?</span><div class="faq-plus">+</div></button><div class="faq-content"><p class="faq-answer">Yes. Each teacher gets their own dashboard with revenue contribution, client retention, class fill rates, and attendance trends.</p></div></div>
+          <div class="faq-item"><button class="faq-trigger"><span>Do my clients need to download an app?</span><div class="faq-plus">+</div></button><div class="faq-content"><p class="faq-answer">Nope. Your booking page works beautifully on any device. Clients book and pay in seconds. We're also building custom branded apps for studios that want them.</p></div></div>
+          <div class="faq-item"><button class="faq-trigger"><span>Can I see it before I commit?</span><div class="faq-plus">+</div></button><div class="faq-content"><p class="faq-answer">Absolutely. Book a demo and we'll show you CURRENT with your actual use case. No pressure, no commitment.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── FINAL CTA ─── -->
+    <section class="final-cta">
+      <div class="final-cta-bg"><div class="final-cta-bg-text">CURRENT</div></div>
+      <div class="container" style="position:relative;">
+        <h2 class="final-heading r">Ready to run your studio<br><em>the easy way?</em></h2>
+        <p class="final-sub r r-d1">Simplify your operations, grow your revenue, and fall back in love with your business.</p>
+        <div class="final-actions r r-d2">
+          <a class="btn-white-block" href="/book-demo"><span>Book a Demo</span> <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h10M11 6l4 4-4 4"/></svg></a>
+          <a class="btn-glass-block" href="/demo/access?next=/studio"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="8 5 19 12 8 19 8 5"/></svg> Watch Demo</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── FOOTER ─── -->
+    <footer>
+      <div class="container">
+        <div class="footer-top">
+          <div>
+            <div class="footer-wordmark">CURRENT</div>
+            <p class="footer-desc">The studio platform that lets you focus on what matters: teaching, community, and growth.</p>
+          </div>
+          <div>
+            <div class="footer-col-title">Product</div>
+            <ul class="footer-links">
+              <li><a href="#features">Features</a></li>
+              <li><a href="#faq">FAQ</a></li>
+              <li><a href="/pitch-deck">Pitch Deck</a></li>
+              <li><a href="/sales-deck">Sales Deck</a></li>
+            </ul>
+          </div>
+          <div>
+            <div class="footer-col-title">Company</div>
+            <ul class="footer-links">
+              <li><a href="/login">Sign In</a></li>
+              <li><a href="/book-demo">Book a Demo</a></li>
+              <li><a href="/demo/access?next=/studio">See It Live</a></li>
+            </ul>
+          </div>
+          <div>
+            <div class="footer-col-title">Connect</div>
+            <ul class="footer-links">
+              <li><a href="#">Instagram</a></li>
+              <li><a href="#">TikTok</a></li>
+              <li><a href="#">Support</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-line">
+          <span>&copy; 2026 CURRENT. All rights reserved.</span>
+          <span>Built for studios that want more.</span>
+        </div>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

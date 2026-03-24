@@ -446,6 +446,7 @@ export default function BookingPage() {
   const classSessionIdFromUrl = searchParams.get("classSessionId")
   const waitlistClaimIdFromUrl = searchParams.get("claim")
   const queryFontParam = searchParams.get("font")
+  const seamless = searchParams.get("seamless") === "true"
   const trackingCodeFromUrl = normalizeTrackingCode(searchParams.get("sf_track"))
 
   const [step, setStep] = useState<Step>("location")
@@ -1305,6 +1306,7 @@ export default function BookingPage() {
     return (
       <div
         className="booking-font-scope bg-transparent p-4"
+        data-seamless={seamless || undefined}
         style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
       >
         <div className="mx-auto max-w-lg space-y-4">
@@ -1451,6 +1453,7 @@ export default function BookingPage() {
   return (
     <div
       className="booking-font-scope bg-transparent"
+      data-seamless={seamless || undefined}
       style={
         {
           "--booking-font-family": embedFontFamily,
@@ -1458,6 +1461,29 @@ export default function BookingPage() {
         } as React.CSSProperties
       }
     >
+      {seamless ? (
+        <style>{`
+          [data-seamless] .bg-white:not(button[role="switch"] > span) { background-color: transparent !important; }
+          [data-seamless] button[role="switch"] > span { background-color: #fff !important; }
+          [data-seamless] .border-gray-200 { border-color: rgba(12,12,12,0.18) !important; }
+          [data-seamless] .border { border-color: rgba(12,12,12,0.18); }
+          [data-seamless] .bg-gray-100 { background-color: rgba(12,12,12,0.06) !important; }
+          [data-seamless] .border-2.border-gray-200 { border-color: rgba(12,12,12,0.25) !important; }
+          [data-seamless] button.rounded-xl > .flex-col {
+            flex-direction: row !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+          }
+          [data-seamless] .rounded-xl.p-3:not(button) { background-color: rgba(12,12,12,0.03) !important; }
+          [data-seamless] button.rounded-lg.border { border-color: rgba(12,12,12,0.18) !important; }
+          [data-seamless] button[role="switch"][data-state="unchecked"] {
+            background-color: #9ca3af !important;
+          }
+          [data-seamless] button[role="switch"][data-state="checked"] {
+            background-color: ${primaryColor} !important;
+          }
+        `}</style>
+      ) : null}
       <BookingFlowChrome
         studioName={studioData.name}
         step={step}

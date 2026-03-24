@@ -400,7 +400,7 @@ export function BookingPlanSelector({
 
             {expandedMode === "pack" ? (
               <div className="rounded-xl bg-white p-3">
-                <div className={`grid gap-3 ${packOffers.length >= 3 ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}>
+                <div className="flex gap-3">
                   {packOffers.map((offer) => {
                     const selected = selectedOfferId === offer.id
                     return (
@@ -416,10 +416,10 @@ export function BookingPlanSelector({
                             setExpandedMode("pack")
                           }
                         }
-                        className={`p-3 rounded-lg border text-center transition-all ${
-                          selected ? "bg-white" : "hover:border-gray-300"
+                        className={`p-3 rounded-lg border text-center transition-all flex-1 min-w-0 ${
+                          selected ? "" : "hover:border-gray-300"
                         }`}
-                        style={selected ? { borderColor: primaryColor } : undefined}
+                        style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                       >
                         <p className="font-bold text-gray-900">{offer.packSize}</p>
                         <p className="text-xs text-gray-500">classes</p>
