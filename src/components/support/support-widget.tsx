@@ -1,8 +1,9 @@
 "use client"
 
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { useSession } from "next-auth/react"
 import { usePathname } from "next/navigation"
+import { resolveStudioPrimaryColor, buildShades } from "@/lib/brand-color"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
@@ -42,11 +43,14 @@ interface Message {
 
 interface SupportWidgetProps {
   contained?: boolean
+  brandColor?: string
 }
 
-export function SupportWidget({ contained = false }: SupportWidgetProps) {
+export function SupportWidget({ contained = false, brandColor }: SupportWidgetProps) {
   const { data: session } = useSession()
   const pathname = usePathname()
+  const resolvedColor = useMemo(() => resolveStudioPrimaryColor(brandColor), [brandColor])
+  const shades = useMemo(() => buildShades(resolvedColor), [resolvedColor])
   const [isOpen, setIsOpen] = useState(false)
   const [view, setView] = useState<"list" | "chat" | "new">("list")
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -207,12 +211,40 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
     return null
   }
 
+  const widgetVars = {
+    "--sw-50": shades[50],
+    "--sw-600": shades[600],
+    "--sw-700": shades[700],
+  } as React.CSSProperties
+
   return (
-    <>
+    <div data-support-widget="" style={widgetVars}>
+      <style>{`
+        [data-support-widget] .from-violet-600,
+        [data-support-widget] .from-purple-600 {
+          --tw-gradient-from: var(--sw-600) var(--tw-gradient-from-position) !important;
+          --tw-gradient-to: var(--sw-600) var(--tw-gradient-to-position) !important;
+          --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
+        }
+        [data-support-widget] .to-violet-600,
+        [data-support-widget] .to-purple-600 {
+          --tw-gradient-to: var(--sw-600) var(--tw-gradient-to-position) !important;
+        }
+        [data-support-widget] .bg-violet-600,
+        [data-support-widget] .bg-purple-600 { background-color: var(--sw-600) !important; }
+        [data-support-widget] .hover\\:bg-violet-700:hover,
+        [data-support-widget] .hover\\:bg-purple-700:hover { background-color: var(--sw-700) !important; }
+        [data-support-widget] .bg-violet-50,
+        [data-support-widget] .bg-purple-50 { background-color: var(--sw-50) !important; }
+        [data-support-widget] .text-violet-600,
+        [data-support-widget] .text-purple-600 { color: var(--sw-600) !important; }
+        [data-support-widget] .ring-violet-500,
+        [data-support-widget] .ring-purple-500 { --tw-ring-color: var(--sw-600) !important; }
+      `}</style>
       {/* Floating Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className={`${contained ? "absolute bottom-4 right-4" : "fixed bottom-4 right-4 sm:bottom-6 sm:right-6 sm:p-4"} z-50 bg-[#E3120B] text-white p-3.5 rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 group`}
+        className={`${contained ? "absolute bottom-4 right-4" : "fixed bottom-4 right-4 sm:bottom-6 sm:right-6 sm:p-4"} z-50 bg-gradient-to-r from-violet-600 to-purple-600 text-white p-3.5 rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 group`}
       >
         {isOpen ? (
           <X className="h-6 w-6" />
@@ -232,7 +264,7 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
       {isOpen && (
         <Card className={`${contained ? "absolute inset-x-3 top-3 bottom-16" : "fixed inset-x-3 bottom-20 top-[4.5rem] sm:inset-x-auto sm:top-auto sm:bottom-24 sm:right-6 sm:w-[380px] sm:h-[520px]"} z-50 shadow-2xl border-0 overflow-hidden flex flex-col`}>
           {/* Header */}
-          <CardHeader className="p-4 bg-[#E3120B] text-white">
+          <CardHeader className="p-4 bg-gradient-to-r from-violet-600 to-purple-600 text-white">
             <div className="flex items-center justify-between">
               {view !== "list" && (
                 <button
@@ -279,7 +311,7 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
                 <div className="p-4 border-b">
                   <Button
                     onClick={() => setView("new")}
-                    className="w-full bg-[#E3120B] hover:bg-[#B10E08]"
+                    className="w-full bg-violet-600 hover:bg-violet-700"
                   >
                     <Plus className="h-4 w-4 mr-2" />
                     Start New Conversation
@@ -289,7 +321,7 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
                 <div className="flex-1 overflow-y-auto">
                   {loading ? (
                     <div className="flex items-center justify-center h-32">
-                      <Loader2 className="h-6 w-6 animate-spin text-[#E3120B]" />
+                      <Loader2 className="h-6 w-6 animate-spin text-violet-600" />
                     </div>
                   ) : conversations.length === 0 ? (
                     <div className="flex flex-col items-center justify-center h-full text-gray-500 p-6">
@@ -304,14 +336,14 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
                           key={conversation.id}
                           onClick={() => openConversation(conversation)}
                           className={`w-full p-4 text-left hover:bg-gray-50 transition-colors ${
-                            conversation.unreadByUser ? "bg-red-50" : ""
+                            conversation.unreadByUser ? "bg-violet-50" : ""
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2">
                                 {conversation.unreadByUser && (
-                                  <span className="w-2 h-2 bg-[#E3120B] rounded-full" />
+                                  <span className="w-2 h-2 bg-violet-600 rounded-full" />
                                 )}
                                 <span className="font-medium text-sm line-clamp-1">
                                   {conversation.subject}
@@ -352,14 +384,14 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
                       value={newMessage}
                       onChange={(e) => setNewMessage(e.target.value)}
                       placeholder="Describe your question or issue..."
-                      className="mt-1 w-full h-32 px-3 py-2 border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-[#E3120B]"
+                      className="mt-1 w-full h-32 px-3 py-2 border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-violet-500"
                     />
                   </div>
                 </div>
                 <Button
                   onClick={createConversation}
                   disabled={sending || !newSubject.trim() || !newMessage.trim()}
-                  className="w-full mt-4 bg-[#E3120B] hover:bg-[#B10E08]"
+                  className="w-full mt-4 bg-violet-600 hover:bg-violet-700"
                 >
                   {sending ? (
                     <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -392,12 +424,12 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
                           <div
                             className={`max-w-[80%] rounded-2xl px-4 py-2 ${
                               isUser
-                                ? "bg-[#E3120B] text-white rounded-br-md"
+                                ? "bg-violet-600 text-white rounded-br-md"
                                 : "bg-gray-100 text-gray-800 rounded-bl-md"
                             }`}
                           >
                             {!isUser && (
-                              <p className="text-xs font-medium text-[#E3120B] mb-1">
+                              <p className="text-xs font-medium text-violet-600 mb-1">
                                 {msg.senderName}
                               </p>
                             )}
@@ -442,7 +474,7 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
                         onClick={sendMessage}
                         disabled={sending || !message.trim()}
                         size="icon"
-                        className="bg-[#E3120B] hover:bg-[#B10E08]"
+                        className="bg-violet-600 hover:bg-violet-700"
                       >
                         {sending ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -464,7 +496,7 @@ export function SupportWidget({ contained = false }: SupportWidgetProps) {
           </CardContent>
         </Card>
       )}
-    </>
+    </div>
   )
 }
 

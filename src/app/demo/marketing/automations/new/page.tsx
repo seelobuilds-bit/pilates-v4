@@ -46,7 +46,7 @@ const TRIGGERS = [
     label: "Client Signs Up",
     description: "Start onboarding when a new client joins",
     icon: UserPlus,
-    badgeClass: "bg-violet-100 text-violet-700",
+    badgeClass: "bg-red-100 text-red-700",
   },
   {
     value: "BOOKING_CONFIRMED",
@@ -180,7 +180,7 @@ export default function DemoNewAutomationPage() {
           .border-0.shadow-sm { background: transparent !important; box-shadow: none !important; border: 1px solid rgba(12,12,12,0.1) !important; border-radius: 12px !important; }
           .rounded-xl.border.p-4.text-left { background: transparent !important; }
           .rounded-xl.border.p-4.text-left.border-gray-200 { border-color: rgba(12,12,12,0.12) !important; }
-          .rounded-xl.border.p-4.text-left.border-violet-400 { background: rgba(139,92,246,0.06) !important; }
+          .rounded-xl.border.p-4.text-left.border-red-400 { background: rgba(227,18,11,0.06) !important; }
           .rounded-xl.border.border-gray-200.bg-white.p-4 { background: transparent !important; border-color: rgba(12,12,12,0.12) !important; }
         `}</style>
       )}
@@ -199,9 +199,9 @@ export default function DemoNewAutomationPage() {
 
       <div className="max-w-5xl space-y-6">
         <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-violet-600">Step 1</p>
-            <p className="text-sm font-medium text-violet-900">Choose Trigger</p>
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-red-600">Step 1</p>
+            <p className="text-sm font-medium text-red-900">Choose Trigger</p>
           </div>
           <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">Step 2</p>
@@ -216,7 +216,7 @@ export default function DemoNewAutomationPage() {
         <Card className="border-0 shadow-sm">
           <CardContent className="space-y-5 p-6">
             <div className="flex items-center gap-2">
-              <selectedTrigger.icon className="h-5 w-5 text-violet-600" />
+              <selectedTrigger.icon className="h-5 w-5 text-red-600" />
               <h2 className="text-lg font-semibold text-gray-900">Trigger & Rules</h2>
             </div>
 
@@ -245,8 +245,8 @@ export default function DemoNewAutomationPage() {
                       onClick={() => setTrigger(item.value)}
                       className={`rounded-xl border p-4 text-left transition-all ${
                         isActive
-                          ? "border-violet-400 bg-violet-50 shadow-sm"
-                          : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/40"
+                          ? "border-red-400 bg-red-50 shadow-sm"
+                          : "border-gray-200 bg-white hover:border-red-300 hover:bg-red-50/40"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -462,7 +462,7 @@ export default function DemoNewAutomationPage() {
               <Button variant="outline" className="w-full sm:w-auto">Cancel</Button>
             </Link>
           )}
-          <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+          <Button className="w-full bg-[#E3120B] hover:bg-[#B10E08] sm:w-auto">
             Create Automation
           </Button>
         </div>

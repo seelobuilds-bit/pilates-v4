@@ -1,5 +1,5 @@
-import HomepagePreviewRoute from "@/components/marketing/homepage-preview-route"
+import HomepageV6PreviewRoute from "@/components/marketing/homepage-v6-preview-route"
 
 export default async function HomePage() {
-  return <HomepagePreviewRoute />
+  return <HomepageV6PreviewRoute />
 }

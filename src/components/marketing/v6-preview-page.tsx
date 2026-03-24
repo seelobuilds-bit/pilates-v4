@@ -1,7 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { createPortal } from "react-dom"
+import { useEffect, useRef } from "react"
 import { SupportWidget } from "@/components/support/support-widget"
 
 type V6PreviewPageProps = {
@@ -11,11 +10,30 @@ type V6PreviewPageProps = {
 }
 
 export default function V6PreviewPage({ className, styles, mainContent }: V6PreviewPageProps) {
-  const [widgetMount, setWidgetMount] = useState<Element | null>(null)
+  const widgetRef = useRef<HTMLDivElement>(null)
 
+  // Position the widget overlay to match .support-cta
   useEffect(() => {
-    const mount = document.getElementById("v6-support-widget-mount")
-    if (mount) setWidgetMount(mount)
+    const target = document.querySelector(".support-cta") as HTMLElement | null
+    const wrapper = widgetRef.current
+    if (!target || !wrapper) return
+
+    const sync = () => {
+      const parent = wrapper.offsetParent as HTMLElement | null
+      if (!parent) return
+      const tRect = target.getBoundingClientRect()
+      const pRect = parent.getBoundingClientRect()
+      wrapper.style.top = `${tRect.top - pRect.top}px`
+      wrapper.style.left = `${tRect.left - pRect.left}px`
+      wrapper.style.width = `${tRect.width}px`
+      wrapper.style.height = `${tRect.height}px`
+    }
+
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(target)
+    ro.observe(document.body)
+    return () => ro.disconnect()
   }, [])
 
   useEffect(() => {
@@ -127,6 +145,30 @@ export default function V6PreviewPage({ className, styles, mainContent }: V6Prev
     }
     window.addEventListener("message", onMessage)
 
+    // Inject subtle depth styles into the booking embed iframe only
+    const bookingIframe = root.querySelector<HTMLIFrameElement>("#v6-booking-embed")
+    const injectEmbedStyles = () => {
+      try {
+        const doc = bookingIframe?.contentDocument
+        if (!doc) return
+        const style = doc.createElement("style")
+        style.setAttribute("data-v6-homepage", "true")
+        style.textContent = `
+          button.rounded-2xl, button.rounded-xl {
+            box-shadow: 0 1px 4px rgba(0,0,0,0.06), 0 3px 10px rgba(0,0,0,0.04) !important;
+            transition: box-shadow 0.2s ease, border-color 0.2s ease !important;
+          }
+          button.rounded-2xl:hover, button.rounded-xl:hover {
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1), 0 6px 20px rgba(0,0,0,0.06) !important;
+          }
+        `
+        doc.head.appendChild(style)
+      } catch {
+        // iframe not ready or cross-origin
+      }
+    }
+    bookingIframe?.addEventListener("load", injectEmbedStyles)
+
     return () => {
       observer.disconnect()
       faqTriggers.forEach((button, i) => button.removeEventListener("click", faqHandlers[i]))
@@ -136,14 +178,22 @@ export default function V6PreviewPage({ className, styles, mainContent }: V6Prev
       document.removeEventListener("keydown", onEscape)
       form?.removeEventListener("submit", onSubmit)
       window.removeEventListener("message", onMessage)
+      bookingIframe?.removeEventListener("load", injectEmbedStyles)
     }
   }, [])
 
   return (
-    <div className={className}>
+    <div className={className} style={{ position: "relative" }}>
       <style>{styles}</style>
       <main className="v6-preview-main" dangerouslySetInnerHTML={{ __html: mainContent }} />
-      {widgetMount && createPortal(<SupportWidget contained />, widgetMount)}
+      <div
+        ref={widgetRef}
+        style={{ position: "absolute", pointerEvents: "none", zIndex: 20 }}
+      >
+        <div style={{ pointerEvents: "auto", position: "relative", width: "100%", height: "100%" }}>
+          <SupportWidget contained />
+        </div>
+      </div>
     </div>
   )
 }

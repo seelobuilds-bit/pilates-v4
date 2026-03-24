@@ -48,7 +48,7 @@ export default async function DashboardLayout({
         <DemoEntryScrollReset />
         {children}
       </main>
-      <SupportWidget />
+      <SupportWidget brandColor={studioPrimaryColor || undefined} />
     </div>
   )
 }
