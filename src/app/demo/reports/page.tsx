@@ -222,7 +222,9 @@ export default function ReportsPage() {
   })
   const [loadingReports, setLoadingReports] = useState(true)
   const [reportsError, setReportsError] = useState<string | null>(null)
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
   const activeFetchRef = useRef(0)
+  const lastSuccessfulFetchRef = useRef(0)
   const selectedCustomRange = getCustomPeriodRange(period)
   const isCustomRangeValid = Boolean(
     customStartDate &&
@@ -233,12 +235,21 @@ export default function ReportsPage() {
   )
   
   const fetchReportData = useCallback(
-    async (requestedPeriod: string, requestedLocationId: string, options?: { signal?: AbortSignal; manual?: boolean }) => {
+    async (
+      requestedPeriod: string,
+      requestedLocationId: string,
+      options?: { signal?: AbortSignal; manual?: boolean; background?: boolean }
+    ) => {
       const fetchId = activeFetchRef.current + 1
       activeFetchRef.current = fetchId
       const isManual = Boolean(options?.manual)
-      setLoadingReports(true)
-      setReportsError(null)
+      const isBackground = Boolean(options?.background)
+      if (!isBackground) {
+        setLoadingReports(true)
+      }
+      if (!isBackground || !lastSuccessfulFetchRef.current) {
+        setReportsError(null)
+      }
       if (isManual) setRefreshing(true)
 
       try {
@@ -266,6 +277,8 @@ export default function ReportsPage() {
 
         const data = await response.json()
         if (activeFetchRef.current !== fetchId) return
+        lastSuccessfulFetchRef.current = Date.now()
+        setLastUpdatedAt(new Date())
         setReportLocations(
           Array.isArray(data?.locations)
             ? data.locations
@@ -457,9 +470,11 @@ export default function ReportsPage() {
         if (options?.signal?.aborted) return
         if (activeFetchRef.current !== fetchId) return
         console.error("Failed to fetch report data:", error)
-        setReportsError(error instanceof Error ? error.message : "Failed to load reports")
+        if (!isBackground) {
+          setReportsError(error instanceof Error ? error.message : "Failed to load reports")
+        }
       } finally {
-        if (activeFetchRef.current === fetchId) {
+        if (activeFetchRef.current === fetchId && !isBackground) {
           setLoadingReports(false)
         }
         if (isManual) {
@@ -476,6 +491,33 @@ export default function ReportsPage() {
     void fetchReportData(period, locationId, { signal: controller.signal })
     return () => controller.abort()
   }, [period, locationId, fetchReportData])
+
+  useEffect(() => {
+    const refreshOnReturn = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return
+      }
+
+      if (loadingReports || refreshing) {
+        return
+      }
+
+      const lastFetchAge = Date.now() - lastSuccessfulFetchRef.current
+      if (!lastSuccessfulFetchRef.current || lastFetchAge < 60_000) {
+        return
+      }
+
+      void fetchReportData(period, locationId, { background: true })
+    }
+
+    window.addEventListener("focus", refreshOnReturn)
+    document.addEventListener("visibilitychange", refreshOnReturn)
+
+    return () => {
+      window.removeEventListener("focus", refreshOnReturn)
+      document.removeEventListener("visibilitychange", refreshOnReturn)
+    }
+  }, [fetchReportData, loadingReports, locationId, period, refreshing])
 
   useEffect(() => {
     const fetchCurrency = async () => {
@@ -698,6 +740,9 @@ export default function ReportsPage() {
       : noShowDelta > 0
         ? "bg-amber-50 text-amber-700"
         : "bg-gray-100 text-gray-700"
+  const lastUpdatedLabel = lastUpdatedAt
+    ? lastUpdatedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : null
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -712,6 +757,11 @@ export default function ReportsPage() {
           </p>
         </div>
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-end lg:w-auto">
+          {lastUpdatedLabel ? (
+            <div className="inline-flex items-center rounded-full border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-600 shadow-sm">
+              Last updated {lastUpdatedLabel}
+            </div>
+          ) : null}
           <div className="relative w-full sm:w-auto">
             <Select value={locationId} onValueChange={setLocationId} disabled={loadingReports}>
               <SelectTrigger className="w-full bg-white sm:w-[220px]">

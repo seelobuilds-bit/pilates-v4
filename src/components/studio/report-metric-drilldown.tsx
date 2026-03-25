@@ -259,14 +259,16 @@ export function ReportMetricDrilldown(props: {
 
     const gridLines = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({
       y: padding.top + innerHeight - innerHeight * fraction,
+      value: Math.round(maxValue * fraction * 100) / 100,
     }))
 
     return { width, height, padding, innerHeight, points, linePath, areaPath, gridLines }
   }, [aggregatedSeries, maxValue])
+  const labelStep = aggregatedSeries.length <= 8 ? 1 : Math.ceil(aggregatedSeries.length / 6)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] max-w-5xl overflow-hidden p-0">
+      <DialogContent className="max-h-[88vh] max-w-6xl overflow-hidden p-0">
         <div className="flex max-h-[88vh] flex-col">
           <DialogHeader className="border-b border-gray-100 px-5 py-5 sm:px-6">
             <DialogTitle>{metricCopy?.title || "Metric Trend"}</DialogTitle>
@@ -333,8 +335,11 @@ export function ReportMetricDrilldown(props: {
                         ? latestPoint.value.toLocaleString()
                         : "N/A",
                 },
-              ].map((item) => (
-                <Card key={item.label} className="border-0 shadow-sm">
+              ].map((item, index) => (
+                <Card
+                  key={item.label}
+                  className={`border shadow-sm ${index === 0 ? "border-gray-200 bg-[linear-gradient(180deg,rgba(124,58,237,0.08),rgba(255,255,255,0.95))]" : "border-gray-100 bg-white"}`}
+                >
                   <CardContent className="p-4">
                     <p className="text-sm text-gray-500">{item.label}</p>
                     <p className="mt-2 text-2xl font-semibold text-gray-900">{item.value}</p>
@@ -351,7 +356,7 @@ export function ReportMetricDrilldown(props: {
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className="overflow-x-auto">
+                    <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.98))] pb-2">
                       <div style={{ minWidth: chartGeometry.width }}>
                         <svg
                           viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
@@ -367,15 +372,25 @@ export function ReportMetricDrilldown(props: {
                           </defs>
 
                           {chartGeometry.gridLines.map((line, index) => (
-                            <line
-                              key={index}
-                              x1={chartGeometry.padding.left}
-                              x2={chartGeometry.width - chartGeometry.padding.right}
-                              y1={line.y}
-                              y2={line.y}
-                              stroke="#e5e7eb"
-                              strokeDasharray={index === chartGeometry.gridLines.length - 1 ? "0" : "4 6"}
-                            />
+                            <g key={index}>
+                              <line
+                                x1={chartGeometry.padding.left}
+                                x2={chartGeometry.width - chartGeometry.padding.right}
+                                y1={line.y}
+                                y2={line.y}
+                                stroke="#e5e7eb"
+                                strokeDasharray={index === chartGeometry.gridLines.length - 1 ? "0" : "4 6"}
+                              />
+                              <text
+                                x={chartGeometry.padding.left + 6}
+                                y={line.y - 6}
+                                className="fill-gray-400 text-[11px]"
+                              >
+                                {metricCopy
+                                  ? formatMetricValue(line.value, metricCopy.format, currency)
+                                  : line.value.toLocaleString()}
+                              </text>
+                            </g>
                           ))}
 
                           {chartGeometry.areaPath ? (
@@ -393,7 +408,7 @@ export function ReportMetricDrilldown(props: {
                             />
                           ) : null}
 
-                          {chartGeometry.points.map((point) => (
+                          {chartGeometry.points.map((point, index) => (
                             <g key={`${point.date}-${point.label}`}>
                               <circle
                                 cx={point.x}
@@ -403,14 +418,16 @@ export function ReportMetricDrilldown(props: {
                                 stroke="var(--studio-primary, #7c3aed)"
                                 strokeWidth="3"
                               />
-                              <text
-                                x={point.x}
-                                y={chartGeometry.height - 12}
-                                textAnchor="middle"
-                                className="fill-gray-500 text-[11px]"
-                              >
-                                {point.label}
-                              </text>
+                              {index % labelStep === 0 || index === chartGeometry.points.length - 1 ? (
+                                <text
+                                  x={point.x}
+                                  y={chartGeometry.height - 12}
+                                  textAnchor="middle"
+                                  className="fill-gray-500 text-[11px]"
+                                >
+                                  {point.label}
+                                </text>
+                              ) : null}
                             </g>
                           ))}
                         </svg>

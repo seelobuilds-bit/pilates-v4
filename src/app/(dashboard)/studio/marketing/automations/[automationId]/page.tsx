@@ -54,6 +54,7 @@ type AutomationResponse = {
   reviewRequestFrequency?: number | null
   locationId: string | null
   stopOnBooking?: boolean
+  stopOnReply?: boolean
   channel: "EMAIL" | "SMS"
   subject: string | null
   body: string
@@ -106,6 +107,7 @@ export default function AutomationConfigPage({
   const [reminderHours, setReminderHours] = useState(24)
   const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [stopOnBooking, setStopOnBooking] = useState(true)
+  const [stopOnReply, setStopOnReply] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
   const [steps, setSteps] = useState<StepForm[]>([getDefaultStep(0)])
   const [locations, setLocations] = useState<Location[]>([])
@@ -143,6 +145,7 @@ export default function AutomationConfigPage({
         setReminderHours(automation.reminderHours ?? 24)
         setReviewRequestFrequency((automation as AutomationResponse & { reviewRequestFrequency?: number | null }).reviewRequestFrequency ?? 5)
         setStopOnBooking(Boolean(automation.stopOnBooking))
+        setStopOnReply(Boolean(automation.stopOnReply))
         setLocationId(automation.locationId ?? "all")
 
         const normalizedSteps =
@@ -216,7 +219,10 @@ export default function AutomationConfigPage({
       return true
     })
 
-  const stopRuleSummary = stopOnBooking ? "Stops when client books" : "No stop rules"
+  const stopRules: string[] = []
+  if (stopOnBooking) stopRules.push("books")
+  if (stopOnReply) stopRules.push("replies")
+  const stopRuleSummary = stopRules.length > 0 ? `Stops when client ${stopRules.join(" or ")}` : "No stop rules"
 
   const buildPayload = () => ({
     name: name.trim(),
@@ -227,6 +233,7 @@ export default function AutomationConfigPage({
     reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
     locationId: locationId === "all" ? null : locationId,
     stopOnBooking,
+    stopOnReply,
     replaceAllSteps: true,
     steps: steps.map((step, index) => ({
         id: step.id || `step-${index + 1}`,
@@ -436,6 +443,16 @@ export default function AutomationConfigPage({
                   </p>
                 </div>
                 <Switch checked={stopOnBooking} onCheckedChange={setStopOnBooking} />
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-emerald-900">Stop if client replies</p>
+                  <p className="text-xs text-emerald-700">
+                    If the client replies to any automation email in this chain, all unsent follow-up steps are cancelled.
+                  </p>
+                </div>
+                <Switch checked={stopOnReply} onCheckedChange={setStopOnReply} />
               </div>
             </div>
           </CardContent>

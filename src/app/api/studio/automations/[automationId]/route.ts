@@ -9,6 +9,7 @@ import {
 } from "@/lib/automation-chain"
 import {
   hasStopOnBookingMarker,
+  hasStopOnReplyMarker,
   stripAutomationBodyMarkers,
   withAutomationBodyMarkers,
 } from "@/lib/automation-metadata"
@@ -68,6 +69,7 @@ export async function GET(
             : [],
         body: stripAutomationBodyMarkers(automation.body),
         stopOnBooking: hasStopOnBookingMarker(automation.body),
+        stopOnReply: hasStopOnReplyMarker(automation.body),
       },
     })
   } catch (error) {
@@ -156,6 +158,8 @@ export async function PATCH(
     const persistedSteps = toPersistedStepPayload(steps)
     const stopOnBooking =
       typeof body.stopOnBooking === "boolean" ? body.stopOnBooking : hasStopOnBookingMarker(existingAutomation.body)
+    const stopOnReply =
+      typeof body.stopOnReply === "boolean" ? body.stopOnReply : hasStopOnReplyMarker(existingAutomation.body)
     await db.$transaction([
       db.automation.update({
         where: { id: automationId },
@@ -167,6 +171,7 @@ export async function PATCH(
           body: withAutomationBodyMarkers({
             body: firstStep.body,
             stopOnBooking,
+            stopOnReply,
           }),
           htmlBody: firstStep.htmlBody,
           triggerDelay: firstStep.delayMinutes,
@@ -230,6 +235,7 @@ export async function PATCH(
         })),
         body: stripAutomationBodyMarkers(automation.body),
         stopOnBooking: hasStopOnBookingMarker(automation.body),
+        stopOnReply: hasStopOnReplyMarker(automation.body),
       },
     })
   } catch (error) {

@@ -26,7 +26,7 @@ const REPLY_DOMAIN = process.env.REPLY_EMAIL_DOMAIN || "notify.thecurrent.app"
  * Generate a trackable reply-to address
  * Uses studio's verified domain if available, otherwise falls back to platform domain
  */
-function generateReplyAddress(threadId: string, customDomain?: string): string {
+export function generateReplyAddress(threadId: string, customDomain?: string): string {
   const domain = customDomain || REPLY_DOMAIN
   return `reply+${threadId}@${domain}`
 }

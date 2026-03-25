@@ -304,6 +304,7 @@ export async function POST(request: NextRequest) {
       const subject = subjectRaw.length ? subjectRaw : null
       const delayMinutes = normalizeDelayMinutes(automation.delayMinutes)
       const stopOnBooking = Boolean(automation.stopOnBooking)
+      const stopOnReply = Boolean(automation.stopOnReply)
 
       if (!name || !trigger || !channel || !messageBody) {
         return NextResponse.json(
@@ -335,6 +336,7 @@ export async function POST(request: NextRequest) {
           body: withAutomationBodyMarkers({
             body: messageBody,
             stopOnBooking,
+            stopOnReply,
           }),
           triggerDelay: delayMinutes,
           status: "DRAFT",
@@ -382,6 +384,8 @@ export async function POST(request: NextRequest) {
           totalOpened: createdAutomation.totalOpened,
           totalClicked: createdAutomation.totalClicked,
           stepCount: createdAutomation._count.steps,
+          stopOnBooking,
+          stopOnReply,
           updatedAt: createdAutomation.updatedAt.toISOString(),
         },
       })

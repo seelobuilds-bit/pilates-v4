@@ -40,6 +40,7 @@ interface Automation {
   totalSent: number
   totalOpened: number
   stopOnBooking?: boolean
+  stopOnReply?: boolean
   location?: {
     id: string
     name: string
@@ -279,8 +280,14 @@ export default function MarketingPage() {
   }
 
 
-  const getStopBehaviorLabel = (stopOnBooking?: boolean) => {
-    return stopOnBooking ? "Stops when client books" : "Continues regardless of bookings"
+  const getStopBehaviorLabel = (stopOnBooking?: boolean, stopOnReply?: boolean) => {
+    const rules: string[] = []
+    if (stopOnBooking) rules.push("books")
+    if (stopOnReply) rules.push("replies")
+    if (rules.length === 0) {
+      return "Continues regardless of bookings or replies"
+    }
+    return `Stops when client ${rules.join(" or ")}`
   }
 
   if (loading) {
@@ -440,8 +447,8 @@ export default function MarketingPage() {
                             <p className="text-sm text-gray-500">
                               Trigger: {getTriggerLabel(automation.trigger)} • {automation.totalSent} sent
                             </p>
-                            <p className={`mt-1 text-xs ${automation.stopOnBooking ? "text-emerald-600" : "text-gray-500"}`}>
-                              Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking)}
+                            <p className={`mt-1 text-xs ${automation.stopOnBooking || automation.stopOnReply ? "text-emerald-600" : "text-gray-500"}`}>
+                              Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}
                             </p>
                           </div>
                         </div>

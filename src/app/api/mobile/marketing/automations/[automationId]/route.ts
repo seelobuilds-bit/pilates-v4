@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { hasStopOnBookingMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
+import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { db } from "@/lib/db"
 import { summarizeAutomationDeliveryMetrics } from "@/lib/marketing/analytics"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
@@ -151,6 +151,7 @@ export async function GET(
 
     const body = stripAutomationBodyMarkers(automation.body)
     const stopOnBooking = hasStopOnBookingMarker(automation.body)
+    const stopOnReply = hasStopOnReplyMarker(automation.body)
     const totalMessages = automation.messages.length
     const failedMessages = automation.messages.filter((message) => message.status === "FAILED" || message.status === "BOUNCED").length
     const stats = summarizeAutomationDeliveryMetrics(
@@ -181,6 +182,7 @@ export async function GET(
         body,
         htmlBody: automation.htmlBody,
         stopOnBooking,
+        stopOnReply,
         triggerDelay: automation.triggerDelay,
         triggerDays: automation.triggerDays,
         reminderHours: automation.reminderHours,

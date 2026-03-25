@@ -9,9 +9,9 @@ import {
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
-import { sendStudioEmail } from "@/lib/email"
+import { generateReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
-import { hasStopOnBookingMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
+import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 
@@ -1198,6 +1198,41 @@ async function shouldSkipForBooking(job: AutomationJob) {
   return Boolean(booking)
 }
 
+async function shouldSkipForReply(job: AutomationJob & { automation: Automation }) {
+  if (!hasStopOnReplyMarker(job.automation.body)) {
+    return false
+  }
+
+  const priorSentJobs = await db.automationJob.findMany({
+    where: {
+      automationId: job.automationId,
+      clientId: job.clientId,
+      triggeredAt: job.triggeredAt,
+      sentAt: { not: null },
+      runAt: { lt: job.runAt },
+    },
+    select: { id: true },
+  })
+
+  if (priorSentJobs.length === 0) {
+    return false
+  }
+
+  const reply = await db.message.findFirst({
+    where: {
+      studioId: job.studioId,
+      clientId: job.clientId,
+      channel: "EMAIL",
+      direction: "INBOUND",
+      createdAt: { gte: job.triggeredAt },
+      replyToId: { in: priorSentJobs.map((sentJob) => sentJob.id) },
+    },
+    select: { id: true },
+  })
+
+  return Boolean(reply)
+}
+
 async function markJob(jobId: string, data: Partial<AutomationJob>) {
   return db.automationJob.update({
     where: { id: jobId },
@@ -1278,12 +1313,21 @@ async function sendAutomationJob(jobId: string) {
     return { handled: true, status: "skipped" as const }
   }
 
+  if (await shouldSkipForReply(job)) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      skippedReason: "Stopped because client replied",
+      processedAt: new Date(),
+    })
+    return { handled: true, status: "skipped" as const }
+  }
+
   const vars = JSON.parse(job.templateVars || "{}") as TemplateVars
   const existingMessage = await db.message.findFirst({
     where: {
       studioId: job.studioId,
       automationId: job.automationId,
-      threadId: job.idempotencyKey,
+      replyToId: job.id,
     },
     select: { id: true },
   })
@@ -1304,6 +1348,8 @@ async function sendAutomationJob(jobId: string) {
 
   const targetEmail = job.client.email?.trim()
   const targetPhone = job.client.phone?.trim()
+  const conversationThreadId = `s_${job.studioId}_c_${job.clientId}`
+  const studioEmailConfig = job.channel === "EMAIL" ? await getStudioFromAddress(job.studioId) : null
 
   if (job.channel === "EMAIL" && !targetEmail) {
     await markJob(job.id, {
@@ -1331,11 +1377,12 @@ async function sendAutomationJob(jobId: string) {
       subject: renderedSubject,
       body: renderedBody,
       htmlBody: renderedHtmlBody,
-      fromAddress: job.channel === "EMAIL" ? `automation@${job.studioId}.local` : "automation",
+      fromAddress: job.channel === "EMAIL" ? studioEmailConfig?.from || `automation@${job.studioId}.local` : "automation",
       toAddress: job.channel === "EMAIL" ? targetEmail! : targetPhone!,
       fromName: `${job.studio.name} Automations`,
       toName: `${job.client.firstName} ${job.client.lastName}`.trim(),
-      threadId: job.idempotencyKey,
+      threadId: conversationThreadId,
+      replyToId: job.id,
       studioId: job.studioId,
       clientId: job.clientId,
       automationId: job.automationId,
@@ -1344,11 +1391,13 @@ async function sendAutomationJob(jobId: string) {
 
   try {
     if (job.channel === "EMAIL") {
-      const emailResult = await sendStudioEmail(job.studioId, {
+      const emailResult = await sendEmail({
+        studioId: job.studioId,
         to: targetEmail!,
         subject: renderedSubject || job.automation.name,
         html: renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`,
         text: renderedBody,
+        replyTo: generateReplyAddress(`${conversationThreadId}_${job.id}`, studioEmailConfig?.replyDomain),
       })
 
       if (!emailResult.success) {
@@ -1361,6 +1410,8 @@ async function sendAutomationJob(jobId: string) {
           status: "SENT",
           sentAt: new Date(),
           externalId: emailResult.messageId || null,
+          threadId: conversationThreadId,
+          replyToId: job.id,
         },
       })
     }

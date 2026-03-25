@@ -140,6 +140,7 @@ export default function NewAutomationPage() {
   const [reminderHours, setReminderHours] = useState(24)
   const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [stopOnBooking, setStopOnBooking] = useState(true)
+  const [stopOnReply, setStopOnReply] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
   const [steps, setSteps] = useState<StepForm[]>([makeStep(0)])
   const [locations, setLocations] = useState<Location[]>([])
@@ -206,7 +207,10 @@ export default function NewAutomationPage() {
       return true
     })
 
-  const stopRuleSummary = stopOnBooking ? "Stops when client books" : "No stop rules"
+  const stopRules: string[] = []
+  if (stopOnBooking) stopRules.push("books")
+  if (stopOnReply) stopRules.push("replies")
+  const stopRuleSummary = stopRules.length > 0 ? `Stops when client ${stopRules.join(" or ")}` : "No stop rules"
 
   const handleSave = async () => {
     if (!canSave) {
@@ -226,6 +230,7 @@ export default function NewAutomationPage() {
         reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
         locationId: locationId === "all" ? null : locationId,
         stopOnBooking,
+        stopOnReply,
         steps: steps.map((step, index) => ({
           id: `step-${index + 1}`,
           order: index,
@@ -414,6 +419,16 @@ export default function NewAutomationPage() {
                   </p>
                 </div>
                 <Switch checked={stopOnBooking} onCheckedChange={setStopOnBooking} />
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-emerald-900">Stop if client replies</p>
+                  <p className="text-xs text-emerald-700">
+                    If the client replies to any automation email in this chain, all unsent follow-up steps are cancelled.
+                  </p>
+                </div>
+                <Switch checked={stopOnReply} onCheckedChange={setStopOnReply} />
               </div>
             </div>
           </CardContent>

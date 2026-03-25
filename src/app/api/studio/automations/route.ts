@@ -9,6 +9,7 @@ import {
 } from "@/lib/automation-chain"
 import {
   hasStopOnBookingMarker,
+  hasStopOnReplyMarker,
   stripAutomationBodyMarkers,
   withAutomationBodyMarkers,
 } from "@/lib/automation-metadata"
@@ -52,6 +53,7 @@ export async function GET() {
           stepCount: steps.length || 1,
           body: stripAutomationBodyMarkers(automation.body),
           stopOnBooking: hasStopOnBookingMarker(automation.body),
+          stopOnReply: hasStopOnReplyMarker(automation.body),
         }
       }),
     })
@@ -87,6 +89,7 @@ export async function POST(request: NextRequest) {
       templateId,
       steps: rawSteps,
       stopOnBooking,
+      stopOnReply,
     } = body
 
     if (!name || !trigger) {
@@ -124,6 +127,7 @@ export async function POST(request: NextRequest) {
         body: withAutomationBodyMarkers({
           body: firstStep.body,
           stopOnBooking: Boolean(stopOnBooking),
+          stopOnReply: Boolean(stopOnReply),
         }),
         htmlBody: firstStep.htmlBody,
         triggerDelay: firstStep.delayMinutes,
@@ -168,6 +172,7 @@ export async function POST(request: NextRequest) {
         })),
         body: stripAutomationBodyMarkers(created.body),
         stopOnBooking: hasStopOnBookingMarker(created.body),
+        stopOnReply: hasStopOnReplyMarker(created.body),
       },
       chainCount: persistedSteps.length,
       chainIds: [created.id],
