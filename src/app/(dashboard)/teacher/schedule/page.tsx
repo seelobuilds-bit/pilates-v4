@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 import { 
   Calendar, 
   Clock, 
@@ -29,9 +30,10 @@ interface ClassSession {
   id: string
   startTime: string
   endTime: string
+  timezone?: string | null
   capacity: number
   classType: { name: string }
-  location: { name: string }
+  location: { name: string; timezone?: string | null }
   _count: { bookings: number }
   healthAlertCount: number
   noteAlertCount: number
@@ -43,6 +45,43 @@ interface BlockedTime {
   startTime: string
   endTime: string
   reason: string | null
+}
+
+const WEEKDAY_TO_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+}
+
+function getSessionTimeZone(cls: ClassSession) {
+  return resolveClassSessionTimeZone({
+    classSessionTimeZone: cls.timezone,
+    locationTimeZone: cls.location?.timezone,
+  })
+}
+
+function formatSessionDateLabel(cls: ClassSession) {
+  return formatDateInTimeZone(cls.startTime, getSessionTimeZone(cls), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  })
+}
+
+function formatSessionTimeLabel(cls: ClassSession) {
+  return formatTimeInTimeZone(cls.startTime, getSessionTimeZone(cls))
+}
+
+function getSessionWeekdayIndex(cls: ClassSession) {
+  const weekday = new Date(cls.startTime).toLocaleDateString("en-US", {
+    timeZone: getSessionTimeZone(cls),
+    weekday: "short",
+  })
+  return WEEKDAY_TO_INDEX[weekday] ?? new Date(cls.startTime).getDay()
 }
 
 export default function TeacherSchedulePage() {
@@ -138,11 +177,7 @@ export default function TeacherSchedulePage() {
     if (!normalizedQuery) return classes
 
     return classes.filter((cls) => {
-      const dateText = new Date(cls.startTime).toLocaleDateString("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric"
-      }).toLowerCase()
+      const dateText = formatSessionDateLabel(cls).toLowerCase()
       return (
         cls.classType.name.toLowerCase().includes(normalizedQuery) ||
         cls.location.name.toLowerCase().includes(normalizedQuery) ||
@@ -162,7 +197,7 @@ export default function TeacherSchedulePage() {
   // Group classes by day
   const classesByDay: Record<number, ClassSession[]> = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }
   filteredClasses.forEach((cls) => {
-    const day = new Date(cls.startTime).getDay()
+    const day = getSessionWeekdayIndex(cls)
     classesByDay[day].push(cls)
   })
 
@@ -483,16 +518,9 @@ export default function TeacherSchedulePage() {
                           <div>
                             <p className="font-medium text-gray-900">{cls.classType.name}</p>
                             <p className="text-sm text-gray-500">
-                              {new Date(cls.startTime).toLocaleDateString("en-US", {
-                                weekday: "short",
-                                month: "short",
-                                day: "numeric"
-                              })}{" "}
+                              {formatSessionDateLabel(cls)}{" "}
                               •{" "}
-                              {new Date(cls.startTime).toLocaleTimeString([], {
-                                hour: "numeric",
-                                minute: "2-digit"
-                              })}
+                              {formatSessionTimeLabel(cls)}
                             </p>
                           </div>
                           <p className="text-sm text-gray-600 flex items-center gap-2">
@@ -572,7 +600,7 @@ export default function TeacherSchedulePage() {
                                 </span>
                               </div>
                               <p className="text-xs text-gray-500 mt-1">
-                                {new Date(cls.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                                {formatSessionTimeLabel(cls)}
                               </p>
                               <p className="text-xs text-gray-400 mt-1">{cls.location.name}</p>
                               {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
@@ -659,7 +687,7 @@ export default function TeacherSchedulePage() {
                           <p className="font-medium text-sm text-gray-900">{cls.classType.name}</p>
                           <p className="text-xs text-gray-500 flex items-center gap-1 mt-1">
                             <Clock className="h-3 w-3" />
-                            {new Date(cls.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                            {formatSessionTimeLabel(cls)}
                           </p>
                           <p className="text-xs text-gray-400 mt-1 flex items-center gap-1">
                             <MapPin className="h-3 w-3" />
@@ -883,7 +911,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
 
 
 

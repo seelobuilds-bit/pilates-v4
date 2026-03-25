@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 import { 
   ArrowLeft, 
   Calendar, 
@@ -27,9 +28,10 @@ interface ClassSession {
   id: string
   startTime: string
   endTime: string
+  timezone?: string | null
   capacity: number
   classType: { id: string; name: string }
-  location: { id: string; name: string }
+  location: { id: string; name: string; timezone?: string | null }
   bookings: { 
     id: string
     client: { 
@@ -62,6 +64,13 @@ interface ClassSession {
     adminNotes?: string | null
   } | null
   teacherInboxEnabled: boolean
+}
+
+function getClassSessionTimeZone(classSession: Pick<ClassSession, "timezone" | "location">) {
+  return resolveClassSessionTimeZone({
+    classSessionTimeZone: classSession.timezone,
+    locationTimeZone: classSession.location?.timezone,
+  })
 }
 
 export default function TeacherClassDetailPage({
@@ -140,7 +149,12 @@ export default function TeacherClassDetailPage({
 
   const openMessageModal = () => {
     if (classSession) {
-      setMessageSubject(`Update: ${classSession.classType.name} - ${new Date(classSession.startTime).toLocaleDateString()}`)
+      setMessageSubject(
+        `Update: ${classSession.classType.name} - ${formatDateInTimeZone(
+          classSession.startTime,
+          getClassSessionTimeZone(classSession)
+        )}`
+      )
     }
     setShowMessageModal(true)
   }
@@ -366,7 +380,7 @@ export default function TeacherClassDetailPage({
             <h1 className="text-2xl font-bold text-gray-900">{classSession.classType.name}</h1>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-gray-500">
               <Calendar className="h-4 w-4" />
-              {new Date(classSession.startTime).toLocaleDateString("en-US", { 
+              {formatDateInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession), { 
                 weekday: "long",
                 month: "long", 
                 day: "numeric",
@@ -481,7 +495,7 @@ export default function TeacherClassDetailPage({
                   <div>
                     <p className="text-sm text-gray-500">Time</p>
                     <p className="font-medium text-gray-900">
-                      {new Date(classSession.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} - {new Date(classSession.endTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                      {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))} - {formatTimeInTimeZone(classSession.endTime, getClassSessionTimeZone(classSession))}
                     </p>
                   </div>
                 </div>
@@ -619,5 +633,4 @@ export default function TeacherClassDetailPage({
     </div>
   )
 }
-
 

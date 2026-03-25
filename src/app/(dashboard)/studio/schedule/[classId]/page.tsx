@@ -31,8 +31,11 @@ import {
   X
 } from "lucide-react"
 import {
+  formatDateInTimeZone,
+  formatTimeInTimeZone,
   formatTimeZoneAbbreviation,
   getDatePartsInTimeZone,
+  resolveClassSessionTimeZone,
   toDateTimeLocalInputValue,
   zonedDateTimeToUtc,
 } from "@/lib/timezone"
@@ -70,6 +73,15 @@ interface Location {
   id: string
   name: string
   timezone?: string | null
+}
+
+function getClassSessionTimeZone(
+  classSession: Pick<ClassSession, "startTime" | "timezone" | "location">
+) {
+  return resolveClassSessionTimeZone({
+    classSessionTimeZone: classSession.timezone,
+    locationTimeZone: classSession.location?.timezone,
+  })
 }
 
 export default function ClassSessionDetailPage({
@@ -468,7 +480,12 @@ export default function ClassSessionDetailPage({
 
   const openMessageModal = () => {
     if (classSession) {
-      setMessageSubject(`Update: ${classSession.classType.name} - ${new Date(classSession.startTime).toLocaleDateString()}`)
+      setMessageSubject(
+        `Update: ${classSession.classType.name} - ${formatDateInTimeZone(
+          classSession.startTime,
+          getClassSessionTimeZone(classSession)
+        )}`
+      )
     }
     setShowMessageModal(true)
   }
@@ -680,7 +697,7 @@ export default function ClassSessionDetailPage({
             <h1 className="text-2xl font-bold text-gray-900">{classSession.classType.name}</h1>
             <p className="text-gray-500 mt-1 flex items-center gap-2">
               <Calendar className="h-4 w-4" />
-              {new Date(classSession.startTime).toLocaleDateString("en-US", { 
+              {formatDateInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession), { 
                 weekday: "long",
                 month: "long", 
                 day: "numeric",
@@ -899,7 +916,7 @@ export default function ClassSessionDetailPage({
                         </p>
                         <p className="text-blue-600">
                           Every {recurringDays.map(d => DAYS_OF_WEEK.find(day => day.id === d)?.fullName).join(", ")}
-                          {" "}at {new Date(classSession.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                          {" "}at {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))}
                           {" "}until {new Date(recurringEndDate + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                         </p>
                       </div>
@@ -1124,7 +1141,7 @@ export default function ClassSessionDetailPage({
                   <div>
                     <p className="text-sm text-gray-500">Time</p>
                     <p className="font-medium text-gray-900">
-                      {new Date(classSession.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} - {new Date(classSession.endTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                      {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))} - {formatTimeInTimeZone(classSession.endTime, getClassSessionTimeZone(classSession))}
                     </p>
                   </div>
                 </div>

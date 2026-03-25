@@ -75,6 +75,8 @@ export async function POST(
   }
 
   try {
+    const studioName = auth.session.user.studioName?.trim() || "Current Studio"
+    const teacherFirstName = auth.session.user.firstName?.trim() || "Teacher"
     const body = await request.json().catch(() => null)
     const content = typeof body?.content === "string" ? body.content.trim() : ""
 
@@ -88,8 +90,11 @@ export async function POST(
         studioId: auth.studioId,
         moduleId: auth.moduleId,
         content,
-        authorName: `${session.user.firstName || ""} ${session.user.lastName || ""}`.trim() || "Current Member",
-        authorRole: session.user.role === "TEACHER" ? "Teacher" : "Studio Owner",
+        authorName:
+          session.user.role === "TEACHER"
+            ? `${studioName} • ${teacherFirstName}`
+            : studioName,
+        authorRole: session.user.role === "TEACHER" ? "Teacher" : "Studio owner",
         ...(session.user.role === "TEACHER"
           ? { teacherId: session.user.teacherId || undefined }
           : { userId: session.user.id || undefined }),

@@ -33,7 +33,8 @@ export async function GET(
         location: {
           select: {
             id: true,
-            name: true
+            name: true,
+            timezone: true,
           }
         },
         bookings: {
@@ -134,7 +135,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
 
 
 

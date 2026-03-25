@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { getToken } from "next-auth/jwt"
 import {
   createDemoOwnerSessionCookieValue,
   getNextAuthSessionCookieName,
@@ -15,6 +16,17 @@ function sanitizeNextPath(rawNext: string | null) {
 }
 
 export async function GET(request: NextRequest) {
+  const existingToken = await getToken({
+    req: request,
+    secret: process.env.NEXTAUTH_SECRET,
+  })
+
+  // Never let demo access overwrite a real authenticated studio/HQ session.
+  // The demo should be opt-in, not something that can hijack the active app session.
+  if (existingToken?.sub && !existingToken.isDemoSession) {
+    return NextResponse.redirect(new URL(sanitizeNextPath(request.nextUrl.searchParams.get("next")), request.url))
+  }
+
   const demoStudio = await getDemoStudioContext()
   if (!demoStudio) {
     return NextResponse.redirect(new URL("/login?error=demo-unavailable", request.url))

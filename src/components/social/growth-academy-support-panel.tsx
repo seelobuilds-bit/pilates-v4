@@ -74,9 +74,9 @@ export function GrowthAcademySupportPanel() {
         <div className="mb-4 flex items-center gap-2">
           <Headphones className="h-5 w-5 text-gray-400" />
           <div>
-            <h3 className="font-semibold text-gray-900">Ask The Current</h3>
+            <h3 className="font-semibold text-gray-900">Ask Current</h3>
             <p className="text-sm text-gray-500">
-              Use this for module questions, growth feedback, or anything you want us to help with directly.
+              Private messages to the Current team for module questions, growth feedback, or anything you want help with directly.
             </p>
           </div>
         </div>
@@ -91,15 +91,20 @@ export function GrowthAcademySupportPanel() {
               className="min-h-32"
             />
             <div className="flex justify-end">
-              <Button onClick={handleSubmit} disabled={saving || !subject.trim() || !message.trim()}>
-                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                Send to Current
-              </Button>
+                <Button
+                  onClick={handleSubmit}
+                  disabled={saving || !subject.trim() || !message.trim()}
+                  className="text-white transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: "var(--studio-600, #e3120b)" }}
+                >
+                  {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                  Send to Current
+                </Button>
             </div>
           </div>
 
           <div className="space-y-3">
-            <h4 className="text-sm font-semibold text-gray-900">Recent Academy Threads</h4>
+            <h4 className="text-sm font-semibold text-gray-900">Recent Private Threads</h4>
             {loading ? (
               <div className="flex items-center gap-2 text-sm text-gray-500">
                 <Loader2 className="h-4 w-4 animate-spin" />

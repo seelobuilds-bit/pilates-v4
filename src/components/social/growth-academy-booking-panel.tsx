@@ -6,7 +6,6 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 
 type TrainingRequestRecord = {
@@ -17,13 +16,7 @@ type TrainingRequestRecord = {
   scheduledDate?: string | null
 }
 
-const REQUEST_TYPES = [
-  { value: "social-1-1", label: "1:1 growth coaching" },
-  { value: "weekly-qa", label: "Weekly Q&A" },
-  { value: "workshop-online", label: "Online workshop" },
-  { value: "workshop-in-person", label: "In-person workshop" },
-  { value: "teacher-content-session", label: "Teacher content training session" },
-] as const
+const REQUEST_TYPE = { value: "social-1-1", label: "1:1 growth coaching" } as const
 
 export function GrowthAcademyBookingPanel({
   role,
@@ -32,7 +25,6 @@ export function GrowthAcademyBookingPanel({
   role: "OWNER" | "TEACHER"
   prefilledTitle?: string | null
 }) {
-  const [requestType, setRequestType] = useState<(typeof REQUEST_TYPES)[number]["value"]>("social-1-1")
   const [description, setDescription] = useState("")
   const [preferredDate1, setPreferredDate1] = useState("")
   const [preferredDate2, setPreferredDate2] = useState("")
@@ -58,12 +50,12 @@ export function GrowthAcademyBookingPanel({
   }, [])
 
   const title = useMemo(() => {
-    const matched = REQUEST_TYPES.find((type) => type.value === requestType)?.label || "Training request"
+    const matched = REQUEST_TYPE.label
     if (prefilledTitle) {
       return `${matched}: ${prefilledTitle}`
     }
     return matched
-  }, [prefilledTitle, requestType])
+  }, [prefilledTitle])
 
   async function handleSubmit() {
     if (!description.trim()) return
@@ -77,7 +69,7 @@ export function GrowthAcademyBookingPanel({
           requestSource: role === "OWNER" ? "OWNER" : "TEACHER",
           title,
           description,
-          trainingType: requestType,
+          trainingType: REQUEST_TYPE.value,
           preferredDate1: preferredDate1 || null,
           preferredDate2: preferredDate2 || null,
           preferredDate3: preferredDate3 || null,
@@ -105,27 +97,15 @@ export function GrowthAcademyBookingPanel({
           <div>
             <h3 className="font-semibold text-gray-900">Book Growth Support</h3>
             <p className="text-sm text-gray-500">
-              Request 1:1 content support, Q&As, workshops, or training sessions without leaving the academy.
+              Request 1:1 growth coaching without leaving the academy.
             </p>
           </div>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        <div id="growth-coaching-request" className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>Training type</Label>
-              <Select value={requestType} onValueChange={(value) => setRequestType(value as (typeof REQUEST_TYPES)[number]["value"])}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {REQUEST_TYPES.map((type) => (
-                    <SelectItem key={type.value} value={type.value}>
-                      {type.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
+              <span className="font-medium text-gray-900">Support type:</span> {REQUEST_TYPE.label}
             </div>
 
             <div className="space-y-2">
@@ -154,7 +134,12 @@ export function GrowthAcademyBookingPanel({
             </div>
 
             <div className="flex justify-end">
-              <Button onClick={handleSubmit} disabled={saving || !description.trim()}>
+              <Button
+                onClick={handleSubmit}
+                disabled={saving || !description.trim()}
+                className="text-white transition-opacity hover:opacity-90"
+                style={{ backgroundColor: "var(--studio-600, #e3120b)" }}
+              >
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
                 Send request
               </Button>
@@ -194,7 +179,7 @@ export function GrowthAcademyBookingPanel({
                 Live events and workshops
               </div>
               <p className="text-violet-700">
-                Teachers can also reserve live event seats directly from the module card when a session is marked live or in-person.
+                Teachers can reserve live event seats directly from the module card. Studio owners can use the 1:1 growth coaching request and mention the event they want help with.
               </p>
             </div>
           </div>

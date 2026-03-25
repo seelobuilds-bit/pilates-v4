@@ -14,12 +14,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 import { ChevronLeft, ChevronRight, Calendar, Clock, Plus, MapPin, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle } from "lucide-react"
 
 interface Location {
   id: string
   name: string
   isActive: boolean
+  timezone?: string | null
 }
 
 interface Teacher {
@@ -39,6 +41,7 @@ interface ClassSession {
   id: string
   startTime: string
   endTime: string
+  timezone?: string | null
   capacity: number
   locationId: string
   recurringGroupId?: string | null
@@ -72,8 +75,9 @@ interface ClassSwapRequest {
     id: string
     startTime: string
     endTime: string
+    timezone?: string | null
     classType: { name: string }
-    location: { name: string }
+    location: { name: string; timezone?: string | null }
   }
   fromTeacher: {
     id: string
@@ -128,6 +132,54 @@ function getClassColor(className: string): string {
     }
   }
   return classColors.default
+}
+
+const WEEKDAY_TO_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+}
+
+function getSessionTimeZone(cls: { startTime: string; timezone?: string | null; location?: { timezone?: string | null } | null }) {
+  return resolveClassSessionTimeZone({
+    classSessionTimeZone: cls.timezone,
+    locationTimeZone: cls.location?.timezone,
+  })
+}
+
+function getSessionWeekdayIndex(cls: ClassSession) {
+  const weekday = new Date(cls.startTime).toLocaleDateString("en-US", {
+    timeZone: getSessionTimeZone(cls),
+    weekday: "short",
+  })
+  return WEEKDAY_TO_INDEX[weekday] ?? new Date(cls.startTime).getDay()
+}
+
+function formatSessionDateLabel(cls: ClassSession) {
+  return formatDateInTimeZone(cls.startTime, getSessionTimeZone(cls), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  })
+}
+
+function formatSessionTimeLabel(cls: ClassSession) {
+  return formatTimeInTimeZone(cls.startTime, getSessionTimeZone(cls), {
+    hour12: true,
+  }).toUpperCase()
+}
+
+function formatSessionTimeRange(cls: ClassSession) {
+  const timeZone = getSessionTimeZone(cls)
+  return `${formatTimeInTimeZone(cls.startTime, timeZone, { hour12: true })} - ${formatTimeInTimeZone(
+    cls.endTime,
+    timeZone,
+    { hour12: true }
+  )}`
 }
 
 export default function SchedulePage() {
@@ -384,7 +436,7 @@ export default function SchedulePage() {
   }
   
   filteredClasses.forEach(cls => {
-    const day = new Date(cls.startTime).getDay()
+    const day = getSessionWeekdayIndex(cls)
     classesByDay[day].push(cls)
   })
 
@@ -632,15 +684,12 @@ export default function SchedulePage() {
                         {request.classSession.classType.name} at {request.classSession.location.name}
                       </p>
                       <p className="text-xs text-gray-500">
-                        {new Date(request.classSession.startTime).toLocaleDateString("en-US", {
+                        {formatDateInTimeZone(request.classSession.startTime, getSessionTimeZone(request.classSession), {
                           weekday: "short",
                           month: "short",
                           day: "numeric",
                         })}{" "}
-                        {new Date(request.classSession.startTime).toLocaleTimeString([], {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
+                        {formatTimeInTimeZone(request.classSession.startTime, getSessionTimeZone(request.classSession))}
                       </p>
                       <p className="text-xs text-gray-600">
                         {request.fromTeacher.user.firstName} {request.fromTeacher.user.lastName}{" "}
@@ -1000,7 +1049,7 @@ export default function SchedulePage() {
                                         <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
                                         <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
                                           <Clock className="h-3 w-3" />
-                                          {new Date(cls.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase()}
+                                          {formatSessionTimeLabel(cls)}
                                         </p>
                                       </div>
                                       {selectMode &&
@@ -1137,7 +1186,7 @@ export default function SchedulePage() {
                                     </div>
                                     <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
                                       <Clock className="h-3 w-3" />
-                                      {new Date(cls.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase()}
+                                      {formatSessionTimeLabel(cls)}
                                     </p>
                                     <p className="mt-1 text-xs text-gray-400">
                                       {cls.teacher.user.firstName} {cls.teacher.user.lastName[0]}.
@@ -1168,7 +1217,7 @@ export default function SchedulePage() {
                                     <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
                                     <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
                                       <Clock className="h-3 w-3" />
-                                      {new Date(cls.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase()}
+                                      {formatSessionTimeLabel(cls)}
                                     </p>
                                     <p className="mt-1 text-xs text-gray-400">
                                       {cls.teacher.user.firstName} {cls.teacher.user.lastName[0]}.
@@ -1219,7 +1268,7 @@ export default function SchedulePage() {
                               <div className="min-w-0">
                                 <p className="font-medium text-gray-900 truncate">{cls.classType.name}</p>
                                 <p className="text-xs text-gray-500 mt-0.5">
-                                  {new Date(cls.startTime).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+                                  {formatSessionDateLabel(cls)}
                                 </p>
                               </div>
                               <Badge className={cls._count.bookings >= cls.capacity ? "bg-red-100 text-red-700" : "bg-teal-100 text-teal-700"}>
@@ -1228,8 +1277,7 @@ export default function SchedulePage() {
                             </div>
                             <div className="mt-3 space-y-1 text-sm text-gray-600">
                               <p>
-                                {new Date(cls.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true })} -{" "}
-                                {new Date(cls.endTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true })}
+                                {formatSessionTimeRange(cls)}
                               </p>
                               <p>{cls.teacher.user.firstName} {cls.teacher.user.lastName}</p>
                               <p>{cls.location.name}</p>
@@ -1282,8 +1330,8 @@ export default function SchedulePage() {
                                 className={`${rowClass} cursor-pointer ${isSelected ? 'ring-2 ring-violet-500 bg-violet-50' : ''}`}
                               >
                                 <div className="col-span-3 text-sm text-gray-700">
-                                  <p className="font-medium">{new Date(cls.startTime).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</p>
-                                  <p className="text-xs text-gray-500">{new Date(cls.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })} - {new Date(cls.endTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}</p>
+                                  <p className="font-medium">{formatSessionDateLabel(cls)}</p>
+                                  <p className="text-xs text-gray-500">{formatSessionTimeRange(cls)}</p>
                                 </div>
                                 <div className="col-span-3">
                                   <p className="font-medium text-gray-900">{cls.classType.name}</p>
@@ -1304,8 +1352,8 @@ export default function SchedulePage() {
                             <div key={cls.id} className={rowClass}>
                               <Link href={`/studio/schedule/${cls.id}`} className="col-span-11 grid grid-cols-11 gap-3 items-center">
                                 <div className="col-span-3 text-sm text-gray-700">
-                                  <p className="font-medium">{new Date(cls.startTime).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</p>
-                                  <p className="text-xs text-gray-500">{new Date(cls.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })} - {new Date(cls.endTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}</p>
+                                  <p className="font-medium">{formatSessionDateLabel(cls)}</p>
+                                  <p className="text-xs text-gray-500">{formatSessionTimeRange(cls)}</p>
                                 </div>
                                 <div className="col-span-3">
                                   <p className="font-medium text-gray-900">{cls.classType.name}</p>

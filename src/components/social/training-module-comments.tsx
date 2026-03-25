@@ -60,7 +60,10 @@ export function TrainingModuleComments({ moduleId }: { moduleId: string }) {
     <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
       <div className="mb-4 flex items-center gap-2">
         <MessageSquare className="h-4 w-4 text-gray-400" />
-        <h3 className="font-semibold text-gray-900">Module Comments</h3>
+        <div>
+          <h3 className="font-semibold text-gray-900">Module Comments</h3>
+          <p className="text-xs text-gray-500">Private to your studio team for this module.</p>
+        </div>
       </div>
 
       <div className="mb-4 space-y-3">
@@ -96,7 +99,12 @@ export function TrainingModuleComments({ moduleId }: { moduleId: string }) {
           className="min-h-28 bg-white"
         />
         <div className="flex justify-end">
-          <Button onClick={handleSubmit} disabled={saving || !content.trim()}>
+          <Button
+            onClick={handleSubmit}
+            disabled={saving || !content.trim()}
+            className="text-white transition-opacity hover:opacity-90"
+            style={{ backgroundColor: "var(--studio-600, #e3120b)" }}
+          >
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
             Post comment
           </Button>
