@@ -96,7 +96,7 @@ export function TrainingModuleRegistration({
         </p>
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        {canRegister ? (
+        {viewerRole === "OWNER" || viewerRole === "TEACHER" ? (
           <Button
             onClick={handleToggle}
             disabled={saving || loading}
@@ -104,7 +104,7 @@ export function TrainingModuleRegistration({
             style={{ backgroundColor: "var(--studio-600, #e3120b)" }}
           >
             {saving || loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {registered ? "Cancel registration" : viewerRole === "OWNER" ? "Register for event" : "Reserve my spot"}
+            {registered ? "Cancel registration" : "Register"}
           </Button>
         ) : (
           <div className="rounded-lg border border-dashed border-violet-300 px-3 py-2 text-sm text-violet-900">
