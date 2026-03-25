@@ -85,6 +85,7 @@ model User {
   // Support conversations
   supportConversations    SupportConversation[]
   socialTrainingComments  SocialTrainingModuleComment[]
+  socialEventRegistrations SocialEventRegistration[]
   moderatedTeacherReviews TeacherReview[] @relation("TeacherReviewModerator")
 
   // Mobile push devices
@@ -2267,10 +2268,16 @@ model SocialEventRegistration {
   moduleId        String
   module          SocialTrainingModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   
-  teacherId       String
-  teacher         Teacher  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  teacherId       String?
+  teacher         Teacher? @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([moduleId, teacherId])
+  @@unique([moduleId, userId])
+  @@index([teacherId, createdAt])
+  @@index([userId, createdAt])
 }
 
 // Weekly content ideas

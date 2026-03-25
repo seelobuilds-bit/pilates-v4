@@ -96,7 +96,7 @@ export function TrainingModuleRegistration({
         </p>
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        {viewerRole === "TEACHER" && canRegister ? (
+        {canRegister ? (
           <Button
             onClick={handleToggle}
             disabled={saving || loading}
@@ -104,18 +104,13 @@ export function TrainingModuleRegistration({
             style={{ backgroundColor: "var(--studio-600, #e3120b)" }}
           >
             {saving || loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {registered ? "Cancel registration" : "Reserve my spot"}
+            {registered ? "Cancel registration" : viewerRole === "OWNER" ? "Register for event" : "Reserve my spot"}
           </Button>
         ) : (
           <div className="rounded-lg border border-dashed border-violet-300 px-3 py-2 text-sm text-violet-900">
-            Studio owners can request support for this event via the 1:1 growth coaching panel below.
+            Sign in with an active studio account to register for this event.
           </div>
         )}
-        {viewerRole !== "TEACHER" ? (
-          <Button variant="outline" asChild>
-            <a href="#growth-coaching-request">Request via 1:1 coaching</a>
-          </Button>
-        ) : null}
         {liveUrl ? (
           <Button variant="outline" asChild>
             <a href={liveUrl} target="_blank" rel="noopener noreferrer">

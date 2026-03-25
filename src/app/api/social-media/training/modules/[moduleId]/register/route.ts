@@ -42,21 +42,21 @@ export async function GET(
 
   try {
     const teacherId = auth.session.user.teacherId
-    const registration = teacherId
-      ? await db.socialEventRegistration.findUnique({
-          where: {
-            moduleId_teacherId: {
-              moduleId: auth.module.id,
-              teacherId,
-            },
-          },
-          select: { id: true },
-        })
-      : null
+    const userId = auth.session.user.id
+    const registration = await db.socialEventRegistration.findFirst({
+      where: {
+        moduleId: auth.module.id,
+        OR: [
+          ...(teacherId ? [{ teacherId }] : []),
+          ...(userId ? [{ userId }] : []),
+        ],
+      },
+      select: { id: true },
+    })
 
     return NextResponse.json({
       registered: Boolean(registration),
-      canRegister: Boolean(teacherId),
+      canRegister: Boolean(teacherId || userId),
       registrationCount: auth.module._count.registrations,
       maxAttendees: auth.module.maxAttendees,
     })
@@ -77,30 +77,41 @@ export async function POST(
   }
 
   const teacherId = auth.session.user.teacherId
-  if (!teacherId) {
-    return NextResponse.json({ error: "Only teachers can register directly for academy events" }, { status: 403 })
+  const userId = auth.session.user.id
+  if (!teacherId && !userId) {
+    return NextResponse.json({ error: "You need an active studio session to register for academy events" }, { status: 403 })
   }
 
   try {
-    if (auth.module.maxAttendees && auth.module._count.registrations >= auth.module.maxAttendees) {
+    const existingRegistration = await db.socialEventRegistration.findFirst({
+      where: {
+        moduleId: auth.module.id,
+        OR: [
+          ...(teacherId ? [{ teacherId }] : []),
+          ...(userId ? [{ userId }] : []),
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (!existingRegistration && auth.module.maxAttendees && auth.module._count.registrations >= auth.module.maxAttendees) {
       return NextResponse.json({ error: "This event is currently full" }, { status: 400 })
     }
 
-    await db.socialEventRegistration.upsert({
-      where: {
-        moduleId_teacherId: {
+    if (existingRegistration) {
+      await db.socialEventRegistration.update({
+        where: { id: existingRegistration.id },
+        data: { isConfirmed: true },
+      })
+    } else {
+      await db.socialEventRegistration.create({
+        data: {
           moduleId: auth.module.id,
-          teacherId,
+          ...(teacherId ? { teacherId } : {}),
+          ...(!teacherId && userId ? { userId } : {}),
         },
-      },
-      create: {
-        moduleId: auth.module.id,
-        teacherId,
-      },
-      update: {
-        isConfirmed: true,
-      },
-    })
+      })
+    }
 
     const registrationCount = await db.socialEventRegistration.count({
       where: { moduleId: auth.module.id },
@@ -124,15 +135,19 @@ export async function DELETE(
   }
 
   const teacherId = auth.session.user.teacherId
-  if (!teacherId) {
-    return NextResponse.json({ error: "Only teachers can manage direct academy registrations" }, { status: 403 })
+  const userId = auth.session.user.id
+  if (!teacherId && !userId) {
+    return NextResponse.json({ error: "You need an active studio session to manage academy registrations" }, { status: 403 })
   }
 
   try {
     await db.socialEventRegistration.deleteMany({
       where: {
         moduleId: auth.module.id,
-        teacherId,
+        OR: [
+          ...(teacherId ? [{ teacherId }] : []),
+          ...(userId ? [{ userId }] : []),
+        ],
       },
     })
 
