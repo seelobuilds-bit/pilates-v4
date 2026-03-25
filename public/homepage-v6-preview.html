@@ -338,15 +338,16 @@
       display: block;
       white-space: nowrap;
       opacity: 0;
-      transform: translateY(50px) skewY(2deg);
-      animation: heroLine 0.9s cubic-bezier(0.16,1,0.3,1) forwards;
+      transform: translateY(40px);
+      clip-path: inset(0 100% -10% 0);
+      animation: heroLine 1.2s cubic-bezier(0.16,1,0.3,1) forwards;
     }
-    .hero-line:nth-child(1) { animation-delay: 0.4s; }
-    .hero-line:nth-child(2) { animation-delay: 0.55s; }
-    .hero-line:nth-child(3) { animation-delay: 0.7s; }
+    .hero-line:nth-child(1) { animation-delay: 0.3s; }
+    .hero-line:nth-child(2) { animation-delay: 0.65s; }
+    .hero-line:nth-child(3) { animation-delay: 1.0s; }
 
     @keyframes heroLine {
-      to { opacity: 1; transform: translateY(0) skewY(0); }
+      to { opacity: 1; transform: translateY(0); clip-path: inset(0 0 -10% 0); }
     }
 
     .hero-accent { color: var(--red); }
