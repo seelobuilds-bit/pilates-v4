@@ -14,6 +14,21 @@ import {
   withAutomationBodyMarkers,
 } from "@/lib/automation-metadata"
 
+async function resolveSegmentForStudio(studioId: string, segmentId?: string | null) {
+  if (!segmentId) return null
+
+  return db.segment.findFirst({
+    where: {
+      id: segmentId,
+      studioId,
+    },
+    select: {
+      id: true,
+      name: true,
+    },
+  })
+}
+
 // GET - Fetch all automations for the studio
 export async function GET() {
   try {
@@ -30,6 +45,9 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       include: {
         location: {
+          select: { id: true, name: true },
+        },
+        segment: {
           select: { id: true, name: true },
         },
         template: {
@@ -86,6 +104,7 @@ export async function POST(request: NextRequest) {
       reminderHours,
       reviewRequestFrequency,
       locationId,
+      segmentId,
       templateId,
       steps: rawSteps,
       stopOnBooking,
@@ -94,6 +113,11 @@ export async function POST(request: NextRequest) {
 
     if (!name || !trigger) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    }
+
+    const segment = await resolveSegmentForStudio(studioId, segmentId || null)
+    if (segmentId && !segment) {
+      return NextResponse.json({ error: "Segment not found" }, { status: 404 })
     }
 
     const normalizedSteps = normalizeAutomationSteps(rawSteps)
@@ -135,6 +159,7 @@ export async function POST(request: NextRequest) {
         reminderHours,
         reviewRequestFrequency,
         locationId: locationId || null,
+        segmentId: segment?.id || null,
         templateId: templateId || null,
         status: "DRAFT",
         steps: {
@@ -151,6 +176,9 @@ export async function POST(request: NextRequest) {
       },
       include: {
         location: true,
+        segment: {
+          select: { id: true, name: true },
+        },
         template: true,
         steps: {
           orderBy: { stepOrder: "asc" },

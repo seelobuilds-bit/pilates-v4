@@ -35,6 +35,12 @@ type Location = {
   isActive?: boolean
 }
 
+type SegmentOption = {
+  id: string
+  name: string
+  clientCount: number
+}
+
 type AutomationResponse = {
   id: string
   name: string
@@ -53,6 +59,11 @@ type AutomationResponse = {
   reminderHours: number | null
   reviewRequestFrequency?: number | null
   locationId: string | null
+  segmentId?: string | null
+  segment?: {
+    id: string
+    name: string
+  } | null
   stopOnBooking?: boolean
   stopOnReply?: boolean
   channel: "EMAIL" | "SMS"
@@ -109,8 +120,10 @@ export default function AutomationConfigPage({
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [stopOnReply, setStopOnReply] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
+  const [segmentId, setSegmentId] = useState<string>("all")
   const [steps, setSteps] = useState<StepForm[]>([getDefaultStep(0)])
   const [locations, setLocations] = useState<Location[]>([])
+  const [segments, setSegments] = useState<SegmentOption[]>([])
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -122,12 +135,18 @@ export default function AutomationConfigPage({
     [locations]
   )
 
+  const segmentOptions = useMemo(
+    () => [{ id: "all", name: "All clients", clientCount: 0 }, ...segments],
+    [segments]
+  )
+
   useEffect(() => {
     async function load() {
       try {
-        const [automationRes, locationsRes] = await Promise.all([
+        const [automationRes, locationsRes, segmentsRes] = await Promise.all([
           fetch(`/api/studio/automations/${automationId}`),
           fetch("/api/studio/locations"),
+          fetch("/api/studio/segments"),
         ])
 
         if (!automationRes.ok) {
@@ -147,6 +166,7 @@ export default function AutomationConfigPage({
         setStopOnBooking(Boolean(automation.stopOnBooking))
         setStopOnReply(Boolean(automation.stopOnReply))
         setLocationId(automation.locationId ?? "all")
+        setSegmentId(automation.segmentId ?? "all")
 
         const normalizedSteps =
           Array.isArray(automation.steps) && automation.steps.length > 0
@@ -182,6 +202,11 @@ export default function AutomationConfigPage({
         if (locationsRes.ok) {
           const data = await locationsRes.json()
           setLocations(data)
+        }
+
+        if (segmentsRes.ok) {
+          const data = await segmentsRes.json()
+          setSegments(data.segments || [])
         }
       } catch (err) {
         console.error("Failed to load automation", err)
@@ -232,6 +257,7 @@ export default function AutomationConfigPage({
     reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
     reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
     locationId: locationId === "all" ? null : locationId,
+    segmentId: segmentId === "all" ? null : segmentId,
     stopOnBooking,
     stopOnReply,
     replaceAllSteps: true,
@@ -332,7 +358,7 @@ export default function AutomationConfigPage({
               <Input id="automation-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
 
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-2">
                 <Label>Trigger</Label>
                 <Select value={trigger} onValueChange={(value) => setTrigger(value as (typeof TRIGGERS)[number]["value"])}>
@@ -374,6 +400,22 @@ export default function AutomationConfigPage({
                     {locationOptions.map((option) => (
                       <SelectItem key={option.id} value={option.id}>
                         {option.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Segment</Label>
+                <Select value={segmentId} onValueChange={setSegmentId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="All clients" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {segmentOptions.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.id === "all" ? option.name : `${option.name} (${option.clientCount})`}
                       </SelectItem>
                     ))}
                   </SelectContent>

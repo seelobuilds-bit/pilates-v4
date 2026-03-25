@@ -18,6 +18,21 @@ import {
   syncAutomationJobsForAutomation,
 } from "@/lib/automation-jobs"
 
+async function resolveSegmentForStudio(studioId: string, segmentId?: string | null) {
+  if (!segmentId) return null
+
+  return db.segment.findFirst({
+    where: {
+      id: segmentId,
+      studioId,
+    },
+    select: {
+      id: true,
+      name: true,
+    },
+  })
+}
+
 // GET - Fetch a specific automation
 export async function GET(
   request: NextRequest,
@@ -37,6 +52,9 @@ export async function GET(
       where: { id: automationId, studioId },
       include: {
         location: true,
+        segment: {
+          select: { id: true, name: true },
+        },
         template: true,
         steps: {
           orderBy: { stepOrder: "asc" },
@@ -97,6 +115,9 @@ export async function PATCH(
     const existingAutomation = await db.automation.findFirst({
       where: { id: automationId, studioId },
       include: {
+        segment: {
+          select: { id: true, name: true },
+        },
         steps: {
           orderBy: { stepOrder: "asc" },
         },
@@ -160,6 +181,10 @@ export async function PATCH(
       typeof body.stopOnBooking === "boolean" ? body.stopOnBooking : hasStopOnBookingMarker(existingAutomation.body)
     const stopOnReply =
       typeof body.stopOnReply === "boolean" ? body.stopOnReply : hasStopOnReplyMarker(existingAutomation.body)
+    const segment = await resolveSegmentForStudio(studioId, body.segmentId ?? existingAutomation.segmentId ?? null)
+    if (body.segmentId && !segment) {
+      return NextResponse.json({ error: "Segment not found" }, { status: 404 })
+    }
     await db.$transaction([
       db.automation.update({
         where: { id: automationId },
@@ -179,6 +204,7 @@ export async function PATCH(
           reminderHours: body.reminderHours,
           reviewRequestFrequency: body.reviewRequestFrequency,
           locationId: body.locationId,
+          segmentId: segment?.id || null,
           templateId: body.templateId,
           status: body.status,
         },
@@ -204,6 +230,9 @@ export async function PATCH(
       where: { id: automationId },
       include: {
         location: true,
+        segment: {
+          select: { id: true, name: true },
+        },
         template: true,
         steps: {
           orderBy: { stepOrder: "asc" },

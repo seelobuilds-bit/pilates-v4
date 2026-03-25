@@ -117,6 +117,12 @@ type Location = {
   isActive?: boolean
 }
 
+type SegmentOption = {
+  id: string
+  name: string
+  clientCount: number
+}
+
 function makeStep(index: number): StepForm {
   const seedDelay = index === 0 ? 1 : index * 24 * 60
   const initialDelay = splitDelayMinutes(seedDelay)
@@ -142,8 +148,10 @@ export default function NewAutomationPage() {
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [stopOnReply, setStopOnReply] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
+  const [segmentId, setSegmentId] = useState<string>("all")
   const [steps, setSteps] = useState<StepForm[]>([makeStep(0)])
   const [locations, setLocations] = useState<Location[]>([])
+  const [segments, setSegments] = useState<SegmentOption[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -157,6 +165,11 @@ export default function NewAutomationPage() {
     [locations]
   )
 
+  const segmentOptions = useMemo(
+    () => [{ id: "all", name: "All clients", clientCount: 0 }, ...segments],
+    [segments]
+  )
+
   useEffect(() => {
     const triggerFromQuery = searchParams.get("trigger")
     if (!triggerFromQuery) return
@@ -168,18 +181,27 @@ export default function NewAutomationPage() {
   }, [searchParams])
 
   useEffect(() => {
-    async function fetchLocations() {
+    async function fetchDependencies() {
       try {
-        const res = await fetch("/api/studio/locations")
-        if (res.ok) {
-          const data = await res.json()
+        const [locationsRes, segmentsRes] = await Promise.all([
+          fetch("/api/studio/locations"),
+          fetch("/api/studio/segments"),
+        ])
+
+        if (locationsRes.ok) {
+          const data = await locationsRes.json()
           setLocations(data)
         }
+
+        if (segmentsRes.ok) {
+          const data = await segmentsRes.json()
+          setSegments(data.segments || [])
+        }
       } catch (err) {
-        console.error("Failed to fetch locations", err)
+        console.error("Failed to fetch automation dependencies", err)
       }
     }
-    fetchLocations()
+    fetchDependencies()
   }, [])
 
   const updateStep = (stepId: string, patch: Partial<StepForm>) => {
@@ -229,6 +251,7 @@ export default function NewAutomationPage() {
         reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
         reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
         locationId: locationId === "all" ? null : locationId,
+        segmentId: segmentId === "all" ? null : segmentId,
         stopOnBooking,
         stopOnReply,
         steps: steps.map((step, index) => ({
@@ -354,6 +377,25 @@ export default function NewAutomationPage() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Segment</Label>
+                <Select value={segmentId} onValueChange={setSegmentId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="All clients" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {segmentOptions.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.id === "all" ? option.name : `${option.name} (${option.clientCount})`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-gray-500">
+                  Leave this on all clients to target everyone who matches the trigger, or pick a saved segment to narrow it down.
+                </p>
               </div>
             </div>
 

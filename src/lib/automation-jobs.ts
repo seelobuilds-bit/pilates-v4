@@ -12,6 +12,7 @@ import { sendSMS } from "@/lib/communications"
 import { generateReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
+import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 
@@ -33,6 +34,11 @@ const SUPPORTED_EVENT_TRIGGERS: AutomationTrigger[] = [
 
 type AutomationWithSteps = Automation & {
   steps: AutomationStep[]
+  segment?: {
+    id: string
+    studioId: string
+    rules: string
+  } | null
   studio: {
     id: string
     name: string
@@ -127,6 +133,9 @@ async function loadActiveAutomation(automationId: string) {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
       },
+      segment: {
+        select: { id: true, studioId: true, rules: true },
+      },
       steps: {
         orderBy: { stepOrder: "asc" },
       },
@@ -191,6 +200,15 @@ async function createTeacherReviewForBooking(booking: NonNullable<BookingRecord>
       bookingId: booking.id,
     },
   })
+}
+
+async function automationMatchesClientSegment(automation: AutomationWithSteps, clientId: string) {
+  if (!automation.segment) {
+    return true
+  }
+
+  const evaluated = await evaluateStoredSegment(automation.segment, { clientIds: [clientId] })
+  return evaluated.clients.length > 0
 }
 
 function buildBookingTemplateVars(booking: NonNullable<BookingRecord>): TemplateVars {
@@ -450,6 +468,9 @@ async function queueWelcomeJobsForClient(clientId: string) {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
       },
+      segment: {
+        select: { id: true, studioId: true, rules: true },
+      },
       steps: {
         orderBy: { stepOrder: "asc" },
       },
@@ -457,15 +478,22 @@ async function queueWelcomeJobsForClient(clientId: string) {
   })
 
   const vars = buildWelcomeTemplateVars(client)
-  const seeds = automations.flatMap((automation) =>
-    buildJobSeeds({
-      automation,
-      client,
-      templateVars: vars,
-      triggeredAt: client.createdAt,
-      idempotencyPrefix: `automation:${automation.id}:welcome:${client.id}`,
-    })
-  )
+  const seeds: JobSeed[] = []
+  for (const automation of automations) {
+    if (!(await automationMatchesClientSegment(automation, client.id))) {
+      continue
+    }
+
+    seeds.push(
+      ...buildJobSeeds({
+        automation,
+        client,
+        templateVars: vars,
+        triggeredAt: client.createdAt,
+        idempotencyPrefix: `automation:${automation.id}:welcome:${client.id}`,
+      })
+    )
+  }
 
   return createJobs(seeds)
 }
@@ -483,6 +511,9 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
     include: {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
+      },
+      segment: {
+        select: { id: true, studioId: true, rules: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -503,6 +534,10 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
   const seeds: JobSeed[] = []
 
   for (const automation of automations) {
+    if (!(await automationMatchesClientSegment(automation, client.id))) {
+      continue
+    }
+
     const lastBooking = await db.booking.findFirst({
       where: {
         studioId,
@@ -564,6 +599,9 @@ async function queueBirthdayJobsForClient(
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
       },
+      segment: {
+        select: { id: true, studioId: true, rules: true },
+      },
       steps: {
         orderBy: { stepOrder: "asc" },
       },
@@ -589,6 +627,10 @@ async function queueBirthdayJobsForClient(
   const seeds: JobSeed[] = []
 
   for (const automation of automations) {
+    if (!(await automationMatchesClientSegment(automation, client.id))) {
+      continue
+    }
+
     for (let offset = 0; offset < yearCount; offset += 1) {
       const year = firstYear + offset
       const scheduledBirthday = buildBirthdayOccurrence(client.birthday, year, birthdayTimeZone)
@@ -709,7 +751,10 @@ async function queueMembershipExpiringJobsForClient(studioId: string, clientId: 
     },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
+      },
+      segment: {
+        select: { id: true, studioId: true, rules: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -736,6 +781,10 @@ async function queueMembershipExpiringJobsForClient(studioId: string, clientId: 
   const seeds: JobSeed[] = []
 
   for (const automation of automations) {
+    if (!(await automationMatchesClientSegment(automation, client.id))) {
+      continue
+    }
+
     for (const membership of memberships) {
       if (automation.location?.name && membership.locationName && automation.location.name !== membership.locationName) {
         continue
@@ -781,7 +830,10 @@ async function queueBookingEventJobs(bookingId: string, trigger: "BOOKING_CONFIR
     },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
+      },
+      segment: {
+        select: { id: true, studioId: true, rules: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -794,6 +846,10 @@ async function queueBookingEventJobs(bookingId: string, trigger: "BOOKING_CONFIR
   const seeds: JobSeed[] = []
 
   for (const automation of automations) {
+    if (!(await automationMatchesClientSegment(automation, booking.client.id))) {
+      continue
+    }
+
     if (automation.locationId && automation.locationId !== booking.classSession.locationId) {
       continue
     }
@@ -843,7 +899,10 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
     },
     include: {
       studio: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, timezone: true, country: true },
+      },
+      segment: {
+        select: { id: true, studioId: true, rules: true },
       },
       steps: {
         orderBy: { stepOrder: "asc" },
@@ -900,6 +959,10 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
   const seeds: JobSeed[] = []
 
   for (const automation of automations) {
+    if (!(await automationMatchesClientSegment(automation, clientId))) {
+      continue
+    }
+
     const frequency = Math.max(1, automation.reviewRequestFrequency ?? 5)
     let count = 0
 

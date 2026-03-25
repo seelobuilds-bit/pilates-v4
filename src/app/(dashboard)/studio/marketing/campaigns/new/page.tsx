@@ -39,6 +39,13 @@ interface Location {
   clientCount: number
 }
 
+interface SegmentOption {
+  id: string
+  name: string
+  description?: string | null
+  clientCount: number
+}
+
 const availableTemplates: Template[] = [
   {
     id: "welcome-email",
@@ -98,6 +105,7 @@ export default function NewCampaignPage() {
   const [selectedEmailTemplate, setSelectedEmailTemplate] = useState<string | null>(preselectedTemplate)
   const [selectedSmsTemplate, setSelectedSmsTemplate] = useState<string | null>(null)
   const [locations, setLocations] = useState<Location[]>(mockLocations)
+  const [segments, setSegments] = useState<SegmentOption[]>([])
   
   const [campaign, setCampaign] = useState({
     name: "",
@@ -114,12 +122,15 @@ export default function NewCampaignPage() {
   })
 
   useEffect(() => {
-    // Fetch locations from API
-    async function fetchLocations() {
+    async function fetchDependencies() {
       try {
-        const res = await fetch("/api/studio/locations")
-        if (res.ok) {
-          const data = await res.json()
+        const [locationsRes, segmentsRes] = await Promise.all([
+          fetch("/api/studio/locations"),
+          fetch("/api/studio/segments"),
+        ])
+
+        if (locationsRes.ok) {
+          const data = await locationsRes.json()
           // Add "All Locations" option at the beginning
           const allLocations = [
             { id: "all", name: "All Locations", clientCount: data.reduce((acc: number, loc: Location) => acc + (loc.clientCount || 0), 0) || 248 },
@@ -127,11 +138,16 @@ export default function NewCampaignPage() {
           ]
           setLocations(allLocations)
         }
+
+        if (segmentsRes.ok) {
+          const data = await segmentsRes.json()
+          setSegments(data.segments || [])
+        }
       } catch (error) {
-        console.error("Failed to fetch locations:", error)
+        console.error("Failed to fetch campaign dependencies:", error)
       }
     }
-    fetchLocations()
+    fetchDependencies()
   }, [])
 
   const applyEmailTemplate = (templateId: string) => {
@@ -197,11 +213,12 @@ export default function NewCampaignPage() {
   // Audience options with dynamic counts based on location
   const audienceOptions = [
     { value: "all", label: "All Subscribers", desc: "Everyone who has opted in to marketing", count: baseRecipientCount },
-    { value: "active", label: "Active Clients", desc: "Clients who booked in the last 30 days", count: Math.round(baseRecipientCount * 0.36) },
-    { value: "inactive", label: "Inactive Clients", desc: "Clients who haven't booked in 30+ days", count: Math.round(baseRecipientCount * 0.27) },
-    { value: "new", label: "New Clients", desc: "Clients who joined in the last 30 days", count: Math.round(baseRecipientCount * 0.10) },
-    { value: "vip", label: "VIP Clients", desc: "Clients with 10+ bookings", count: Math.round(baseRecipientCount * 0.17) },
-    { value: "birthday-month", label: "Birthday This Month", desc: "Clients celebrating birthdays this month", count: Math.round(baseRecipientCount * 0.05) }
+    ...segments.map((segment) => ({
+      value: segment.id,
+      label: segment.name,
+      desc: segment.description || "Dynamic audience segment",
+      count: segment.clientCount,
+    })),
   ]
 
   return (

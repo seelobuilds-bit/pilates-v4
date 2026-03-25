@@ -45,6 +45,10 @@ interface Automation {
     id: string
     name: string
   } | null
+  segment?: {
+    id: string
+    name: string
+  } | null
 }
 
 interface Campaign {
@@ -67,6 +71,16 @@ interface Template {
   subject?: string | null
   body: string
   variables: string[]
+}
+
+interface SegmentSummary {
+  id: string
+  name: string
+  description: string | null
+  type: "dynamic"
+  clientCount: number
+  lastCalculated: string | null
+  conditions: string[]
 }
 
 // Default automation templates (for new studio)
@@ -127,58 +141,10 @@ const defaultAutomationTemplates = [
   }
 ]
 
-// Default segment types
-const defaultSegments = [
-  {
-    id: "all",
-    name: "All Subscribers",
-    description: "Everyone who has opted in to marketing",
-    type: "dynamic",
-    icon: Users,
-    iconBg: "bg-gray-100",
-    conditions: []
-  },
-  {
-    id: "active",
-    name: "Active Clients",
-    description: "Clients who booked in the last 30 days",
-    type: "dynamic",
-    icon: Star,
-    iconBg: "bg-emerald-50",
-    conditions: ["Last booking within 30 days"]
-  },
-  {
-    id: "inactive",
-    name: "Inactive Clients",
-    description: "Clients who haven't booked in 30+ days",
-    type: "dynamic",
-    icon: UserMinus,
-    iconBg: "bg-orange-50",
-    conditions: ["No booking in last 30 days"]
-  },
-  {
-    id: "new",
-    name: "New Clients",
-    description: "Clients who joined in the last 30 days",
-    type: "dynamic",
-    icon: Sparkles,
-    iconBg: "bg-violet-50",
-    conditions: ["Signed up within 30 days"]
-  },
-  {
-    id: "vip",
-    name: "VIP Clients",
-    description: "Clients with 10+ bookings",
-    type: "dynamic",
-    icon: Star,
-    iconBg: "bg-amber-50",
-    conditions: ["Total bookings >= 10"]
-  }
-]
-
 export default function MarketingPage() {
   const [automations, setAutomations] = useState<Automation[]>([])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
+  const [segments, setSegments] = useState<SegmentSummary[]>([])
   const [templates] = useState<Template[]>([])
   const [activeTab, setActiveTab] = useState("automations")
   const [loading, setLoading] = useState(true)
@@ -197,10 +163,11 @@ export default function MarketingPage() {
   const fetchData = async () => {
     setLoading(true)
     try {
-      const [automationsRes, campaignsRes, clientsRes] = await Promise.all([
+      const [automationsRes, campaignsRes, clientsRes, segmentsRes] = await Promise.all([
         fetch('/api/studio/automations'),
         fetch('/api/studio/campaigns'),
-        fetch('/api/studio/clients')
+        fetch('/api/studio/clients'),
+        fetch('/api/studio/segments'),
       ])
 
       if (automationsRes.ok) {
@@ -218,6 +185,11 @@ export default function MarketingPage() {
         const emailCount = clients.filter((c: { email: string }) => c.email).length
         const smsCount = clients.filter((c: { phone: string | null }) => c.phone).length
         setSubscriberStats({ email: emailCount, sms: smsCount })
+      }
+
+      if (segmentsRes.ok) {
+        const data = await segmentsRes.json()
+        setSegments(data.segments || [])
       }
     } catch (error) {
       console.error("Error fetching marketing data:", error)
@@ -443,6 +415,11 @@ export default function MarketingPage() {
                                   {automation.location.name}
                                 </Badge>
                               )}
+                              {automation.segment && (
+                                <Badge variant="secondary" className="text-xs">
+                                  Segment: {automation.segment.name}
+                                </Badge>
+                              )}
                             </div>
                             <p className="text-sm text-gray-500">
                               Trigger: {getTriggerLabel(automation.trigger)} • {automation.totalSent} sent
@@ -644,8 +621,8 @@ export default function MarketingPage() {
               </div>
 
               <div className="space-y-3">
-                {defaultSegments.map((segment) => {
-                  const Icon = segment.icon
+                {segments.length > 0 ? segments.map((segment) => {
+                  const Icon = Filter
                   return (
                     <Link
                       key={segment.id}
@@ -653,8 +630,8 @@ export default function MarketingPage() {
                       className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 border border-gray-100 rounded-xl hover:border-gray-200 hover:bg-gray-50/50 transition-colors group"
                     >
                       <div className="flex items-center gap-4">
-                        <div className={`w-10 h-10 rounded-lg ${segment.iconBg} flex items-center justify-center`}>
-                          <Icon className="h-5 w-5 text-gray-600" />
+                        <div className="w-10 h-10 rounded-lg bg-violet-50 flex items-center justify-center">
+                          <Icon className="h-5 w-5 text-violet-600" />
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
@@ -663,7 +640,7 @@ export default function MarketingPage() {
                               {segment.type}
                             </Badge>
                           </div>
-                          <p className="text-sm text-gray-500">{segment.description}</p>
+                          <p className="text-sm text-gray-500">{segment.description || "Dynamic audience segment"}</p>
                           {segment.conditions && segment.conditions.length > 0 && (
                             <div className="flex gap-2 mt-1">
                               {segment.conditions.map((condition, i) => (
@@ -675,16 +652,22 @@ export default function MarketingPage() {
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-4">
-                        <div className="text-right">
-                          <p className="text-2xl font-bold text-gray-900">--</p>
+                        <div className="flex items-center gap-4">
+                          <div className="text-right">
+                          <p className="text-2xl font-bold text-gray-900">{segment.clientCount}</p>
                           <p className="text-xs text-gray-500">clients</p>
                         </div>
                         <ChevronRight className="h-4 w-4 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                       </div>
                     </Link>
                   )
-                })}
+                }) : (
+                  <div className="text-center py-12">
+                    <Filter className="mx-auto mb-4 h-12 w-12 text-gray-200" />
+                    <p className="text-gray-500 mb-2">No segments yet</p>
+                    <p className="text-sm text-gray-400">Create your first dynamic audience segment to target campaigns and automations.</p>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>

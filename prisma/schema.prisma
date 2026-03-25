@@ -593,6 +593,10 @@ model Automation {
   // Target location (optional - all if not set)
   locationId    String?
   location      Location?         @relation(fields: [locationId], references: [id])
+
+  // Target segment (optional - all if not set)
+  segmentId     String?
+  segment       Segment?          @relation(fields: [segmentId], references: [id])
   
   // Template used (optional)
   templateId    String?
@@ -696,6 +700,7 @@ model Segment {
   studio        Studio    @relation(fields: [studioId], references: [id], onDelete: Cascade)
   
   campaigns     Campaign[]
+  automations   Automation[]
 
   @@index([studioId])
 }
