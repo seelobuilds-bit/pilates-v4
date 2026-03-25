@@ -1,0 +1,23 @@
+# SQL Rollout Checklist
+
+Keep this as the source of truth when rolling recent wave work to production.
+
+## Applied to production
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave3_booking_flow_config.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave4_growth_reviews.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_automation_jobs.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_location_session_timezones.sql`
+
+## Applied to staging only
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_owner_social_event_registrations.sql`
+
+## Before the next production rollout
+1. Confirm `staging` is at the intended release commit.
+2. Apply any SQL files listed under `Applied to staging only`.
+3. Re-check homepage demo embed, Growth Academy event registration, review flow, and booking timezone rendering.
+4. Merge `staging` into `main`.
+5. Verify production endpoints that depend on schema updates.
+
+## Notes
+- `add_owner_social_event_registrations.sql` is required for studio-owner live event registration.
+- The timezone rollout depends on `Studio.timezone`, `Location.timezone`, and `ClassSession.timezone` being present in the target DB.

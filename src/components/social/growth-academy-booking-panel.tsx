@@ -179,7 +179,7 @@ export function GrowthAcademyBookingPanel({
                 Live events and workshops
               </div>
               <p className="text-violet-700">
-                Teachers can reserve live event seats directly from the module card. Studio owners can use the 1:1 growth coaching request and mention the event they want help with.
+                Studio owners and teachers can register directly for live events from the module card. Use 1:1 growth coaching separately when you want tailored help.
               </p>
             </div>
           </div>

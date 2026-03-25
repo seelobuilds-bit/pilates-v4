@@ -28,18 +28,24 @@ export function TrainingModuleRegistration({
   const [registered, setRegistered] = useState(false)
   const [canRegister, setCanRegister] = useState(false)
   const [registrationCount, setRegistrationCount] = useState(0)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     async function fetchState() {
       try {
         const res = await fetch(`/api/social-media/training/modules/${moduleId}/register`)
-        if (!res.ok) return
+        if (!res.ok) {
+          setError("Unable to load registration state right now.")
+          return
+        }
         const data = await res.json()
         setRegistered(Boolean(data.registered))
         setCanRegister(Boolean(data.canRegister))
         setRegistrationCount(Number(data.registrationCount || 0))
+        setError(null)
       } catch (error) {
         console.error("Failed to fetch registration state:", error)
+        setError("Unable to load registration state right now.")
       } finally {
         setLoading(false)
       }
@@ -57,15 +63,22 @@ export function TrainingModuleRegistration({
   async function handleToggle() {
     try {
       setSaving(true)
+      setError(null)
       const res = await fetch(`/api/social-media/training/modules/${moduleId}/register`, {
         method: registered ? "DELETE" : "POST",
       })
-      if (!res.ok) return
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        setError(typeof data?.error === "string" ? data.error : "Unable to update registration right now.")
+        return
+      }
       const data = await res.json()
       setRegistered(Boolean(data.registered))
       setRegistrationCount(Number(data.registrationCount || 0))
+      setCanRegister(true)
     } catch (error) {
       console.error("Failed to toggle registration:", error)
+      setError("Unable to update registration right now.")
     } finally {
       setSaving(false)
     }
@@ -95,6 +108,10 @@ export function TrainingModuleRegistration({
           {maxAttendees ? ` / ${maxAttendees}` : ""} registered
         </p>
       </div>
+      {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
+      {!loading && !canRegister ? (
+        <p className="mt-2 text-xs text-violet-700">Registration will go live once your studio session is fully recognized on this deploy.</p>
+      ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
         {viewerRole === "OWNER" || viewerRole === "TEACHER" ? (
           <Button
