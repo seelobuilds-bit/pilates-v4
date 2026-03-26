@@ -549,6 +549,21 @@
       overflow: hidden;
     }
 
+    .compare-embed-booking {
+      border-radius: 14px;
+      box-shadow: 0 14px 38px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.05);
+      border: 1px solid rgba(12,12,12,0.08);
+    }
+
+    .compare-embed-marketing {
+      border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.13), 0 6px 18px rgba(0,0,0,0.08);
+      border: 1px solid rgba(12,12,12,0.08);
+      background:
+        radial-gradient(circle at top right, rgba(227,18,11,0.06), transparent 38%),
+        #fff;
+    }
+
     .compare-embed iframe {
       flex: 1;
       width: 100%;
@@ -2012,7 +2027,7 @@
           </div>
           <div class="compare-side compare-us">
             <div class="compare-label compare-label-us">Current</div>
-            <div class="compare-embed">
+            <div class="compare-embed compare-embed-booking">
               <iframe id="v6-booking-embed" src="/current-demo-admin/embed?font=instrument-serif&seamless=true" title="CURRENT Booking" frameborder="0" scrolling="no" loading="eager" allowtransparency="true"></iframe>
             </div>
           </div>
@@ -2208,7 +2223,7 @@
           </div>
           <div class="compare-side compare-us">
             <div class="compare-label compare-label-us">Current</div>
-            <div class="compare-embed">
+            <div class="compare-embed compare-embed-marketing">
               <iframe id="v6-automation-embed" src="/demo/marketing/automations/new?embed=true" title="CURRENT Automation Builder" frameborder="0" scrolling="yes" loading="lazy" allowtransparency="true" style="min-height:800px;background:transparent !important;"></iframe>
             </div>
           </div>

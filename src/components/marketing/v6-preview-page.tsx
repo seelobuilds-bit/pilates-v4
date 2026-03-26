@@ -145,29 +145,53 @@ export default function V6PreviewPage({ className, styles, mainContent }: V6Prev
     }
     window.addEventListener("message", onMessage)
 
-    // Inject subtle depth styles into the booking embed iframe only
+    // Inject subtle depth styles into homepage embed iframes only
     const bookingIframe = root.querySelector<HTMLIFrameElement>("#v6-booking-embed")
-    const injectEmbedStyles = () => {
+    const automationIframe = root.querySelector<HTMLIFrameElement>("#v6-automation-embed")
+
+    const injectHomepageIframeStyles = (iframe: HTMLIFrameElement | null, mode: "booking" | "marketing") => {
       try {
-        const doc = bookingIframe?.contentDocument
+        const doc = iframe?.contentDocument
         if (!doc) return
+        doc.head.querySelector('style[data-v6-homepage="true"]')?.remove()
         const style = doc.createElement("style")
         style.setAttribute("data-v6-homepage", "true")
-        style.textContent = `
-          button.rounded-2xl, button.rounded-xl {
-            box-shadow: 0 1px 4px rgba(0,0,0,0.06), 0 3px 10px rgba(0,0,0,0.04) !important;
-            transition: box-shadow 0.2s ease, border-color 0.2s ease !important;
-          }
-          button.rounded-2xl:hover, button.rounded-xl:hover {
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1), 0 6px 20px rgba(0,0,0,0.06) !important;
-          }
-        `
+        style.textContent =
+          mode === "booking"
+            ? `
+                button.rounded-2xl, button.rounded-xl {
+                  box-shadow: 0 1px 4px rgba(0,0,0,0.06), 0 3px 10px rgba(0,0,0,0.04) !important;
+                  transition: box-shadow 0.2s ease, border-color 0.2s ease !important;
+                }
+                button.rounded-2xl:hover, button.rounded-xl:hover {
+                  box-shadow: 0 2px 8px rgba(0,0,0,0.1), 0 6px 20px rgba(0,0,0,0.06) !important;
+                }
+              `
+            : `
+                .shadow-sm,
+                .shadow,
+                .shadow-md {
+                  box-shadow: 0 12px 28px rgba(12,12,12,0.10), 0 3px 10px rgba(12,12,12,0.05) !important;
+                }
+                .rounded-xl,
+                .rounded-2xl {
+                  box-shadow: 0 10px 26px rgba(12,12,12,0.08) !important;
+                }
+                textarea,
+                input,
+                [data-slot="select-trigger"] {
+                  box-shadow: inset 0 1px 2px rgba(12,12,12,0.04), 0 1px 0 rgba(255,255,255,0.9) !important;
+                }
+              `
         doc.head.appendChild(style)
       } catch {
         // iframe not ready or cross-origin
       }
     }
-    bookingIframe?.addEventListener("load", injectEmbedStyles)
+    const injectBookingStyles = () => injectHomepageIframeStyles(bookingIframe, "booking")
+    const injectAutomationStyles = () => injectHomepageIframeStyles(automationIframe, "marketing")
+    bookingIframe?.addEventListener("load", injectBookingStyles)
+    automationIframe?.addEventListener("load", injectAutomationStyles)
 
     return () => {
       observer.disconnect()
@@ -178,7 +202,8 @@ export default function V6PreviewPage({ className, styles, mainContent }: V6Prev
       document.removeEventListener("keydown", onEscape)
       form?.removeEventListener("submit", onSubmit)
       window.removeEventListener("message", onMessage)
-      bookingIframe?.removeEventListener("load", injectEmbedStyles)
+      bookingIframe?.removeEventListener("load", injectBookingStyles)
+      automationIframe?.removeEventListener("load", injectAutomationStyles)
     }
   }, [])
 
