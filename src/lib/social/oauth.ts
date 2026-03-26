@@ -177,6 +177,7 @@ export function buildAuthorizeUrl(params: {
   const url = new URL(config.authorizeUrl)
 
   if (params.platform === "INSTAGRAM") {
+    url.searchParams.delete("enable_fb_login")
     url.searchParams.set("client_id", config.clientId)
     url.searchParams.set("redirect_uri", redirectUri)
     url.searchParams.set("scope", config.defaultScopes)
