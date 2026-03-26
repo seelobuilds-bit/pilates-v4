@@ -14,6 +14,9 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_automation_segment_targeting.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_segment_targets.sql`
 
+## Prepared on `codex/waves5-7-core`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_waves5_6_7_foundation.sql`
+
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
 2. Apply any SQL files listed under `Applied to staging only`.
@@ -27,3 +30,4 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_wave2_client_notes_and_cancellation_window.sql` was required to fix production HQ loading after the dashboard started reading `Studio.nonRefundableCancellationHours`.
 - `add_automation_segment_targeting.sql` is required before automations can target saved audience segments.
 - `add_multi_segment_targets.sql` upgrades campaigns and automations from single-segment targeting to multi-segment targeting while backfilling existing selections.
+- `add_waves5_6_7_foundation.sql` is the shared schema foundation for Wave 5 core, Wave 6 commerce/payments, and Wave 7 forms. It is not applied yet.
