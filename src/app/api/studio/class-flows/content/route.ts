@@ -1,12 +1,32 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { resolveClassFlowContributionAccess } from "@/lib/class-flows/access"
+
+async function resolveContentWriteAccess() {
+  const session = await getSession()
+
+  if (!session?.user?.studioId) {
+    return { session: null, canContribute: false, teacherContributionsEnabled: false }
+  }
+
+  const access = await resolveClassFlowContributionAccess({
+    studioId: session.user.studioId,
+    role: session.user.role,
+    teacherId: session.user.teacherId,
+  })
+
+  return {
+    session,
+    ...access,
+  }
+}
 
 // POST - Create new content
 export async function POST(request: NextRequest) {
-  const session = await getSession()
+  const { session, canContribute } = await resolveContentWriteAccess()
 
-  if (!session?.user?.studioId || session.user.role !== "OWNER") {
+  if (!session?.user?.studioId || !canContribute) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
@@ -25,7 +45,8 @@ export async function POST(request: NextRequest) {
       duration,
       tags,
       isPublished,
-      isFeatured
+      isFeatured,
+      inspirationTimestampSeconds,
     } = body
 
     const category = await db.classFlowCategory.findFirst({
@@ -54,8 +75,27 @@ export async function POST(request: NextRequest) {
         duration,
         tags: tags || [],
         isPublished: isPublished !== false,
-        isFeatured: isFeatured || false
-      }
+        isFeatured: isFeatured || false,
+        inspirationTimestampSeconds:
+          typeof inspirationTimestampSeconds === "number" && Number.isFinite(inspirationTimestampSeconds)
+            ? Math.max(0, Math.round(inspirationTimestampSeconds))
+            : null,
+        ...(session.user.role === "TEACHER" && session.user.teacherId
+          ? { createdByTeacherId: session.user.teacherId }
+          : {}),
+      },
+      include: {
+        createdByTeacher: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
+      },
     })
 
     return NextResponse.json(content)
@@ -67,9 +107,9 @@ export async function POST(request: NextRequest) {
 
 // PATCH - Update content
 export async function PATCH(request: NextRequest) {
-  const session = await getSession()
+  const { session, canContribute } = await resolveContentWriteAccess()
 
-  if (!session?.user?.studioId || session.user.role !== "OWNER") {
+  if (!session?.user?.studioId || !canContribute) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
@@ -88,11 +128,19 @@ export async function PATCH(request: NextRequest) {
           studioId: session.user.studioId,
         },
       },
-      select: { id: true, categoryId: true },
+      select: { id: true, categoryId: true, createdByTeacherId: true },
     })
 
     if (!existing) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
+    }
+
+    if (
+      session.user.role === "TEACHER" &&
+      session.user.teacherId &&
+      existing.createdByTeacherId !== session.user.teacherId
+    ) {
+      return NextResponse.json({ error: "Teachers can only edit their own contributions" }, { status: 403 })
     }
 
     if (typeof updateData.categoryId === "string" && updateData.categoryId !== existing.categoryId) {
@@ -111,7 +159,31 @@ export async function PATCH(request: NextRequest) {
 
     const content = await db.classFlowContent.update({
       where: { id },
-      data: updateData
+      data: {
+        ...updateData,
+        ...(typeof updateData.inspirationTimestampSeconds === "number" && Number.isFinite(updateData.inspirationTimestampSeconds)
+          ? {
+              inspirationTimestampSeconds: Math.max(
+                0,
+                Math.round(updateData.inspirationTimestampSeconds)
+              ),
+            }
+          : updateData.inspirationTimestampSeconds === null
+            ? { inspirationTimestampSeconds: null }
+            : {}),
+      },
+      include: {
+        createdByTeacher: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
+      },
     })
 
     return NextResponse.json(content)
@@ -161,7 +233,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete content" }, { status: 500 })
   }
 }
-
 
 
 

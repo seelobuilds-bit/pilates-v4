@@ -25,8 +25,8 @@ export async function GET(
 
     const decoded = auth.decoded
 
-    if (decoded.role !== "OWNER") {
-      return NextResponse.json({ error: "Payments are available for studio owner accounts only" }, { status: 403 })
+    if (!["OWNER", "TEACHER"].includes(decoded.role)) {
+      return NextResponse.json({ error: "Payments are available for studio team accounts only" }, { status: 403 })
     }
 
     const studio = auth.studio
@@ -51,6 +51,10 @@ export async function GET(
         failureMessage: true,
         refundedAmount: true,
         refundedAt: true,
+        origin: true,
+        collectionMethod: true,
+        cardPresent: true,
+        mobileTapToPayReference: true,
         stripePaymentIntentId: true,
         stripeChargeId: true,
         stripeRefundId: true,
@@ -97,7 +101,7 @@ export async function GET(
     }
 
     return NextResponse.json({
-      role: "OWNER",
+      role: decoded.role,
       studio: studioSummary,
       payment: {
         id: payment.id,
@@ -111,6 +115,10 @@ export async function GET(
         failureMessage: payment.failureMessage,
         refundedAmount: payment.refundedAmount,
         refundedAt: payment.refundedAt?.toISOString() || null,
+        origin: payment.origin,
+        collectionMethod: payment.collectionMethod,
+        cardPresent: payment.cardPresent,
+        mobileTapToPayReference: payment.mobileTapToPayReference,
         stripePaymentIntentId: payment.stripePaymentIntentId,
         stripeChargeId: payment.stripeChargeId,
         stripeRefundId: payment.stripeRefundId,

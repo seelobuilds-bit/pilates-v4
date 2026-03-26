@@ -1,0 +1,870 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  buildEmptyAnswers,
+  formatClientFormStatusLabel,
+  formatClientFormSubmissionStatusLabel,
+  formatClientFormTypeLabel,
+  slugifyFieldId,
+  type ClientFormFieldSchema,
+  type ClientFormFieldType,
+  type ClientFormTemplateRecord,
+} from "@/components/clients/client-forms-shared"
+import { cn } from "@/lib/utils"
+import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck } from "lucide-react"
+
+type TemplateEditorState = {
+  title: string
+  description: string
+  type: ClientFormTemplateRecord["type"]
+  status: ClientFormTemplateRecord["status"]
+  isRequired: boolean
+  profileVisible: boolean
+  fields: ClientFormFieldSchema[]
+}
+
+const FIELD_TYPE_OPTIONS: Array<{ value: ClientFormFieldType; label: string }> = [
+  { value: "text", label: "Short text" },
+  { value: "textarea", label: "Long text" },
+  { value: "checkbox", label: "Checkbox" },
+  { value: "select", label: "Select" },
+  { value: "date", label: "Date" },
+]
+
+const TEMPLATE_TYPE_OPTIONS: Array<{ value: ClientFormTemplateRecord["type"]; label: string }> = [
+  { value: "WAIVER", label: "Waiver" },
+  { value: "HEALTH_AND_SAFETY", label: "Health & Safety" },
+  { value: "ONBOARDING", label: "Onboarding" },
+  { value: "COMPLIANCE", label: "Compliance" },
+  { value: "CUSTOM", label: "Custom" },
+]
+
+const TEMPLATE_STATUS_OPTIONS: Array<{ value: ClientFormTemplateRecord["status"]; label: string }> = [
+  { value: "DRAFT", label: "Draft" },
+  { value: "PUBLISHED", label: "Published" },
+  { value: "ARCHIVED", label: "Archived" },
+]
+
+const SUBMISSION_STATUS_OPTIONS = [
+  { value: "PENDING", label: "Pending" },
+  { value: "COMPLETED", label: "Completed" },
+  { value: "REVOKED", label: "Revoked" },
+] as const
+
+function emptyTemplateState(): TemplateEditorState {
+  return {
+    title: "",
+    description: "",
+    type: "WAIVER",
+    status: "PUBLISHED",
+    isRequired: true,
+    profileVisible: true,
+    fields: [
+      {
+        id: "field-1",
+        label: "Full legal name",
+        type: "text",
+        required: true,
+        helpText: "",
+        options: [],
+      },
+    ],
+  }
+}
+
+function buildTemplateState(template: ClientFormTemplateRecord): TemplateEditorState {
+  return {
+    title: template.title,
+    description: template.description || "",
+    type: template.type,
+    status: template.status,
+    isRequired: template.isRequired,
+    profileVisible: template.profileVisible,
+    fields: template.schema.fields.map((field) => ({
+      ...field,
+      options: field.options || [],
+    })),
+  }
+}
+
+function formatDateTime(value: string | null) {
+  if (!value) return "Not yet completed"
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value))
+}
+
+function formatAnswer(value: string | boolean | null | undefined) {
+  if (typeof value === "boolean") return value ? "Yes" : "No"
+  if (typeof value === "string") return value.trim() || "-"
+  return "-"
+}
+
+function getSubmissionBadgeClass(status: "PENDING" | "COMPLETED" | "REVOKED") {
+  switch (status) {
+    case "COMPLETED":
+      return "bg-emerald-100 text-emerald-700"
+    case "REVOKED":
+      return "bg-rose-100 text-rose-700"
+    case "PENDING":
+    default:
+      return "bg-amber-100 text-amber-700"
+  }
+}
+
+export function ClientFormsPanel({
+  endpointBase,
+  mode,
+  className,
+}: {
+  endpointBase: string
+  mode: "owner" | "teacher"
+  className?: string
+}) {
+  const canManage = mode === "owner"
+  const [templates, setTemplates] = useState<ClientFormTemplateRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
+  const [submissionDialogOpen, setSubmissionDialogOpen] = useState(false)
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null)
+  const [activeSubmissionTemplateId, setActiveSubmissionTemplateId] = useState<string | null>(null)
+  const [templateDraft, setTemplateDraft] = useState<TemplateEditorState>(emptyTemplateState)
+  const [submissionDraft, setSubmissionDraft] = useState<Record<string, string | boolean>>({})
+  const [submissionStatus, setSubmissionStatus] =
+    useState<(typeof SUBMISSION_STATUS_OPTIONS)[number]["value"]>("COMPLETED")
+  const [signatureName, setSignatureName] = useState("")
+  const [savingTemplate, setSavingTemplate] = useState(false)
+  const [savingSubmission, setSavingSubmission] = useState(false)
+
+  const activeSubmissionTemplate = useMemo(
+    () => templates.find((template) => template.id === activeSubmissionTemplateId) || null,
+    [activeSubmissionTemplateId, templates]
+  )
+
+  const loadTemplates = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const response = await fetch(`${endpointBase}/forms`)
+      if (!response.ok) {
+        throw new Error("Failed to load forms")
+      }
+
+      const data = await response.json()
+      setTemplates(Array.isArray(data.templates) ? data.templates : [])
+    } catch (fetchError) {
+      console.error("Failed to load client forms:", fetchError)
+      setError("We couldn't load forms for this client right now.")
+    } finally {
+      setLoading(false)
+    }
+  }, [endpointBase])
+
+  useEffect(() => {
+    void loadTemplates()
+  }, [loadTemplates])
+
+  function openCreateDialog() {
+    setEditingTemplateId(null)
+    setTemplateDraft(emptyTemplateState())
+    setTemplateDialogOpen(true)
+  }
+
+  function openEditDialog(template: ClientFormTemplateRecord) {
+    setEditingTemplateId(template.id)
+    setTemplateDraft(buildTemplateState(template))
+    setTemplateDialogOpen(true)
+  }
+
+  function openSubmissionDialog(template: ClientFormTemplateRecord) {
+    setActiveSubmissionTemplateId(template.id)
+    setSubmissionDraft(buildEmptyAnswers(template.schema, template.submission?.answers || null))
+    setSubmissionStatus(template.submission?.status || "COMPLETED")
+    setSignatureName(template.submission?.signatureName || "")
+    setSubmissionDialogOpen(true)
+  }
+
+  async function handleSaveTemplate() {
+    const payload = {
+      title: templateDraft.title.trim(),
+      description: templateDraft.description.trim(),
+      type: templateDraft.type,
+      status: templateDraft.status,
+      isRequired: templateDraft.isRequired,
+      profileVisible: templateDraft.profileVisible,
+      schema: {
+        version: 1,
+        fields: templateDraft.fields.map((field, index) => ({
+          id: slugifyFieldId(field.id || field.label, `field-${index + 1}`),
+          label: field.label.trim(),
+          type: field.type,
+          required: Boolean(field.required),
+          helpText: field.helpText?.trim() || "",
+          options:
+            field.type === "select"
+              ? (field.options || []).map((option) => option.trim()).filter(Boolean)
+              : [],
+        })),
+      },
+    }
+
+    if (!payload.title || payload.schema.fields.some((field) => !field.label)) {
+      setError("Give the form a title and label every field before saving.")
+      return
+    }
+
+    setSavingTemplate(true)
+    setError(null)
+    try {
+      const response = await fetch(
+        editingTemplateId ? `${endpointBase}/forms/${editingTemplateId}` : `${endpointBase}/forms`,
+        {
+          method: editingTemplateId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      )
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error || "Failed to save form")
+      }
+
+      const saved = (await response.json()) as ClientFormTemplateRecord
+      setTemplates((current) =>
+        editingTemplateId
+          ? current.map((template) => (template.id === saved.id ? saved : template))
+          : [saved, ...current]
+      )
+      setTemplateDialogOpen(false)
+    } catch (saveError) {
+      console.error("Failed to save form template:", saveError)
+      setError(saveError instanceof Error ? saveError.message : "Failed to save form")
+    } finally {
+      setSavingTemplate(false)
+    }
+  }
+
+  async function handleSaveSubmission() {
+    if (!activeSubmissionTemplate) return
+
+    setSavingSubmission(true)
+    setError(null)
+    try {
+      const response = await fetch(`${endpointBase}/forms/${activeSubmissionTemplate.id}/submission`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: submissionStatus,
+          signatureName,
+          answers: submissionDraft,
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error || "Failed to save submission")
+      }
+
+      const saved = (await response.json()) as ClientFormTemplateRecord
+      setTemplates((current) => current.map((template) => (template.id === saved.id ? saved : template)))
+      setSubmissionDialogOpen(false)
+    } catch (saveError) {
+      console.error("Failed to save form submission:", saveError)
+      setError(saveError instanceof Error ? saveError.message : "Failed to save submission")
+    } finally {
+      setSavingSubmission(false)
+    }
+  }
+
+  return (
+    <Card className={cn("border-0 shadow-sm", className)}>
+      <CardHeader className="pb-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <ShieldCheck className="h-4 w-4" />
+              Forms & Compliance
+            </CardTitle>
+            <p className="mt-1 text-sm text-gray-500">
+              {canManage
+                ? "Create waivers, onboarding, and compliance forms, then capture the client's response here."
+                : "View the forms this client has on file, including waivers and onboarding details shared with teachers."}
+            </p>
+          </div>
+          {canManage ? (
+            <Button type="button" size="sm" className="bg-gray-900 hover:bg-gray-800" onClick={openCreateDialog}>
+              <Plus className="mr-2 h-4 w-4" />
+              New Form Template
+            </Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? (
+          <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
+        ) : null}
+
+        {loading ? (
+          <div className="flex items-center gap-2 text-sm text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading forms...
+          </div>
+        ) : templates.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-sm text-slate-600">
+            {canManage
+              ? "No forms exist for this studio yet. Create a waiver, health and safety form, onboarding checklist, or custom form to start tracking them on client profiles."
+              : "No visible forms have been added for this client yet."}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {templates.map((template) => (
+              <div key={template.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold text-gray-900">{template.title}</h3>
+                      <Badge variant="secondary" className="bg-slate-100 text-slate-700">
+                        {formatClientFormTypeLabel(template.type)}
+                      </Badge>
+                      <Badge variant="secondary" className="bg-violet-100 text-violet-700">
+                        {formatClientFormStatusLabel(template.status)}
+                      </Badge>
+                      <Badge
+                        variant="secondary"
+                        className={getSubmissionBadgeClass(template.submission?.status || "PENDING")}
+                      >
+                        {formatClientFormSubmissionStatusLabel(template.submission?.status || "PENDING")}
+                      </Badge>
+                    </div>
+                    {template.description ? (
+                      <p className="mt-2 text-sm text-gray-600">{template.description}</p>
+                    ) : null}
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs text-gray-500">
+                      <span>{template.schema.fields.length} field{template.schema.fields.length === 1 ? "" : "s"}</span>
+                      <span>&bull;</span>
+                      <span>{template.isRequired ? "Required" : "Optional"}</span>
+                      <span>&bull;</span>
+                      <span>{template.profileVisible ? "Visible on teacher profile" : "Hidden from teacher profile"}</span>
+                      {template.submission?.submittedAt ? (
+                        <>
+                          <span>&bull;</span>
+                          <span>Submitted {formatDateTime(template.submission.submittedAt)}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                  {canManage ? (
+                    <div className="flex flex-wrap gap-2 lg:justify-end">
+                      <Button type="button" variant="outline" size="sm" onClick={() => openEditDialog(template)}>
+                        <FilePenLine className="mr-2 h-4 w-4" />
+                        Edit Template
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-violet-600 hover:bg-violet-700"
+                        onClick={() => openSubmissionDialog(template)}
+                      >
+                        <FileSignature className="mr-2 h-4 w-4" />
+                        {template.submission ? "Update Response" : "Record Response"}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                  <div className="rounded-xl bg-slate-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Template fields</p>
+                    <ul className="mt-3 space-y-2">
+                      {template.schema.fields.map((field) => (
+                        <li key={field.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-medium text-slate-900">{field.label}</span>
+                            <span className="text-xs uppercase tracking-wide text-slate-400">{field.type}</span>
+                          </div>
+                          {field.helpText ? <p className="mt-1 text-xs text-slate-500">{field.helpText}</p> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Client record</p>
+                    {template.submission ? (
+                      <div className="mt-3 space-y-2">
+                        {template.schema.fields.map((field) => (
+                          <div key={field.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                            <p className="text-xs text-slate-500">{field.label}</p>
+                            <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">
+                              {formatAnswer(template.submission?.answers?.[field.id] as string | boolean | null | undefined)}
+                            </p>
+                          </div>
+                        ))}
+                        {template.submission.signatureName ? (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                            Signed by {template.submission.signatureName}
+                            {template.submission.signedAt ? ` • ${formatDateTime(template.submission.signedAt)}` : ""}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="mt-3 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-sm text-slate-500">
+                        No response stored for this client yet.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+
+      <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{editingTemplateId ? "Edit form template" : "Create form template"}</DialogTitle>
+            <DialogDescription>
+              Build a simple form template for waivers, onboarding, compliance, or custom client paperwork.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-6">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="client-form-title">Title</Label>
+                <Input
+                  id="client-form-title"
+                  value={templateDraft.title}
+                  onChange={(event) => setTemplateDraft((current) => ({ ...current, title: event.target.value }))}
+                  placeholder="New client waiver"
+                />
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="client-form-description">Description</Label>
+                <Textarea
+                  id="client-form-description"
+                  value={templateDraft.description}
+                  onChange={(event) => setTemplateDraft((current) => ({ ...current, description: event.target.value }))}
+                  placeholder="What this form covers and when the studio expects it to be completed."
+                  rows={3}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Form type</Label>
+                <Select
+                  value={templateDraft.type}
+                  onValueChange={(value) =>
+                    setTemplateDraft((current) => ({ ...current, type: value as ClientFormTemplateRecord["type"] }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TEMPLATE_TYPE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Status</Label>
+                <Select
+                  value={templateDraft.status}
+                  onValueChange={(value) =>
+                    setTemplateDraft((current) => ({ ...current, status: value as ClientFormTemplateRecord["status"] }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TEMPLATE_STATUS_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-900">Required for clients</p>
+                  <p className="text-xs text-slate-500">Marks the form as a must-complete item on the profile.</p>
+                </div>
+                <Switch
+                  checked={templateDraft.isRequired}
+                  onCheckedChange={(checked) => setTemplateDraft((current) => ({ ...current, isRequired: checked }))}
+                />
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-900">Visible to teachers</p>
+                  <p className="text-xs text-slate-500">Shows the form and submitted answers on the teacher client profile.</p>
+                </div>
+                <Switch
+                  checked={templateDraft.profileVisible}
+                  onCheckedChange={(checked) =>
+                    setTemplateDraft((current) => ({ ...current, profileVisible: checked }))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900">Form fields</h4>
+                  <p className="text-sm text-slate-500">
+                    Keep it simple: add the questions you want stored on the client profile.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setTemplateDraft((current) => ({
+                      ...current,
+                      fields: [
+                        ...current.fields,
+                        {
+                          id: `field-${current.fields.length + 1}`,
+                          label: "",
+                          type: "text",
+                          required: false,
+                          helpText: "",
+                          options: [],
+                        },
+                      ],
+                    }))
+                  }
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Field
+                </Button>
+              </div>
+
+              <div className="space-y-3">
+                {templateDraft.fields.map((field, index) => (
+                  <div key={`${field.id}-${index}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div className="space-y-2 md:col-span-2">
+                        <Label>Field label</Label>
+                        <Input
+                          value={field.label}
+                          onChange={(event) => {
+                            const nextLabel = event.target.value
+                            setTemplateDraft((current) => ({
+                              ...current,
+                              fields: current.fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? {
+                                      ...item,
+                                      label: nextLabel,
+                                      id: slugifyFieldId(nextLabel || item.id, `field-${index + 1}`),
+                                    }
+                                  : item
+                              ),
+                            }))
+                          }}
+                          placeholder="Question label"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Field type</Label>
+                        <Select
+                          value={field.type}
+                          onValueChange={(value) =>
+                            setTemplateDraft((current) => ({
+                              ...current,
+                              fields: current.fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? {
+                                      ...item,
+                                      type: value as ClientFormFieldType,
+                                      options: value === "select" ? item.options || ["Option 1"] : [],
+                                    }
+                                  : item
+                              ),
+                            }))
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {FIELD_TYPE_OPTIONS.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3">
+                        <div>
+                          <p className="text-sm font-medium text-slate-900">Required field</p>
+                          <p className="text-xs text-slate-500">Client must answer this question.</p>
+                        </div>
+                        <Switch
+                          checked={Boolean(field.required)}
+                          onCheckedChange={(checked) =>
+                            setTemplateDraft((current) => ({
+                              ...current,
+                              fields: current.fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? {
+                                      ...item,
+                                      required: checked,
+                                    }
+                                  : item
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="space-y-2 md:col-span-2">
+                        <Label>Help text</Label>
+                        <Input
+                          value={field.helpText || ""}
+                          onChange={(event) =>
+                            setTemplateDraft((current) => ({
+                              ...current,
+                              fields: current.fields.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? {
+                                      ...item,
+                                      helpText: event.target.value,
+                                    }
+                                  : item
+                              ),
+                            }))
+                          }
+                          placeholder="Optional supporting copy"
+                        />
+                      </div>
+                      {field.type === "select" ? (
+                        <div className="space-y-2 md:col-span-2">
+                          <Label>Options</Label>
+                          <Input
+                            value={(field.options || []).join(", ")}
+                            onChange={(event) =>
+                              setTemplateDraft((current) => ({
+                                ...current,
+                                fields: current.fields.map((item, itemIndex) =>
+                                  itemIndex === index
+                                    ? {
+                                        ...item,
+                                        options: event.target.value
+                                          .split(",")
+                                          .map((option) => option.trim())
+                                          .filter(Boolean),
+                                      }
+                                    : item
+                                ),
+                              }))
+                            }
+                            placeholder="Option 1, Option 2, Option 3"
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="mt-3 flex justify-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={templateDraft.fields.length === 1}
+                        onClick={() =>
+                          setTemplateDraft((current) => ({
+                            ...current,
+                            fields: current.fields.filter((_, itemIndex) => itemIndex !== index),
+                          }))
+                        }
+                      >
+                        Remove field
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setTemplateDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-gray-900 hover:bg-gray-800"
+              disabled={savingTemplate}
+              onClick={() => void handleSaveTemplate()}
+            >
+              {savingTemplate ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <ClipboardList className="mr-2 h-4 w-4" />
+              )}
+              {editingTemplateId ? "Save Changes" : "Create Template"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={submissionDialogOpen} onOpenChange={setSubmissionDialogOpen}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{activeSubmissionTemplate?.title || "Record form response"}</DialogTitle>
+            <DialogDescription>
+              Save the completed answers for this client so the response appears on their profile immediately.
+            </DialogDescription>
+          </DialogHeader>
+
+          {activeSubmissionTemplate ? (
+            <div className="space-y-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Submission status</Label>
+                  <Select
+                    value={submissionStatus}
+                    onValueChange={(value) =>
+                      setSubmissionStatus(value as (typeof SUBMISSION_STATUS_OPTIONS)[number]["value"])
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SUBMISSION_STATUS_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="client-form-signature">Signature name</Label>
+                  <Input
+                    id="client-form-signature"
+                    value={signatureName}
+                    onChange={(event) => setSignatureName(event.target.value)}
+                    placeholder="Client signature / full name"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                {activeSubmissionTemplate.schema.fields.map((field) => (
+                  <div key={field.id} className="space-y-2">
+                    <Label htmlFor={`submission-${field.id}`}>
+                      {field.label}
+                      {field.required ? " *" : ""}
+                    </Label>
+                    {field.type === "textarea" ? (
+                      <Textarea
+                        id={`submission-${field.id}`}
+                        value={String(submissionDraft[field.id] ?? "")}
+                        onChange={(event) =>
+                          setSubmissionDraft((current) => ({ ...current, [field.id]: event.target.value }))
+                        }
+                        rows={4}
+                      />
+                    ) : field.type === "checkbox" ? (
+                      <div className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3">
+                        <div>
+                          <p className="text-sm font-medium text-slate-900">Mark as accepted / yes</p>
+                          {field.helpText ? <p className="text-xs text-slate-500">{field.helpText}</p> : null}
+                        </div>
+                        <Switch
+                          checked={Boolean(submissionDraft[field.id])}
+                          onCheckedChange={(checked) =>
+                            setSubmissionDraft((current) => ({ ...current, [field.id]: checked }))
+                          }
+                        />
+                      </div>
+                    ) : field.type === "select" ? (
+                      <Select
+                        value={String(submissionDraft[field.id] ?? "")}
+                        onValueChange={(value) =>
+                          setSubmissionDraft((current) => ({ ...current, [field.id]: value }))
+                        }
+                      >
+                        <SelectTrigger id={`submission-${field.id}`}>
+                          <SelectValue placeholder="Select an option" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(field.options || []).map((option) => (
+                            <SelectItem key={option} value={option}>
+                              {option}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input
+                        id={`submission-${field.id}`}
+                        type={field.type === "date" ? "date" : "text"}
+                        value={String(submissionDraft[field.id] ?? "")}
+                        onChange={(event) =>
+                          setSubmissionDraft((current) => ({ ...current, [field.id]: event.target.value }))
+                        }
+                      />
+                    )}
+                    {field.helpText && field.type !== "checkbox" ? (
+                      <p className="text-xs text-slate-500">{field.helpText}</p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSubmissionDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-violet-600 hover:bg-violet-700"
+              disabled={savingSubmission}
+              onClick={() => void handleSaveSubmission()}
+            >
+              {savingSubmission ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <FileSignature className="mr-2 h-4 w-4" />
+              )}
+              Save Response
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  )
+}

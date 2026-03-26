@@ -16,8 +16,8 @@ export async function GET(request: NextRequest) {
 
     const decoded = auth.decoded
 
-    if (decoded.role !== "OWNER") {
-      return NextResponse.json({ error: "Store is available for studio owner accounts only" }, { status: 403 })
+    if (!["OWNER", "TEACHER"].includes(decoded.role)) {
+      return NextResponse.json({ error: "Store is available for studio team accounts only" }, { status: 403 })
     }
 
     const studio = await fetchStudioBrandingSummary(decoded.studioId)
@@ -35,26 +35,37 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         isEnabled: true,
+        showOnBookingEmbed: true,
         storeName: true,
         storeDescription: true,
         accentColor: true,
+        connections: {
+          orderBy: { updatedAt: "desc" },
+        },
       },
     })
 
     if (!store) {
       return NextResponse.json({
-        role: "OWNER",
+        role: decoded.role,
         studio: studioSummary,
         subdomain: studio.subdomain,
         filters: { search, status },
         store: {
           isEnabled: false,
+          showOnBookingEmbed: false,
           storeName: `${studio.name} Shop`,
           storeDescription: null,
           accentColor: null,
+          connections: [],
           products: [],
           orders: [],
           sampleOrders: [],
+        },
+        affiliateArea: {
+          platform: "TIKTOK_SHOP",
+          links: [],
+          availableProducts: [],
         },
         stats: {
           totalProducts: 0,
@@ -94,6 +105,8 @@ export async function GET(request: NextRequest) {
               id: true,
               name: true,
               category: true,
+              brandName: true,
+              isThirdPartyBrand: true,
               images: true,
               suggestedRetail: true,
               inStock: true,
@@ -143,16 +156,65 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
+    const affiliateLinks = await db.studioStoreAffiliateLink.findMany({
+      where: {
+        storeId: store.id,
+        ...(decoded.role === "TEACHER" && decoded.teacherId ? { teacherId: decoded.teacherId } : {}),
+      },
+      select: {
+        id: true,
+        title: true,
+        affiliateCode: true,
+        destinationUrl: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+        studioProduct: {
+          select: {
+            id: true,
+            customTitle: true,
+            product: {
+              select: {
+                name: true,
+              },
+            },
+          },
+        },
+        teacher: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    })
+
     return NextResponse.json({
-      role: "OWNER",
+      role: decoded.role,
       studio: studioSummary,
       subdomain: studio.subdomain,
       filters: { search, status },
       store: {
         isEnabled: store.isEnabled,
+        showOnBookingEmbed: store.showOnBookingEmbed,
         storeName: store.storeName || `${studio.name} Shop`,
         storeDescription: store.storeDescription,
         accentColor: store.accentColor,
+        connections: store.connections.map((connection) => ({
+          id: connection.id,
+          platform: connection.platform,
+          status: connection.status,
+          displayName: connection.displayName,
+          externalAccountId: connection.externalAccountId,
+          metadata: connection.metadata,
+          updatedAt: connection.updatedAt.toISOString(),
+        })),
         products: products.map((product) => ({
           id: product.id,
           price: product.price,
@@ -165,6 +227,8 @@ export async function GET(request: NextRequest) {
             id: product.product.id,
             name: product.product.name,
             category: product.product.category,
+            brandName: product.product.brandName,
+            isThirdPartyBrand: product.product.isThirdPartyBrand,
             images: product.product.images || [],
             suggestedRetail: product.product.suggestedRetail,
             inStock: product.product.inStock,
@@ -184,6 +248,35 @@ export async function GET(request: NextRequest) {
           status: order.status,
           total: order.total,
           createdAt: order.createdAt.toISOString(),
+        })),
+      },
+      affiliateArea: {
+        platform: "TIKTOK_SHOP",
+        links: affiliateLinks.map((link) => ({
+          id: link.id,
+          title: link.title,
+          affiliateCode: link.affiliateCode,
+          destinationUrl: link.destinationUrl,
+          isActive: link.isActive,
+          createdAt: link.createdAt.toISOString(),
+          updatedAt: link.updatedAt.toISOString(),
+          teacher: {
+            firstName: link.teacher.user.firstName,
+            lastName: link.teacher.user.lastName,
+          },
+          studioProduct: link.studioProduct
+            ? {
+                id: link.studioProduct.id,
+                name: link.studioProduct.customTitle || link.studioProduct.product.name,
+              }
+            : null,
+        })),
+        availableProducts: products.map((product) => ({
+          id: product.id,
+          name: product.customTitle || product.product.name,
+          category: product.product.category,
+          brandName: product.product.brandName,
+          isThirdPartyBrand: product.product.isThirdPartyBrand,
         })),
       },
       stats: {

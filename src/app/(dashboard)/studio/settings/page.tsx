@@ -93,6 +93,7 @@ type StudioSettings = {
     waitlistSmsEnabled: boolean
     waitlistChatEnabled: boolean
     reviewAutoPublishMinRating: number
+    teacherClassFlowContributionEnabled: boolean
   }
   bookingFlow: StudioBookingFlowConfig
   timeOffPolicy: {
@@ -231,6 +232,7 @@ export default function SettingsPage() {
             waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
             waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
             reviewAutoPublishMinRating: Number(data.brandingFoundation?.app?.reviewAutoPublishMinRating ?? 5),
+            teacherClassFlowContributionEnabled: data.appConfig?.teacherClassFlowContributionEnabled === true,
           },
           bookingFlow: parseStudioBookingFlowConfig(
             data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
@@ -435,6 +437,8 @@ export default function SettingsPage() {
           waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
           waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
           reviewAutoPublishMinRating: Number(data.brandingFoundation?.app?.reviewAutoPublishMinRating ?? prev.app.reviewAutoPublishMinRating ?? 5),
+          teacherClassFlowContributionEnabled:
+            data.appConfig?.teacherClassFlowContributionEnabled ?? prev.app.teacherClassFlowContributionEnabled,
         },
         bookingFlow: parseStudioBookingFlowConfig(
           data.appConfig?.bookingFlowConfig ?? prev.bookingFlow
@@ -934,6 +938,34 @@ export default function SettingsPage() {
                   checked={studio?.teacherReportsEnabled ?? true}
                   onCheckedChange={(checked) =>
                     setStudio((prev) => (prev ? { ...prev, teacherReportsEnabled: checked } : prev))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="teacher-class-flow-contributions">Allow Teacher Class Flow Contributions</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Let teachers create and edit their own class flow content directly from the teacher class flows workspace.
+                  </p>
+                </div>
+                <Switch
+                  id="teacher-class-flow-contributions"
+                  checked={studio?.app.teacherClassFlowContributionEnabled ?? false}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            app: {
+                              ...prev.app,
+                              teacherClassFlowContributionEnabled: checked,
+                            },
+                          }
+                        : prev
+                    )
                   }
                 />
               </div>

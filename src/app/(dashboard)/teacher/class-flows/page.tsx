@@ -47,6 +47,15 @@ interface Content {
   articleContent: string | null
   duration: number | null
   tags: string[]
+  inspirationTimestampSeconds?: number | null
+  createdByTeacherId?: string | null
+  createdByTeacher?: {
+    user: {
+      firstName: string
+      lastName: string
+    }
+  } | null
+  canEdit?: boolean
   category?: { name: string; icon: string | null }
 }
 
@@ -54,17 +63,32 @@ interface Progress {
   [key: string]: { isCompleted: boolean; progressPercent: number }
 }
 
-type RequestKind = "CLASS_FLOW" | "TRAINING"
+type RequestKind = "CLASS_FLOW" | "TRAINING" | "SERVICE"
 
 interface TeacherRequest {
   id: string
   title: string
   description: string
+  requestRecordType?: "TRAINING_REQUEST" | "SERVICE_REQUEST"
+  requestKind?: RequestKind
+  requestSource?: "TEACHER" | "OWNER"
   trainingType: string
+  trainingSubtype?: string | null
+  serviceRequestType?: "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING" | null
+  serviceLabel?: string | null
   status: "PENDING" | "APPROVED" | "SCHEDULED" | "COMPLETED" | "CANCELLED"
   preferredDate1: string | null
   preferredDate2: string | null
   preferredDate3: string | null
+  scheduledDate?: string | null
+  scheduledTime?: string | null
+  contactName?: string
+  contactEmail?: string
+  moduleContent?: {
+    id: string
+    title: string
+    categoryName?: string
+  } | null
   createdAt: string
 }
 
@@ -79,11 +103,16 @@ export default function TeacherClassFlowsPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("")
   const [difficultyFilter, setDifficultyFilter] = useState<string>("all")
   const [teacherRequests, setTeacherRequests] = useState<TeacherRequest[]>([])
+  const [canContribute, setCanContribute] = useState(false)
+  const [teacherContributionsEnabled, setTeacherContributionsEnabled] = useState(false)
   const [requestKind, setRequestKind] = useState<RequestKind>("CLASS_FLOW")
   const [requestForm, setRequestForm] = useState({
     title: "",
     description: "",
     trainingType: "custom",
+    serviceRequestType: "SERVICE" as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
+    serviceLabel: "",
+    moduleContentId: "",
     preferredDate1: "",
     preferredDate2: "",
     preferredDate3: "",
@@ -91,6 +120,22 @@ export default function TeacherClassFlowsPage() {
   const [submittingRequest, setSubmittingRequest] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [requestSuccess, setRequestSuccess] = useState<string | null>(null)
+  const [savingContribution, setSavingContribution] = useState(false)
+  const [contributionMessage, setContributionMessage] = useState<string | null>(null)
+  const [editingContributionId, setEditingContributionId] = useState<string | null>(null)
+  const [contributionForm, setContributionForm] = useState({
+    categoryId: "",
+    title: "",
+    description: "",
+    type: "VIDEO" as "VIDEO" | "PDF" | "ARTICLE" | "QUIZ",
+    difficulty: "BEGINNER" as "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT",
+    videoUrl: "",
+    pdfUrl: "",
+    articleContent: "",
+    duration: 0,
+    tags: "",
+    inspirationTimestampSeconds: "",
+  })
 
   const fetchData = useCallback(async () => {
     try {
@@ -105,6 +150,8 @@ export default function TeacherClassFlowsPage() {
         setCategories(nextCategories)
         setFeatured(data.featured || [])
         setProgress(data.progress || {})
+        setCanContribute(data.permissions?.canContribute === true)
+        setTeacherContributionsEnabled(data.permissions?.teacherContributionsEnabled === true)
         setSelectedCategory((previous) => {
           if (nextCategories.length === 0) return ""
           if (previous && nextCategories.some((category: Category) => category.id === previous)) {
@@ -112,6 +159,14 @@ export default function TeacherClassFlowsPage() {
           }
           return nextCategories[0].id
         })
+        setContributionForm((prev) =>
+          prev.categoryId || nextCategories.length === 0
+            ? prev
+            : {
+                ...prev,
+                categoryId: nextCategories[0].id,
+              }
+        )
       }
 
       if (requestsRes.ok) {
@@ -161,6 +216,15 @@ export default function TeacherClassFlowsPage() {
         title: requestForm.title.trim(),
         description: requestForm.description.trim(),
         trainingType: requestKind === "TRAINING" ? requestForm.trainingType : CLASS_FLOW_REQUEST_TYPE,
+        serviceRequestType: requestKind === "SERVICE" ? requestForm.serviceRequestType : undefined,
+        serviceLabel:
+          requestKind === "SERVICE" && requestForm.serviceRequestType !== "SOFTWARE_TRAINING"
+            ? requestForm.serviceLabel.trim() || null
+            : undefined,
+        moduleContentId:
+          requestKind === "SERVICE" && requestForm.serviceRequestType === "SOFTWARE_TRAINING"
+            ? requestForm.moduleContentId || null
+            : undefined,
         preferredDate1: requestKind === "TRAINING" ? requestForm.preferredDate1 || null : null,
         preferredDate2: requestKind === "TRAINING" ? requestForm.preferredDate2 || null : null,
         preferredDate3: requestKind === "TRAINING" ? requestForm.preferredDate3 || null : null,
@@ -181,6 +245,9 @@ export default function TeacherClassFlowsPage() {
         title: "",
         description: "",
         trainingType: "custom",
+        serviceRequestType: "SERVICE",
+        serviceLabel: "",
+        moduleContentId: "",
         preferredDate1: "",
         preferredDate2: "",
         preferredDate3: "",
@@ -218,6 +285,98 @@ export default function TeacherClassFlowsPage() {
 
   const getRequestKindLabel = (trainingType: string) =>
     trainingType === CLASS_FLOW_REQUEST_TYPE ? "Class Flow Request" : "Training Request"
+
+  const getUnifiedRequestKindLabel = (request: TeacherRequest) => {
+    if (request.requestKind === "SERVICE") {
+      if (request.serviceRequestType === "PHYSIO") return "Physio Request"
+      if (request.serviceRequestType === "SOFTWARE_TRAINING") return "Software Training Request"
+      return request.serviceLabel?.trim() || "Service Request"
+    }
+    return getRequestKindLabel(request.trainingType)
+  }
+
+  async function submitContribution() {
+    setContributionMessage(null)
+
+    if (!contributionForm.categoryId || !contributionForm.title.trim() || !contributionForm.description.trim()) {
+      setContributionMessage("Category, title, and description are required.")
+      return
+    }
+
+    setSavingContribution(true)
+    try {
+      const res = await fetch("/api/studio/class-flows/content", {
+        method: editingContributionId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(editingContributionId ? { id: editingContributionId } : {}),
+          categoryId: contributionForm.categoryId,
+          title: contributionForm.title.trim(),
+          description: contributionForm.description.trim(),
+          type: contributionForm.type,
+          difficulty: contributionForm.difficulty,
+          videoUrl: contributionForm.type === "VIDEO" ? contributionForm.videoUrl.trim() || null : null,
+          pdfUrl: contributionForm.type === "PDF" ? contributionForm.pdfUrl.trim() || null : null,
+          articleContent: contributionForm.type === "ARTICLE" ? contributionForm.articleContent.trim() || null : null,
+          duration: contributionForm.type === "VIDEO" ? Number(contributionForm.duration || 0) : null,
+          tags: contributionForm.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+          inspirationTimestampSeconds:
+            contributionForm.inspirationTimestampSeconds.trim() === ""
+              ? null
+              : Number(contributionForm.inspirationTimestampSeconds),
+          isPublished: true,
+          isFeatured: false,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || "Failed to save contribution")
+      }
+
+      setContributionForm({
+        categoryId: categories[0]?.id || "",
+        title: "",
+        description: "",
+        type: "VIDEO",
+        difficulty: "BEGINNER",
+        videoUrl: "",
+        pdfUrl: "",
+        articleContent: "",
+        duration: 0,
+        tags: "",
+        inspirationTimestampSeconds: "",
+      })
+      setEditingContributionId(null)
+      setContributionMessage(editingContributionId ? "Contribution updated." : "Contribution saved.")
+      void fetchData()
+    } catch (error) {
+      console.error("Failed to save contribution:", error)
+      setContributionMessage(error instanceof Error ? error.message : "Failed to save contribution")
+    } finally {
+      setSavingContribution(false)
+    }
+  }
+
+  function startEditingContribution(content: Content & { categoryId?: string }) {
+    setEditingContributionId(content.id)
+    setContributionForm({
+      categoryId: content.category?.name
+        ? categories.find((category) => category.name === content.category?.name)?.id || content.categoryId || categories[0]?.id || ""
+        : content.categoryId || categories[0]?.id || "",
+      title: content.title,
+      description: content.description || "",
+      type: content.type,
+      difficulty: content.difficulty,
+      videoUrl: content.videoUrl || "",
+      pdfUrl: content.pdfUrl || "",
+      articleContent: content.articleContent || "",
+      duration: content.duration || 0,
+      tags: content.tags.join(", "),
+      inspirationTimestampSeconds:
+        typeof content.inspirationTimestampSeconds === "number" ? String(content.inspirationTimestampSeconds) : "",
+    })
+  }
 
   const allContent = categories.flatMap(c => c.contents.map(content => ({
     ...content,
@@ -389,7 +548,10 @@ export default function TeacherClassFlowsPage() {
       <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Class Flows</h1>
-          <p className="text-gray-500">Learn new techniques and class formats</p>
+          <p className="text-gray-500">
+            Learn new techniques and class formats
+            {teacherContributionsEnabled ? " and contribute your own flow ideas." : "."}
+          </p>
         </div>
       </div>
 
@@ -533,6 +695,11 @@ export default function TeacherClassFlowsPage() {
                                   {progress[content.id]?.isCompleted ? (
                                     <Badge className="bg-emerald-100 text-emerald-700">Completed</Badge>
                                   ) : null}
+                                  {content.createdByTeacherId ? (
+                                    <Badge variant="outline" className="text-xs">
+                                      Teacher contribution
+                                    </Badge>
+                                  ) : null}
                                 </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-2 sm:gap-3">
                                   <Badge variant="outline" className={`text-xs ${getDifficultyColor(content.difficulty)}`}>
@@ -547,7 +714,23 @@ export default function TeacherClassFlowsPage() {
                                 ) : null}
                               </div>
                             </div>
-                            <ChevronRight className="hidden h-4 w-4 shrink-0 text-gray-400 sm:block" />
+                            <div className="flex items-center gap-2">
+                              {canContribute && content.canEdit ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    startEditingContribution(content)
+                                    setSelectedCategory(content.categoryId)
+                                  }}
+                                >
+                                  Edit
+                                </Button>
+                              ) : null}
+                              <ChevronRight className="hidden h-4 w-4 shrink-0 text-gray-400 sm:block" />
+                            </div>
                           </div>
                         </button>
                       ))}
@@ -565,7 +748,7 @@ export default function TeacherClassFlowsPage() {
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">Request Support</h3>
                 <p className="text-sm text-gray-500">
-                  Ask studio admin for new class-flow content or expert training.
+                  Ask studio admin for new class-flow content, expert training, or service support.
                 </p>
               </div>
 
@@ -576,12 +759,13 @@ export default function TeacherClassFlowsPage() {
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="CLASS_FLOW">Class Flow Content</SelectItem>
-                      <SelectItem value="TRAINING">Teacher Training</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                      <SelectContent>
+                        <SelectItem value="CLASS_FLOW">Class Flow Content</SelectItem>
+                        <SelectItem value="TRAINING">Teacher Training</SelectItem>
+                        <SelectItem value="SERVICE">Physio / Service / Software Support</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 {requestKind === "TRAINING" && (
                   <div className="space-y-2">
                     <Label>Training Type</Label>
@@ -604,7 +788,62 @@ export default function TeacherClassFlowsPage() {
                     </Select>
                   </div>
                 )}
+                {requestKind === "SERVICE" && (
+                  <div className="space-y-2">
+                    <Label>Service Type</Label>
+                    <Select
+                      value={requestForm.serviceRequestType}
+                      onValueChange={(value) =>
+                        setRequestForm((prev) => ({
+                          ...prev,
+                          serviceRequestType: value as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
+                        }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="PHYSIO">Physio Session</SelectItem>
+                        <SelectItem value="SERVICE">General Service Session</SelectItem>
+                        <SelectItem value="SOFTWARE_TRAINING">Software Training on a Module</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
+
+              {requestKind === "SERVICE" && requestForm.serviceRequestType === "SERVICE" && (
+                <div className="space-y-2">
+                  <Label>Service Label</Label>
+                  <Input
+                    value={requestForm.serviceLabel}
+                    onChange={(e) => setRequestForm((prev) => ({ ...prev, serviceLabel: e.target.value }))}
+                    placeholder="e.g., Equipment service, movement screen, guest specialist session"
+                  />
+                </div>
+              )}
+
+              {requestKind === "SERVICE" && requestForm.serviceRequestType === "SOFTWARE_TRAINING" && (
+                <div className="space-y-2">
+                  <Label>Module</Label>
+                  <Select
+                    value={requestForm.moduleContentId}
+                    onValueChange={(value) => setRequestForm((prev) => ({ ...prev, moduleContentId: value }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select the module you want training on" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {allContent.map((content) => (
+                        <SelectItem key={content.id} value={content.id}>
+                          {content.categoryName} • {content.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label>Title</Label>
@@ -623,13 +862,15 @@ export default function TeacherClassFlowsPage() {
                   placeholder={
                     requestKind === "CLASS_FLOW"
                       ? "Explain what you need and why."
-                      : "Be specific about the skills, corrections, sequences, or teaching gaps you want this training to focus on."
+                      : requestKind === "TRAINING"
+                        ? "Be specific about the skills, corrections, sequences, or teaching gaps you want this training to focus on."
+                        : "Explain what you need booked, any preferred support format, and the outcome you want."
                   }
                   rows={4}
                 />
               </div>
 
-              {requestKind === "TRAINING" && (
+              {requestKind !== "CLASS_FLOW" && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div className="space-y-2">
                     <Label>Preferred Date 1</Label>
@@ -678,6 +919,215 @@ export default function TeacherClassFlowsPage() {
             </CardContent>
           </Card>
 
+          {canContribute ? (
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6 space-y-4">
+                <div>
+                  <h3 className="text-lg font-semibold text-gray-900">
+                    {editingContributionId ? "Edit Your Contribution" : "Contribute to Class Flows"}
+                  </h3>
+                  <p className="text-sm text-gray-500">
+                    Add your own flow content directly to the studio library. Your contribution will be attributed to you.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Category</Label>
+                    <Select
+                      value={contributionForm.categoryId}
+                      onValueChange={(value) => setContributionForm((prev) => ({ ...prev, categoryId: value }))}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categories.map((category) => (
+                          <SelectItem key={category.id} value={category.id}>
+                            {category.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Content Type</Label>
+                    <Select
+                      value={contributionForm.type}
+                      onValueChange={(value) =>
+                        setContributionForm((prev) => ({
+                          ...prev,
+                          type: value as "VIDEO" | "PDF" | "ARTICLE" | "QUIZ",
+                        }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="VIDEO">Video</SelectItem>
+                        <SelectItem value="PDF">PDF</SelectItem>
+                        <SelectItem value="ARTICLE">Article</SelectItem>
+                        <SelectItem value="QUIZ">Quiz</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Title</Label>
+                  <Input
+                    value={contributionForm.title}
+                    onChange={(e) => setContributionForm((prev) => ({ ...prev, title: e.target.value }))}
+                    placeholder="e.g., Intermediate Jumpboard Layering"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Description</Label>
+                  <Textarea
+                    value={contributionForm.description}
+                    onChange={(e) => setContributionForm((prev) => ({ ...prev, description: e.target.value }))}
+                    placeholder="Explain what this module covers and why it matters."
+                    rows={3}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label>Difficulty</Label>
+                    <Select
+                      value={contributionForm.difficulty}
+                      onValueChange={(value) =>
+                        setContributionForm((prev) => ({
+                          ...prev,
+                          difficulty: value as "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT",
+                        }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="BEGINNER">Beginner</SelectItem>
+                        <SelectItem value="INTERMEDIATE">Intermediate</SelectItem>
+                        <SelectItem value="ADVANCED">Advanced</SelectItem>
+                        <SelectItem value="EXPERT">Expert</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Duration (minutes)</Label>
+                    <Input
+                      type="number"
+                      value={contributionForm.duration}
+                      onChange={(e) => setContributionForm((prev) => ({ ...prev, duration: Number(e.target.value || 0) }))}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Inspiration Timestamp (seconds)</Label>
+                    <Input
+                      value={contributionForm.inspirationTimestampSeconds}
+                      onChange={(e) =>
+                        setContributionForm((prev) => ({
+                          ...prev,
+                          inspirationTimestampSeconds: e.target.value,
+                        }))
+                      }
+                      placeholder="Optional"
+                    />
+                  </div>
+                </div>
+
+                {contributionForm.type === "VIDEO" ? (
+                  <div className="space-y-2">
+                    <Label>Video URL</Label>
+                    <Input
+                      value={contributionForm.videoUrl}
+                      onChange={(e) => setContributionForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
+                      placeholder="https://..."
+                    />
+                  </div>
+                ) : null}
+                {contributionForm.type === "PDF" ? (
+                  <div className="space-y-2">
+                    <Label>PDF URL</Label>
+                    <Input
+                      value={contributionForm.pdfUrl}
+                      onChange={(e) => setContributionForm((prev) => ({ ...prev, pdfUrl: e.target.value }))}
+                      placeholder="https://..."
+                    />
+                  </div>
+                ) : null}
+                {contributionForm.type === "ARTICLE" ? (
+                  <div className="space-y-2">
+                    <Label>Article Content</Label>
+                    <Textarea
+                      value={contributionForm.articleContent}
+                      onChange={(e) => setContributionForm((prev) => ({ ...prev, articleContent: e.target.value }))}
+                      rows={5}
+                    />
+                  </div>
+                ) : null}
+
+                <div className="space-y-2">
+                  <Label>Tags</Label>
+                  <Input
+                    value={contributionForm.tags}
+                    onChange={(e) => setContributionForm((prev) => ({ ...prev, tags: e.target.value }))}
+                    placeholder="cueing, reformer, progressions"
+                  />
+                </div>
+
+                {contributionMessage ? <p className="text-sm text-gray-600">{contributionMessage}</p> : null}
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  {editingContributionId ? (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setEditingContributionId(null)
+                        setContributionMessage(null)
+                        setContributionForm({
+                          categoryId: categories[0]?.id || "",
+                          title: "",
+                          description: "",
+                          type: "VIDEO",
+                          difficulty: "BEGINNER",
+                          videoUrl: "",
+                          pdfUrl: "",
+                          articleContent: "",
+                          duration: 0,
+                          tags: "",
+                          inspirationTimestampSeconds: "",
+                        })
+                      }}
+                    >
+                      Cancel Edit
+                    </Button>
+                  ) : null}
+                  <Button
+                    onClick={submitContribution}
+                    disabled={savingContribution}
+                    className="bg-violet-600 hover:bg-violet-700"
+                  >
+                    {savingContribution ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                    {editingContributionId ? "Save Changes" : "Add Contribution"}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6">
+                <h3 className="text-lg font-semibold text-gray-900">Teacher Contributions</h3>
+                <p className="mt-2 text-sm text-gray-500">
+                  Your studio owner has not enabled direct class flow contributions yet. You can still request new modules above.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
           <Card className="border-0 shadow-sm">
             <CardContent className="p-6">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Your Requests</h3>
@@ -690,9 +1140,15 @@ export default function TeacherClassFlowsPage() {
                       <div className="mb-1 flex flex-wrap items-center gap-2">
                         <p className="font-medium text-gray-900">{request.title}</p>
                         <Badge className={getRequestStatusColor(request.status)}>{request.status}</Badge>
-                        <Badge variant="outline">{getRequestKindLabel(request.trainingType)}</Badge>
+                        <Badge variant="outline">{getUnifiedRequestKindLabel(request)}</Badge>
                       </div>
                       <p className="text-sm text-gray-600">{request.description}</p>
+                      {request.moduleContent ? (
+                        <p className="mt-2 text-xs text-gray-500">
+                          Module: {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}
+                          {request.moduleContent.title}
+                        </p>
+                      ) : null}
                       <p className="mt-2 text-xs text-gray-500">
                         Submitted {new Date(request.createdAt).toLocaleDateString()}
                       </p>
@@ -708,9 +1164,6 @@ export default function TeacherClassFlowsPage() {
     </div>
   )
 }
-
-
-
 
 
 

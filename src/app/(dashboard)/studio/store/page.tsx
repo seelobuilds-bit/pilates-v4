@@ -27,7 +27,12 @@ import {
   ShoppingCart,
   Box,
   Palette,
-  ExternalLink
+  ExternalLink,
+  Coffee,
+  Link2,
+  Copy,
+  Smartphone,
+  Users
 } from "lucide-react"
 
 interface Product {
@@ -38,6 +43,8 @@ interface Product {
   shortDescription: string | null
   category: string
   subcategory: string | null
+  brandName?: string | null
+  isThirdPartyBrand?: boolean
   baseCost: number
   suggestedRetail: number
   images: string[]
@@ -83,6 +90,7 @@ interface StudioProduct {
 interface StudioStore {
   id: string
   isEnabled: boolean
+  showOnBookingEmbed?: boolean
   storeName: string | null
   storeDescription: string | null
   logoUrl: string | null
@@ -93,6 +101,33 @@ interface StudioStore {
   returnPolicy: string | null
   shippingInfo: string | null
   products: StudioProduct[]
+  connections?: Array<{
+    id: string
+    platform: string
+    status: string
+    displayName: string | null
+    externalAccountId: string | null
+    metadata?: { shopHandle?: string | null; shopUrl?: string | null } | null
+  }>
+  affiliateLinks?: Array<{
+    id: string
+    title: string | null
+    affiliateCode: string | null
+    destinationUrl: string
+    isActive: boolean
+    teacher?: {
+      user?: {
+        firstName: string
+        lastName: string
+      }
+    }
+    studioProduct?: {
+      customTitle: string | null
+      product: {
+        name: string
+      }
+    } | null
+  }>
   sampleOrders: SampleOrder[]
   orders: MerchOrder[]
 }
@@ -126,6 +161,7 @@ export default function StudioStorePage() {
   // Settings form
   const [storeSettings, setStoreSettings] = useState({
     isEnabled: false,
+    showOnBookingEmbed: false,
     storeName: "",
     storeDescription: "",
     logoUrl: "",
@@ -136,6 +172,13 @@ export default function StudioStorePage() {
     returnPolicy: "",
     shippingInfo: ""
   })
+  const [connectionForm, setConnectionForm] = useState({
+    displayName: "",
+    externalAccountId: "",
+    shopHandle: "",
+    shopUrl: "",
+  })
+  const [savingConnection, setSavingConnection] = useState(false)
 
   // Sample order form
   const [showSampleOrder, setShowSampleOrder] = useState(false)
@@ -167,6 +210,7 @@ export default function StudioStorePage() {
         if (data.store) {
           setStoreSettings({
             isEnabled: data.store.isEnabled,
+            showOnBookingEmbed: Boolean(data.store.showOnBookingEmbed),
             storeName: data.store.storeName || "",
             storeDescription: data.store.storeDescription || "",
             logoUrl: data.store.logoUrl || "",
@@ -176,6 +220,21 @@ export default function StudioStorePage() {
             flatShippingRate: data.store.flatShippingRate || 10,
             returnPolicy: data.store.returnPolicy || "",
             shippingInfo: data.store.shippingInfo || ""
+          })
+          const tiktokConnection = data.store.connections?.find(
+            (connection: { platform: string }) => connection.platform === "TIKTOK_SHOP"
+          )
+          setConnectionForm({
+            displayName: tiktokConnection?.displayName || "",
+            externalAccountId: tiktokConnection?.externalAccountId || "",
+            shopHandle:
+              typeof tiktokConnection?.metadata === "object" && tiktokConnection?.metadata
+                ? String(tiktokConnection.metadata.shopHandle || "")
+                : "",
+            shopUrl:
+              typeof tiktokConnection?.metadata === "object" && tiktokConnection?.metadata
+                ? String(tiktokConnection.metadata.shopUrl || "")
+                : "",
           })
         }
       }
@@ -203,6 +262,49 @@ export default function StudioStorePage() {
       console.error("Failed to save settings:", err)
     }
     setSavingSettings(false)
+  }
+
+  async function saveTiktokConnection() {
+    setSavingConnection(true)
+    try {
+      const res = await fetch("/api/store/connections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: "TIKTOK_SHOP",
+          status: "connected",
+          ...connectionForm,
+        }),
+      })
+
+      if (res.ok) {
+        await fetchData()
+      }
+    } catch (err) {
+      console.error("Failed to save TikTok Shop connection:", err)
+    }
+    setSavingConnection(false)
+  }
+
+  async function disconnectTiktokConnection() {
+    setSavingConnection(true)
+    try {
+      const res = await fetch("/api/store/connections?platform=TIKTOK_SHOP", {
+        method: "DELETE",
+      })
+      if (res.ok) {
+        setConnectionForm({
+          displayName: "",
+          externalAccountId: "",
+          shopHandle: "",
+          shopUrl: "",
+        })
+        await fetchData()
+      }
+    } catch (err) {
+      console.error("Failed to disconnect TikTok Shop:", err)
+    }
+    setSavingConnection(false)
   }
 
   async function removeProduct(studioProductId: string) {
@@ -297,11 +399,17 @@ export default function StudioStorePage() {
       APPAREL: "Apparel",
       EQUIPMENT: "Equipment",
       ACCESSORIES: "Accessories",
+      DRINKS: "Drinks & Matcha",
       NUTRITION: "Nutrition",
       WELLNESS: "Wellness"
     }
     return labels[cat] || cat
   }
+
+  const drinksCount = store?.products.filter((product) => product.product.category === "DRINKS").length || 0
+  const thirdPartyCount =
+    store?.products.filter((product) => product.product.isThirdPartyBrand).length || 0
+  const tiktokConnection = store?.connections?.find((connection) => connection.platform === "TIKTOK_SHOP")
 
   if (loading) {
     return (
@@ -404,6 +512,57 @@ export default function StudioStorePage() {
         </Card>
       </div>
 
+      <div className="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Booking Embed</p>
+                <h3 className="text-xl font-semibold text-gray-900 mt-2">
+                  {store?.showOnBookingEmbed ? "Store visible during booking" : "Store hidden from embed"}
+                </h3>
+                <p className="text-sm text-gray-500 mt-2">
+                  Toggle products and drinks into the embedded booking journey without changing the full storefront.
+                </p>
+              </div>
+              <Smartphone className="h-6 w-6 text-violet-500" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Drinks</p>
+                <h3 className="text-xl font-semibold text-gray-900 mt-2">{drinksCount} drinks & matcha items</h3>
+                <p className="text-sm text-gray-500 mt-2">
+                  Surface studio drinks alongside products so clients can add matcha and recovery extras.
+                </p>
+              </div>
+              <Coffee className="h-6 w-6 text-emerald-600" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Affiliate & Brands</p>
+                <h3 className="text-xl font-semibold text-gray-900 mt-2">
+                  {store?.affiliateLinks?.length || 0} affiliate links • {thirdPartyCount} third-party brands
+                </h3>
+                <p className="text-sm text-gray-500 mt-2">
+                  Track TikTok Shop partnerships and stock outside brands without losing store ownership.
+                </p>
+              </div>
+              <Users className="h-6 w-6 text-slate-700" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       {/* Store Status Banner */}
       {store?.isEnabled && subdomain ? (
         <Card className="border-0 shadow-sm mb-6 bg-green-50 border-green-200">
@@ -457,6 +616,10 @@ export default function StudioStorePage() {
             <Box className="h-4 w-4 mr-2" />
             Sample Orders
           </TabsTrigger>
+          <TabsTrigger value="commerce" className="shrink-0">
+            <Link2 className="h-4 w-4 mr-2" />
+            Commerce
+          </TabsTrigger>
         </TabsList>
 
         {/* My Products Tab */}
@@ -498,6 +661,11 @@ export default function StudioStorePage() {
                           Custom Logo
                         </Badge>
                       )}
+                      {sp.product.category === "DRINKS" && (
+                        <Badge className="absolute top-2 right-2 bg-emerald-600">
+                          Drinks
+                        </Badge>
+                      )}
                       {!sp.isActive && (
                         <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                           <Badge variant="secondary" className="text-lg py-2 px-4">Inactive</Badge>
@@ -512,6 +680,11 @@ export default function StudioStorePage() {
                       </h3>
                     </Link>
                     <p className="text-sm text-gray-500 mb-2">{getCategoryLabel(sp.product.category)}</p>
+                    {sp.product.brandName && (
+                      <p className="text-xs text-gray-500 mb-2">
+                        {sp.product.isThirdPartyBrand ? "Third-party brand" : "Studio brand"}: {sp.product.brandName}
+                      </p>
+                    )}
                     
                     <div className="flex items-center gap-2 mb-3">
                       <span className="text-lg font-bold text-gray-900">${sp.price}</span>
@@ -631,6 +804,142 @@ export default function StudioStorePage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        <TabsContent value="commerce">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6 space-y-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-sm uppercase tracking-[0.2em] text-gray-500">TikTok Shop</p>
+                    <h3 className="text-lg font-semibold text-gray-900 mt-2">Module connection</h3>
+                    <p className="text-sm text-gray-500 mt-2">
+                      Connect your TikTok Shop details so the store can track commerce handoffs, affiliate links, and embed availability.
+                    </p>
+                  </div>
+                  <Badge className={tiktokConnection?.status === "connected" ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-700"}>
+                    {tiktokConnection?.status || "disconnected"}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Display name</Label>
+                    <Input
+                      value={connectionForm.displayName}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, displayName: e.target.value })}
+                      placeholder="Current Shop"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>External account ID</Label>
+                    <Input
+                      value={connectionForm.externalAccountId}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, externalAccountId: e.target.value })}
+                      placeholder="ttshop_123"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Shop handle</Label>
+                    <Input
+                      value={connectionForm.shopHandle}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, shopHandle: e.target.value })}
+                      placeholder="@currentshop"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Shop URL</Label>
+                    <Input
+                      value={connectionForm.shopUrl}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, shopUrl: e.target.value })}
+                      placeholder="https://www.tiktok.com/@currentshop"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <Button onClick={saveTiktokConnection} disabled={savingConnection} className="bg-violet-600 hover:bg-violet-700">
+                    {savingConnection ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Link2 className="h-4 w-4 mr-2" />}
+                    Save TikTok Shop
+                  </Button>
+                  {tiktokConnection && (
+                    <Button variant="outline" onClick={disconnectTiktokConnection} disabled={savingConnection}>
+                      Disconnect
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-6">
+              <Card className="border-0 shadow-sm">
+                <CardContent className="p-6 space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Affiliate links</p>
+                      <h3 className="text-lg font-semibold text-gray-900 mt-2">Teacher TikTok Shop links</h3>
+                    </div>
+                    <Badge variant="secondary">{store?.affiliateLinks?.length || 0}</Badge>
+                  </div>
+                  {store?.affiliateLinks?.length ? (
+                    <div className="space-y-3">
+                      {store.affiliateLinks.slice(0, 6).map((link) => (
+                        <div key={link.id} className="rounded-xl border p-3 bg-gray-50">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="font-medium text-gray-900">{link.title || link.studioProduct?.customTitle || link.studioProduct?.product.name || "TikTok Shop Link"}</p>
+                              <p className="text-sm text-gray-500">
+                                {link.teacher?.user ? `${link.teacher.user.firstName} ${link.teacher.user.lastName}` : "Teacher affiliate"}
+                              </p>
+                              <p className="text-xs text-gray-500 mt-1 break-all">{link.destinationUrl}</p>
+                            </div>
+                            <Badge className={link.isActive ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-700"}>
+                              {link.isActive ? "Live" : "Paused"}
+                            </Badge>
+                          </div>
+                          {link.affiliateCode && (
+                            <button
+                              type="button"
+                              className="mt-3 inline-flex items-center text-xs font-medium text-violet-600"
+                              onClick={() => navigator.clipboard.writeText(link.affiliateCode || "")}
+                            >
+                              <Copy className="h-3 w-3 mr-1" />
+                              Copy code {link.affiliateCode}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500">
+                      Teacher affiliate links will appear here as teachers connect TikTok Shop links from the store surfaces.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="border-0 shadow-sm">
+                <CardContent className="p-6 space-y-3">
+                  <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Embed availability</p>
+                  <h3 className="text-lg font-semibold text-gray-900">Booking embed store toggle</h3>
+                  <p className="text-sm text-gray-500">
+                    {store?.showOnBookingEmbed
+                      ? "Products and drinks are allowed to show in embed experiences."
+                      : "Keep this off until you want products to surface inside the booking embed."}
+                  </p>
+                  {subdomain && (
+                    <a href={`/${subdomain}/store?embed=true`} target="_blank" rel="noopener noreferrer">
+                      <Button variant="outline" className="w-full sm:w-auto">
+                        <ExternalLink className="h-4 w-4 mr-2" />
+                        Preview embedded store
+                      </Button>
+                    </a>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </TabsContent>
       </Tabs>
 
       {/* Store Settings Modal */}
@@ -649,6 +958,17 @@ export default function StudioStorePage() {
               <Switch
                 checked={storeSettings.isEnabled}
                 onCheckedChange={(v) => setStoreSettings({ ...storeSettings, isEnabled: v })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-medium">Show on booking embed</p>
+                <p className="text-sm text-gray-500">Allow products, drinks, and matcha items to appear inside embed journeys</p>
+              </div>
+              <Switch
+                checked={storeSettings.showOnBookingEmbed}
+                onCheckedChange={(v) => setStoreSettings({ ...storeSettings, showOnBookingEmbed: v })}
               />
             </div>
 
@@ -696,6 +1016,16 @@ export default function StudioStorePage() {
                 value={storeSettings.returnPolicy}
                 onChange={(e) => setStoreSettings({ ...storeSettings, returnPolicy: e.target.value })}
                 placeholder="Describe your return policy..."
+                rows={3}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Shipping Information</Label>
+              <Textarea
+                value={storeSettings.shippingInfo}
+                onChange={(e) => setStoreSettings({ ...storeSettings, shippingInfo: e.target.value })}
+                placeholder="Shipping timings, local collection details, and drinks fulfilment notes..."
                 rows={3}
               />
             </div>
@@ -827,12 +1157,6 @@ export default function StudioStorePage() {
     </div>
   )
 }
-
-
-
-
-
-
 
 
 

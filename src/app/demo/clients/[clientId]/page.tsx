@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
+import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
 import {
   ClientNotesPanel,
   type ClientLegacyNoteRecord,
@@ -1318,6 +1319,12 @@ export default function ClientDetailPage({
               value={client.healthIssues}
               saving={savingHealthNotes}
               onSave={saveHealthNotes}
+            />
+
+            <ClientFormsPanel
+              className="lg:col-span-2"
+              endpointBase={`/api/demo/clients/${resolvedParams.clientId}`}
+              mode="owner"
             />
 
             <div className="lg:col-span-2">

@@ -18,6 +18,18 @@ export async function GET() {
       },
       include: {
         contents: {
+          include: {
+            createdByTeacher: {
+              include: {
+                user: {
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
+              },
+            },
+          },
           orderBy: { order: "asc" }
         },
         _count: {
@@ -126,7 +138,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create category" }, { status: 500 })
   }
 }
-
 
 
 

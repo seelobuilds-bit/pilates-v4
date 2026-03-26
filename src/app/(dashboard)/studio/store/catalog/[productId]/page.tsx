@@ -34,6 +34,8 @@ interface Product {
   shortDescription: string | null
   category: string
   subcategory: string | null
+  brandName?: string | null
+  isThirdPartyBrand?: boolean
   baseCost: number
   suggestedRetail: number
   images: string[]
@@ -218,6 +220,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
       APPAREL: "Apparel",
       EQUIPMENT: "Equipment",
       ACCESSORIES: "Accessories",
+      DRINKS: "Drinks & Matcha",
       NUTRITION: "Nutrition",
       WELLNESS: "Wellness"
     }
@@ -266,8 +269,16 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
             {studioProduct && (
               <Badge className="bg-green-100 text-green-700">In Your Store</Badge>
             )}
+            {product.category === "DRINKS" && (
+              <Badge className="bg-emerald-100 text-emerald-700">Drinks & Matcha</Badge>
+            )}
           </div>
           <p className="text-gray-500 mt-1">{getCategoryLabel(product.category)} • {product.subcategory}</p>
+          {product.brandName && (
+            <p className="text-sm text-gray-500 mt-1">
+              {product.isThirdPartyBrand ? "Third-party brand" : "Studio brand"}: {product.brandName}
+            </p>
+          )}
         </div>
         <Button 
           onClick={handleSave} 
@@ -673,7 +684,6 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
     </div>
   )
 }
-
 
 
 

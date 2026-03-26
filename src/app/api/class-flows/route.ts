@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { resolveClassFlowContributionAccess } from "@/lib/class-flows/access"
 
 // GET - Fetch all class flow categories with content
 export async function GET(request: NextRequest) {
@@ -16,6 +17,12 @@ export async function GET(request: NextRequest) {
   const difficulty = searchParams.get("difficulty")
 
   try {
+    const permissions = await resolveClassFlowContributionAccess({
+      studioId: session.user.studioId,
+      role: session.user.role,
+      teacherId: session.user.teacherId,
+    })
+
     // Fetch categories with content
     const categories = await db.classFlowCategory.findMany({
       where: {
@@ -29,6 +36,18 @@ export async function GET(request: NextRequest) {
             isPublished: true,
             ...(type && { type: type as "VIDEO" | "PDF" | "ARTICLE" | "QUIZ" }),
             ...(difficulty && { difficulty: difficulty as "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT" })
+          },
+          include: {
+            createdByTeacher: {
+              include: {
+                user: {
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
+              },
+            },
           },
           orderBy: { order: "asc" }
         },
@@ -60,7 +79,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get featured content
-    const featured = await db.classFlowContent.findMany({
+    const featuredRows = await db.classFlowContent.findMany({
       where: {
         isPublished: true,
         isFeatured: true,
@@ -70,23 +89,49 @@ export async function GET(request: NextRequest) {
         },
       },
       include: {
-        category: true
+        category: true,
+        createdByTeacher: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
       },
       take: 6
     })
 
+    const categoriesWithPermissions = categories.map((category) => ({
+      ...category,
+      contents: category.contents.map((content) => ({
+        ...content,
+        canEdit:
+          session.user.role === "OWNER" ||
+          (session.user.teacherId ? content.createdByTeacherId === session.user.teacherId : false),
+      })),
+    }))
+
+    const featured = featuredRows.map((content) => ({
+      ...content,
+      canEdit:
+        session.user.role === "OWNER" ||
+        (session.user.teacherId ? content.createdByTeacherId === session.user.teacherId : false),
+    }))
+
     return NextResponse.json({
-      categories,
+      categories: categoriesWithPermissions,
       featured,
-      progress
+      progress,
+      permissions,
     })
   } catch (error) {
     console.error("Failed to fetch class flows:", error)
     return NextResponse.json({ error: "Failed to fetch class flows" }, { status: 500 })
   }
 }
-
-
 
 
 

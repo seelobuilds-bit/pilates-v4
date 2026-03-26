@@ -2,6 +2,62 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 
+const storeInclude = {
+  products: {
+    include: {
+      product: {
+        include: {
+          variants: true,
+        },
+      },
+      variants: {
+        include: {
+          variant: true,
+        },
+      },
+    },
+    orderBy: { displayOrder: "asc" as const },
+  },
+  connections: {
+    orderBy: { updatedAt: "desc" as const },
+  },
+  affiliateLinks: {
+    include: {
+      teacher: {
+        include: {
+          user: {
+            select: {
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
+      },
+      studioProduct: {
+        include: {
+          product: {
+            select: {
+              name: true,
+            },
+          },
+        },
+      },
+    },
+    orderBy: { updatedAt: "desc" as const },
+  },
+  sampleOrders: {
+    orderBy: { createdAt: "desc" as const },
+    take: 5,
+  },
+  orders: {
+    orderBy: { createdAt: "desc" as const },
+    take: 10,
+    include: {
+      items: true,
+    },
+  },
+}
+
 // GET - Get studio's store settings and products
 export async function GET() {
   const session = await getSession()
@@ -14,34 +70,7 @@ export async function GET() {
     // Get or create store
     let store = await db.studioStore.findUnique({
       where: { studioId: session.user.studioId },
-      include: {
-        products: {
-          include: {
-            product: {
-              include: {
-                variants: true
-              }
-            },
-            variants: {
-              include: {
-                variant: true
-              }
-            }
-          },
-          orderBy: { displayOrder: "asc" }
-        },
-        sampleOrders: {
-          orderBy: { createdAt: "desc" },
-          take: 5
-        },
-        orders: {
-          orderBy: { createdAt: "desc" },
-          take: 10,
-          include: {
-            items: true
-          }
-        }
-      }
+      include: storeInclude,
     })
 
     if (!store) {
@@ -51,35 +80,22 @@ export async function GET() {
         select: { name: true }
       })
 
-      store = await db.studioStore.create({
+      await db.studioStore.create({
         data: {
           studioId: session.user.studioId,
           storeName: `${studio?.name} Shop`,
           isEnabled: false
-        },
-        include: {
-          products: {
-            include: {
-              product: {
-                include: {
-                  variants: true
-                }
-              },
-              variants: {
-                include: {
-                  variant: true
-                }
-              }
-            }
-          },
-          sampleOrders: true,
-          orders: {
-            include: {
-              items: true
-            }
-          }
         }
       })
+
+      store = await db.studioStore.findUnique({
+        where: { studioId: session.user.studioId },
+        include: storeInclude,
+      })
+    }
+
+    if (!store) {
+      return NextResponse.json({ error: "Failed to initialize store" }, { status: 500 })
     }
 
     // Get studio subdomain for preview link
@@ -115,6 +131,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const {
       isEnabled,
+      showOnBookingEmbed,
       storeName,
       storeDescription,
       logoUrl,
@@ -130,6 +147,7 @@ export async function POST(request: NextRequest) {
       where: { studioId: session.user.studioId },
       update: {
         isEnabled,
+        showOnBookingEmbed,
         storeName,
         storeDescription,
         logoUrl,
@@ -143,6 +161,7 @@ export async function POST(request: NextRequest) {
       create: {
         studioId: session.user.studioId,
         isEnabled: isEnabled ?? false,
+        showOnBookingEmbed: showOnBookingEmbed ?? false,
         storeName,
         storeDescription,
         logoUrl,
@@ -161,8 +180,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update store" }, { status: 500 })
   }
 }
-
-
 
 
 

@@ -57,21 +57,34 @@ interface Content {
   tags: string[]
   isPublished: boolean
   isFeatured: boolean
+  createdByTeacherId?: string | null
+  createdByTeacher?: {
+    user: {
+      firstName: string
+      lastName: string
+    }
+  } | null
+  inspirationTimestampSeconds?: number | null
 }
 
 interface TrainingRequest {
   id: string
+  requestRecordType?: "TRAINING_REQUEST" | "SERVICE_REQUEST"
   title: string
   description: string
   trainingType: string
   trainingSubtype?: string | null
-  requestKind?: "CLASS_FLOW" | "TRAINING"
+  serviceRequestType?: "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING" | null
+  serviceLabel?: string | null
+  requestKind?: "CLASS_FLOW" | "TRAINING" | "SERVICE"
   requestSource?: "TEACHER" | "OWNER"
   status: "PENDING" | "APPROVED" | "SCHEDULED" | "COMPLETED" | "CANCELLED"
   preferredDate1: string | null
   preferredDate2?: string | null
   preferredDate3?: string | null
   scheduledDate: string | null
+  scheduledStart?: string | null
+  scheduledEnd?: string | null
   scheduledTime?: string | null
   contactName: string
   contactEmail: string
@@ -92,9 +105,14 @@ interface TrainingRequest {
     internalTeacherIds?: string[]
   }
   requestedBy: {
-    id: string
-    user: { firstName: string; lastName: string }
+    id: string | null
+    user: { firstName: string; lastName: string; email?: string | null }
   }
+  moduleContent?: {
+    id: string
+    title: string
+    categoryName?: string
+  } | null
 }
 
 interface TeacherOption {
@@ -124,21 +142,38 @@ function getRequestKind(trainingType: string): "CLASS_FLOW" | "TRAINING" {
   return trainingType === CLASS_FLOW_REQUEST_TYPE ? "CLASS_FLOW" : "TRAINING"
 }
 
+function getNormalizedRequestKind(request: TrainingRequest): "CLASS_FLOW" | "TRAINING" | "SERVICE" {
+  if (request.requestKind === "SERVICE" || request.requestRecordType === "SERVICE_REQUEST") return "SERVICE"
+  if (request.requestKind === "CLASS_FLOW" || request.requestKind === "TRAINING") return request.requestKind
+  return getRequestKind(request.trainingType)
+}
+
 function getRequestSource(request: TrainingRequest): "TEACHER" | "OWNER" {
   if (request.requestSource === "TEACHER" || request.requestSource === "OWNER") return request.requestSource
-  return getRequestKind(request.trainingType) === "CLASS_FLOW" ? "TEACHER" : "OWNER"
+  return getNormalizedRequestKind(request) === "CLASS_FLOW" ? "TEACHER" : "OWNER"
 }
 
 function getTrainingSubtype(request: TrainingRequest): string {
+  if (getNormalizedRequestKind(request) === "SERVICE") {
+    if (request.serviceRequestType === "SOFTWARE_TRAINING" && request.moduleContent?.title) {
+      return `Software Training • ${request.moduleContent.title}`
+    }
+    if (request.serviceRequestType === "PHYSIO") return "Physio Session"
+    return request.serviceLabel?.trim() || "Service Session"
+  }
   if (request.trainingSubtype && request.trainingSubtype.trim()) return request.trainingSubtype
   return request.trainingType
 }
 
 function createEmptyTrainingForm() {
   return {
+    requestKind: "TRAINING" as "TRAINING" | "SERVICE",
     title: "",
     description: "",
     trainingType: "",
+    serviceRequestType: "SERVICE" as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
+    serviceLabel: "",
+    moduleContentId: "",
     preferredDate1: "",
     preferredDate2: "",
     preferredDate3: "",
@@ -356,7 +391,10 @@ export default function ClassFlowsAdminView({
   function openHqTrainingModal() {
     setTrainingModalMode("hq")
     setLinkedTeacherRequestId(null)
-    setTrainingForm(createEmptyTrainingForm())
+    setTrainingForm({
+      ...createEmptyTrainingForm(),
+      requestedById: teachers[0]?.id || "",
+    })
     setShowTrainingRequest(true)
   }
 
@@ -374,6 +412,7 @@ export default function ClassFlowsAdminView({
     setLinkedTeacherRequestId(request && getRequestSource(request) === "TEACHER" ? request.id : null)
     setTrainingForm({
       ...defaultForm,
+      requestKind: "TRAINING",
       title: request?.title || "",
       description: request?.description || "",
       trainingType: request ? getTrainingSubtype(request) : "",
@@ -544,11 +583,22 @@ export default function ClassFlowsAdminView({
       const isInternal = trainingModalMode === "internal"
       const payload = {
         ...trainingForm,
-        requestKind: "TRAINING",
+        requestKind: isInternal ? "TRAINING" : trainingForm.requestKind,
         requestSource: "OWNER",
         attendeeCount: isInternal
           ? Math.max(trainingForm.assignedTeacherIds.length, 1)
           : Math.max(trainingForm.attendeeCount || 1, 1),
+        ...(trainingForm.requestKind === "SERVICE"
+          ? {
+              serviceRequestType: trainingForm.serviceRequestType,
+              serviceLabel:
+                trainingForm.serviceRequestType === "SERVICE" ? trainingForm.serviceLabel || null : null,
+              moduleContentId:
+                trainingForm.serviceRequestType === "SOFTWARE_TRAINING"
+                  ? trainingForm.moduleContentId || null
+                  : null,
+            }
+          : {}),
         ...(isInternal
           ? {
               scheduleInternally: true,
@@ -604,7 +654,7 @@ export default function ClassFlowsAdminView({
 
   async function updateRequestStatus(
     request: TrainingRequest,
-    status: "APPROVED" | "COMPLETED" | "CANCELLED",
+    status: "APPROVED" | "SCHEDULED" | "COMPLETED" | "CANCELLED",
     options?: {
       sendToHQ?: boolean
       scheduleInternally?: boolean
@@ -652,8 +702,9 @@ export default function ClassFlowsAdminView({
     setApprovingRequestId(request.id)
     try {
       const requestKind = request.requestKind || getRequestKind(request.trainingType)
+      const normalizedRequestKind = getNormalizedRequestKind(request)
 
-      if (requestKind === "CLASS_FLOW") {
+      if (normalizedRequestKind === "CLASS_FLOW") {
         await updateRequestStatus(request, "APPROVED")
         const targetCategoryId = selectedCategory || categories[0]?.id || ""
         if (!targetCategoryId) {
@@ -718,8 +769,13 @@ export default function ClassFlowsAdminView({
   const activeCategoryContents = activeCategory?.contents ?? []
   const teacherSubmittedRequests = trainingRequests.filter((request) => getRequestSource(request) === "TEACHER")
   const ownerSubmittedRequests = trainingRequests.filter((request) => getRequestSource(request) === "OWNER")
-  const hqTrainingRequests = ownerSubmittedRequests.filter((request) => !isInternalTrainingRequest(request))
-  const internalTrainingRequests = ownerSubmittedRequests.filter((request) => isInternalTrainingRequest(request))
+  const serviceRequests = ownerSubmittedRequests.filter((request) => getNormalizedRequestKind(request) === "SERVICE")
+  const hqTrainingRequests = ownerSubmittedRequests.filter(
+    (request) => getNormalizedRequestKind(request) === "TRAINING" && !isInternalTrainingRequest(request)
+  )
+  const internalTrainingRequests = ownerSubmittedRequests.filter(
+    (request) => getNormalizedRequestKind(request) === "TRAINING" && isInternalTrainingRequest(request)
+  )
   const pendingTeacherRequests = teacherSubmittedRequests.filter((request) => request.status === "PENDING").length
 
   return (
@@ -743,7 +799,7 @@ export default function ClassFlowsAdminView({
             }}
           >
             <GraduationCap className="h-4 w-4 mr-2" />
-            Request HQ Training
+            Request Training / Support
           </Button>
           <Button
             variant="outline"
@@ -948,12 +1004,17 @@ export default function ClassFlowsAdminView({
                                   <FileText className="h-5 w-5 text-amber-600" />
                                 )}
                               </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <p className="font-medium text-gray-900">{content.title}</p>
-                                  {content.isFeatured && <Star className="h-4 w-4 text-amber-500 fill-amber-500" />}
-                                  {!content.isPublished && <Badge variant="secondary">Draft</Badge>}
-                                </div>
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <p className="font-medium text-gray-900">{content.title}</p>
+                                    {content.isFeatured && <Star className="h-4 w-4 text-amber-500 fill-amber-500" />}
+                                    {!content.isPublished && <Badge variant="secondary">Draft</Badge>}
+                                    {content.createdByTeacher ? (
+                                      <Badge variant="outline" className="text-xs">
+                                        Teacher: {content.createdByTeacher.user.firstName} {content.createdByTeacher.user.lastName}
+                                      </Badge>
+                                    ) : null}
+                                  </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-2 sm:gap-3">
                                   <Badge variant="outline" className={`text-xs ${getDifficultyColor(content.difficulty)}`}>
                                     {content.difficulty}
@@ -1029,7 +1090,7 @@ export default function ClassFlowsAdminView({
                   }}
                 >
                   <GraduationCap className="h-4 w-4 mr-2" />
-                  Request HQ Training
+                  Request Training / Support
                 </Button>
                 <Button
                   variant="outline"
@@ -1058,7 +1119,7 @@ export default function ClassFlowsAdminView({
                   ) : (
                     <div className="space-y-3">
                       {teacherSubmittedRequests.map((request) => {
-                        const requestKind = request.requestKind || getRequestKind(request.trainingType)
+                        const requestKind = getNormalizedRequestKind(request)
                         const isExpanded = expandedRequestId === request.id
                         const isBusy = approvingRequestId === request.id || updatingRequestId === request.id
                         return (
@@ -1072,7 +1133,13 @@ export default function ClassFlowsAdminView({
                                   <div className="mb-1 flex flex-wrap items-center gap-2">
                                     <h4 className="font-medium text-gray-900">{request.title}</h4>
                                     <Badge className={getStatusColor(request.status)}>{request.status}</Badge>
-                                    <Badge variant="outline">{requestKind === "CLASS_FLOW" ? "Class Flow Request" : "Training Request"}</Badge>
+                                    <Badge variant="outline">
+                                      {requestKind === "CLASS_FLOW"
+                                        ? "Class Flow Request"
+                                        : requestKind === "SERVICE"
+                                          ? "Service Request"
+                                          : "Training Request"}
+                                    </Badge>
                                   </div>
                                   <p className="text-sm text-gray-500">
                                     Requested by {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}
@@ -1103,23 +1170,37 @@ export default function ClassFlowsAdminView({
                                           {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
                                           Approve
                                         </Button>
-                                        <Button
-                                          size="sm"
-                                          className="bg-violet-600 hover:bg-violet-700"
-                                          onClick={() => void updateRequestStatus(request, "APPROVED", { sendToHQ: true })}
-                                          disabled={isBusy}
-                                        >
-                                          {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                                          Send to HQ
-                                        </Button>
-                                        <Button
-                                          size="sm"
-                                          variant="outline"
-                                          onClick={() => openInternalTrainingModal(request)}
-                                          disabled={isBusy}
-                                        >
-                                          Create In-House Session
-                                        </Button>
+                                        {requestKind === "TRAINING" ? (
+                                          <>
+                                            <Button
+                                              size="sm"
+                                              className="bg-violet-600 hover:bg-violet-700"
+                                              onClick={() => void updateRequestStatus(request, "APPROVED", { sendToHQ: true })}
+                                              disabled={isBusy}
+                                            >
+                                              {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+                                              Send to HQ
+                                            </Button>
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() => openInternalTrainingModal(request)}
+                                              disabled={isBusy}
+                                            >
+                                              Create In-House Session
+                                            </Button>
+                                          </>
+                                        ) : requestKind === "SERVICE" ? (
+                                          <Button
+                                            size="sm"
+                                            className="bg-violet-600 hover:bg-violet-700"
+                                            onClick={() => void updateRequestStatus(request, "SCHEDULED")}
+                                            disabled={isBusy}
+                                          >
+                                            {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+                                            Mark Scheduled
+                                          </Button>
+                                        ) : null}
                                       </>
                                     )}
                                     <Button
@@ -1154,8 +1235,8 @@ export default function ClassFlowsAdminView({
                             </div>
                             {isExpanded && (
                               <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600 space-y-2">
-                                <p><span className="font-medium text-gray-900">Type:</span> {requestKind === "CLASS_FLOW" ? "Class Flow Request" : "Training Request"}</p>
-                                {requestKind === "TRAINING" ? <p><span className="font-medium text-gray-900">Training Type:</span> {getTrainingSubtype(request)}</p> : null}
+                                <p><span className="font-medium text-gray-900">Type:</span> {requestKind === "CLASS_FLOW" ? "Class Flow Request" : requestKind === "SERVICE" ? "Service Request" : "Training Request"}</p>
+                                {requestKind !== "CLASS_FLOW" ? <p><span className="font-medium text-gray-900">Subtype:</span> {getTrainingSubtype(request)}</p> : null}
                                 <p><span className="font-medium text-gray-900">Description:</span> {request.description}</p>
                                 <p><span className="font-medium text-gray-900">Submitted:</span> {new Date(request.createdAt).toLocaleString()}</p>
                                 <p><span className="font-medium text-gray-900">Requested by:</span> {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}</p>
@@ -1168,6 +1249,7 @@ export default function ClassFlowsAdminView({
                                 {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {new Date(request.preferredDate2).toLocaleDateString()}</p> : null}
                                 {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {new Date(request.preferredDate3).toLocaleDateString()}</p> : null}
                                 {request.scheduledDate ? <p><span className="font-medium text-gray-900">Scheduled:</span> {new Date(request.scheduledDate).toLocaleString()}{request.scheduledTime ? ` (${request.scheduledTime})` : ""}</p> : null}
+                                {request.moduleContent ? <p><span className="font-medium text-gray-900">Module:</span> {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}{request.moduleContent.title}</p> : null}
                                 {request.metadata?.internalTeacherIds?.length ? (
                                   <p><span className="font-medium text-gray-900">Internal Teachers:</span> {request.metadata.internalTeacherIds.map(getTeacherName).join(", ")}</p>
                                 ) : null}
@@ -1178,6 +1260,75 @@ export default function ClassFlowsAdminView({
                                 {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}
                               </div>
                             )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h4 className="mb-3 font-medium text-gray-900">Service & Software Requests</h4>
+                  {serviceRequests.length === 0 ? (
+                    <div className="rounded-lg bg-gray-50 p-6 text-sm text-gray-500">No physio, service, or software requests yet.</div>
+                  ) : (
+                    <div className="space-y-3">
+                      {serviceRequests.map((request) => {
+                        const isExpanded = expandedRequestId === request.id
+                        const isBusy = updatingRequestId === request.id
+                        return (
+                          <div key={request.id} className="rounded-lg bg-gray-50 p-4">
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                              <div>
+                                <div className="mb-1 flex flex-wrap items-center gap-2">
+                                  <h4 className="font-medium text-gray-900">{request.title}</h4>
+                                  <Badge className={getStatusColor(request.status)}>{request.status}</Badge>
+                                  <Badge variant="outline">{getTrainingSubtype(request)}</Badge>
+                                </div>
+                                <p className="text-sm text-gray-500">
+                                  Requested by {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {request.status === "PENDING" && !readOnly ? (
+                                  <>
+                                    <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "APPROVED")} disabled={isBusy}>
+                                      {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+                                      Approve
+                                    </Button>
+                                    <Button size="sm" className="bg-violet-600 hover:bg-violet-700" onClick={() => void updateRequestStatus(request, "SCHEDULED")} disabled={isBusy}>
+                                      {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+                                      Mark Scheduled
+                                    </Button>
+                                    <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "CANCELLED")} disabled={isBusy}>
+                                      Deny
+                                    </Button>
+                                  </>
+                                ) : null}
+                                {["APPROVED", "SCHEDULED"].includes(request.status) && !readOnly ? (
+                                  <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "COMPLETED")} disabled={isBusy}>
+                                    Mark Completed
+                                  </Button>
+                                ) : null}
+                                <Button size="sm" variant="outline" onClick={() => setExpandedRequestId(isExpanded ? null : request.id)}>
+                                  {isExpanded ? "Hide Details" : "View Details"}
+                                  <ChevronRight className={`h-4 w-4 ml-2 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
+                                </Button>
+                              </div>
+                            </div>
+                            {isExpanded ? (
+                              <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600 space-y-2">
+                                <p><span className="font-medium text-gray-900">Description:</span> {request.description}</p>
+                                <p><span className="font-medium text-gray-900">Requested by:</span> {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}</p>
+                                <p><span className="font-medium text-gray-900">Contact:</span> {request.contactName} ({request.contactEmail})</p>
+                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {new Date(request.preferredDate1).toLocaleDateString()}</p> : null}
+                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {new Date(request.preferredDate2).toLocaleDateString()}</p> : null}
+                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {new Date(request.preferredDate3).toLocaleDateString()}</p> : null}
+                                {request.moduleContent ? <p><span className="font-medium text-gray-900">Module:</span> {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}{request.moduleContent.title}</p> : null}
+                                {request.notes ? <p><span className="font-medium text-gray-900">Notes:</span> {request.notes}</p> : null}
+                                {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}
+                              </div>
+                            ) : null}
                           </div>
                         )
                       })}
@@ -1308,12 +1459,18 @@ export default function ClassFlowsAdminView({
                     </div>
                     <div>
                       <h3 className="font-semibold text-gray-900">
-                        {trainingModalMode === "internal" ? "Schedule In-House Training" : "Create HQ Training Request"}
+                        {trainingModalMode === "internal"
+                          ? "Schedule In-House Training"
+                          : trainingForm.requestKind === "SERVICE"
+                            ? "Create Service Request"
+                            : "Create HQ Training Request"}
                       </h3>
                       <p className="text-sm text-gray-500">
                         {trainingModalMode === "internal"
                           ? "Create an internal training session and add one or more teachers to it."
-                          : "Send a training request to HQ with the exact outcome you need."}
+                          : trainingForm.requestKind === "SERVICE"
+                            ? "Book physio, service, or module-specific software support through the same request flow."
+                            : "Send a training request to HQ with the exact outcome you need."}
                       </p>
                     </div>
                   </div>
@@ -1323,42 +1480,139 @@ export default function ClassFlowsAdminView({
                 </div>
 
                 <div className="space-y-4">
+                  {trainingModalMode === "hq" ? (
+                    <div className="space-y-2">
+                      <Label>Request Type</Label>
+                      <Select
+                        value={trainingForm.requestKind}
+                        onValueChange={(value) =>
+                          setTrainingForm({
+                            ...trainingForm,
+                            requestKind: value as "TRAINING" | "SERVICE",
+                          })
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select request type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="TRAINING">Training Request</SelectItem>
+                          <SelectItem value="SERVICE">Physio / Service / Software Support</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
+
                   <div className="space-y-2">
-                    <Label>Training Title</Label>
+                    <Label>{trainingForm.requestKind === "SERVICE" ? "Request Title" : "Training Title"}</Label>
                     <Input
                       value={trainingForm.title}
                       onChange={(e) => setTrainingForm({ ...trainingForm, title: e.target.value })}
-                      placeholder="e.g., Advanced Reformer Certification"
+                      placeholder={
+                        trainingForm.requestKind === "SERVICE"
+                          ? "e.g., Mat software walkthrough for new teachers"
+                          : "e.g., Advanced Reformer Certification"
+                      }
                     />
                   </div>
 
-                  <div className="space-y-2">
-                    <Label>Training Type</Label>
-                    <Select
-                      value={trainingForm.trainingType}
-                      onValueChange={(value) => setTrainingForm({ ...trainingForm, trainingType: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select training type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="reformer-basics">Reformer Basics</SelectItem>
-                        <SelectItem value="reformer-advanced">Reformer Advanced</SelectItem>
-                        <SelectItem value="mat-certification">Mat Certification</SelectItem>
-                        <SelectItem value="tower-training">Tower Training</SelectItem>
-                        <SelectItem value="prenatal">Prenatal Pilates</SelectItem>
-                        <SelectItem value="rehabilitation">Rehabilitation Focus</SelectItem>
-                        <SelectItem value="custom">Custom Training</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {trainingModalMode === "internal" || trainingForm.requestKind === "TRAINING" ? (
+                    <div className="space-y-2">
+                      <Label>Training Type</Label>
+                      <Select
+                        value={trainingForm.trainingType}
+                        onValueChange={(value) => setTrainingForm({ ...trainingForm, trainingType: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select training type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="reformer-basics">Reformer Basics</SelectItem>
+                          <SelectItem value="reformer-advanced">Reformer Advanced</SelectItem>
+                          <SelectItem value="mat-certification">Mat Certification</SelectItem>
+                          <SelectItem value="tower-training">Tower Training</SelectItem>
+                          <SelectItem value="prenatal">Prenatal Pilates</SelectItem>
+                          <SelectItem value="rehabilitation">Rehabilitation Focus</SelectItem>
+                          <SelectItem value="custom">Custom Training</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <Label>Service Type</Label>
+                      <Select
+                        value={trainingForm.serviceRequestType}
+                        onValueChange={(value) =>
+                          setTrainingForm({
+                            ...trainingForm,
+                            serviceRequestType: value as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
+                          })
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select service type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="PHYSIO">Physio Session</SelectItem>
+                          <SelectItem value="SERVICE">General Service Session</SelectItem>
+                          <SelectItem value="SOFTWARE_TRAINING">Software Training on a Module</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {trainingModalMode === "hq" &&
+                  trainingForm.requestKind === "SERVICE" &&
+                  trainingForm.serviceRequestType === "SERVICE" ? (
+                    <div className="space-y-2">
+                      <Label>Service Label</Label>
+                      <Input
+                        value={trainingForm.serviceLabel}
+                        onChange={(e) => setTrainingForm({ ...trainingForm, serviceLabel: e.target.value })}
+                        placeholder="e.g., equipment servicing, biomechanics consult"
+                      />
+                    </div>
+                  ) : null}
+
+                  {trainingModalMode === "hq" &&
+                  trainingForm.requestKind === "SERVICE" &&
+                  trainingForm.serviceRequestType === "SOFTWARE_TRAINING" ? (
+                    <div className="space-y-2">
+                      <Label>Linked Module</Label>
+                      <Select
+                        value={trainingForm.moduleContentId}
+                        onValueChange={(value) => setTrainingForm({ ...trainingForm, moduleContentId: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select class flow module" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {categories.flatMap((category) =>
+                            category.contents.map((content) => (
+                              <SelectItem key={content.id} value={content.id}>
+                                {category.name} • {content.title}
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
 
                   <div className="space-y-2">
-                    <Label>What should this training cover?</Label>
+                    <Label>
+                      {trainingForm.requestKind === "SERVICE"
+                        ? "What should this request cover?"
+                        : "What should this training cover?"}
+                    </Label>
                     <Textarea
                       value={trainingForm.description}
                       onChange={(e) => setTrainingForm({ ...trainingForm, description: e.target.value })}
-                      placeholder="Describe the exact skills, corrections, or outcomes this training should cover..."
+                      placeholder={
+                        trainingForm.requestKind === "SERVICE"
+                          ? "Describe what needs to be booked, supported, or reviewed."
+                          : "Describe the exact skills, corrections, or outcomes this training should cover..."
+                      }
                       rows={3}
                     />
                   </div>
@@ -1585,7 +1839,7 @@ export default function ClassFlowsAdminView({
                   </div>
 
                   <div className="space-y-2">
-                    <Label>Training Location</Label>
+                    <Label>{trainingForm.requestKind === "SERVICE" ? "Service Location" : "Training Location"}</Label>
                     <Input
                       value={trainingForm.location}
                       onChange={(e) => setTrainingForm({ ...trainingForm, location: e.target.value })}
@@ -1604,14 +1858,16 @@ export default function ClassFlowsAdminView({
                   </div>
 
                   <div className="space-y-2">
-                    <Label>Specific Training Goals (optional)</Label>
+                    <Label>{trainingForm.requestKind === "SERVICE" ? "Specific Support Notes (optional)" : "Specific Training Goals (optional)"}</Label>
                     <Textarea
                       value={trainingForm.notes}
                       onChange={(e) => setTrainingForm({ ...trainingForm, notes: e.target.value })}
                       placeholder={
                         trainingModalMode === "internal"
                           ? "Add extra context for the teachers attending this internal session."
-                          : "Add extra detail on what the teacher is struggling with or what you want covered."
+                          : trainingForm.requestKind === "SERVICE"
+                            ? "Add extra detail on the service outcome, context, or booking constraints."
+                            : "Add extra detail on what the teacher is struggling with or what you want covered."
                       }
                       rows={2}
                     />
@@ -1629,6 +1885,10 @@ export default function ClassFlowsAdminView({
                       !trainingForm.title ||
                       !trainingForm.description ||
                       (trainingModalMode === "hq" && !trainingForm.requestedById) ||
+                      (trainingModalMode === "hq" &&
+                        trainingForm.requestKind === "SERVICE" &&
+                        trainingForm.serviceRequestType === "SOFTWARE_TRAINING" &&
+                        !trainingForm.moduleContentId) ||
                       (trainingModalMode === "internal" &&
                         (!trainingForm.scheduledDate || trainingForm.assignedTeacherIds.length === 0))
                     }

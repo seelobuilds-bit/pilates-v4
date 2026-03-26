@@ -6,12 +6,15 @@ const CLASS_FLOW_REQUEST_TYPE = "class-flow-request"
 const TEACHER_TRAINING_REQUEST_TYPE = "teacher-training-request"
 const ADMIN_NOTES_META_PREFIX = "[[sfmeta]]"
 
-type RequestKind = "CLASS_FLOW" | "TRAINING"
+type RequestKind = "CLASS_FLOW" | "TRAINING" | "SERVICE"
 type RequestSource = "TEACHER" | "OWNER"
+type RequestRecordType = "TRAINING_REQUEST" | "SERVICE_REQUEST"
+
+type ServiceRequestType = "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING"
 
 interface RequestMeta {
   source?: RequestSource
-  kind?: RequestKind
+  kind?: Exclude<RequestKind, "SERVICE">
   trainingSubtype?: string
   forwardedToHqAt?: string
   forwardedRequestId?: string
@@ -24,7 +27,7 @@ interface RequestMeta {
   internalOnly?: boolean
 }
 
-function getRequestKind(trainingType: string | null | undefined): RequestKind {
+function getRequestKind(trainingType: string | null | undefined): Exclude<RequestKind, "SERVICE"> {
   return trainingType === CLASS_FLOW_REQUEST_TYPE ? "CLASS_FLOW" : "TRAINING"
 }
 
@@ -224,7 +227,90 @@ function inferRequestSource(meta: RequestMeta, trainingType: string): RequestSou
   return trainingType === CLASS_FLOW_REQUEST_TYPE ? "TEACHER" : "OWNER"
 }
 
-function normalizeTrainingRequest<T extends { trainingType: string; adminNotes: string | null }>(request: T) {
+function serviceTypeFromValue(value: unknown): ServiceRequestType {
+  if (value === "PHYSIO" || value === "SERVICE" || value === "SOFTWARE_TRAINING") {
+    return value
+  }
+  return "SERVICE"
+}
+
+async function resolveRequesterTeacherId(args: {
+  studioId: string
+  sessionTeacherId?: string | null
+  requestedById?: unknown
+}) {
+  if (args.sessionTeacherId) return args.sessionTeacherId
+
+  if (typeof args.requestedById === "string" && args.requestedById.trim()) {
+    const teacher = await db.teacher.findFirst({
+      where: {
+        id: args.requestedById.trim(),
+        studioId: args.studioId,
+      },
+      select: { id: true },
+    })
+    return teacher?.id || null
+  }
+
+  return null
+}
+
+async function validateModuleContentId(studioId: string, moduleContentId: unknown) {
+  if (typeof moduleContentId !== "string" || !moduleContentId.trim()) {
+    return null
+  }
+
+  const content = await db.classFlowContent.findFirst({
+    where: {
+      id: moduleContentId.trim(),
+      category: {
+        studioId,
+      },
+    },
+    select: {
+      id: true,
+      title: true,
+      category: {
+        select: {
+          name: true,
+        },
+      },
+    },
+  })
+
+  if (!content) {
+    throw new Error("Selected class flow module could not be found")
+  }
+
+  return content
+}
+
+function normalizeTrainingRequest<T extends {
+  id: string
+  title: string
+  description: string
+  trainingType: string
+  status: string
+  preferredDate1: Date | null
+  preferredDate2: Date | null
+  preferredDate3: Date | null
+  scheduledDate: Date | null
+  scheduledTime: string | null
+  contactName: string
+  contactEmail: string
+  contactPhone: string | null
+  location: string | null
+  address: string | null
+  attendeeCount: number
+  notes: string | null
+  adminNotes: string | null
+  createdAt: Date
+  requestedById: string
+  requestedBy: {
+    id: string
+    user: { firstName: string; lastName: string; email?: string | null }
+  }
+}>(request: T) {
   const parsed = parseAdminNotes(request.adminNotes)
   const requestKind = parsed.meta.kind || getRequestKind(request.trainingType)
   const requestSource = inferRequestSource(parsed.meta, request.trainingType)
@@ -232,16 +318,142 @@ function normalizeTrainingRequest<T extends { trainingType: string; adminNotes: 
     requestKind === "TRAINING" ? parsed.meta.trainingSubtype || request.trainingType : null
 
   return {
-    ...request,
+    id: request.id,
+    requestRecordType: "TRAINING_REQUEST" as RequestRecordType,
     requestKind,
     requestSource,
+    title: request.title,
+    description: request.description,
+    trainingType: request.trainingType,
     trainingSubtype,
+    serviceRequestType: null,
+    serviceLabel: null,
+    status: request.status,
+    preferredDate1: request.preferredDate1?.toISOString() || null,
+    preferredDate2: request.preferredDate2?.toISOString() || null,
+    preferredDate3: request.preferredDate3?.toISOString() || null,
+    scheduledDate: request.scheduledDate?.toISOString() || null,
+    scheduledTime: request.scheduledTime,
+    scheduledStart: request.scheduledDate?.toISOString() || null,
+    scheduledEnd: null,
+    contactName: request.contactName,
+    contactEmail: request.contactEmail,
+    contactPhone: request.contactPhone,
+    location: request.location,
+    address: request.address,
+    attendeeCount: request.attendeeCount,
+    notes: request.notes,
     adminNotes: parsed.plain,
+    createdAt: request.createdAt.toISOString(),
+    requestedBy: {
+      id: request.requestedBy.id,
+      user: {
+        firstName: request.requestedBy.user.firstName,
+        lastName: request.requestedBy.user.lastName,
+        email: request.requestedBy.user.email || request.contactEmail,
+      },
+    },
     metadata: parsed.meta,
+    moduleContent: null,
   }
 }
 
-// GET - Fetch training requests
+function normalizeServiceRequest<T extends {
+  id: string
+  title: string
+  description: string
+  type: ServiceRequestType
+  requesterType: "OWNER" | "TEACHER"
+  serviceLabel: string | null
+  status: string
+  preferredDate1: Date | null
+  preferredDate2: Date | null
+  preferredDate3: Date | null
+  scheduledStart: Date | null
+  scheduledEnd: Date | null
+  contactName: string
+  contactEmail: string
+  contactPhone: string | null
+  attendeeCount: number
+  notes: string | null
+  adminNotes: string | null
+  createdAt: Date
+  requesterTeacherId: string | null
+  requesterTeacher: {
+    id: string
+    user: { firstName: string; lastName: string; email?: string | null }
+  } | null
+  moduleContent: {
+    id: string
+    title: string
+    category: { name: string }
+  } | null
+}>(request: T) {
+  const plainAdminNotes = request.adminNotes?.trim() ? request.adminNotes.trim() : null
+  const moduleContent = request.moduleContent
+    ? {
+        id: request.moduleContent.id,
+        title: request.moduleContent.title,
+        categoryName: request.moduleContent.category.name,
+      }
+    : null
+
+  const requestedBy = request.requesterTeacher
+    ? {
+        id: request.requesterTeacher.id,
+        user: {
+          firstName: request.requesterTeacher.user.firstName,
+          lastName: request.requesterTeacher.user.lastName,
+          email: request.requesterTeacher.user.email || request.contactEmail,
+        },
+      }
+    : {
+        id: request.requesterTeacherId,
+        user: {
+          firstName: request.contactName,
+          lastName: "",
+          email: request.contactEmail,
+        },
+      }
+
+  return {
+    id: request.id,
+    requestRecordType: "SERVICE_REQUEST" as RequestRecordType,
+    requestKind: "SERVICE" as RequestKind,
+    requestSource: request.requesterType,
+    title: request.title,
+    description: request.description,
+    trainingType: request.type,
+    trainingSubtype: request.type === "SOFTWARE_TRAINING" ? "software-training" : null,
+    serviceRequestType: request.type,
+    serviceLabel: request.serviceLabel,
+    status: request.status,
+    preferredDate1: request.preferredDate1?.toISOString() || null,
+    preferredDate2: request.preferredDate2?.toISOString() || null,
+    preferredDate3: request.preferredDate3?.toISOString() || null,
+    scheduledDate: request.scheduledStart?.toISOString() || null,
+    scheduledTime:
+      request.scheduledStart && request.scheduledEnd
+        ? formatScheduledWindow(request.scheduledStart, request.scheduledEnd)
+        : null,
+    scheduledStart: request.scheduledStart?.toISOString() || null,
+    scheduledEnd: request.scheduledEnd?.toISOString() || null,
+    contactName: request.contactName,
+    contactEmail: request.contactEmail,
+    contactPhone: request.contactPhone,
+    location: null,
+    address: null,
+    attendeeCount: request.attendeeCount,
+    notes: request.notes,
+    adminNotes: plainAdminNotes,
+    createdAt: request.createdAt.toISOString(),
+    requestedBy,
+    metadata: {},
+    moduleContent,
+  }
+}
+
+// GET - Fetch training and service requests
 export async function GET() {
   const session = await getSession()
 
@@ -250,32 +462,65 @@ export async function GET() {
   }
 
   try {
-    const requests = await db.trainingRequest.findMany({
-      where: {
-        studioId: session.user.studioId,
-        // If teacher, only show their requests
-        ...(session.user.teacherId && { requestedById: session.user.teacherId })
-      },
-      include: {
-        requestedBy: {
-          include: {
-            user: {
-              select: { firstName: true, lastName: true, email: true }
-            }
-          }
-        }
-      },
-      orderBy: { createdAt: "desc" }
-    })
+    const [trainingRequests, serviceRequests] = await Promise.all([
+      db.trainingRequest.findMany({
+        where: {
+          studioId: session.user.studioId,
+          ...(session.user.teacherId && { requestedById: session.user.teacherId }),
+        },
+        include: {
+          requestedBy: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.studioServiceRequest.findMany({
+        where: {
+          studioId: session.user.studioId,
+          ...(session.user.teacherId && { requesterTeacherId: session.user.teacherId }),
+        },
+        include: {
+          requesterTeacher: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          },
+          moduleContent: {
+            select: {
+              id: true,
+              title: true,
+              category: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    ])
 
-    return NextResponse.json(requests.map((request) => normalizeTrainingRequest(request)))
+    const normalized = [
+      ...trainingRequests.map((entry) => normalizeTrainingRequest(entry)),
+      ...serviceRequests.map((entry) => normalizeServiceRequest(entry)),
+    ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+
+    return NextResponse.json(normalized)
   } catch (error) {
     console.error("Failed to fetch training requests:", error)
     return NextResponse.json({ error: "Failed to fetch training requests" }, { status: 500 })
   }
 }
 
-// POST - Create new training request
+// POST - Create new training/service request
 export async function POST(request: NextRequest) {
   const session = await getSession()
 
@@ -283,7 +528,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   if (session.user.role !== "OWNER" && session.user.role !== "TEACHER") {
-    return NextResponse.json({ error: "Only studio admins or teachers can create training requests" }, { status: 403 })
+    return NextResponse.json({ error: "Only studio admins or teachers can create requests" }, { status: 403 })
   }
 
   try {
@@ -309,38 +554,17 @@ export async function POST(request: NextRequest) {
       scheduledStart,
       scheduledEnd,
       assignedTeacherIds,
+      serviceRequestType,
+      serviceLabel,
+      moduleContentId,
     } = body
 
-    let requestedById = session.user.teacherId
-    if (!requestedById && session.user.role === "OWNER") {
-      const ownerSelectedTeacher = await db.teacher.findFirst({
-        where: {
-          ...(typeof requestedByIdFromBody === "string" && requestedByIdFromBody.trim()
-            ? { id: requestedByIdFromBody }
-            : {}),
-          studioId: session.user.studioId
-        },
-        select: { id: true }
-      })
-      if (!ownerSelectedTeacher) {
-        return NextResponse.json({ error: "At least one active teacher is required before sending requests" }, { status: 400 })
-      }
-      requestedById = ownerSelectedTeacher.id
-    }
-
-    if (!requestedById) {
-      return NextResponse.json({ error: "Unable to resolve request owner" }, { status: 400 })
-    }
-
-    const normalizedRequestKind = requestKind === "CLASS_FLOW" ? "CLASS_FLOW" : "TRAINING"
+    const normalizedRequestKind: RequestKind =
+      requestKind === "CLASS_FLOW" ? "CLASS_FLOW" : requestKind === "SERVICE" ? "SERVICE" : "TRAINING"
     const normalizedRequestSource: RequestSource =
       requestSource === "OWNER" || (session.user.role === "OWNER" && requestSource !== "TEACHER")
         ? "OWNER"
         : "TEACHER"
-    const normalizedTrainingType =
-      normalizedRequestKind === "CLASS_FLOW"
-        ? CLASS_FLOW_REQUEST_TYPE
-        : (trainingType || TEACHER_TRAINING_REQUEST_TYPE)
     const normalizedTitle = typeof title === "string" ? title.trim() : ""
     const normalizedDescription = typeof description === "string" ? description.trim() : ""
     const normalizedContactName =
@@ -359,7 +583,94 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Contact email is required" }, { status: 400 })
     }
 
-    const shouldScheduleInternally = scheduleInternally === true && normalizedRequestKind === "TRAINING" && session.user.role === "OWNER"
+    if (normalizedRequestKind === "SERVICE") {
+      const normalizedServiceType = serviceTypeFromValue(serviceRequestType)
+      const validatedModule =
+        normalizedServiceType === "SOFTWARE_TRAINING"
+          ? await validateModuleContentId(session.user.studioId, moduleContentId)
+          : null
+      const requesterTeacherId = await resolveRequesterTeacherId({
+        studioId: session.user.studioId,
+        sessionTeacherId: session.user.teacherId,
+        requestedById: requestedByIdFromBody,
+      })
+
+      const serviceRequest = await db.studioServiceRequest.create({
+        data: {
+          type: normalizedServiceType,
+          requesterType: normalizedRequestSource,
+          title: normalizedTitle,
+          description: normalizedDescription,
+          serviceLabel:
+            typeof serviceLabel === "string" && serviceLabel.trim() ? serviceLabel.trim() : null,
+          preferredDate1: preferredDate1 ? new Date(preferredDate1) : null,
+          preferredDate2: preferredDate2 ? new Date(preferredDate2) : null,
+          preferredDate3: preferredDate3 ? new Date(preferredDate3) : null,
+          scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
+          scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
+          contactName: normalizedContactName,
+          contactEmail: normalizedContactEmail,
+          contactPhone,
+          attendeeCount:
+            typeof attendeeCount === "number" && attendeeCount > 0 ? attendeeCount : 1,
+          notes,
+          studioId: session.user.studioId,
+          requesterTeacherId,
+          moduleContentId: validatedModule?.id || null,
+        },
+        include: {
+          requesterTeacher: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          },
+          moduleContent: {
+            select: {
+              id: true,
+              title: true,
+              category: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      })
+
+      return NextResponse.json(normalizeServiceRequest(serviceRequest))
+    }
+
+    let requestedById = session.user.teacherId
+    if (!requestedById && session.user.role === "OWNER") {
+      const ownerSelectedTeacher = await db.teacher.findFirst({
+        where: {
+          ...(typeof requestedByIdFromBody === "string" && requestedByIdFromBody.trim()
+            ? { id: requestedByIdFromBody }
+            : {}),
+          studioId: session.user.studioId,
+        },
+        select: { id: true },
+      })
+      if (!ownerSelectedTeacher) {
+        return NextResponse.json({ error: "At least one active teacher is required before sending requests" }, { status: 400 })
+      }
+      requestedById = ownerSelectedTeacher.id
+    }
+
+    if (!requestedById) {
+      return NextResponse.json({ error: "Unable to resolve request owner" }, { status: 400 })
+    }
+
+    const normalizedTrainingType =
+      normalizedRequestKind === "CLASS_FLOW"
+        ? CLASS_FLOW_REQUEST_TYPE
+        : trainingType || TEACHER_TRAINING_REQUEST_TYPE
+
+    const shouldScheduleInternally =
+      scheduleInternally === true && normalizedRequestKind === "TRAINING" && session.user.role === "OWNER"
     const initialTeacherIds = shouldScheduleInternally
       ? resolveAssignedTeacherIds(assignedTeacherIds, null, requestedById)
       : [requestedById]
@@ -381,9 +692,7 @@ export async function POST(request: NextRequest) {
         location,
         address,
         attendeeCount:
-          typeof attendeeCount === "number" && attendeeCount > 0
-            ? attendeeCount
-            : initialTeacherIds.length,
+          typeof attendeeCount === "number" && attendeeCount > 0 ? attendeeCount : initialTeacherIds.length,
         notes,
         adminNotes: encodeAdminNotes(
           {
@@ -395,8 +704,17 @@ export async function POST(request: NextRequest) {
           null
         ),
         studioId: session.user.studioId,
-        requestedById
-      }
+        requestedById,
+      },
+      include: {
+        requestedBy: {
+          include: {
+            user: {
+              select: { firstName: true, lastName: true, email: true },
+            },
+          },
+        },
+      },
     })
 
     if (shouldScheduleInternally) {
@@ -420,6 +738,15 @@ export async function POST(request: NextRequest) {
           scheduledTime: formatScheduledWindow(start, end),
           adminNotes: encodeAdminNotes(nextMeta, parsed.plain),
         },
+        include: {
+          requestedBy: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          },
+        },
       })
 
       return NextResponse.json(normalizeTrainingRequest(scheduledRequest))
@@ -428,11 +755,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(normalizeTrainingRequest(trainingRequest))
   } catch (error) {
     console.error("Failed to create training request:", error)
-    return NextResponse.json({ error: "Failed to create training request" }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Failed to create training request" }, { status: 500 })
   }
 }
 
-// PATCH - Update training request status (owner approval flow)
+// PATCH - Update request status (owner approval flow)
 export async function PATCH(request: NextRequest) {
   const session = await getSession()
 
@@ -442,7 +769,18 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { id, status, adminNotes, sendToHQ, scheduleInternally, scheduledStart, scheduledEnd, assignedTeacherId, assignedTeacherIds } = body as {
+    const {
+      id,
+      status,
+      adminNotes,
+      sendToHQ,
+      scheduleInternally,
+      scheduledStart,
+      scheduledEnd,
+      assignedTeacherId,
+      assignedTeacherIds,
+      requestRecordType,
+    } = body as {
       id?: string
       status?: "PENDING" | "APPROVED" | "SCHEDULED" | "COMPLETED" | "CANCELLED"
       adminNotes?: string
@@ -452,10 +790,87 @@ export async function PATCH(request: NextRequest) {
       scheduledEnd?: string
       assignedTeacherId?: string
       assignedTeacherIds?: string[]
+      requestRecordType?: RequestRecordType
     }
 
     if (!id || !status) {
       return NextResponse.json({ error: "Request id and status are required" }, { status: 400 })
+    }
+
+    if (requestRecordType === "SERVICE_REQUEST") {
+      const currentService = await db.studioServiceRequest.findFirst({
+        where: { id, studioId: session.user.studioId },
+        include: {
+          requesterTeacher: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          },
+          moduleContent: {
+            select: {
+              id: true,
+              title: true,
+              category: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      })
+
+      if (!currentService) {
+        return NextResponse.json({ error: "Service request not found" }, { status: 404 })
+      }
+
+      const nextStart = scheduledStart ? new Date(scheduledStart) : currentService.scheduledStart
+      const nextEnd = scheduledEnd ? new Date(scheduledEnd) : currentService.scheduledEnd
+      if (nextStart && nextEnd && nextEnd <= nextStart) {
+        return NextResponse.json({ error: "Scheduled end must be after scheduled start" }, { status: 400 })
+      }
+
+      const updatedService = await db.studioServiceRequest.update({
+        where: { id: currentService.id },
+        data: {
+          status,
+          adminNotes: typeof adminNotes === "string" ? adminNotes.trim() || null : currentService.adminNotes,
+          ...(scheduledStart ? { scheduledStart: nextStart } : {}),
+          ...(scheduledEnd ? { scheduledEnd: nextEnd } : {}),
+        },
+        include: {
+          requesterTeacher: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          },
+          moduleContent: {
+            select: {
+              id: true,
+              title: true,
+              category: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      })
+
+      return NextResponse.json({
+        ...normalizeServiceRequest(updatedService),
+        action:
+          status === "SCHEDULED"
+            ? { type: "SERVICE_SCHEDULED" as const, destination: "/studio/class-flows" }
+            : status === "APPROVED"
+              ? { type: "SERVICE_APPROVED" as const, destination: "/studio/class-flows" }
+              : null,
+      })
     }
 
     const current = await db.trainingRequest.findFirst({
@@ -464,11 +879,11 @@ export async function PATCH(request: NextRequest) {
         requestedBy: {
           include: {
             user: {
-              select: { firstName: true, lastName: true, email: true }
-            }
-          }
-        }
-      }
+              select: { firstName: true, lastName: true, email: true },
+            },
+          },
+        },
+      },
     })
 
     if (!current) {
@@ -547,6 +962,15 @@ export async function PATCH(request: NextRequest) {
           requestedById: current.requestedById,
           status: "PENDING",
         },
+        include: {
+          requestedBy: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, email: true },
+              },
+            },
+          },
+        },
       })
       forwardedRequest = normalizeTrainingRequest(createdForward)
     }
@@ -581,11 +1005,11 @@ export async function PATCH(request: NextRequest) {
         requestedBy: {
           include: {
             user: {
-              select: { firstName: true, lastName: true, email: true }
-            }
-          }
-        }
-      }
+              select: { firstName: true, lastName: true, email: true },
+            },
+          },
+        },
+      },
     })
 
     const normalizedUpdated = normalizeTrainingRequest(updated)
@@ -595,9 +1019,9 @@ export async function PATCH(request: NextRequest) {
           ? { type: "CLASS_FLOW_CONTENT" as const, destination: "/studio/class-flows" }
           : scheduleInternally
             ? { type: "TRAINING_SCHEDULED" as const, destination: "/studio/schedule" }
-          : sendToHQ
-            ? { type: "SENT_TO_HQ" as const, destination: "/studio/class-flows" }
-            : { type: "TRAINING_REVIEWED" as const, destination: "/studio/class-flows" }
+            : sendToHQ
+              ? { type: "SENT_TO_HQ" as const, destination: "/studio/class-flows" }
+              : { type: "TRAINING_REVIEWED" as const, destination: "/studio/class-flows" }
         : null
 
     return NextResponse.json({
@@ -610,15 +1034,3 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update training request" }, { status: 500 })
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
