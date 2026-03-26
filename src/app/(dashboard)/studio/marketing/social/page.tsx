@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { GrowthAcademyBookingPanel } from "@/components/social/growth-academy-booking-panel"
+import { SocialConnectionOverview } from "@/components/social/social-connection-overview"
 import { GrowthAcademySupportPanel } from "@/components/social/growth-academy-support-panel"
 import { TrainingModuleComments } from "@/components/social/training-module-comments"
 import { TrainingModuleRegistration } from "@/components/social/training-module-registration"
@@ -31,7 +32,6 @@ import {
   Copy,
   ExternalLink,
   Award,
-  Settings,
   Lightbulb,
   ClipboardList,
   Radio,
@@ -265,6 +265,8 @@ export default function SocialMediaPage() {
   const [newAccountPlatform, setNewAccountPlatform] = useState<"INSTAGRAM" | "TIKTOK">("INSTAGRAM")
   const [newAccountUsername, setNewAccountUsername] = useState("")
   const [saving, setSaving] = useState(false)
+  const [disconnectingAccountId, setDisconnectingAccountId] = useState<string | null>(null)
+  const [togglingFlowId, setTogglingFlowId] = useState<string | null>(null)
 
   // New flow state
   const [newFlow, setNewFlow] = useState({
@@ -604,6 +606,58 @@ export default function SocialMediaPage() {
     setSaving(false)
   }
 
+  async function disconnectAccount(accountId: string) {
+    setDisconnectingAccountId(accountId)
+    try {
+      const params = new URLSearchParams({ id: accountId })
+      const res = await fetch(`/api/social-media/accounts?${params.toString()}`, {
+        method: "DELETE",
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        alert(data.error || "Failed to disconnect account")
+        return
+      }
+
+      if (newFlow.accountId === accountId) {
+        setNewFlow((current) => ({ ...current, accountId: "" }))
+      }
+      void fetchToolsData()
+    } catch (error) {
+      console.error("Failed to disconnect social account:", error)
+      alert("Failed to disconnect account")
+    } finally {
+      setDisconnectingAccountId(null)
+    }
+  }
+
+  async function toggleFlowStatus(flowId: string, isActive: boolean) {
+    setTogglingFlowId(flowId)
+    try {
+      const res = await fetch(`/api/social-media/flows/${flowId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        alert(data.error || "Failed to update flow")
+        return
+      }
+
+      setFlows((current) =>
+        current.map((flow) => (flow.id === flowId ? { ...flow, isActive } : flow))
+      )
+    } catch (error) {
+      console.error("Failed to update flow:", error)
+      alert("Failed to update flow")
+    } finally {
+      setTogglingFlowId(null)
+    }
+  }
+
   function copyToClipboard(text: string) {
     navigator.clipboard.writeText(text)
   }
@@ -618,6 +672,9 @@ export default function SocialMediaPage() {
       default: return type
     }
   }
+
+  const studioOwnedAccounts = accounts.filter((account) => account.ownerType === "STUDIO")
+  const studioOwnedFlows = flows.filter((flow) => flow.account.ownerType === "STUDIO")
 
   if (loading) {
     return (
@@ -759,6 +816,48 @@ export default function SocialMediaPage() {
             <GrowthAcademySupportPanel />
             <GrowthAcademyBookingPanel role="OWNER" />
           </div>
+
+          {studioOwnedAccounts.length === 0 ? (
+            <Card className="border-0 shadow-sm bg-amber-50">
+              <CardContent className="flex flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h3 className="font-semibold text-amber-900">Connect your studio account before you build homework around it</h3>
+                  <p className="mt-1 text-sm text-amber-800">
+                    Growth Academy homework, link tracking, and auto-DM setup work best once your studio Instagram or TikTok account is connected in this workspace.
+                  </p>
+                </div>
+                <Button
+                  onClick={() => {
+                    setActiveTab("tools")
+                    setShowConnectAccount(true)
+                  }}
+                  className="bg-violet-600 hover:bg-violet-700"
+                >
+                  Connect studio account
+                </Button>
+              </CardContent>
+            </Card>
+          ) : studioOwnedFlows.length === 0 ? (
+            <Card className="border-0 shadow-sm bg-violet-50">
+              <CardContent className="flex flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h3 className="font-semibold text-violet-900">Your studio account is connected. Next step: build the first flow.</h3>
+                  <p className="mt-1 text-sm text-violet-800">
+                    You can now tie homework and tracking links to a studio-owned flow so Growth Academy work connects to measurable results.
+                  </p>
+                </div>
+                <Button
+                  onClick={() => {
+                    setActiveTab("tools")
+                    setShowCreateFlow(true)
+                  }}
+                  className="bg-violet-600 hover:bg-violet-700"
+                >
+                  Create flow
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Training Categories */}
           {categories.length === 0 ? (
@@ -942,6 +1041,49 @@ export default function SocialMediaPage() {
                   ))}
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm bg-gradient-to-r from-slate-900 via-violet-900 to-slate-900 text-white">
+            <CardContent className="p-6">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="space-y-2">
+                  <h3 className="font-semibold">Turn inspiration into action</h3>
+                  <p className="max-w-2xl text-sm text-white/80">
+                    The Inspiration tab is live for research and hook discovery. Account connection, flow creation, and tracking are wired into this workspace, but inbound comment/story/DM trigger ingestion is still not provider-complete in this branch.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  {studioOwnedAccounts.length === 0 ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setActiveTab("tools")
+                        setShowConnectAccount(true)
+                      }}
+                    >
+                      Connect studio account
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setActiveTab("tools")
+                        setShowCreateFlow(true)
+                      }}
+                    >
+                      Create auto-DM flow
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    className="border-white/30 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                    onClick={() => setActiveTab("tools")}
+                  >
+                    Open tools
+                  </Button>
+                </div>
+              </div>
             </CardContent>
           </Card>
 
@@ -1201,57 +1343,24 @@ export default function SocialMediaPage() {
 
         {/* ==================== TOOLS TAB ==================== */}
         <TabsContent value="tools" className="space-y-6">
-          {/* Connected Accounts */}
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <Settings className="h-5 w-5 text-gray-400" />
-                  <h3 className="font-semibold text-gray-900">Connected Accounts</h3>
-                </div>
-                <Button onClick={() => setShowConnectAccount(true)} className="bg-violet-600 hover:bg-violet-700">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Connect Account
-                </Button>
-              </div>
+          <SocialConnectionOverview
+            title="Connected Accounts"
+            description="Studio-owned Instagram and TikTok connections power your social workspace. Teacher-owned accounts can also appear here when they belong to the same studio, but studio connections are the primary setup surface on this page."
+            ownerFocus="STUDIO"
+            accounts={accounts}
+            isSimulatedSocialMode={isSimulatedSocialMode}
+            providerStatus={providerStatus}
+            disconnectingAccountId={disconnectingAccountId}
+            onConnectAccount={() => setShowConnectAccount(true)}
+            onDisconnectAccount={disconnectAccount}
+          />
 
-              {accounts.length === 0 ? (
-                <div className="text-center py-8 bg-gray-50 rounded-lg">
-                  <Instagram className="h-12 w-12 text-gray-300 mx-auto mb-3" />
-                  <p className="text-gray-500 mb-4">Connect your Instagram or TikTok account to get started</p>
-                  <Button onClick={() => setShowConnectAccount(true)} variant="outline">
-                    Connect Account
-                  </Button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {accounts.map(account => (
-                    <div key={account.id} className="flex items-center gap-4 p-4 bg-gray-50 rounded-lg">
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center ${
-                        account.platform === "INSTAGRAM" ? "bg-gradient-to-br from-purple-500 to-pink-500" : "bg-black"
-                      }`}>
-                        {account.platform === "INSTAGRAM" ? (
-                          <Instagram className="h-6 w-6 text-white" />
-                        ) : (
-                          <span className="text-white font-bold">TT</span>
-                        )}
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="font-medium text-gray-900">@{account.username}</p>
-                          {account.isActive && <Badge className="bg-emerald-100 text-emerald-700">Active</Badge>}
-                          <Badge variant="secondary" className="text-xs">
-                            {account.ownerType === "TEACHER" ? "Teacher" : "Studio"}
-                          </Badge>
-                        </div>
-                        <p className="text-sm text-gray-500">
-                          {account._count.flows} flows • {account.followerCount.toLocaleString()} followers
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+          <Card className="border-0 shadow-sm bg-amber-50">
+            <CardContent className="p-4">
+              <p className="text-sm font-medium text-amber-900">Auto-DM readiness in this branch</p>
+              <p className="mt-1 text-sm text-amber-800">
+                Outbound DM sending and OAuth account connection can be live when provider config is present. Trigger-based inbound comment, story, and DM automation is still partially wired because provider webhook ingestion is not implemented here yet, so flows currently act as configuration plus tracking infrastructure rather than fully hands-off automation.
+              </p>
             </CardContent>
           </Card>
 
@@ -1310,8 +1419,19 @@ export default function SocialMediaPage() {
                           <p className="font-medium text-emerald-600">{flow.totalBooked}</p>
                           <p className="text-xs text-gray-500">Booked</p>
                         </div>
-                        <Button size="sm" variant="ghost">
-                          <Settings className="h-4 w-4" />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={togglingFlowId === flow.id}
+                          onClick={() => void toggleFlowStatus(flow.id, !flow.isActive)}
+                        >
+                          {togglingFlowId === flow.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : flow.isActive ? (
+                            "Pause"
+                          ) : (
+                            "Activate"
+                          )}
                         </Button>
                       </div>
                     </div>
