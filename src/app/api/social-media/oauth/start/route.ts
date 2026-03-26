@@ -7,6 +7,7 @@ import {
   missingProviderEnv,
   parseSocialOwnerType,
   parseSocialPlatform,
+  resolveCallbackUrl,
   resolveOauthReturnPath,
 } from "@/lib/social/oauth"
 
@@ -65,11 +66,12 @@ export async function GET(request: NextRequest) {
     request,
     state,
   })
+  const redirectUri = resolveCallbackUrl(request, platform)
 
   return NextResponse.json({
     platform,
     ownerType,
     authorizeUrl,
+    redirectUri,
   })
 }
-
