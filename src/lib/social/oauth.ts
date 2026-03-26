@@ -246,6 +246,45 @@ function safeNumber(value: unknown) {
   return 0
 }
 
+async function readProviderErrorMessage(response: Response, fallback: string) {
+  const responseText = await response.text().catch(() => "")
+  if (!responseText) return fallback
+
+  try {
+    const parsed = JSON.parse(responseText) as {
+      error_message?: string
+      error_description?: string
+      error?: string | { message?: string; error_user_msg?: string }
+    }
+
+    if (typeof parsed.error_message === "string" && parsed.error_message.trim()) {
+      return `${fallback}: ${parsed.error_message.trim()}`
+    }
+
+    if (typeof parsed.error_description === "string" && parsed.error_description.trim()) {
+      return `${fallback}: ${parsed.error_description.trim()}`
+    }
+
+    if (typeof parsed.error === "string" && parsed.error.trim()) {
+      return `${fallback}: ${parsed.error.trim()}`
+    }
+
+    if (parsed.error && typeof parsed.error === "object") {
+      const providerMessage = parsed.error.error_user_msg || parsed.error.message
+      if (typeof providerMessage === "string" && providerMessage.trim()) {
+        return `${fallback}: ${providerMessage.trim()}`
+      }
+    }
+  } catch {
+    const compactText = responseText.replace(/\s+/g, " ").trim()
+    if (compactText) {
+      return `${fallback}: ${compactText.slice(0, 240)}`
+    }
+  }
+
+  return fallback
+}
+
 function resolveInstagramGraphBaseUrl() {
   const baseUrl = process.env.SOCIAL_INSTAGRAM_GRAPH_API_BASE_URL || "https://graph.instagram.com"
   const normalizedBase = baseUrl.replace(/\/+$/, "")
@@ -299,7 +338,12 @@ export async function exchangeInstagramCode(request: NextRequest, code: string):
   })
 
   if (!tokenResponse.ok) {
-    throw new Error(`Instagram token exchange failed (${tokenResponse.status})`)
+    throw new Error(
+      await readProviderErrorMessage(
+        tokenResponse,
+        `Instagram token exchange failed (${tokenResponse.status})`
+      )
+    )
   }
 
   const tokenData = (await tokenResponse.json()) as InstagramTokenResponse
@@ -347,7 +391,12 @@ export async function exchangeInstagramCode(request: NextRequest, code: string):
   })
 
   if (!profileResponse.ok) {
-    throw new Error(`Instagram profile fetch failed (${profileResponse.status})`)
+    throw new Error(
+      await readProviderErrorMessage(
+        profileResponse,
+        `Instagram profile fetch failed (${profileResponse.status})`
+      )
+    )
   }
 
   const profile = (await profileResponse.json()) as InstagramProfileResponse

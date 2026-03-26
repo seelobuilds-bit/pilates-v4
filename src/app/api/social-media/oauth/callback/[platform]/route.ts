@@ -18,6 +18,13 @@ function buildRedirectUrl(request: NextRequest, returnPath: string, status: stri
   return NextResponse.redirect(target)
 }
 
+function formatOauthErrorMessage(error: unknown) {
+  if (!(error instanceof Error)) return "OAuth callback failed"
+  const message = error.message.replace(/\s+/g, " ").trim()
+  if (!message) return "OAuth callback failed"
+  return message.slice(0, 240)
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ platform: string }> }
@@ -115,6 +122,6 @@ export async function GET(
     return buildRedirectUrl(request, statePayload.returnPath, "connected", successMessage)
   } catch (error) {
     console.error(`Failed to complete ${platform} OAuth callback:`, error)
-    return buildRedirectUrl(request, statePayload.returnPath, "error", "OAuth callback failed")
+    return buildRedirectUrl(request, statePayload.returnPath, "error", formatOauthErrorMessage(error))
   }
 }
