@@ -18,13 +18,13 @@ import {
   syncAutomationJobsForAutomation,
 } from "@/lib/automation-jobs"
 
-async function resolveSegmentForStudio(studioId: string, segmentId?: string | null) {
-  if (!segmentId) return null
+async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
+  if (segmentIds.length === 0) return []
 
-  return db.segment.findFirst({
+  return db.segment.findMany({
     where: {
-      id: segmentId,
       studioId,
+      id: { in: segmentIds },
     },
     select: {
       id: true,
@@ -52,6 +52,13 @@ export async function GET(
       where: { id: automationId, studioId },
       include: {
         location: true,
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         segment: {
           select: { id: true, name: true },
         },
@@ -73,6 +80,12 @@ export async function GET(
     return NextResponse.json({
       automation: {
         ...automation,
+        segments:
+          automation.targetSegments.length > 0
+            ? automation.targetSegments.map((target) => target.segment)
+            : automation.segment
+              ? [automation.segment]
+              : [],
         steps:
           automation.steps.length > 0
             ? automation.steps.map((step) => ({
@@ -115,6 +128,13 @@ export async function PATCH(
     const existingAutomation = await db.automation.findFirst({
       where: { id: automationId, studioId },
       include: {
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         segment: {
           select: { id: true, name: true },
         },
@@ -181,9 +201,18 @@ export async function PATCH(
       typeof body.stopOnBooking === "boolean" ? body.stopOnBooking : hasStopOnBookingMarker(existingAutomation.body)
     const stopOnReply =
       typeof body.stopOnReply === "boolean" ? body.stopOnReply : hasStopOnReplyMarker(existingAutomation.body)
-    const segment = await resolveSegmentForStudio(studioId, body.segmentId ?? existingAutomation.segmentId ?? null)
-    if (body.segmentId && !segment) {
-      return NextResponse.json({ error: "Segment not found" }, { status: 404 })
+    const normalizedSegmentIds = Array.isArray(body.segmentIds)
+      ? body.segmentIds.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+      : typeof body.segmentId === "string" && body.segmentId.trim().length > 0
+        ? [body.segmentId]
+        : existingAutomation.targetSegments.length > 0
+          ? existingAutomation.targetSegments.map((target) => target.segment.id)
+          : existingAutomation.segmentId
+            ? [existingAutomation.segmentId]
+            : []
+    const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
+    if (normalizedSegmentIds.length !== segments.length) {
+      return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
     }
     await db.$transaction([
       db.automation.update({
@@ -204,10 +233,19 @@ export async function PATCH(
           reminderHours: body.reminderHours,
           reviewRequestFrequency: body.reviewRequestFrequency,
           locationId: body.locationId,
-          segmentId: segment?.id || null,
+          segmentId: segments[0]?.id || null,
           templateId: body.templateId,
           status: body.status,
         },
+      }),
+      db.automationSegmentTarget.deleteMany({
+        where: { automationId },
+      }),
+      db.automationSegmentTarget.createMany({
+        data: segments.map((segment) => ({
+          automationId,
+          segmentId: segment.id,
+        })),
       }),
       db.automationStep.deleteMany({
         where: { automationId },
@@ -230,6 +268,13 @@ export async function PATCH(
       where: { id: automationId },
       include: {
         location: true,
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         segment: {
           select: { id: true, name: true },
         },
@@ -253,6 +298,12 @@ export async function PATCH(
     return NextResponse.json({
       automation: {
         ...automation,
+        segments:
+          automation.targetSegments.length > 0
+            ? automation.targetSegments.map((target) => target.segment)
+            : automation.segment
+              ? [automation.segment]
+              : [],
         steps: automation.steps.map((step) => ({
           id: step.stepId,
           order: step.stepOrder,

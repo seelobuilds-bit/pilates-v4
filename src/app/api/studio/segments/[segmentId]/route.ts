@@ -126,13 +126,19 @@ export async function DELETE(
       db.automation.count({
         where: {
           studioId: session.user.studioId,
-          segmentId,
+          OR: [
+            { segmentId },
+            { targetSegments: { some: { segmentId } } },
+          ],
         },
       }),
       db.campaign.count({
         where: {
           studioId: session.user.studioId,
-          segmentId,
+          OR: [
+            { segmentId },
+            { targetSegments: { some: { segmentId } } },
+          ],
         },
       }),
     ])

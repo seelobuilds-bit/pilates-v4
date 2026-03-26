@@ -14,13 +14,13 @@ import {
   withAutomationBodyMarkers,
 } from "@/lib/automation-metadata"
 
-async function resolveSegmentForStudio(studioId: string, segmentId?: string | null) {
-  if (!segmentId) return null
+async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
+  if (segmentIds.length === 0) return []
 
-  return db.segment.findFirst({
+  return db.segment.findMany({
     where: {
-      id: segmentId,
       studioId,
+      id: { in: segmentIds },
     },
     select: {
       id: true,
@@ -47,6 +47,13 @@ export async function GET() {
         location: {
           select: { id: true, name: true },
         },
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         segment: {
           select: { id: true, name: true },
         },
@@ -68,6 +75,12 @@ export async function GET() {
         const { steps, ...automationRecord } = automation
         return {
           ...automationRecord,
+          segments:
+            automation.targetSegments.length > 0
+              ? automation.targetSegments.map((target) => target.segment)
+              : automation.segment
+                ? [automation.segment]
+                : [],
           stepCount: steps.length || 1,
           body: stripAutomationBodyMarkers(automation.body),
           stopOnBooking: hasStopOnBookingMarker(automation.body),
@@ -105,6 +118,7 @@ export async function POST(request: NextRequest) {
       reviewRequestFrequency,
       locationId,
       segmentId,
+      segmentIds,
       templateId,
       steps: rawSteps,
       stopOnBooking,
@@ -115,9 +129,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
-    const segment = await resolveSegmentForStudio(studioId, segmentId || null)
-    if (segmentId && !segment) {
-      return NextResponse.json({ error: "Segment not found" }, { status: 404 })
+    const normalizedSegmentIds = Array.isArray(segmentIds)
+      ? segmentIds.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+      : typeof segmentId === "string" && segmentId.trim().length > 0
+        ? [segmentId]
+        : []
+    const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
+    if (normalizedSegmentIds.length !== segments.length) {
+      return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
     }
 
     const normalizedSteps = normalizeAutomationSteps(rawSteps)
@@ -159,9 +178,14 @@ export async function POST(request: NextRequest) {
         reminderHours,
         reviewRequestFrequency,
         locationId: locationId || null,
-        segmentId: segment?.id || null,
+        segmentId: segments[0]?.id || null,
         templateId: templateId || null,
         status: "DRAFT",
+        targetSegments: {
+          create: segments.map((segment) => ({
+            segmentId: segment.id,
+          })),
+        },
         steps: {
           create: persistedSteps.map((step) => ({
             stepId: step.id,
@@ -176,6 +200,13 @@ export async function POST(request: NextRequest) {
       },
       include: {
         location: true,
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         segment: {
           select: { id: true, name: true },
         },
@@ -189,6 +220,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       automation: {
         ...created,
+        segments:
+          created.targetSegments.length > 0
+            ? created.targetSegments.map((target) => target.segment)
+            : created.segment
+              ? [created.segment]
+              : [],
         steps: created.steps.map((step) => ({
           id: step.stepId,
           order: step.stepOrder,

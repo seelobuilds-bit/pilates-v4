@@ -517,6 +517,7 @@ model Campaign {
   // Target segment (optional)
   segmentId     String?
   segment       Segment?       @relation(fields: [segmentId], references: [id])
+  targetSegments CampaignSegmentTarget[]
   
   // Target location (optional)
   locationId    String?
@@ -597,6 +598,7 @@ model Automation {
   // Target segment (optional - all if not set)
   segmentId     String?
   segment       Segment?          @relation(fields: [segmentId], references: [id])
+  targetSegments AutomationSegmentTarget[]
   
   // Template used (optional)
   templateId    String?
@@ -701,8 +703,34 @@ model Segment {
   
   campaigns     Campaign[]
   automations   Automation[]
+  campaignTargets CampaignSegmentTarget[]
+  automationTargets AutomationSegmentTarget[]
 
   @@index([studioId])
+}
+
+model CampaignSegmentTarget {
+  campaignId String
+  segmentId  String
+  createdAt  DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  segment  Segment  @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, segmentId])
+  @@index([segmentId])
+}
+
+model AutomationSegmentTarget {
+  automationId String
+  segmentId    String
+  createdAt    DateTime @default(now())
+
+  automation Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  segment    Segment    @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@id([automationId, segmentId])
+  @@index([segmentId])
 }
 
 // Message Templates

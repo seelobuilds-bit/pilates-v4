@@ -12,6 +12,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 ## Applied to staging only
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_owner_social_event_registrations.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_automation_segment_targeting.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_segment_targets.sql`
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
@@ -25,3 +26,4 @@ Keep this as the source of truth when rolling recent wave work to production.
 - The timezone rollout depends on `Studio.timezone`, `Location.timezone`, and `ClassSession.timezone` being present in the target DB.
 - `add_wave2_client_notes_and_cancellation_window.sql` was required to fix production HQ loading after the dashboard started reading `Studio.nonRefundableCancellationHours`.
 - `add_automation_segment_targeting.sql` is required before automations can target saved audience segments.
+- `add_multi_segment_targets.sql` upgrades campaigns and automations from single-segment targeting to multi-segment targeting while backfilling existing selections.

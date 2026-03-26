@@ -1,325 +1,188 @@
+"use client"
+
+import { use, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import { ArrowLeft, Calendar, Clock, Eye, Loader2, Mail, MessageSquare, MousePointer, Send, Users } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { 
-  ArrowLeft, 
-  Mail, 
-  MessageSquare, 
-  Send,
-  Users,
-  Eye,
-  MousePointer,
-  Clock,
-  Calendar,
-  BarChart3
-} from "lucide-react"
 
-// Mock data - in real app would fetch from API
-const campaigns: Record<string, {
+type CampaignDetail = {
   id: string
   name: string
-  type: "email" | "sms" | "both"
-  status: "draft" | "scheduled" | "active" | "completed"
-  audience: number
-  sent: number
-  opened: number
-  clicked: number
-  bounced: number
-  unsubscribed: number
-  scheduledDate?: string
-  sentDate?: string
-  subject?: string
-  body?: string
-}> = {
-  "1": {
-    id: "1",
-    name: "Summer Promo 2024",
-    type: "email",
-    status: "completed",
-    audience: 150,
-    sent: 148,
-    opened: 89,
-    clicked: 34,
-    bounced: 2,
-    unsubscribed: 1,
-    sentDate: "Dec 1, 2024 at 10:00 AM",
-    subject: "☀️ Summer is here! Get 20% off all class packs",
-    body: "Hi {firstName},\n\nSummer is the perfect time to refresh your practice! For a limited time, enjoy 20% off all class packs.\n\nUse code: SUMMER20\n\nBook now and start your summer transformation!\n\nSee you on the mat,\nZenith Pilates"
-  },
-  "2": {
-    id: "2",
-    name: "New Class Launch",
-    type: "both",
-    status: "active",
-    audience: 200,
-    sent: 200,
-    opened: 120,
-    clicked: 45,
-    bounced: 0,
-    unsubscribed: 2,
-    sentDate: "Dec 15, 2024 at 9:00 AM",
-    subject: "🎉 New Class Alert: Power Pilates is here!",
-    body: "Hi {firstName},\n\nWe're excited to announce our newest class: Power Pilates!\n\nThis high-intensity class combines traditional Pilates with cardio bursts for a full-body workout.\n\nFirst class is FREE for all members. Book your spot now!\n\nSee you there,\nZenith Pilates"
-  },
-  "3": {
-    id: "3",
-    name: "Holiday Special",
-    type: "sms",
-    status: "scheduled",
-    audience: 186,
-    sent: 0,
-    opened: 0,
-    clicked: 0,
-    bounced: 0,
-    unsubscribed: 0,
-    scheduledDate: "Dec 20, 2024 at 10:00 AM",
-    body: "🎄 Holiday Special! Get 25% off gift cards this week only. Perfect for loved ones! Shop now: {bookingLink}"
-  }
+  channel: "EMAIL" | "SMS"
+  status: "DRAFT" | "SCHEDULED" | "SENDING" | "SENT" | "PAUSED" | "CANCELLED"
+  totalRecipients: number
+  sentCount: number
+  openedCount: number
+  clickedCount: number
+  failedCount: number
+  subject: string | null
+  body: string
+  scheduledAt: string | null
+  sentAt: string | null
+  location?: { id: string; name: string } | null
+  segments?: Array<{ id: string; name: string }>
 }
 
 export default function CampaignDetailPage({
   params,
 }: {
-  params: { campaignId: string }
+  params: Promise<{ campaignId: string }>
 }) {
-  const campaign = campaigns[params.campaignId]
+  const { campaignId } = use(params)
+  const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    async function loadCampaign() {
+      try {
+        const res = await fetch(`/api/studio/campaigns/${campaignId}`)
+        const data = await res.json().catch(() => null)
+        if (!res.ok) {
+          setError(data?.error || "Campaign not found")
+          return
+        }
+        setCampaign(data.campaign)
+      } catch (err) {
+        console.error("Failed to load campaign", err)
+        setError("Campaign not found")
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadCampaign()
+  }, [campaignId])
+
+  const stats = useMemo(() => {
+    if (!campaign) return { openRate: 0, clickRate: 0 }
+    const divisor = Math.max(campaign.sentCount, 1)
+    return {
+      openRate: Math.round((campaign.openedCount / divisor) * 100),
+      clickRate: Math.round((campaign.clickedCount / divisor) * 100),
+    }
+  }, [campaign])
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8 flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+      </div>
+    )
+  }
 
   if (!campaign) {
     return (
-      <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
-        <div className="text-center py-12">
-          <p className="text-gray-500">Campaign not found</p>
-          <Link href="/studio/marketing" className="text-violet-600 hover:text-violet-700 mt-4 inline-block">
-            Back to Marketing
+      <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
+        <div className="py-16 text-center">
+          <p className="text-gray-500">{error || "Campaign not found"}</p>
+          <Link href="/studio/marketing?tab=campaigns" className="mt-4 inline-block text-violet-600 hover:text-violet-700">
+            Back to Campaigns
           </Link>
         </div>
       </div>
     )
   }
 
-  const openRate = campaign.sent > 0 ? Math.round((campaign.opened / campaign.sent) * 100) : 0
-  const clickRate = campaign.sent > 0 ? Math.round((campaign.clicked / campaign.sent) * 100) : 0
-  const bounceRate = campaign.sent > 0 ? Math.round((campaign.bounced / campaign.sent) * 100) : 0
-
   return (
-    <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
-      {/* Header */}
+    <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       <div className="mb-8">
-        <Link href="/studio/marketing?tab=campaigns" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
+        <Link href="/studio/marketing?tab=campaigns" className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
           <ArrowLeft className="h-4 w-4" />
           Back to Campaigns
         </Link>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-4">
-            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
-              campaign.type === "email" ? "bg-violet-100" : 
-              campaign.type === "sms" ? "bg-blue-100" : "bg-teal-100"
-            }`}>
-              {campaign.type === "email" ? (
+            <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${campaign.channel === "EMAIL" ? "bg-violet-100" : "bg-blue-100"}`}>
+              {campaign.channel === "EMAIL" ? (
                 <Mail className="h-6 w-6 text-violet-600" />
-              ) : campaign.type === "sms" ? (
-                <MessageSquare className="h-6 w-6 text-blue-600" />
               ) : (
-                <Send className="h-6 w-6 text-teal-600" />
+                <MessageSquare className="h-6 w-6 text-blue-600" />
               )}
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">{campaign.name}</h1>
-              <div className="flex items-center gap-3 mt-1">
-                <Badge 
-                  variant={
-                    campaign.status === "active" ? "success" :
-                    campaign.status === "scheduled" ? "secondary" :
-                    campaign.status === "completed" ? "outline" : "secondary"
-                  }
-                >
-                  {campaign.status}
-                </Badge>
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                <Badge variant="secondary">{campaign.status.toLowerCase()}</Badge>
+                {campaign.location ? <Badge variant="secondary">{campaign.location.name}</Badge> : null}
+                {campaign.segments?.length ? (
+                  <Badge variant="secondary">
+                    {campaign.segments.length === 1 ? campaign.segments[0].name : `${campaign.segments.length} segments`}
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary">All subscribers</Badge>
+                )}
                 <span className="text-sm text-gray-500 flex items-center gap-1">
-                  {campaign.status === "scheduled" ? (
+                  {campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
                     <>
                       <Clock className="h-4 w-4" />
-                      Scheduled for {campaign.scheduledDate}
+                      Scheduled for {new Date(campaign.scheduledAt).toLocaleString()}
                     </>
-                  ) : (
+                  ) : campaign.sentAt ? (
                     <>
                       <Calendar className="h-4 w-4" />
-                      Sent on {campaign.sentDate}
+                      Sent {new Date(campaign.sentAt).toLocaleString()}
                     </>
-                  )}
+                  ) : null}
                 </span>
               </div>
             </div>
           </div>
-          {campaign.status === "scheduled" && (
-            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <Button variant="outline" className="w-full sm:w-auto">Edit</Button>
-              <Button variant="outline" className="w-full text-red-600 hover:text-red-700 sm:w-auto">Cancel</Button>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Stats Grid */}
-      {campaign.status !== "scheduled" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center">
-                  <Users className="h-5 w-5 text-gray-500" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{campaign.sent}</p>
-                  <p className="text-xs text-gray-500">Delivered</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+      <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Users className="h-5 w-5 text-gray-400" /><div><p className="text-2xl font-bold text-gray-900">{campaign.sentCount || campaign.totalRecipients}</p><p className="text-xs text-gray-500">Recipients</p></div></div></CardContent></Card>
+        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Eye className="h-5 w-5 text-violet-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.openRate}%</p><p className="text-xs text-gray-500">Open Rate</p></div></div></CardContent></Card>
+        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><MousePointer className="h-5 w-5 text-teal-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.clickRate}%</p><p className="text-xs text-gray-500">Click Rate</p></div></div></CardContent></Card>
+        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Send className="h-5 w-5 text-amber-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.failedCount}</p><p className="text-xs text-gray-500">Failed</p></div></div></CardContent></Card>
+      </div>
 
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                  <Eye className="h-5 w-5 text-violet-500" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{openRate}%</p>
-                  <p className="text-xs text-gray-500">Open Rate ({campaign.opened})</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-teal-100 flex items-center justify-center">
-                  <MousePointer className="h-5 w-5 text-teal-500" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{clickRate}%</p>
-                  <p className="text-xs text-gray-500">Click Rate ({campaign.clicked})</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-red-100 flex items-center justify-center">
-                  <BarChart3 className="h-5 w-5 text-red-500" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{bounceRate}%</p>
-                  <p className="text-xs text-gray-500">Bounced ({campaign.bounced})</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
-                  <Users className="h-5 w-5 text-amber-500" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{campaign.unsubscribed}</p>
-                  <p className="text-xs text-gray-500">Unsubscribed</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Content Preview */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <Card className="border-0 shadow-sm">
             <CardContent className="p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Message Content</h2>
-              
-              {(campaign.type === "email" || campaign.type === "both") && campaign.subject && (
-                <div className="mb-6">
-                  <p className="text-sm text-gray-500 mb-2">Email Subject</p>
-                  <p className="font-medium text-gray-900 p-3 bg-gray-50 rounded-lg">{campaign.subject}</p>
+              <h2 className="mb-4 text-lg font-semibold text-gray-900">Message Content</h2>
+              {campaign.subject ? (
+                <div className="mb-4">
+                  <p className="mb-2 text-sm text-gray-500">Subject</p>
+                  <div className="rounded-lg bg-gray-50 p-3 font-medium text-gray-900">{campaign.subject}</div>
                 </div>
-              )}
-
-              <div>
-                <p className="text-sm text-gray-500 mb-2">
-                  {campaign.type === "sms" ? "SMS Message" : "Email Body"}
-                </p>
-                <div className="p-4 bg-gray-50 rounded-lg whitespace-pre-wrap text-gray-700 text-sm font-mono">
-                  {campaign.body}
-                </div>
-              </div>
+              ) : null}
+              <p className="mb-2 text-sm text-gray-500">Body</p>
+              <div className="whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm text-gray-700">{campaign.body}</div>
             </CardContent>
           </Card>
         </div>
 
-        {/* Details */}
-        <div className="space-y-6">
+        <div>
           <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Campaign Details</h2>
-              <div className="space-y-4">
-                <div>
-                  <p className="text-sm text-gray-500">Type</p>
-                  <p className="font-medium text-gray-900 capitalize">{campaign.type}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Audience Size</p>
-                  <p className="font-medium text-gray-900">{campaign.audience} recipients</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Status</p>
-                  <Badge 
-                    variant={
-                      campaign.status === "active" ? "success" :
-                      campaign.status === "scheduled" ? "secondary" :
-                      campaign.status === "completed" ? "outline" : "secondary"
-                    }
-                    className="mt-1"
-                  >
-                    {campaign.status}
-                  </Badge>
-                </div>
+            <CardContent className="space-y-4 p-6">
+              <h2 className="text-lg font-semibold text-gray-900">Campaign Details</h2>
+              <div>
+                <p className="text-sm text-gray-500">Channel</p>
+                <p className="font-medium text-gray-900">{campaign.channel === "EMAIL" ? "Email" : "SMS"}</p>
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">Status</p>
+                <p className="font-medium text-gray-900">{campaign.status}</p>
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">Audience</p>
+                <p className="font-medium text-gray-900">
+                  {campaign.segments?.length
+                    ? campaign.segments.map((segment) => segment.name).join(", ")
+                    : "All subscribers"}
+                </p>
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">Recipients</p>
+                <p className="font-medium text-gray-900">{campaign.totalRecipients}</p>
               </div>
             </CardContent>
           </Card>
-
-          {campaign.status !== "scheduled" && (
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">Performance</h2>
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-500">Delivery Rate</span>
-                    <span className="font-medium text-gray-900">
-                      {campaign.audience > 0 ? Math.round((campaign.sent / campaign.audience) * 100) : 0}%
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-500">Open Rate</span>
-                    <span className="font-medium text-gray-900">{openRate}%</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-500">Click Rate</span>
-                    <span className="font-medium text-gray-900">{clickRate}%</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-500">Bounce Rate</span>
-                    <span className="font-medium text-gray-900">{bounceRate}%</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
         </div>
       </div>
     </div>

@@ -148,7 +148,7 @@ export default function NewAutomationPage() {
   const [stopOnBooking, setStopOnBooking] = useState(true)
   const [stopOnReply, setStopOnReply] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
-  const [segmentId, setSegmentId] = useState<string>("all")
+  const [segmentIds, setSegmentIds] = useState<string[]>([])
   const [steps, setSteps] = useState<StepForm[]>([makeStep(0)])
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
@@ -163,11 +163,6 @@ export default function NewAutomationPage() {
   const locationOptions = useMemo(
     () => [{ id: "all", name: "All locations" }, ...locations.filter((loc) => loc.isActive !== false)],
     [locations]
-  )
-
-  const segmentOptions = useMemo(
-    () => [{ id: "all", name: "All clients", clientCount: 0 }, ...segments],
-    [segments]
   )
 
   useEffect(() => {
@@ -251,7 +246,7 @@ export default function NewAutomationPage() {
         reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
         reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
         locationId: locationId === "all" ? null : locationId,
-        segmentId: segmentId === "all" ? null : segmentId,
+        segmentIds,
         stopOnBooking,
         stopOnReply,
         steps: steps.map((step, index) => ({
@@ -380,21 +375,41 @@ export default function NewAutomationPage() {
               </div>
 
               <div className="space-y-2">
-                <Label>Segment</Label>
-                <Select value={segmentId} onValueChange={setSegmentId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="All clients" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {segmentOptions.map((option) => (
-                      <SelectItem key={option.id} value={option.id}>
-                        {option.id === "all" ? option.name : `${option.name} (${option.clientCount})`}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label>Segments</Label>
+                <div className="rounded-xl border border-gray-200 bg-white p-3 space-y-2">
+                  <label className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-gray-50">
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">All clients</p>
+                      <p className="text-xs text-gray-500">Leave unchecked segments below to target everyone who matches the trigger.</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={segmentIds.length === 0}
+                      onChange={() => setSegmentIds([])}
+                      className="h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-500"
+                    />
+                  </label>
+                  {segments.map((option) => (
+                    <label key={option.id} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-gray-50">
+                      <div>
+                        <p className="text-sm font-medium text-gray-900">{option.name}</p>
+                        <p className="text-xs text-gray-500">{option.clientCount} matching clients</p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={segmentIds.includes(option.id)}
+                        onChange={(e) =>
+                          setSegmentIds((prev) =>
+                            e.target.checked ? [...prev, option.id] : prev.filter((id) => id !== option.id)
+                          )
+                        }
+                        className="h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-500"
+                      />
+                    </label>
+                  ))}
+                </div>
                 <p className="text-xs text-gray-500">
-                  Leave this on all clients to target everyone who matches the trigger, or pick a saved segment to narrow it down.
+                  Pick multiple saved segments to target the combined audience, or leave them all off to target everyone who matches the trigger.
                 </p>
               </div>
             </div>

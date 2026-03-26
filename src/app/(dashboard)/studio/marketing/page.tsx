@@ -49,6 +49,10 @@ interface Automation {
     id: string
     name: string
   } | null
+  segments?: Array<{
+    id: string
+    name: string
+  }>
 }
 
 interface Campaign {
@@ -415,9 +419,11 @@ export default function MarketingPage() {
                                   {automation.location.name}
                                 </Badge>
                               )}
-                              {automation.segment && (
+                              {Array.isArray(automation.segments) && automation.segments.length > 0 && (
                                 <Badge variant="secondary" className="text-xs">
-                                  Segment: {automation.segment.name}
+                                  {automation.segments.length === 1
+                                    ? `Segment: ${automation.segments[0].name}`
+                                    : `${automation.segments.length} segments`}
                                 </Badge>
                               )}
                             </div>

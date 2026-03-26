@@ -110,7 +110,7 @@ export default function NewCampaignPage() {
   const [campaign, setCampaign] = useState({
     name: "",
     type: "" as "" | "email" | "sms" | "both",
-    targetAudience: preselectedSegment || "",
+    targetAudienceIds: preselectedSegment ? [preselectedSegment] : ([] as string[]),
     targetLocation: "all",
     emailSubject: "",
     emailPreheader: "",
@@ -175,8 +175,61 @@ export default function NewCampaignPage() {
 
   const handleSubmit = async () => {
     setSaving(true)
-    await new Promise(resolve => setTimeout(resolve, 1000))
-    router.push("/studio/marketing?tab=campaigns")
+    try {
+      const scheduledAt =
+        campaign.scheduleType === "scheduled" && campaign.scheduledDate && campaign.scheduledTime
+          ? new Date(`${campaign.scheduledDate}T${campaign.scheduledTime}:00`).toISOString()
+          : null
+
+      const createCampaign = async (channel: "EMAIL" | "SMS", payload: { subject?: string; body: string }) => {
+        const res = await fetch("/api/studio/campaigns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name:
+              campaign.type === "both"
+                ? `${campaign.name} (${channel === "EMAIL" ? "Email" : "SMS"})`
+                : campaign.name,
+            channel,
+            subject: payload.subject || null,
+            body: payload.body,
+            htmlBody: null,
+            targetAll: campaign.targetAudienceIds.length === 0,
+            segmentIds: campaign.targetAudienceIds,
+            locationId: campaign.targetLocation === "all" ? null : campaign.targetLocation,
+            scheduledAt,
+          }),
+        })
+
+        const data = await res.json().catch(() => null)
+        if (!res.ok) {
+          throw new Error(data?.error || "Failed to create campaign")
+        }
+
+        return data.campaign
+      }
+
+      if (campaign.type === "both") {
+        await createCampaign("EMAIL", { subject: campaign.emailSubject, body: campaign.emailBody })
+        await createCampaign("SMS", { body: campaign.smsBody })
+        router.push("/studio/marketing?tab=campaigns")
+        return
+      }
+
+      const created = await createCampaign(
+        campaign.type === "sms" ? "SMS" : "EMAIL",
+        campaign.type === "sms"
+          ? { body: campaign.smsBody }
+          : { subject: campaign.emailSubject, body: campaign.emailBody }
+      )
+
+      router.push(`/studio/marketing/campaigns/${created.id}`)
+    } catch (error) {
+      console.error("Failed to create campaign:", error)
+      alert(error instanceof Error ? error.message : "Failed to create campaign")
+    } finally {
+      setSaving(false)
+    }
   }
 
   const canProceed = () => {
@@ -184,7 +237,7 @@ export default function NewCampaignPage() {
       case 1:
         return campaign.name && campaign.type
       case 2:
-        return campaign.targetAudience
+        return true
       case 3:
         if (campaign.type === "email" || campaign.type === "both") {
           if (!campaign.emailSubject || !campaign.emailBody) return false
@@ -212,7 +265,6 @@ export default function NewCampaignPage() {
 
   // Audience options with dynamic counts based on location
   const audienceOptions = [
-    { value: "all", label: "All Subscribers", desc: "Everyone who has opted in to marketing", count: baseRecipientCount },
     ...segments.map((segment) => ({
       value: segment.id,
       label: segment.name,
@@ -220,6 +272,22 @@ export default function NewCampaignPage() {
       count: segment.clientCount,
     })),
   ]
+
+  const audienceEstimate =
+    campaign.targetAudienceIds.length === 0
+      ? baseRecipientCount
+      : audienceOptions
+          .filter((audience) => campaign.targetAudienceIds.includes(audience.value))
+          .reduce((total, audience) => total + audience.count, 0)
+
+  const handleToggleAudience = (audienceId: string) => {
+    setCampaign((current) => ({
+      ...current,
+      targetAudienceIds: current.targetAudienceIds.includes(audienceId)
+        ? current.targetAudienceIds.filter((id) => id !== audienceId)
+        : [...current.targetAudienceIds, audienceId],
+    }))
+  }
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -365,13 +433,32 @@ export default function NewCampaignPage() {
               )}
 
               <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={() => setCampaign({ ...campaign, targetAudienceIds: [] })}
+                  className={`w-full p-4 border-2 rounded-xl text-left transition-all flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
+                    campaign.targetAudienceIds.length === 0
+                      ? "border-violet-500 bg-violet-50"
+                      : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
+                  }`}
+                >
+                  <div>
+                    <p className="font-medium text-gray-900">All Subscribers</p>
+                    <p className="text-sm text-gray-500">Everyone who has opted in to marketing at the selected location scope</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-2xl font-bold text-gray-900">{baseRecipientCount}</p>
+                    <p className="text-xs text-gray-500">recipients</p>
+                  </div>
+                </button>
+
                 {audienceOptions.map((audience) => (
                   <button
                     key={audience.value}
                     type="button"
-                    onClick={() => setCampaign({ ...campaign, targetAudience: audience.value })}
+                    onClick={() => handleToggleAudience(audience.value)}
                     className={`w-full p-4 border-2 rounded-xl text-left transition-all flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
-                      campaign.targetAudience === audience.value 
+                      campaign.targetAudienceIds.includes(audience.value)
                         ? "border-violet-500 bg-violet-50" 
                         : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
                     }`}
@@ -661,13 +748,15 @@ export default function NewCampaignPage() {
                     </div>
                     <div>
                       <p className="text-violet-600">Audience</p>
-                      <p className="font-medium text-violet-900 capitalize">{campaign.targetAudience?.replace(/-/g, " ") || "-"}</p>
+                      <p className="font-medium text-violet-900">
+                        {campaign.targetAudienceIds.length === 0
+                          ? "All Subscribers"
+                          : `${campaign.targetAudienceIds.length} segment${campaign.targetAudienceIds.length === 1 ? "" : "s"} selected`}
+                      </p>
                     </div>
                     <div>
                       <p className="text-violet-600">Recipients</p>
-                      <p className="font-medium text-violet-900">
-                        {audienceOptions.find(a => a.value === campaign.targetAudience)?.count || 0}
-                      </p>
+                      <p className="font-medium text-violet-900">{audienceEstimate}</p>
                     </div>
                     <div>
                       <p className="text-violet-600">Delivery</p>

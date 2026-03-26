@@ -2,6 +2,21 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 
+async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
+  if (segmentIds.length === 0) return []
+
+  return db.segment.findMany({
+    where: {
+      studioId,
+      id: { in: segmentIds },
+    },
+    select: {
+      id: true,
+      name: true,
+    },
+  })
+}
+
 // GET - Fetch all campaigns for the studio
 export async function GET() {
   try {
@@ -17,6 +32,13 @@ export async function GET() {
       where: { studioId },
       orderBy: { createdAt: "desc" },
       include: {
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         segment: {
           select: { id: true, name: true },
         },
@@ -32,7 +54,17 @@ export async function GET() {
       },
     })
 
-    return NextResponse.json({ campaigns })
+    return NextResponse.json({
+      campaigns: campaigns.map((campaign) => ({
+        ...campaign,
+        segments:
+          campaign.targetSegments.length > 0
+            ? campaign.targetSegments.map((target) => target.segment)
+            : campaign.segment
+              ? [campaign.segment]
+              : [],
+      })),
+    })
   } catch (error) {
     console.error("Error fetching campaigns:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -58,6 +90,7 @@ export async function POST(request: NextRequest) {
       htmlBody,
       targetAll,
       segmentId,
+      segmentIds,
       locationId,
       templateId,
       scheduledAt,
@@ -65,6 +98,16 @@ export async function POST(request: NextRequest) {
 
     if (!name || !channel || !messageBody) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    }
+
+    const normalizedSegmentIds = Array.isArray(segmentIds)
+      ? segmentIds.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+      : typeof segmentId === "string" && segmentId.trim().length > 0
+        ? [segmentId]
+        : []
+    const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
+    if (normalizedSegmentIds.length !== segments.length) {
+      return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
     }
 
     const campaign = await db.campaign.create({
@@ -76,20 +119,42 @@ export async function POST(request: NextRequest) {
         body: messageBody,
         htmlBody,
         targetAll: targetAll || false,
-        segmentId,
+        segmentId: segments[0]?.id || null,
         locationId,
         templateId,
         scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
         status: scheduledAt ? "SCHEDULED" : "DRAFT",
+        targetSegments: {
+          create: segments.map((segment) => ({
+            segmentId: segment.id,
+          })),
+        },
       },
       include: {
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         segment: true,
         location: true,
         template: true,
       },
     })
 
-    return NextResponse.json({ campaign })
+    return NextResponse.json({
+      campaign: {
+        ...campaign,
+        segments:
+          campaign.targetSegments.length > 0
+            ? campaign.targetSegments.map((target) => target.segment)
+            : campaign.segment
+              ? [campaign.segment]
+              : [],
+      },
+    })
   } catch (error) {
     console.error("Error creating campaign:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

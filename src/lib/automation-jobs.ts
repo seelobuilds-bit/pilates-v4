@@ -34,6 +34,13 @@ const SUPPORTED_EVENT_TRIGGERS: AutomationTrigger[] = [
 
 type AutomationWithSteps = Automation & {
   steps: AutomationStep[]
+  targetSegments?: Array<{
+    segment: {
+      id: string
+      studioId: string
+      rules: string
+    }
+  }>
   segment?: {
     id: string
     studioId: string
@@ -133,6 +140,13 @@ async function loadActiveAutomation(automationId: string) {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
       },
+      targetSegments: {
+        include: {
+          segment: {
+            select: { id: true, studioId: true, rules: true },
+          },
+        },
+      },
       segment: {
         select: { id: true, studioId: true, rules: true },
       },
@@ -203,12 +217,25 @@ async function createTeacherReviewForBooking(booking: NonNullable<BookingRecord>
 }
 
 async function automationMatchesClientSegment(automation: AutomationWithSteps, clientId: string) {
-  if (!automation.segment) {
+  const selectedSegments =
+    automation.targetSegments && automation.targetSegments.length > 0
+      ? automation.targetSegments.map((target) => target.segment)
+      : automation.segment
+        ? [automation.segment]
+        : []
+
+  if (selectedSegments.length === 0) {
     return true
   }
 
-  const evaluated = await evaluateStoredSegment(automation.segment, { clientIds: [clientId] })
-  return evaluated.clients.length > 0
+  for (const segment of selectedSegments) {
+    const evaluated = await evaluateStoredSegment(segment, { clientIds: [clientId] })
+    if (evaluated.clients.length > 0) {
+      return true
+    }
+  }
+
+  return false
 }
 
 function buildBookingTemplateVars(booking: NonNullable<BookingRecord>): TemplateVars {
@@ -468,6 +495,13 @@ async function queueWelcomeJobsForClient(clientId: string) {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
       },
+      targetSegments: {
+        include: {
+          segment: {
+            select: { id: true, studioId: true, rules: true },
+          },
+        },
+      },
       segment: {
         select: { id: true, studioId: true, rules: true },
       },
@@ -511,6 +545,13 @@ async function queueInactiveJobsForClient(studioId: string, clientId: string) {
     include: {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
+      },
+      targetSegments: {
+        include: {
+          segment: {
+            select: { id: true, studioId: true, rules: true },
+          },
+        },
       },
       segment: {
         select: { id: true, studioId: true, rules: true },
@@ -598,6 +639,13 @@ async function queueBirthdayJobsForClient(
     include: {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
+      },
+      targetSegments: {
+        include: {
+          segment: {
+            select: { id: true, studioId: true, rules: true },
+          },
+        },
       },
       segment: {
         select: { id: true, studioId: true, rules: true },
@@ -753,6 +801,13 @@ async function queueMembershipExpiringJobsForClient(studioId: string, clientId: 
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
       },
+      targetSegments: {
+        include: {
+          segment: {
+            select: { id: true, studioId: true, rules: true },
+          },
+        },
+      },
       segment: {
         select: { id: true, studioId: true, rules: true },
       },
@@ -831,6 +886,13 @@ async function queueBookingEventJobs(bookingId: string, trigger: "BOOKING_CONFIR
     include: {
       studio: {
         select: { id: true, name: true, timezone: true, country: true },
+      },
+      targetSegments: {
+        include: {
+          segment: {
+            select: { id: true, studioId: true, rules: true },
+          },
+        },
       },
       segment: {
         select: { id: true, studioId: true, rules: true },

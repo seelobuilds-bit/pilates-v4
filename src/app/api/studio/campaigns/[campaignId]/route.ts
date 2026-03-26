@@ -2,6 +2,24 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
+import { evaluateStoredSegment } from "@/lib/segments"
+
+async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
+  if (segmentIds.length === 0) return []
+
+  return db.segment.findMany({
+    where: {
+      studioId,
+      id: { in: segmentIds },
+    },
+    select: {
+      id: true,
+      name: true,
+      studioId: true,
+      rules: true,
+    },
+  })
+}
 
 // GET - Fetch a specific campaign
 export async function GET(
@@ -21,6 +39,11 @@ export async function GET(
     const campaign = await db.campaign.findFirst({
       where: { id: campaignId, studioId },
       include: {
+        targetSegments: {
+          include: {
+            segment: true,
+          },
+        },
         segment: true,
         location: true,
         template: true,
@@ -35,7 +58,17 @@ export async function GET(
       return NextResponse.json({ error: "Campaign not found" }, { status: 404 })
     }
 
-    return NextResponse.json({ campaign })
+    return NextResponse.json({
+      campaign: {
+        ...campaign,
+        segments:
+          campaign.targetSegments.length > 0
+            ? campaign.targetSegments.map((target) => target.segment)
+            : campaign.segment
+              ? [campaign.segment]
+              : [],
+      },
+    })
   } catch (error) {
     console.error("Error fetching campaign:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -57,6 +90,15 @@ export async function PATCH(
     const studioId = session.user.studioId
     const { campaignId } = await params
     const body = await request.json()
+    const normalizedSegmentIds = Array.isArray(body.segmentIds)
+      ? body.segmentIds.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+      : typeof body.segmentId === "string" && body.segmentId.trim().length > 0
+        ? [body.segmentId]
+        : []
+    const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
+    if (normalizedSegmentIds.length !== segments.length) {
+      return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
+    }
 
     const existingCampaign = await db.campaign.findFirst({
       where: { id: campaignId, studioId },
@@ -71,24 +113,59 @@ export async function PATCH(
       return NextResponse.json({ error: "Cannot edit a campaign that has been sent" }, { status: 400 })
     }
 
-    const campaign = await db.campaign.update({
+    await db.$transaction([
+      db.campaign.update({
+        where: { id: campaignId },
+        data: {
+          name: body.name,
+          channel: body.channel,
+          subject: body.subject,
+          body: body.body,
+          htmlBody: body.htmlBody,
+          targetAll: body.targetAll,
+          segmentId: segments[0]?.id || null,
+          locationId: body.locationId,
+          templateId: body.templateId,
+          scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null,
+          status: body.scheduledAt ? "SCHEDULED" : "DRAFT",
+        },
+      }),
+      db.campaignSegmentTarget.deleteMany({
+        where: { campaignId },
+      }),
+      db.campaignSegmentTarget.createMany({
+        data: segments.map((segment) => ({
+          campaignId,
+          segmentId: segment.id,
+        })),
+      }),
+    ])
+
+    const campaign = await db.campaign.findUnique({
       where: { id: campaignId },
-      data: {
-        name: body.name,
-        channel: body.channel,
-        subject: body.subject,
-        body: body.body,
-        htmlBody: body.htmlBody,
-        targetAll: body.targetAll,
-        segmentId: body.segmentId,
-        locationId: body.locationId,
-        templateId: body.templateId,
-        scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null,
-        status: body.scheduledAt ? "SCHEDULED" : "DRAFT",
+      include: {
+        targetSegments: {
+          include: {
+            segment: true,
+          },
+        },
+        segment: true,
+        location: true,
+        template: true,
       },
     })
 
-    return NextResponse.json({ campaign })
+    return NextResponse.json({
+      campaign: {
+        ...campaign,
+        segments:
+          campaign?.targetSegments.length
+            ? campaign.targetSegments.map((target) => target.segment)
+            : campaign?.segment
+              ? [campaign.segment]
+              : [],
+      },
+    })
   } catch (error) {
     console.error("Error updating campaign:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -147,6 +224,11 @@ export async function POST(
     const campaign = await db.campaign.findFirst({
       where: { id: campaignId, studioId },
       include: {
+        targetSegments: {
+          include: {
+            segment: true,
+          },
+        },
         segment: true,
         location: true,
       },
@@ -179,8 +261,28 @@ export async function POST(
     // If targeting specific location, we'd need to filter clients by their bookings at that location
     // For now, we'll send to all active clients or use segment rules
 
+    const targetedSegments =
+      campaign.targetSegments.length > 0
+        ? campaign.targetSegments.map((target) => target.segment)
+        : campaign.segment
+          ? [campaign.segment]
+          : []
+
+    let allowedClientIds: Set<string> | null = null
+    if (!campaign.targetAll && targetedSegments.length > 0) {
+      for (const segment of targetedSegments) {
+        const evaluated = await evaluateStoredSegment(segment)
+        const ids = new Set(evaluated.clients.map((client) => client.id))
+        allowedClientIds =
+          allowedClientIds == null ? ids : new Set([...allowedClientIds, ...ids])
+      }
+    }
+
     const clients = await db.client.findMany({
-      where: clientFilter,
+      where: {
+        ...clientFilter,
+        ...(allowedClientIds ? { id: { in: [...allowedClientIds] } } : {}),
+      },
     })
 
     let sentCount = 0
