@@ -107,17 +107,22 @@ type ProviderConfig = {
   tokenUrl: string
   defaultScopes: string
   redirectUriOverride?: string
+  configId?: string
 }
 
 export function getProviderConfig(platform: SocialPlatform): ProviderConfig {
   if (platform === "INSTAGRAM") {
+    const graphVersion = process.env.SOCIAL_INSTAGRAM_GRAPH_VERSION || "v23.0"
     return {
-      clientId: process.env.SOCIAL_INSTAGRAM_CLIENT_ID || "",
-      clientSecret: process.env.SOCIAL_INSTAGRAM_CLIENT_SECRET || "",
-      authorizeUrl: process.env.SOCIAL_INSTAGRAM_AUTHORIZE_URL || "https://api.instagram.com/oauth/authorize",
-      tokenUrl: process.env.SOCIAL_INSTAGRAM_TOKEN_URL || "https://api.instagram.com/oauth/access_token",
-      defaultScopes: process.env.SOCIAL_INSTAGRAM_SCOPES || "user_profile,user_media",
+      clientId: process.env.SOCIAL_INSTAGRAM_CLIENT_ID || process.env.SOCIAL_INSTAGRAM_APP_ID || "",
+      clientSecret: process.env.SOCIAL_INSTAGRAM_CLIENT_SECRET || process.env.SOCIAL_INSTAGRAM_APP_SECRET || "",
+      authorizeUrl: process.env.SOCIAL_INSTAGRAM_AUTHORIZE_URL || `https://www.facebook.com/${graphVersion}/dialog/oauth`,
+      tokenUrl: process.env.SOCIAL_INSTAGRAM_TOKEN_URL || `https://graph.facebook.com/${graphVersion}/oauth/access_token`,
+      defaultScopes:
+        process.env.SOCIAL_INSTAGRAM_SCOPES ||
+        "pages_show_list,instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments",
       redirectUriOverride: process.env.SOCIAL_INSTAGRAM_REDIRECT_URI,
+      configId: process.env.SOCIAL_INSTAGRAM_FACEBOOK_CONFIG_ID || "",
     }
   }
 
@@ -135,10 +140,18 @@ export function missingProviderEnv(platform: SocialPlatform) {
   const config = getProviderConfig(platform)
   const missing: string[] = []
   if (!config.clientId) {
-    missing.push(platform === "INSTAGRAM" ? "SOCIAL_INSTAGRAM_CLIENT_ID" : "SOCIAL_TIKTOK_CLIENT_KEY")
+    missing.push(
+      platform === "INSTAGRAM"
+        ? "SOCIAL_INSTAGRAM_CLIENT_ID or SOCIAL_INSTAGRAM_APP_ID"
+        : "SOCIAL_TIKTOK_CLIENT_KEY"
+    )
   }
   if (!config.clientSecret) {
-    missing.push(platform === "INSTAGRAM" ? "SOCIAL_INSTAGRAM_CLIENT_SECRET" : "SOCIAL_TIKTOK_CLIENT_SECRET")
+    missing.push(
+      platform === "INSTAGRAM"
+        ? "SOCIAL_INSTAGRAM_CLIENT_SECRET or SOCIAL_INSTAGRAM_APP_SECRET"
+        : "SOCIAL_TIKTOK_CLIENT_SECRET"
+    )
   }
   if (!getStateSecret()) {
     missing.push("SOCIAL_OAUTH_STATE_SECRET (or NEXTAUTH_SECRET)")
@@ -171,7 +184,11 @@ export function buildAuthorizeUrl(params: {
     url.searchParams.set("redirect_uri", redirectUri)
     url.searchParams.set("scope", config.defaultScopes)
     url.searchParams.set("response_type", "code")
+    url.searchParams.set("response_mode", "query")
     url.searchParams.set("state", params.state)
+    if (config.configId) {
+      url.searchParams.set("config_id", config.configId)
+    }
     return url.toString()
   }
 
@@ -183,22 +200,27 @@ export function buildAuthorizeUrl(params: {
   return url.toString()
 }
 
-type InstagramExchangeResponse = {
-  access_token: string
-  user_id: number
-}
-
-type InstagramLongLivedResponse = {
+type MetaGraphTokenResponse = {
   access_token: string
   token_type?: string
   expires_in?: number
 }
 
-type InstagramProfileResponse = {
-  id: string
-  username: string
-  media_count?: number
-  account_type?: string
+type InstagramGraphManagedAccountsResponse = {
+  data?: Array<{
+    id?: string
+    name?: string
+    access_token?: string
+    instagram_business_account?: {
+      id?: string
+      username?: string
+      name?: string
+      profile_picture_url?: string
+      followers_count?: number | string
+      follows_count?: number | string
+      media_count?: number | string
+    }
+  }>
 }
 
 type TikTokTokenResponse = {
@@ -235,76 +257,134 @@ function safeNumber(value: unknown) {
   return 0
 }
 
-export async function exchangeInstagramCode(request: NextRequest, code: string) {
+function buildInstagramGraphUrl(path: string) {
+  const baseUrl = process.env.SOCIAL_INSTAGRAM_GRAPH_API_BASE_URL || "https://graph.facebook.com"
+  const normalizedBase = baseUrl.replace(/\/+$/, "")
+  const graphVersion = process.env.SOCIAL_INSTAGRAM_GRAPH_VERSION || "v23.0"
+  return new URL(`${normalizedBase}/${graphVersion}/${path.replace(/^\/+/, "")}`)
+}
+
+type SocialOauthAccountData = {
+  platformUserId: string
+  username: string
+  displayName: string | null
+  profilePicture: string | null
+  followerCount: number
+  followingCount: number
+  postsCount: number
+  accessToken: string
+  refreshToken: string | null
+  tokenExpiresAt: Date | null
+}
+
+export async function exchangeInstagramCode(request: NextRequest, code: string): Promise<SocialOauthAccountData[]> {
   const config = getProviderConfig("INSTAGRAM")
   const redirectUri = resolveCallbackUrl(request, "INSTAGRAM")
 
-  const payload = new URLSearchParams({
-    client_id: config.clientId,
-    client_secret: config.clientSecret,
-    grant_type: "authorization_code",
-    redirect_uri: redirectUri,
-    code,
-  })
+  const tokenUrl = new URL(config.tokenUrl)
+  tokenUrl.searchParams.set("client_id", config.clientId)
+  tokenUrl.searchParams.set("client_secret", config.clientSecret)
+  tokenUrl.searchParams.set("redirect_uri", redirectUri)
+  tokenUrl.searchParams.set("code", code)
+  tokenUrl.searchParams.set("grant_type", "authorization_code")
 
-  const tokenResponse = await fetch(config.tokenUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: payload.toString(),
+  const tokenResponse = await fetch(tokenUrl.toString(), {
+    method: "GET",
+    headers: { Accept: "application/json" },
   })
 
   if (!tokenResponse.ok) {
     throw new Error(`Instagram token exchange failed (${tokenResponse.status})`)
   }
 
-  const tokenData = (await tokenResponse.json()) as InstagramExchangeResponse
+  const tokenData = (await tokenResponse.json()) as MetaGraphTokenResponse
+  if (!tokenData.access_token) {
+    throw new Error("Instagram token exchange did not return an access token")
+  }
+
   let accessToken = tokenData.access_token
-  let expiresInSeconds = 60 * 60
+  let expiresInSeconds = safeNumber(tokenData.expires_in)
+
+  const longLivedUrl = new URL(config.tokenUrl)
+  longLivedUrl.searchParams.set("grant_type", "fb_exchange_token")
+  longLivedUrl.searchParams.set("client_id", config.clientId)
+  longLivedUrl.searchParams.set("client_secret", config.clientSecret)
+  longLivedUrl.searchParams.set("fb_exchange_token", accessToken)
 
   try {
-    const longLivedUrl = new URL("https://graph.instagram.com/access_token")
-    longLivedUrl.searchParams.set("grant_type", "ig_exchange_token")
-    longLivedUrl.searchParams.set("client_secret", config.clientSecret)
-    longLivedUrl.searchParams.set("access_token", accessToken)
-
-    const longLivedResponse = await fetch(longLivedUrl.toString())
+    const longLivedResponse = await fetch(longLivedUrl.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
     if (longLivedResponse.ok) {
-      const longLivedData = (await longLivedResponse.json()) as InstagramLongLivedResponse
+      const longLivedData = (await longLivedResponse.json()) as MetaGraphTokenResponse
       if (longLivedData.access_token) {
         accessToken = longLivedData.access_token
       }
       if (longLivedData.expires_in) {
-        expiresInSeconds = longLivedData.expires_in
+        expiresInSeconds = safeNumber(longLivedData.expires_in)
       }
     }
   } catch {
-    // Keep short-lived token if long-lived exchange fails.
+    // Keep the short-lived token if the extension step fails.
   }
 
-  const profileUrl = new URL("https://graph.instagram.com/me")
-  profileUrl.searchParams.set("fields", "id,username,media_count,account_type")
-  profileUrl.searchParams.set("access_token", accessToken)
-  const profileResponse = await fetch(profileUrl.toString())
-  if (!profileResponse.ok) {
-    throw new Error(`Instagram profile fetch failed (${profileResponse.status})`)
-  }
-  const profile = (await profileResponse.json()) as InstagramProfileResponse
+  const managedAccountsUrl = buildInstagramGraphUrl("me/accounts")
+  managedAccountsUrl.searchParams.set(
+    "fields",
+    "id,name,access_token,instagram_business_account{id,username,name,profile_picture_url,followers_count,follows_count,media_count}"
+  )
+  managedAccountsUrl.searchParams.set("limit", "200")
+  managedAccountsUrl.searchParams.set("access_token", accessToken)
 
-  return {
-    platformUserId: profile.id || String(tokenData.user_id),
-    username: profile.username || `instagram_${tokenData.user_id}`,
-    displayName: profile.username || null,
-    profilePicture: null,
-    followerCount: 0,
-    followingCount: 0,
-    postsCount: safeNumber(profile.media_count),
-    accessToken,
-    refreshToken: null,
-    tokenExpiresAt: new Date(Date.now() + expiresInSeconds * 1000),
+  const managedAccountsResponse = await fetch(managedAccountsUrl.toString(), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  })
+
+  if (!managedAccountsResponse.ok) {
+    throw new Error(`Instagram managed account fetch failed (${managedAccountsResponse.status})`)
   }
+
+  const managedAccounts = (await managedAccountsResponse.json()) as InstagramGraphManagedAccountsResponse
+  const tokenExpiresAt =
+    expiresInSeconds > 0 ? new Date(Date.now() + expiresInSeconds * 1000) : null
+
+  const connectedAccounts = (managedAccounts.data || [])
+    .map((page) => {
+      const instagramAccount = page.instagram_business_account
+      if (!instagramAccount?.id || !instagramAccount.username) {
+        return null
+      }
+
+      return {
+        platformUserId: instagramAccount.id,
+        username: instagramAccount.username,
+        displayName: instagramAccount.name || page.name || instagramAccount.username,
+        profilePicture: instagramAccount.profile_picture_url || null,
+        followerCount: safeNumber(instagramAccount.followers_count),
+        followingCount: safeNumber(instagramAccount.follows_count),
+        postsCount: safeNumber(instagramAccount.media_count),
+        accessToken: page.access_token || accessToken,
+        refreshToken: null,
+        tokenExpiresAt,
+      }
+    })
+    .filter((account): account is SocialOauthAccountData => account !== null)
+
+  if (connectedAccounts.length === 0) {
+    throw new Error("No Instagram professional accounts were found on pages managed by this user")
+  }
+
+  const uniqueAccounts = new Map<string, SocialOauthAccountData>()
+  for (const account of connectedAccounts) {
+    uniqueAccounts.set(account.platformUserId, account)
+  }
+
+  return [...uniqueAccounts.values()]
 }
 
-export async function exchangeTikTokCode(request: NextRequest, code: string) {
+export async function exchangeTikTokCode(request: NextRequest, code: string): Promise<SocialOauthAccountData> {
   const config = getProviderConfig("TIKTOK")
   const redirectUri = resolveCallbackUrl(request, "TIKTOK")
 
@@ -363,4 +443,3 @@ export async function exchangeTikTokCode(request: NextRequest, code: string) {
     tokenExpiresAt: new Date(Date.now() + safeNumber(tokenData.expires_in || 3600) * 1000),
   }
 }
-

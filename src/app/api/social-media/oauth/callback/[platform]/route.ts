@@ -65,52 +65,63 @@ export async function GET(
       ? await exchangeInstagramCode(request, code)
       : await exchangeTikTokCode(request, code)
 
-    const saved = await db.socialMediaAccount.upsert({
-      where: {
-        platform_platformUserId: {
-          platform: platform as SocialPlatform,
-          platformUserId: tokenData.platformUserId,
-        },
-      },
-      update: {
-        username: tokenData.username,
-        displayName: tokenData.displayName,
-        profilePicture: tokenData.profilePicture,
-        accessToken: tokenData.accessToken,
-        refreshToken: tokenData.refreshToken,
-        tokenExpiresAt: tokenData.tokenExpiresAt,
-        isActive: true,
-        followerCount: tokenData.followerCount,
-        followingCount: tokenData.followingCount,
-        postsCount: tokenData.postsCount,
-        lastSyncedAt: new Date(),
-        studioId: statePayload.ownerType === "STUDIO" ? statePayload.studioId : null,
-        teacherId: statePayload.ownerType === "TEACHER" ? statePayload.teacherId : null,
-      },
-      create: {
-        platform: platform as SocialPlatform,
-        platformUserId: tokenData.platformUserId,
-        username: tokenData.username,
-        displayName: tokenData.displayName,
-        profilePicture: tokenData.profilePicture,
-        accessToken: tokenData.accessToken,
-        refreshToken: tokenData.refreshToken,
-        tokenExpiresAt: tokenData.tokenExpiresAt,
-        followerCount: tokenData.followerCount,
-        followingCount: tokenData.followingCount,
-        postsCount: tokenData.postsCount,
-        isActive: true,
-        lastSyncedAt: new Date(),
-        studioId: statePayload.ownerType === "STUDIO" ? statePayload.studioId : null,
-        teacherId: statePayload.ownerType === "TEACHER" ? statePayload.teacherId : null,
-      },
-      select: { id: true },
-    })
+    const accounts = Array.isArray(tokenData) ? tokenData : [tokenData]
+    const savedAccounts = await Promise.all(
+      accounts.map((account) =>
+        db.socialMediaAccount.upsert({
+          where: {
+            platform_platformUserId: {
+              platform: platform as SocialPlatform,
+              platformUserId: account.platformUserId,
+            },
+          },
+          update: {
+            username: account.username,
+            displayName: account.displayName,
+            profilePicture: account.profilePicture,
+            accessToken: account.accessToken,
+            refreshToken: account.refreshToken,
+            tokenExpiresAt: account.tokenExpiresAt,
+            isActive: true,
+            followerCount: account.followerCount,
+            followingCount: account.followingCount,
+            postsCount: account.postsCount,
+            lastSyncedAt: new Date(),
+            studioId: statePayload.ownerType === "STUDIO" ? statePayload.studioId : null,
+            teacherId: statePayload.ownerType === "TEACHER" ? statePayload.teacherId : null,
+          },
+          create: {
+            platform: platform as SocialPlatform,
+            platformUserId: account.platformUserId,
+            username: account.username,
+            displayName: account.displayName,
+            profilePicture: account.profilePicture,
+            accessToken: account.accessToken,
+            refreshToken: account.refreshToken,
+            tokenExpiresAt: account.tokenExpiresAt,
+            followerCount: account.followerCount,
+            followingCount: account.followingCount,
+            postsCount: account.postsCount,
+            isActive: true,
+            lastSyncedAt: new Date(),
+            studioId: statePayload.ownerType === "STUDIO" ? statePayload.studioId : null,
+            teacherId: statePayload.ownerType === "TEACHER" ? statePayload.teacherId : null,
+          },
+          select: { id: true },
+        })
+      )
+    )
 
-    return buildRedirectUrl(request, statePayload.returnPath, "connected", saved.id)
+    const successMessage =
+      platform === "INSTAGRAM"
+        ? savedAccounts.length > 1
+          ? `Connected ${savedAccounts.length} Instagram professional accounts`
+          : "Connected 1 Instagram professional account"
+        : savedAccounts[0]?.id
+
+    return buildRedirectUrl(request, statePayload.returnPath, "connected", successMessage)
   } catch (error) {
     console.error(`Failed to complete ${platform} OAuth callback:`, error)
     return buildRedirectUrl(request, statePayload.returnPath, "error", "OAuth callback failed")
   }
 }
-
