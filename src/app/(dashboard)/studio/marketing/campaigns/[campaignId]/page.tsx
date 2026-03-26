@@ -2,10 +2,29 @@
 
 import { use, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Calendar, Clock, Eye, Loader2, Mail, MessageSquare, MousePointer, Send, Users } from "lucide-react"
+import {
+  ArrowLeft,
+  Calendar,
+  Clock,
+  Eye,
+  Loader2,
+  Mail,
+  MessageSquare,
+  MousePointer,
+  Pencil,
+  Save,
+  Send,
+  Users,
+  X,
+} from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SegmentTargetPicker, type SegmentTargetOption } from "@/components/studio/segment-target-picker"
 
 type CampaignDetail = {
   id: string
@@ -21,8 +40,50 @@ type CampaignDetail = {
   body: string
   scheduledAt: string | null
   sentAt: string | null
+  targetAll?: boolean
   location?: { id: string; name: string } | null
   segments?: Array<{ id: string; name: string }>
+}
+
+type LocationOption = {
+  id: string
+  name: string
+  clientCount?: number
+}
+
+type CampaignFormState = {
+  name: string
+  locationId: string
+  segmentIds: string[]
+  scheduleType: "now" | "scheduled"
+  scheduledAt: string
+  subject: string
+  body: string
+}
+
+function toDateTimeLocalValue(value: string | null) {
+  if (!value) return ""
+
+  const date = new Date(value)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  const hours = String(date.getHours()).padStart(2, "0")
+  const minutes = String(date.getMinutes()).padStart(2, "0")
+
+  return `${year}-${month}-${day}T${hours}:${minutes}`
+}
+
+function buildFormState(campaign: CampaignDetail): CampaignFormState {
+  return {
+    name: campaign.name,
+    locationId: campaign.location?.id ?? "all",
+    segmentIds: campaign.segments?.map((segment) => segment.id) ?? [],
+    scheduleType: campaign.scheduledAt ? "scheduled" : "now",
+    scheduledAt: toDateTimeLocalValue(campaign.scheduledAt),
+    subject: campaign.subject ?? "",
+    body: campaign.body,
+  }
 }
 
 export default function CampaignDetailPage({
@@ -32,19 +93,44 @@ export default function CampaignDetailPage({
 }) {
   const { campaignId } = use(params)
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null)
+  const [locations, setLocations] = useState<LocationOption[]>([])
+  const [segments, setSegments] = useState<SegmentTargetOption[]>([])
+  const [form, setForm] = useState<CampaignFormState | null>(null)
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const canEdit = campaign != null && campaign.status !== "SENT" && campaign.status !== "SENDING"
 
   useEffect(() => {
     async function loadCampaign() {
+      setLoading(true)
       try {
-        const res = await fetch(`/api/studio/campaigns/${campaignId}`)
-        const data = await res.json().catch(() => null)
-        if (!res.ok) {
-          setError(data?.error || "Campaign not found")
+        const [campaignRes, locationsRes, segmentsRes] = await Promise.all([
+          fetch(`/api/studio/campaigns/${campaignId}`),
+          fetch("/api/studio/locations"),
+          fetch("/api/studio/segments"),
+        ])
+
+        const campaignData = await campaignRes.json().catch(() => null)
+        if (!campaignRes.ok) {
+          setError(campaignData?.error || "Campaign not found")
           return
         }
-        setCampaign(data.campaign)
+
+        setCampaign(campaignData.campaign)
+        setForm(buildFormState(campaignData.campaign))
+
+        if (locationsRes.ok) {
+          const locationData = await locationsRes.json()
+          setLocations([{ id: "all", name: "All locations" }, ...(Array.isArray(locationData) ? locationData : [])])
+        }
+
+        if (segmentsRes.ok) {
+          const segmentData = await segmentsRes.json()
+          setSegments(segmentData.segments || [])
+        }
       } catch (err) {
         console.error("Failed to load campaign", err)
         setError("Campaign not found")
@@ -65,6 +151,61 @@ export default function CampaignDetailPage({
     }
   }, [campaign])
 
+  const selectedSegments = useMemo(() => {
+    if (!form) return []
+    return segments.filter((segment) => form.segmentIds.includes(segment.id))
+  }, [form, segments])
+
+  const audienceSummary = selectedSegments.length
+    ? selectedSegments.map((segment) => segment.name).join(", ")
+    : "All subscribers"
+
+  const handleSave = async () => {
+    if (!campaign || !form) return
+    if (!form.name.trim() || !form.body.trim() || (campaign.channel === "EMAIL" && !form.subject.trim())) {
+      setError("Complete the campaign details before saving")
+      return
+    }
+
+    setSaving(true)
+    setError(null)
+
+    try {
+      const res = await fetch(`/api/studio/campaigns/${campaignId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          channel: campaign.channel,
+          subject: campaign.channel === "EMAIL" ? form.subject.trim() : null,
+          body: form.body,
+          targetAll: form.segmentIds.length === 0,
+          segmentIds: form.segmentIds,
+          locationId: form.locationId === "all" ? null : form.locationId,
+          scheduledAt:
+            form.scheduleType === "scheduled" && form.scheduledAt
+              ? new Date(form.scheduledAt).toISOString()
+              : null,
+        }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        setError(data?.error || "Failed to save campaign")
+        return
+      }
+
+      setCampaign(data.campaign)
+      setForm(buildFormState(data.campaign))
+      setEditing(false)
+    } catch (err) {
+      console.error("Failed to save campaign", err)
+      setError("Failed to save campaign")
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8 flex items-center justify-center">
@@ -73,7 +214,7 @@ export default function CampaignDetailPage({
     )
   }
 
-  if (!campaign) {
+  if (!campaign || !form) {
     return (
       <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
         <div className="py-16 text-center">
@@ -93,7 +234,7 @@ export default function CampaignDetailPage({
           <ArrowLeft className="h-4 w-4" />
           Back to Campaigns
         </Link>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex items-start gap-4">
             <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${campaign.channel === "EMAIL" ? "bg-violet-100" : "bg-blue-100"}`}>
               {campaign.channel === "EMAIL" ? (
@@ -107,13 +248,13 @@ export default function CampaignDetailPage({
               <div className="mt-1 flex flex-wrap items-center gap-3">
                 <Badge variant="secondary">{campaign.status.toLowerCase()}</Badge>
                 {campaign.location ? <Badge variant="secondary">{campaign.location.name}</Badge> : null}
-                {campaign.segments?.length ? (
-                  <Badge variant="secondary">
-                    {campaign.segments.length === 1 ? campaign.segments[0].name : `${campaign.segments.length} segments`}
-                  </Badge>
-                ) : (
-                  <Badge variant="secondary">All subscribers</Badge>
-                )}
+                <Badge variant="secondary">
+                  {campaign.segments?.length
+                    ? campaign.segments.length === 1
+                      ? campaign.segments[0].name
+                      : `${campaign.segments.length} segments`
+                    : "All subscribers"}
+                </Badge>
                 <span className="text-sm text-gray-500 flex items-center gap-1">
                   {campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
                     <>
@@ -125,11 +266,46 @@ export default function CampaignDetailPage({
                       <Calendar className="h-4 w-4" />
                       Sent {new Date(campaign.sentAt).toLocaleString()}
                     </>
-                  ) : null}
+                  ) : (
+                    <>
+                      <Clock className="h-4 w-4" />
+                      Draft campaign
+                    </>
+                  )}
                 </span>
               </div>
             </div>
           </div>
+
+          {canEdit ? (
+            <div className="flex gap-2">
+              {editing ? (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setForm(buildFormState(campaign))
+                      setEditing(false)
+                      setError(null)
+                    }}
+                    disabled={saving}
+                  >
+                    <X className="mr-2 h-4 w-4" />
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSave} disabled={saving}>
+                    {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                    Save changes
+                  </Button>
+                </>
+              ) : (
+                <Button onClick={() => setEditing(true)}>
+                  <Pencil className="mr-2 h-4 w-4" />
+                  Edit campaign
+                </Button>
+              )}
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -140,21 +316,127 @@ export default function CampaignDetailPage({
         <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Send className="h-5 w-5 text-amber-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.failedCount}</p><p className="text-xs text-gray-500">Failed</p></div></div></CardContent></Card>
       </div>
 
+      {error ? <p className="mb-4 text-sm text-red-600">{error}</p> : null}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        <div className="space-y-6 lg:col-span-2">
           <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <h2 className="mb-4 text-lg font-semibold text-gray-900">Message Content</h2>
-              {campaign.subject ? (
-                <div className="mb-4">
-                  <p className="mb-2 text-sm text-gray-500">Subject</p>
-                  <div className="rounded-lg bg-gray-50 p-3 font-medium text-gray-900">{campaign.subject}</div>
+            <CardContent className="space-y-5 p-6">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-gray-900">Message Content</h2>
+                {editing ? <Badge variant="secondary">Editing live draft</Badge> : null}
+              </div>
+
+              {campaign.channel === "EMAIL" ? (
+                <div className="space-y-2">
+                  <Label>Subject</Label>
+                  {editing ? (
+                    <Input
+                      value={form.subject}
+                      onChange={(event) => setForm((current) => current ? { ...current, subject: event.target.value } : current)}
+                    />
+                  ) : (
+                    <div className="rounded-lg bg-gray-50 p-3 font-medium text-gray-900">{campaign.subject}</div>
+                  )}
                 </div>
               ) : null}
-              <p className="mb-2 text-sm text-gray-500">Body</p>
-              <div className="whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm text-gray-700">{campaign.body}</div>
+
+              <div className="space-y-2">
+                <Label>{campaign.channel === "EMAIL" ? "Body" : "Message"}</Label>
+                {editing ? (
+                  <Textarea
+                    rows={10}
+                    value={form.body}
+                    onChange={(event) => setForm((current) => current ? { ...current, body: event.target.value } : current)}
+                    className="text-sm"
+                  />
+                ) : (
+                  <div className="whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm text-gray-700">{campaign.body}</div>
+                )}
+              </div>
             </CardContent>
           </Card>
+
+          {editing ? (
+            <Card className="border-0 shadow-sm">
+              <CardContent className="space-y-5 p-6">
+                <h2 className="text-lg font-semibold text-gray-900">Audience & Timing</h2>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Campaign name</Label>
+                    <Input
+                      value={form.name}
+                      onChange={(event) => setForm((current) => current ? { ...current, name: event.target.value } : current)}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Location</Label>
+                    <Select
+                      value={form.locationId}
+                      onValueChange={(value) => setForm((current) => current ? { ...current, locationId: value } : current)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {locations.map((location) => (
+                          <SelectItem key={location.id} value={location.id}>
+                            {location.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <SegmentTargetPicker
+                  options={segments}
+                  selectedIds={form.segmentIds}
+                  onChange={(nextIds) => setForm((current) => current ? { ...current, segmentIds: nextIds } : current)}
+                  description="Choose one or more saved audience segments for this campaign."
+                  emptyStateLabel="All subscribers"
+                  emptyStateDescription="Leave segments off to target all opted-in subscribers in the selected location scope."
+                  helperText="Multiple selected segments are combined into one audience when the campaign sends."
+                />
+
+                <div className="space-y-3 rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                  <div className="flex flex-wrap gap-3">
+                    <Button
+                      type="button"
+                      variant={form.scheduleType === "now" ? "default" : "outline"}
+                      onClick={() => setForm((current) => current ? { ...current, scheduleType: "now", scheduledAt: "" } : current)}
+                    >
+                      Send manually later
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={form.scheduleType === "scheduled" ? "default" : "outline"}
+                      onClick={() => setForm((current) => current ? { ...current, scheduleType: "scheduled" } : current)}
+                    >
+                      Schedule send
+                    </Button>
+                  </div>
+
+                  {form.scheduleType === "scheduled" ? (
+                    <div className="space-y-2">
+                      <Label>Scheduled send time</Label>
+                      <Input
+                        type="datetime-local"
+                        value={form.scheduledAt}
+                        onChange={(event) => setForm((current) => current ? { ...current, scheduledAt: event.target.value } : current)}
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500">
+                      This campaign will stay in draft after you save it, so you can keep editing before sending.
+                    </p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
 
         <div>
@@ -171,15 +453,23 @@ export default function CampaignDetailPage({
               </div>
               <div>
                 <p className="text-sm text-gray-500">Audience</p>
-                <p className="font-medium text-gray-900">
-                  {campaign.segments?.length
-                    ? campaign.segments.map((segment) => segment.name).join(", ")
-                    : "All subscribers"}
-                </p>
+                <p className="font-medium text-gray-900">{editing ? audienceSummary : campaign.segments?.length ? campaign.segments.map((segment) => segment.name).join(", ") : "All subscribers"}</p>
               </div>
               <div>
                 <p className="text-sm text-gray-500">Recipients</p>
                 <p className="font-medium text-gray-900">{campaign.totalRecipients}</p>
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">Send time</p>
+                <p className="font-medium text-gray-900">
+                  {editing
+                    ? form.scheduleType === "scheduled" && form.scheduledAt
+                      ? new Date(form.scheduledAt).toLocaleString()
+                      : "Draft / manual send later"
+                    : campaign.scheduledAt
+                      ? new Date(campaign.scheduledAt).toLocaleString()
+                      : "Draft / manual send later"}
+                </p>
               </div>
             </CardContent>
           </Card>

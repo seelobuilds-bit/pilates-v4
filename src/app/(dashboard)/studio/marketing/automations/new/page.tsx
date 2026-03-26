@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { SegmentTargetPicker } from "@/components/studio/segment-target-picker"
 import {
   DELAY_UNIT_OPTIONS,
   DelayUnit,
@@ -373,46 +374,17 @@ export default function NewAutomationPage() {
                   </SelectContent>
                 </Select>
               </div>
-
-              <div className="space-y-2">
-                <Label>Segments</Label>
-                <div className="rounded-xl border border-gray-200 bg-white p-3 space-y-2">
-                  <label className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-gray-50">
-                    <div>
-                      <p className="text-sm font-medium text-gray-900">All clients</p>
-                      <p className="text-xs text-gray-500">Leave unchecked segments below to target everyone who matches the trigger.</p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={segmentIds.length === 0}
-                      onChange={() => setSegmentIds([])}
-                      className="h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-500"
-                    />
-                  </label>
-                  {segments.map((option) => (
-                    <label key={option.id} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-gray-50">
-                      <div>
-                        <p className="text-sm font-medium text-gray-900">{option.name}</p>
-                        <p className="text-xs text-gray-500">{option.clientCount} matching clients</p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={segmentIds.includes(option.id)}
-                        onChange={(e) =>
-                          setSegmentIds((prev) =>
-                            e.target.checked ? [...prev, option.id] : prev.filter((id) => id !== option.id)
-                          )
-                        }
-                        className="h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-500"
-                      />
-                    </label>
-                  ))}
-                </div>
-                <p className="text-xs text-gray-500">
-                  Pick multiple saved segments to target the combined audience, or leave them all off to target everyone who matches the trigger.
-                </p>
-              </div>
             </div>
+
+            <SegmentTargetPicker
+              options={segments}
+              selectedIds={segmentIds}
+              onChange={setSegmentIds}
+              description="Choose one or more saved audience segments for this automation."
+              emptyStateLabel="All matching clients"
+              emptyStateDescription="Leave segments off to send to everyone who matches this automation trigger."
+              helperText="Pick multiple saved segments to target the combined audience, or leave them all off to target everyone who matches the trigger."
+            />
 
             {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
               <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
