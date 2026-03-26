@@ -421,6 +421,7 @@ export default function AutomationConfigPage({
               emptyStateLabel="All matching clients"
               emptyStateDescription="Leave segments off to send to everyone who matches this automation trigger."
               helperText="Pick multiple saved segments to target the combined audience, or leave them all off to target everyone who matches the trigger."
+              variant="compact"
             />
 
             {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
