@@ -97,6 +97,7 @@ model User {
   // Class swap approvals (studio owners)
   resolvedClassSwapRequests ClassSwapRequest[] @relation("ClassSwapResolvedBy")
   approvedTimeOffRequests   TimeOffRequest[]   @relation("TimeOffApprovedBy")
+  initiatedPayments         Payment[]          @relation("PaymentInitiator")
 }
 
 model Studio {
@@ -170,6 +171,9 @@ model Studio {
   timeOffRequests   TimeOffRequest[]
   timeOffBalances   TimeOffBalance[]
   timeOffPolicyOverride StudioTimeOffPolicyOverride?
+  serviceRequests   StudioServiceRequest[]
+  clientFormTemplates ClientFormTemplate[]
+  clientFormSubmissions ClientFormSubmission[]
   
   // Social Media Marketing
   socialAccounts      SocialMediaAccount[]
@@ -274,6 +278,7 @@ model StudioAppConfig {
   waitlistSmsEnabled    Boolean  @default(false)
   waitlistChatEnabled   Boolean  @default(false)
   reviewAutoPublishMinRating Int @default(5)
+  teacherClassFlowContributionEnabled Boolean @default(false)
   bookingFlowConfig     Json?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -899,6 +904,8 @@ model Teacher {
   invoices          TeacherInvoice[]
   classFlowProgress ClassFlowProgress[]
   trainingRequests  TrainingRequest[]
+  serviceRequests   StudioServiceRequest[]
+  contributedClassFlowContents ClassFlowContent[] @relation("ClassFlowContentContributor")
   outgoingClassSwapRequests ClassSwapRequest[] @relation("ClassSwapFromTeacher")
   incomingClassSwapRequests ClassSwapRequest[] @relation("ClassSwapToTeacher")
   timeOffRequests   TimeOffRequest[]
@@ -917,6 +924,7 @@ model Teacher {
   instructorRoles         VaultCourseInstructor[]
   vaultEnrollments        VaultEnrollment[]
   vaultAffiliateLinks     VaultAffiliateLink[]
+  storeAffiliateLinks     StudioStoreAffiliateLink[]
   vaultBundleSubscriptions VaultBundleSubscription[]
   vaultReviews            VaultReview[]
   vaultSubscriptions      VaultSubscriber[] @relation("VaultTeacherSubscription")
@@ -1055,6 +1063,7 @@ model Client {
   // E-commerce Orders
   merchOrders             MerchOrder[]
   notes                   ClientNote[]
+  formSubmissions         ClientFormSubmission[]
   
   // Waitlist entries
   waitlists               Waitlist[]
@@ -1272,6 +1281,20 @@ enum PaymentStatus {
   PARTIALLY_REFUNDED
 }
 
+enum PaymentOrigin {
+  BOOKING
+  STORE
+  IN_APP_PURCHASE
+  INSTRUCTOR_CHARGE
+  TAP_TO_PAY
+}
+
+enum PaymentCollectionMethod {
+  ONLINE
+  CARD_ON_FILE
+  TAP_TO_PAY
+}
+
 model Payment {
   id                    String        @id @default(cuid())
   amount                Float         // Amount in cents
@@ -1299,6 +1322,10 @@ model Payment {
   // Refund tracking
   refundedAmount        Float?
   refundedAt            DateTime?
+  origin                PaymentOrigin @default(BOOKING)
+  collectionMethod      PaymentCollectionMethod @default(ONLINE)
+  cardPresent           Boolean @default(false)
+  mobileTapToPayReference String?
   
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
@@ -1308,6 +1335,9 @@ model Payment {
   
   clientId              String
   client                Client        @relation(fields: [clientId], references: [id])
+  
+  initiatedByUserId     String?
+  initiatedByUser       User?         @relation("PaymentInitiator", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
   
   bookings              Booking[]
 
@@ -1508,14 +1538,18 @@ model ClassFlowContent {
   
   // Metadata
   tags            String[]
+  inspirationTimestampSeconds Int?
   
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
   categoryId      String
   category        ClassFlowCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  createdByTeacherId String?
+  createdByTeacher Teacher?       @relation("ClassFlowContentContributor", fields: [createdByTeacherId], references: [id], onDelete: SetNull)
 
   progress        ClassFlowProgress[]
+  linkedServiceRequests StudioServiceRequest[] @relation("ServiceRequestModuleContent")
 
   @@index([categoryId])
   @@index([type])
@@ -1557,6 +1591,17 @@ enum TrainingRequestStatus {
   SCHEDULED
   COMPLETED
   CANCELLED
+}
+
+enum StudioServiceRequestType {
+  PHYSIO
+  SERVICE
+  SOFTWARE_TRAINING
+}
+
+enum StudioServiceRequesterType {
+  OWNER
+  TEACHER
 }
 
 enum ClassSwapRequestStatus {
@@ -1739,6 +1784,44 @@ model TrainingRequest {
 
   @@index([studioId, status])
   @@index([status])
+}
+
+model StudioServiceRequest {
+  id                String                     @id @default(cuid())
+  type              StudioServiceRequestType
+  requesterType     StudioServiceRequesterType
+  title             String
+  description       String                     @db.Text
+  serviceLabel      String?
+  preferredDate1    DateTime?
+  preferredDate2    DateTime?
+  preferredDate3    DateTime?
+  scheduledStart    DateTime?
+  scheduledEnd      DateTime?
+  status            TrainingRequestStatus      @default(PENDING)
+  contactName       String
+  contactEmail      String
+  contactPhone      String?
+  attendeeCount     Int                        @default(1)
+  notes             String?                    @db.Text
+  adminNotes        String?                    @db.Text
+  estimatedCost     Float?
+  finalCost         Float?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  studioId          String
+  studio            Studio                     @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  requesterTeacherId String?
+  requesterTeacher   Teacher?                  @relation(fields: [requesterTeacherId], references: [id], onDelete: SetNull)
+
+  moduleContentId   String?
+  moduleContent     ClassFlowContent?          @relation("ServiceRequestModuleContent", fields: [moduleContentId], references: [id], onDelete: SetNull)
+
+  @@index([studioId, status, type])
+  @@index([requesterTeacherId])
+  @@index([moduleContentId])
 }
 
 // ==========================================
@@ -3109,6 +3192,7 @@ enum ProductCategory {
   APPAREL
   EQUIPMENT
   ACCESSORIES
+  DRINKS
   NUTRITION
   WELLNESS
 }
@@ -3148,6 +3232,8 @@ model Product {
   
   category        ProductCategory
   subcategory     String?
+  brandName       String?
+  isThirdPartyBrand Boolean @default(false)
   
   // Base pricing (wholesale/cost)
   baseCost        Float
@@ -3226,6 +3312,7 @@ model StudioStore {
   
   // Store settings
   isEnabled       Boolean  @default(false)
+  showOnBookingEmbed Boolean @default(false)
   storeName       String?
   storeDescription String?
   
@@ -3251,6 +3338,8 @@ model StudioStore {
   products        StudioProduct[]
   orders          MerchOrder[]
   sampleOrders    SampleOrder[]
+  connections     StudioStoreConnection[]
+  affiliateLinks  StudioStoreAffiliateLink[]
 }
 
 // Products listed in a studio's store
@@ -3285,9 +3374,122 @@ model StudioProduct {
   
   variants        StudioProductVariant[]
   orderItems      MerchOrderItem[]
+  affiliateLinks  StudioStoreAffiliateLink[]
   
   @@unique([storeId, productId])
   @@index([storeId])
+  @@index([isActive, displayOrder])
+}
+
+enum StoreConnectionPlatform {
+  TIKTOK_SHOP
+}
+
+model StudioStoreConnection {
+  id                String                  @id @default(cuid())
+  platform          StoreConnectionPlatform
+  externalAccountId String?
+  displayName       String?
+  status            String                  @default("disconnected")
+  accessToken       String?                 @db.Text
+  refreshToken      String?                 @db.Text
+  tokenExpiresAt    DateTime?
+  metadata          Json?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  storeId           String
+  store             StudioStore             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, platform])
+}
+
+model StudioStoreAffiliateLink {
+  id                String       @id @default(cuid())
+  platform          StoreConnectionPlatform @default(TIKTOK_SHOP)
+  title             String?
+  affiliateCode     String?
+  destinationUrl    String
+  isActive          Boolean      @default(true)
+  metadata          Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  storeId           String
+  store             StudioStore  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  teacherId         String
+  teacher           Teacher      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  studioProductId   String?
+  studioProduct     StudioProduct? @relation(fields: [studioProductId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, teacherId, isActive])
+  @@index([studioProductId])
+}
+
+enum ClientFormType {
+  WAIVER
+  HEALTH_AND_SAFETY
+  ONBOARDING
+  COMPLIANCE
+  CUSTOM
+}
+
+enum ClientFormStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ClientFormSubmissionStatus {
+  PENDING
+  COMPLETED
+  REVOKED
+}
+
+model ClientFormTemplate {
+  id                String         @id @default(cuid())
+  title             String
+  description       String?        @db.Text
+  type              ClientFormType
+  status            ClientFormStatus @default(DRAFT)
+  schemaJson        Json
+  isRequired        Boolean        @default(false)
+  profileVisible    Boolean        @default(true)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  studioId          String
+  studio            Studio         @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  submissions       ClientFormSubmission[]
+
+  @@index([studioId, status, type])
+}
+
+model ClientFormSubmission {
+  id                String                 @id @default(cuid())
+  status            ClientFormSubmissionStatus @default(PENDING)
+  answersJson       Json
+  submittedAt       DateTime?
+  signatureName     String?
+  signedAt          DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  studioId          String
+  studio            Studio                 @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId          String
+  client            Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  templateId        String
+  template          ClientFormTemplate     @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, templateId])
+  @@index([studioId, status])
+  @@index([clientId, status])
 }
 
 // Studio-specific variant settings
