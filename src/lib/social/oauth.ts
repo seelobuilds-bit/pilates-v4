@@ -351,7 +351,7 @@ export async function exchangeInstagramCode(request: NextRequest, code: string):
     expiresInSeconds > 0 ? new Date(Date.now() + expiresInSeconds * 1000) : null
 
   const connectedAccounts = (managedAccounts.data || [])
-    .map((page) => {
+    .map<SocialOauthAccountData | null>((page) => {
       const instagramAccount = page.instagram_business_account
       if (!instagramAccount?.id || !instagramAccount.username) {
         return null
