@@ -8,6 +8,7 @@ export async function GET(
 ) {
   try {
     const { subdomain } = await params
+    const embedMode = request.nextUrl.searchParams.get("embed") === "true"
 
     // Find studio by subdomain
     const studio = await db.studio.findFirst({
@@ -24,7 +25,10 @@ export async function GET(
       where: { studioId: studio.id },
       include: {
         products: {
-          where: { isActive: true },
+          where: {
+            isActive: true,
+            ...(embedMode ? { showOnBookingEmbed: true } : {}),
+          },
           orderBy: { displayOrder: "asc" },
           include: {
             product: {
@@ -82,6 +86,7 @@ export async function GET(
       shortDescription: sp.product.shortDescription,
       price: sp.price,
       compareAtPrice: sp.compareAtPrice,
+      bookingEmbedLabel: sp.bookingEmbedLabel,
       category: sp.product.category,
       subcategory: sp.product.subcategory,
       brandName: sp.product.brandName,
@@ -128,7 +133,6 @@ export async function GET(
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
-
 
 
 

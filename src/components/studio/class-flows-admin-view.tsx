@@ -133,10 +133,8 @@ type ClassFlowsAdminViewProps = {
 }
 
 const CLASS_FLOW_REQUEST_TYPE = "class-flow-request"
-const DEFAULT_INTERNAL_START_HOUR = "10"
-const DEFAULT_INTERNAL_START_MINUTE = "00"
-const DEFAULT_INTERNAL_END_HOUR = "12"
-const DEFAULT_INTERNAL_END_MINUTE = "00"
+const DEFAULT_INTERNAL_START_TIME = "10:00"
+const DEFAULT_INTERNAL_DURATION_MINUTES = 120
 
 function getRequestKind(trainingType: string): "CLASS_FLOW" | "TRAINING" {
   return trainingType === CLASS_FLOW_REQUEST_TYPE ? "CLASS_FLOW" : "TRAINING"
@@ -177,20 +175,13 @@ function createEmptyTrainingForm() {
     preferredDate1: "",
     preferredDate2: "",
     preferredDate3: "",
-    contactName: "",
-    contactEmail: "",
-    contactPhone: "",
-    location: "",
-    address: "",
     attendeeCount: 1,
     notes: "",
     requestedById: "",
     assignedTeacherIds: [] as string[],
     scheduledDate: "",
-    scheduledStartHour: DEFAULT_INTERNAL_START_HOUR,
-    scheduledStartMinute: DEFAULT_INTERNAL_START_MINUTE,
-    scheduledEndHour: DEFAULT_INTERNAL_END_HOUR,
-    scheduledEndMinute: DEFAULT_INTERNAL_END_MINUTE,
+    scheduledStartTime: DEFAULT_INTERNAL_START_TIME,
+    scheduledDurationMinutes: DEFAULT_INTERNAL_DURATION_MINUTES,
   }
 }
 
@@ -416,27 +407,39 @@ export default function ClassFlowsAdminView({
       title: request?.title || "",
       description: request?.description || "",
       trainingType: request ? getTrainingSubtype(request) : "",
-      contactName: request?.contactName || "",
-      contactEmail: request?.contactEmail || "",
-      contactPhone: request?.contactPhone || "",
-      location: request?.location || "",
-      address: request?.address || "",
       attendeeCount: selectedTeacherIds.length || request?.attendeeCount || 1,
       notes: request?.notes || "",
       requestedById: request?.requestedBy.id || "",
       assignedTeacherIds: selectedTeacherIds,
       scheduledDate: request?.scheduledDate ? new Date(request.scheduledDate).toISOString().slice(0, 10) : "",
-      scheduledStartHour: request?.scheduledDate ? new Date(request.scheduledDate).toISOString().slice(11, 13) : DEFAULT_INTERNAL_START_HOUR,
-      scheduledStartMinute: request?.scheduledDate ? new Date(request.scheduledDate).toISOString().slice(14, 16) : DEFAULT_INTERNAL_START_MINUTE,
-      scheduledEndHour: DEFAULT_INTERNAL_END_HOUR,
-      scheduledEndMinute: DEFAULT_INTERNAL_END_MINUTE,
+      scheduledStartTime: request?.scheduledDate ? new Date(request.scheduledDate).toISOString().slice(11, 16) : DEFAULT_INTERNAL_START_TIME,
+      scheduledDurationMinutes:
+        request?.scheduledStart && request?.scheduledEnd
+          ? Math.max(
+              30,
+              Math.round(
+                (new Date(request.scheduledEnd).getTime() - new Date(request.scheduledStart).getTime()) / 60000
+              )
+            )
+          : DEFAULT_INTERNAL_DURATION_MINUTES,
     })
     setShowTrainingRequest(true)
   }
 
-  function buildInternalDateTime(date: string, hour: string, minute: string) {
-    if (!date) return ""
-    return `${date}T${hour}:${minute}`
+  function buildInternalDateTime(date: string, time: string) {
+    if (!date || !time) return ""
+    return `${date}T${time}`
+  }
+
+  function buildInternalEndDateTime(date: string, time: string, durationMinutes: number) {
+    const startValue = buildInternalDateTime(date, time)
+    if (!startValue) return ""
+
+    const start = new Date(startValue)
+    if (Number.isNaN(start.getTime())) return ""
+
+    start.setMinutes(start.getMinutes() + Math.max(30, durationMinutes || DEFAULT_INTERNAL_DURATION_MINUTES))
+    return start.toISOString().slice(0, 16)
   }
 
   function getTeacherName(teacherId: string) {
@@ -604,13 +607,12 @@ export default function ClassFlowsAdminView({
               scheduleInternally: true,
               scheduledStart: buildInternalDateTime(
                 trainingForm.scheduledDate,
-                trainingForm.scheduledStartHour,
-                trainingForm.scheduledStartMinute
+                trainingForm.scheduledStartTime
               ),
-              scheduledEnd: buildInternalDateTime(
+              scheduledEnd: buildInternalEndDateTime(
                 trainingForm.scheduledDate,
-                trainingForm.scheduledEndHour,
-                trainingForm.scheduledEndMinute
+                trainingForm.scheduledStartTime,
+                trainingForm.scheduledDurationMinutes
               ),
               assignedTeacherIds: trainingForm.assignedTeacherIds,
             }
@@ -1079,33 +1081,6 @@ export default function ClassFlowsAdminView({
                   <GraduationCap className="h-5 w-5 text-gray-400" />
                   <h3 className="font-semibold text-gray-900">Team Requests</h3>
                 </div>
-                <Button
-                  className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                  onClick={() => {
-                    if (readOnly) {
-                      showReadOnlyNotice()
-                      return
-                    }
-                    openHqTrainingModal()
-                  }}
-                >
-                  <GraduationCap className="h-4 w-4 mr-2" />
-                  Request Training / Support
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full sm:w-auto"
-                  onClick={() => {
-                    if (readOnly) {
-                      showReadOnlyNotice()
-                      return
-                    }
-                    openInternalTrainingModal()
-                  }}
-                >
-                  <Plus className="h-4 w-4 mr-2" />
-                  Schedule In-House Training
-                </Button>
               </div>
 
               <div className="space-y-6">
@@ -1467,7 +1442,7 @@ export default function ClassFlowsAdminView({
                       </h3>
                       <p className="text-sm text-gray-500">
                         {trainingModalMode === "internal"
-                          ? "Create an internal training session and add one or more teachers to it."
+                          ? "Set the date, start time, and length for an internal team training session."
                           : trainingForm.requestKind === "SERVICE"
                             ? "Book physio, service, or module-specific software support through the same request flow."
                             : "Send a training request to HQ with the exact outcome you need."}
@@ -1714,63 +1689,48 @@ export default function ClassFlowsAdminView({
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label>Start Hour</Label>
+                            <Label>Start Time</Label>
+                            <Input
+                              type="time"
+                              step={900}
+                              value={trainingForm.scheduledStartTime}
+                              onChange={(e) => setTrainingForm({ ...trainingForm, scheduledStartTime: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Length</Label>
                             <Select
-                              value={trainingForm.scheduledStartHour}
-                              onValueChange={(value) => setTrainingForm({ ...trainingForm, scheduledStartHour: value })}
+                              value={String(trainingForm.scheduledDurationMinutes)}
+                              onValueChange={(value) =>
+                                setTrainingForm({ ...trainingForm, scheduledDurationMinutes: Number(value) })
+                              }
                             >
                               <SelectTrigger><SelectValue /></SelectTrigger>
                               <SelectContent>
-                                {Array.from({ length: 24 }, (_, hour) => hour.toString().padStart(2, "0")).map((hour) => (
-                                  <SelectItem key={hour} value={hour}>{hour}</SelectItem>
+                                {[30, 45, 60, 75, 90, 120, 150, 180].map((minutes) => (
+                                  <SelectItem key={minutes} value={String(minutes)}>
+                                    {minutes < 60 ? `${minutes} mins` : `${minutes / 60}${minutes % 60 === 0 ? "" : `. ${minutes % 60}`} hrs`}
+                                  </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
                           </div>
                           <div className="space-y-2">
-                            <Label>Start Minute</Label>
-                            <Select
-                              value={trainingForm.scheduledStartMinute}
-                              onValueChange={(value) => setTrainingForm({ ...trainingForm, scheduledStartMinute: value })}
-                            >
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                {["00", "15", "30", "45"].map((minute) => (
-                                  <SelectItem key={minute} value={minute}>{minute}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-2">
-                            <Label>End Hour</Label>
-                            <Select
-                              value={trainingForm.scheduledEndHour}
-                              onValueChange={(value) => setTrainingForm({ ...trainingForm, scheduledEndHour: value })}
-                            >
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                {Array.from({ length: 24 }, (_, hour) => hour.toString().padStart(2, "0")).map((hour) => (
-                                  <SelectItem key={hour} value={hour}>{hour}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <Label>Ends</Label>
+                            <div className="rounded-md border bg-white px-3 py-2 text-sm text-gray-600">
+                              {trainingForm.scheduledDate && trainingForm.scheduledStartTime
+                                ? new Date(
+                                    buildInternalEndDateTime(
+                                      trainingForm.scheduledDate,
+                                      trainingForm.scheduledStartTime,
+                                      trainingForm.scheduledDurationMinutes
+                                    )
+                                  ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+                                : "Pick a date and start time"}
+                            </div>
                           </div>
                         </div>
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                          <div className="space-y-2">
-                            <Label>End Minute</Label>
-                            <Select
-                              value={trainingForm.scheduledEndMinute}
-                              onValueChange={(value) => setTrainingForm({ ...trainingForm, scheduledEndMinute: value })}
-                            >
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                {["00", "15", "30", "45"].map((minute) => (
-                                  <SelectItem key={minute} value={minute}>{minute}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
                           <div className="flex items-end gap-2">
                             <Button
                               type="button"
@@ -1782,14 +1742,12 @@ export default function ClassFlowsAdminView({
                                 setTrainingForm((prev) => ({
                                   ...prev,
                                   scheduledDate: tomorrow.toISOString().slice(0, 10),
-                                  scheduledStartHour: "10",
-                                  scheduledStartMinute: "00",
-                                  scheduledEndHour: "12",
-                                  scheduledEndMinute: "00",
+                                  scheduledStartTime: DEFAULT_INTERNAL_START_TIME,
+                                  scheduledDurationMinutes: DEFAULT_INTERNAL_DURATION_MINUTES,
                                 }))
                               }}
                             >
-                              Tomorrow 10:00 - 12:00
+                              Tomorrow 10:00 • 2 hours
                             </Button>
                           </div>
                         </div>
@@ -1798,14 +1756,6 @@ export default function ClassFlowsAdminView({
                   )}
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Contact Name</Label>
-                      <Input
-                        value={trainingForm.contactName}
-                        onChange={(e) => setTrainingForm({ ...trainingForm, contactName: e.target.value })}
-                        placeholder="Your name"
-                      />
-                    </div>
                     <div className="space-y-2">
                       <Label>{trainingModalMode === "internal" ? "Participants" : "Number of Attendees"}</Label>
                       <Input
@@ -1816,45 +1766,6 @@ export default function ClassFlowsAdminView({
                         disabled={trainingModalMode === "internal"}
                       />
                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Email</Label>
-                      <Input
-                        type="email"
-                        value={trainingForm.contactEmail}
-                        onChange={(e) => setTrainingForm({ ...trainingForm, contactEmail: e.target.value })}
-                        placeholder="owner@studio.com"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Phone (optional)</Label>
-                      <Input
-                        value={trainingForm.contactPhone}
-                        onChange={(e) => setTrainingForm({ ...trainingForm, contactPhone: e.target.value })}
-                        placeholder="+1 (555) 000-0000"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>{trainingForm.requestKind === "SERVICE" ? "Service Location" : "Training Location"}</Label>
-                    <Input
-                      value={trainingForm.location}
-                      onChange={(e) => setTrainingForm({ ...trainingForm, location: e.target.value })}
-                      placeholder="Studio name or location"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Full Address</Label>
-                    <Textarea
-                      value={trainingForm.address}
-                      onChange={(e) => setTrainingForm({ ...trainingForm, address: e.target.value })}
-                      placeholder="Street address, city, state, zip"
-                      rows={2}
-                    />
                   </div>
 
                   <div className="space-y-2">

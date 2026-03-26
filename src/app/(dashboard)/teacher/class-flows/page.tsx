@@ -23,6 +23,7 @@ import {
   GraduationCap,
   Send,
   ChevronRight,
+  Plus,
 } from "lucide-react"
 
 interface Category {
@@ -123,6 +124,14 @@ export default function TeacherClassFlowsPage() {
   const [savingContribution, setSavingContribution] = useState(false)
   const [contributionMessage, setContributionMessage] = useState<string | null>(null)
   const [editingContributionId, setEditingContributionId] = useState<string | null>(null)
+  const [showCategoryCreator, setShowCategoryCreator] = useState(false)
+  const [creatingCategory, setCreatingCategory] = useState(false)
+  const [newCategory, setNewCategory] = useState({
+    name: "",
+    description: "",
+    icon: "📚",
+    color: "#e3120b",
+  })
   const [contributionForm, setContributionForm] = useState({
     categoryId: "",
     title: "",
@@ -355,6 +364,46 @@ export default function TeacherClassFlowsPage() {
       setContributionMessage(error instanceof Error ? error.message : "Failed to save contribution")
     } finally {
       setSavingContribution(false)
+    }
+  }
+
+  async function createCategory() {
+    if (!newCategory.name.trim()) {
+      setContributionMessage("Give the category a name before creating it.")
+      return
+    }
+
+    setCreatingCategory(true)
+    setContributionMessage(null)
+    try {
+      const response = await fetch("/api/studio/class-flows/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newCategory),
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error || "Failed to create category")
+      }
+
+      const created = await response.json()
+      setCategories((current) => [...current, { ...created, contents: [], _count: { contents: 0 } }])
+      setSelectedCategory(created.id)
+      setContributionForm((prev) => ({ ...prev, categoryId: created.id }))
+      setNewCategory({
+        name: "",
+        description: "",
+        icon: "📚",
+        color: "#e3120b",
+      })
+      setShowCategoryCreator(false)
+      setContributionMessage("Category created.")
+    } catch (error) {
+      console.error("Failed to create teacher category:", error)
+      setContributionMessage(error instanceof Error ? error.message : "Failed to create category")
+    } finally {
+      setCreatingCategory(false)
     }
   }
 
@@ -922,14 +971,63 @@ export default function TeacherClassFlowsPage() {
           {canContribute ? (
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6 space-y-4">
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900">
-                    {editingContributionId ? "Edit Your Contribution" : "Contribute to Class Flows"}
-                  </h3>
-                  <p className="text-sm text-gray-500">
-                    Add your own flow content directly to the studio library. Your contribution will be attributed to you.
-                  </p>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h3 className="text-lg font-semibold text-gray-900">
+                      {editingContributionId ? "Edit Your Contribution" : "Contribute to Class Flows"}
+                    </h3>
+                    <p className="text-sm text-gray-500">
+                      Add your own flow content directly to the studio library. Your contribution will be attributed to you.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowCategoryCreator((current) => !current)}
+                    className="w-full sm:w-auto"
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    {showCategoryCreator ? "Close Category Form" : "Create Category"}
+                  </Button>
                 </div>
+
+                {showCategoryCreator ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label>Category Name</Label>
+                        <Input
+                          value={newCategory.name}
+                          onChange={(e) => setNewCategory((prev) => ({ ...prev, name: e.target.value }))}
+                          placeholder="e.g. Chair Flows"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Icon</Label>
+                        <Input
+                          value={newCategory.icon}
+                          onChange={(e) => setNewCategory((prev) => ({ ...prev, icon: e.target.value }))}
+                          placeholder="📚"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Description</Label>
+                      <Textarea
+                        value={newCategory.description}
+                        onChange={(e) => setNewCategory((prev) => ({ ...prev, description: e.target.value }))}
+                        placeholder="Short description of what belongs in this category."
+                        rows={2}
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <Button type="button" onClick={createCategory} disabled={creatingCategory} className="bg-violet-600 hover:bg-violet-700">
+                        {creatingCategory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+                        Save Category
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
@@ -1164,8 +1262,6 @@ export default function TeacherClassFlowsPage() {
     </div>
   )
 }
-
-
 
 
 

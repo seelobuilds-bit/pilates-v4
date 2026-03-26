@@ -26,6 +26,7 @@ interface Product {
   shortDescription: string | null
   price: number
   compareAtPrice: number | null
+  bookingEmbedLabel?: string | null
   category: string
   subcategory: string | null
   brandName?: string | null
@@ -72,7 +73,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
 
   const fetchStore = useCallback(async () => {
     try {
-      const res = await fetch(`/api/booking/${subdomain}/store`)
+      const res = await fetch(`/api/booking/${subdomain}/store${embedMode ? "?embed=true" : ""}`)
       if (res.ok) {
         const data = await res.json()
         setStore(data.store)
@@ -84,7 +85,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
       console.error("Failed to fetch store:", err)
     }
     setLoading(false)
-  }, [subdomain])
+  }, [embedMode, subdomain])
 
   useEffect(() => {
     void fetchStore()
@@ -165,6 +166,22 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
     )
   }
 
+  if (embedMode && products.length === 0) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-6 flex items-center justify-center">
+        <Card className="border-0 shadow-sm max-w-lg w-full">
+          <CardContent className="p-8 text-center">
+            <ShoppingBag className="h-12 w-12 text-gray-300 mx-auto mb-4" />
+            <h2 className="text-xl font-semibold text-gray-900 mb-2">No booking add-ons live yet</h2>
+            <p className="text-sm text-gray-500">
+              This studio has not selected any products to surface during booking yet.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
   return (
     <div className={`min-h-screen bg-gray-50 ${embedMode ? "py-6" : ""}`}>
       {/* Header Banner */}
@@ -238,7 +255,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
                   <p className="text-sm font-medium uppercase tracking-[0.2em] text-emerald-700">Drinks</p>
                   <h2 className="text-2xl font-semibold text-gray-900">Matcha and post-class drinks</h2>
                   <p className="text-sm text-gray-600 mt-1">
-                    Order drinks and wellness extras alongside your booking and studio essentials.
+                    Add drinks and simple extras to your booking before checkout.
                   </p>
                 </div>
                 <Badge className="w-fit bg-emerald-100 text-emerald-700">
@@ -315,11 +332,15 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
                         Sale
                       </Badge>
                     )}
-                    {product.category === "DRINKS" && (
+                    {embedMode && product.bookingEmbedLabel ? (
+                      <Badge className="absolute top-3 right-3 bg-emerald-600">
+                        {product.bookingEmbedLabel}
+                      </Badge>
+                    ) : product.category === "DRINKS" ? (
                       <Badge className="absolute top-3 right-3 bg-emerald-600">
                         Matcha & Drinks
                       </Badge>
-                    )}
+                    ) : null}
 
                     {/* Out of Stock Overlay */}
                     {!product.inStock && (
@@ -413,7 +434,6 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
     </div>
   )
 }
-
 
 
 

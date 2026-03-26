@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   ShoppingBag,
   Truck,
@@ -76,6 +77,8 @@ interface StudioProduct {
   logoPlacement: string | null
   customTitle: string | null
   customDescription: string | null
+  showOnBookingEmbed?: boolean
+  bookingEmbedLabel?: string | null
   isActive: boolean
   displayOrder: number
   product: Product
@@ -157,6 +160,9 @@ export default function StudioStorePage() {
   // Modals
   const [showSettings, setShowSettings] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
+  const [showCustomProduct, setShowCustomProduct] = useState(false)
+  const [savingCustomProduct, setSavingCustomProduct] = useState(false)
+  const [savingEmbedProductId, setSavingEmbedProductId] = useState<string | null>(null)
   
   // Settings form
   const [storeSettings, setStoreSettings] = useState({
@@ -177,6 +183,20 @@ export default function StudioStorePage() {
     externalAccountId: "",
     shopHandle: "",
     shopUrl: "",
+  })
+  const [customProductForm, setCustomProductForm] = useState({
+    name: "",
+    description: "",
+    shortDescription: "",
+    category: "DRINKS",
+    brandName: "",
+    isThirdPartyBrand: false,
+    imageUrl: "",
+    price: 0,
+    compareAtPrice: "",
+    inStock: true,
+    showOnBookingEmbed: true,
+    bookingEmbedLabel: "Add for after class",
   })
   const [savingConnection, setSavingConnection] = useState(false)
 
@@ -254,14 +274,100 @@ export default function StudioStorePage() {
       })
 
       if (res.ok) {
-        const updated = await res.json()
-        setStore(prev => prev ? { ...prev, ...updated } : null)
+        await res.json()
+        await fetchData()
         setShowSettings(false)
       }
     } catch (err) {
       console.error("Failed to save settings:", err)
     }
     setSavingSettings(false)
+  }
+
+  async function saveCustomProduct() {
+    setSavingCustomProduct(true)
+    try {
+      const res = await fetch("/api/store/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          createCustomProduct: true,
+          name: customProductForm.name,
+          description: customProductForm.description,
+          shortDescription: customProductForm.shortDescription || null,
+          category: customProductForm.category,
+          brandName: customProductForm.brandName || null,
+          isThirdPartyBrand: customProductForm.isThirdPartyBrand,
+          images: customProductForm.imageUrl ? [customProductForm.imageUrl] : [],
+          price: Number(customProductForm.price) || 0,
+          compareAtPrice: customProductForm.compareAtPrice ? Number(customProductForm.compareAtPrice) : null,
+          inStock: customProductForm.inStock,
+          showOnBookingEmbed: customProductForm.showOnBookingEmbed,
+          bookingEmbedLabel: customProductForm.bookingEmbedLabel || null,
+          customTitle: customProductForm.name,
+          customDescription: customProductForm.description,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to create custom product")
+      }
+
+      setShowCustomProduct(false)
+      setCustomProductForm({
+        name: "",
+        description: "",
+        shortDescription: "",
+        category: "DRINKS",
+        brandName: "",
+        isThirdPartyBrand: false,
+        imageUrl: "",
+        price: 0,
+        compareAtPrice: "",
+        inStock: true,
+        showOnBookingEmbed: true,
+        bookingEmbedLabel: "Add for after class",
+      })
+      await fetchData()
+    } catch (err) {
+      console.error("Failed to create custom product:", err)
+      alert(err instanceof Error ? err.message : "Failed to create custom product")
+    }
+    setSavingCustomProduct(false)
+  }
+
+  async function saveEmbedProduct(studioProductId: string, changes: { showOnBookingEmbed?: boolean; bookingEmbedLabel?: string | null }) {
+    setSavingEmbedProductId(studioProductId)
+    try {
+      const res = await fetch("/api/store/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studioProductId,
+          ...changes,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to update booking add-on")
+      }
+
+      const updated = await res.json()
+      setStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              products: prev.products.map((product) => (product.id === studioProductId ? updated : product)),
+            }
+          : prev
+      )
+    } catch (err) {
+      console.error("Failed to update embed product:", err)
+      alert(err instanceof Error ? err.message : "Failed to update booking add-on")
+    }
+    setSavingEmbedProductId(null)
   }
 
   async function saveTiktokConnection() {
@@ -444,9 +550,13 @@ export default function StudioStorePage() {
             <Settings className="h-4 w-4 mr-2" />
             Store Settings
           </Button>
+          <Button variant="outline" onClick={() => setShowCustomProduct(true)} className="w-full sm:w-auto">
+            <Plus className="h-4 w-4 mr-2" />
+            Add Custom Product
+          </Button>
           <Link href="/studio/store/catalog">
             <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
-              <Plus className="h-4 w-4 mr-2" />
+              <ShoppingBag className="h-4 w-4 mr-2" />
               Browse Catalog
             </Button>
           </Link>
@@ -537,7 +647,7 @@ export default function StudioStorePage() {
                 <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Drinks</p>
                 <h3 className="text-xl font-semibold text-gray-900 mt-2">{drinksCount} drinks & matcha items</h3>
                 <p className="text-sm text-gray-500 mt-2">
-                  Surface studio drinks alongside products so clients can add matcha and recovery extras.
+                  Pick which drinks or extras can be added during booking.
                 </p>
               </div>
               <Coffee className="h-6 w-6 text-emerald-600" />
@@ -697,6 +807,48 @@ export default function StudioStorePage() {
                       <span>{sp.variants.length} variants</span>
                       <span>•</span>
                       <span>{sp.product.inStock ? "In Stock" : "Out of Stock"}</span>
+                    </div>
+
+                    <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-slate-900">Booking add-on</p>
+                          <p className="text-xs text-slate-500">
+                            Use this for coffee, matcha, or simple extras clients can add during booking.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={Boolean(sp.showOnBookingEmbed)}
+                          disabled={savingEmbedProductId === sp.id}
+                          onCheckedChange={(checked) =>
+                            void saveEmbedProduct(sp.id, { showOnBookingEmbed: checked })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-xs text-slate-600">Booking text</Label>
+                        <Input
+                          value={sp.bookingEmbedLabel || ""}
+                          placeholder="Add a coffee ready for after class"
+                          onChange={(event) =>
+                            setStore((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    products: prev.products.map((product) =>
+                                      product.id === sp.id
+                                        ? { ...product, bookingEmbedLabel: event.target.value }
+                                        : product
+                                    ),
+                                  }
+                                : prev
+                            )
+                          }
+                          onBlur={(event) =>
+                            void saveEmbedProduct(sp.id, { bookingEmbedLabel: event.target.value || null })
+                          }
+                        />
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -963,8 +1115,8 @@ export default function StudioStorePage() {
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="font-medium">Show on booking embed</p>
-                <p className="text-sm text-gray-500">Allow products, drinks, and matcha items to appear inside embed journeys</p>
+                <p className="font-medium">Allow booking add-ons</p>
+                <p className="text-sm text-gray-500">Turn this on before selecting individual products to appear during booking.</p>
               </div>
               <Switch
                 checked={storeSettings.showOnBookingEmbed}
@@ -1042,6 +1194,130 @@ export default function StudioStorePage() {
             >
               {savingSettings ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Save Settings
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showCustomProduct} onOpenChange={setShowCustomProduct}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add Custom Product</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 py-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Product Name</Label>
+                <Input
+                  value={customProductForm.name}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, name: e.target.value })}
+                  placeholder="Matcha latte"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Category</Label>
+                <Select
+                  value={customProductForm.category}
+                  onValueChange={(value) => setCustomProductForm({ ...customProductForm, category: value })}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DRINKS">Drinks & Matcha</SelectItem>
+                    <SelectItem value="ACCESSORIES">Accessories</SelectItem>
+                    <SelectItem value="WELLNESS">Wellness</SelectItem>
+                    <SelectItem value="NUTRITION">Nutrition</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Brand Name</Label>
+                <Input
+                  value={customProductForm.brandName}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, brandName: e.target.value })}
+                  placeholder="House blend"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Price</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={customProductForm.price}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, price: parseFloat(e.target.value) || 0 })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Compare At Price</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={customProductForm.compareAtPrice}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, compareAtPrice: e.target.value })}
+                  placeholder="Optional"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Short Description</Label>
+              <Input
+                value={customProductForm.shortDescription}
+                onChange={(e) => setCustomProductForm({ ...customProductForm, shortDescription: e.target.value })}
+                placeholder="Ready after class"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Description</Label>
+              <Textarea
+                value={customProductForm.description}
+                onChange={(e) => setCustomProductForm({ ...customProductForm, description: e.target.value })}
+                placeholder="What this product is and when clients would add it."
+                rows={3}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Image URL</Label>
+              <Input
+                value={customProductForm.imageUrl}
+                onChange={(e) => setCustomProductForm({ ...customProductForm, imageUrl: e.target.value })}
+                placeholder="https://..."
+              />
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-medium text-slate-900">Show during booking</p>
+                  <p className="text-sm text-slate-500">Perfect for coffee, matcha, towels, or simple add-ons.</p>
+                </div>
+                <Switch
+                  checked={customProductForm.showOnBookingEmbed}
+                  onCheckedChange={(checked) => setCustomProductForm({ ...customProductForm, showOnBookingEmbed: checked })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Booking text</Label>
+                <Input
+                  value={customProductForm.bookingEmbedLabel}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, bookingEmbedLabel: e.target.value })}
+                  placeholder="Add a coffee ready for after class"
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowCustomProduct(false)}>
+              Cancel
+            </Button>
+            <Button onClick={saveCustomProduct} disabled={savingCustomProduct} className="bg-violet-600 hover:bg-violet-700">
+              {savingCustomProduct ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
+              Save Product
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1157,11 +1433,4 @@ export default function StudioStorePage() {
     </div>
   )
 }
-
-
-
-
-
-
-
 

@@ -187,6 +187,7 @@ model Studio {
   
   // E-commerce Store
   merchStore          StudioStore?
+  createdStoreProducts Product[] @relation("StudioCreatedProducts")
 
   // Mobile push devices
   mobilePushDevices MobilePushDevice[]
@@ -3258,16 +3259,19 @@ model Product {
   
   status          ProductStatus @default(ACTIVE)
   isFeatured      Boolean   @default(false)
+  createdByStudioId String?
   
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   
+  createdByStudio Studio?   @relation("StudioCreatedProducts", fields: [createdByStudioId], references: [id], onDelete: SetNull)
   variants        ProductVariant[]
   studioProducts  StudioProduct[]
   sampleOrderItems SampleOrderItem[]
   
   @@index([category])
   @@index([status])
+  @@index([createdByStudioId])
 }
 
 // Product variants (sizes, colors)
@@ -3364,6 +3368,8 @@ model StudioProduct {
   // Custom content
   customTitle     String?
   customDescription String? @db.Text
+  showOnBookingEmbed Boolean @default(false)
+  bookingEmbedLabel String?
   
   // Status
   isActive        Boolean  @default(true)

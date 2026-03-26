@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
@@ -138,7 +139,7 @@ export async function POST(
         status,
         isRequired: Boolean(body.isRequired),
         profileVisible: body.profileVisible !== false,
-        schemaJson: normalizeFormSchema(body.schema),
+        schemaJson: normalizeFormSchema(body.schema) as unknown as Prisma.InputJsonValue,
       },
       include: {
         submissions: {
@@ -151,6 +152,9 @@ export async function POST(
     return NextResponse.json(serializeTemplate(template), { status: 201 })
   } catch (error) {
     console.error("Failed to create form template:", error)
-    return NextResponse.json({ error: "Failed to create form template" }, { status: 500 })
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to create form template" },
+      { status: 500 }
+    )
   }
 }
