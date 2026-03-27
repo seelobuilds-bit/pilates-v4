@@ -11,6 +11,7 @@ type SocialOauthStatePayload = {
   ownerType: SocialOwnerType
   platform: SocialPlatform
   returnPath: string
+  authorizeRedirectUri?: string | null
   exp: number
 }
 

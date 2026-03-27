@@ -213,6 +213,7 @@ export default function SocialMediaPage() {
   const tabFromUrl = searchParams.get("tab")
   const oauthState = searchParams.get("oauth")
   const oauthMessage = searchParams.get("oauthMessage")
+  const oauthDebug = searchParams.get("oauthDebug")
   
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState(tabFromUrl || "training")
@@ -711,6 +712,11 @@ export default function SocialMediaPage() {
       {oauthState === "error" && (
         <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           Social connection failed{oauthMessage ? `: ${oauthMessage}` : "."}
+          {oauthDebug && (
+            <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-md border border-red-200 bg-white/70 p-3 text-xs text-red-900">
+              {oauthDebug}
+            </pre>
+          )}
         </div>
       )}
 

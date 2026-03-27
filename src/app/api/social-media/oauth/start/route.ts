@@ -52,6 +52,7 @@ export async function GET(request: NextRequest) {
   }
 
   const returnPath = resolveOauthReturnPath(ownerType, request.nextUrl.searchParams.get("returnPath"))
+  const redirectUri = resolveCallbackUrl(request, platform)
   const state = createSignedSocialOauthState({
     userId: session.user.id,
     studioId: session.user.studioId,
@@ -59,6 +60,7 @@ export async function GET(request: NextRequest) {
     ownerType,
     platform,
     returnPath,
+    authorizeRedirectUri: redirectUri,
   })
 
   const authorizeUrl = buildAuthorizeUrl({
@@ -66,7 +68,6 @@ export async function GET(request: NextRequest) {
     request,
     state,
   })
-  const redirectUri = resolveCallbackUrl(request, platform)
 
   return NextResponse.json({
     platform,
