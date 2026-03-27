@@ -248,7 +248,7 @@ export default function TeacherInboxPage() {
   // Fetch social conversations when tab changes
   const fetchSocialConversations = useCallback(async () => {
     try {
-      const res = await fetch('/api/teacher/social-inbox')
+      const res = await fetch('/api/social-media/messages')
       if (res.ok) {
         const data = await res.json()
         setSocialAccounts(data.accounts || [])
@@ -263,7 +263,7 @@ export default function TeacherInboxPage() {
 
   const fetchSocialMessages = async (accountId: string, platformUserId: string) => {
     try {
-      const res = await fetch(`/api/teacher/social-inbox?accountId=${accountId}&platformUserId=${platformUserId}`)
+      const res = await fetch(`/api/social-media/messages?accountId=${accountId}&platformUserId=${platformUserId}`)
       if (res.ok) {
         const data = await res.json()
         setSocialMessages(data.messages || [])
@@ -278,7 +278,7 @@ export default function TeacherInboxPage() {
     
     setSending(true)
     try {
-      const res = await fetch('/api/teacher/social-inbox', {
+      const res = await fetch('/api/social-media/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -320,7 +320,7 @@ export default function TeacherInboxPage() {
     try {
       const platformUserId = `new_${socialComposeUsername.replace('@', '')}_${Date.now()}`
       
-      const res = await fetch('/api/teacher/social-inbox', {
+      const res = await fetch('/api/social-media/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1222,7 +1222,7 @@ export default function TeacherInboxPage() {
                       value={socialComposeUsername}
                       onChange={(e) => setSocialComposeUsername(e.target.value)}
                     />
-                    <p className="text-xs text-gray-500">Enter the Instagram or TikTok username</p>
+                    <p className="text-xs text-gray-500">Use replies from existing conversations for live sending. Username-only compose still needs provider recipient lookup.</p>
                   </div>
 
                   {/* Message */}
@@ -1239,7 +1239,7 @@ export default function TeacherInboxPage() {
 
                   {/* Note */}
                   <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
-                    <p><strong>Note:</strong> Messages are sent via the platform&apos;s messaging API. The recipient must follow your account or have messaging enabled for non-followers.</p>
+                    <p><strong>Note:</strong> Replying to a real inbound DM request or conversation can work live. Starting a brand-new social DM by username is not fully provider-ready yet because the APIs need the recipient&apos;s platform user ID.</p>
                   </div>
                 </div>
 
@@ -1366,8 +1366,6 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
-
-
 
 
 

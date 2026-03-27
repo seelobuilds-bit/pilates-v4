@@ -1187,7 +1187,7 @@ export default function InboxPage() {
                     value={socialComposeUsername}
                     onChange={(e) => setSocialComposeUsername(e.target.value)}
                   />
-                  <p className="text-xs text-gray-500">Enter the Instagram or TikTok username</p>
+                  <p className="text-xs text-gray-500">Use replies from existing conversations for live sending. Username-only compose still needs provider recipient lookup.</p>
                 </div>
 
                 {/* Message */}
@@ -1204,7 +1204,7 @@ export default function InboxPage() {
 
                 {/* Note */}
                 <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
-                  <p><strong>Note:</strong> Messages are sent via the platform&apos;s messaging API. The recipient must follow your account or have messaging enabled for non-followers.</p>
+                  <p><strong>Note:</strong> Replying to a real inbound DM request or conversation can work live. Starting a brand-new social DM by username is not fully provider-ready yet because the APIs need the recipient&apos;s platform user ID.</p>
                 </div>
               </div>
 

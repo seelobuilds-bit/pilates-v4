@@ -1,32 +1,9 @@
 import { MessageDirection } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialAccountScope, buildSocialTrackingScope } from "@/lib/social/access"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
-
-function buildAccountScope(params: { studioId: string; teacherId?: string | null }) {
-  if (params.teacherId) {
-    return {
-      OR: [{ studioId: params.studioId }, { teacherId: params.teacherId }],
-    }
-  }
-
-  return {
-    OR: [{ studioId: params.studioId }, { teacher: { studioId: params.studioId } }],
-  }
-}
-
-function buildTrackingScope(params: { studioId: string; teacherId?: string | null }) {
-  if (params.teacherId) {
-    return {
-      OR: [{ studioId: params.studioId }, { teacherId: params.teacherId }],
-    }
-  }
-
-  return {
-    OR: [{ studioId: params.studioId }, { teacher: { studioId: params.studioId } }],
-  }
-}
 
 function parseProgress(progress: string | null) {
   if (!progress) {
@@ -67,12 +44,12 @@ export async function GET(request: NextRequest) {
 
     const search = String(request.nextUrl.searchParams.get("search") || "").trim()
 
-    const accountScope = buildAccountScope({
+    const accountScope = buildSocialAccountScope({
       studioId: studio.id,
       teacherId: decoded.teacherId || null,
     })
 
-    const trackingScope = buildTrackingScope({
+    const trackingScope = buildSocialTrackingScope({
       studioId: studio.id,
       teacherId: decoded.teacherId || null,
     })

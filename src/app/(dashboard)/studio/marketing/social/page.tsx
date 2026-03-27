@@ -1351,7 +1351,7 @@ export default function SocialMediaPage() {
         <TabsContent value="tools" className="space-y-6">
           <SocialConnectionOverview
             title="Connected Accounts"
-            description="Studio-owned Instagram and TikTok connections power your social workspace. Teacher-owned accounts can also appear here when they belong to the same studio, but studio connections are the primary setup surface on this page."
+            description="Studio-owned Instagram and TikTok connections power the studio social workspace. Teacher-owned accounts stay private to each teacher and are not accessible from the studio side."
             ownerFocus="STUDIO"
             accounts={accounts}
             isSimulatedSocialMode={isSimulatedSocialMode}
@@ -1365,7 +1365,7 @@ export default function SocialMediaPage() {
             <CardContent className="p-4">
               <p className="text-sm font-medium text-amber-900">Auto-DM readiness in this branch</p>
               <p className="mt-1 text-sm text-amber-800">
-                Outbound DM sending and OAuth account connection can be live when provider config is present. Trigger-based inbound comment, story, and DM automation is still partially wired because provider webhook ingestion is not implemented here yet, so flows currently act as configuration plus tracking infrastructure rather than fully hands-off automation.
+                Instagram account connection and outbound replies can be live here. Inbound Instagram comment and DM automation now depends on the Meta webhook being configured to call <code>/api/webhooks/social/instagram</code>. TikTok inbound automation and brand-new outbound DM compose by username still need additional provider-specific work.
               </p>
             </CardContent>
           </Card>

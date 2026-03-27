@@ -20,6 +20,9 @@ export async function GET() {
       instagram: {
         ready: instagramMissing.length === 0,
         missingEnv: instagramMissing,
+        webhook: {
+          verifyTokenConfigured: Boolean(process.env.SOCIAL_INSTAGRAM_WEBHOOK_VERIFY_TOKEN),
+        },
       },
       tiktok: {
         ready: tiktokMissing.length === 0,
@@ -42,4 +45,3 @@ export async function GET() {
     },
   })
 }
-

@@ -1,24 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialFlowScope } from "@/lib/social/access"
 import { getSession } from "@/lib/session"
-
-function buildAccountScope(user: { studioId: string; teacherId?: string | null }) {
-  if (user.teacherId) {
-    return {
-      OR: [
-        { studioId: user.studioId },
-        { teacherId: user.teacherId },
-      ],
-    }
-  }
-
-  return {
-    OR: [
-      { studioId: user.studioId },
-      { teacher: { studioId: user.studioId } },
-    ],
-  }
-}
 
 export async function PATCH(
   request: NextRequest,
@@ -40,13 +23,11 @@ export async function PATCH(
     }
 
     const flow = await db.socialMediaFlow.findFirst({
-      where: {
-        id: flowId,
-        account: buildAccountScope({
-          studioId: session.user.studioId,
-          teacherId: session.user.teacherId,
-        }),
-      },
+      where: buildSocialFlowScope({
+        studioId: session.user.studioId,
+        teacherId: session.user.teacherId,
+        flowId,
+      }),
       select: {
         id: true,
         isActive: true,

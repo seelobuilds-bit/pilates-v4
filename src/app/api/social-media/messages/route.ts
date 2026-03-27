@@ -1,26 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialAccountScope } from "@/lib/social/access"
 import { sendLiveSocialMessage } from "@/lib/social/live-messaging"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
-
-function buildAccountScope(user: { studioId: string; teacherId?: string | null }) {
-  if (user.teacherId) {
-    return {
-      OR: [
-        { studioId: user.studioId },
-        { teacherId: user.teacherId },
-      ],
-    }
-  }
-
-  return {
-    OR: [
-      { studioId: user.studioId },
-      { teacher: { studioId: user.studioId } },
-    ],
-  }
-}
 
 const publicAccountSelect = {
   id: true,
@@ -65,7 +48,7 @@ export async function GET(request: NextRequest) {
     // Get accounts for this studio/teacher
     const accounts = await db.socialMediaAccount.findMany({
       where: {
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -157,7 +140,7 @@ export async function POST(request: NextRequest) {
     const account = await db.socialMediaAccount.findFirst({
       where: {
         id: accountId,
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -230,7 +213,7 @@ export async function PATCH(request: NextRequest) {
     const account = await db.socialMediaAccount.findFirst({
       where: {
         id: accountId,
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -259,7 +242,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to mark as read" }, { status: 500 })
   }
 }
-
 
 
 

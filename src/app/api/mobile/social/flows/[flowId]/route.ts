@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialFlowScope } from "@/lib/social/access"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -64,21 +65,11 @@ async function resolveSocialSession(request: NextRequest) {
 }
 
 function buildFlowScope(decoded: { role: string; teacherId?: string | null }, studioId: string, flowId: string) {
-  if (decoded.role === "TEACHER") {
-    return {
-      id: flowId,
-      account: {
-        OR: [{ studioId }, { teacherId: decoded.teacherId || null }],
-      },
-    }
-  }
-
-  return {
-    id: flowId,
-    account: {
-      OR: [{ studioId }, { teacher: { studioId } }],
-    },
-  }
+  return buildSocialFlowScope({
+    studioId,
+    teacherId: decoded.role === "TEACHER" ? decoded.teacherId || null : null,
+    flowId,
+  })
 }
 
 export async function GET(
