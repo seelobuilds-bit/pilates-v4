@@ -273,6 +273,7 @@ export default function TeacherSocialPage() {
     triggerType: "COMMENT_KEYWORD",
     triggerKeywords: "",
     responseMessage: "",
+    followUpMessages: [{ message: "", delayMinutes: 60 }],
     includeBookingLink: true,
     bookingMessage: "Click below to book your spot! 👇",
     linkToActiveHomework: false
@@ -563,7 +564,13 @@ export default function TeacherSocialPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...newFlow,
-          triggerKeywords: newFlow.triggerKeywords.split(",").map(k => k.trim()).filter(Boolean)
+          triggerKeywords: newFlow.triggerKeywords.split(",").map(k => k.trim()).filter(Boolean),
+          followUpMessages: newFlow.followUpMessages
+            .map((item) => ({
+              message: item.message.trim(),
+              delayMinutes: Math.max(0, Number(item.delayMinutes) || 0),
+            }))
+            .filter((item) => item.message)
         })
       })
       if (res.ok) {
@@ -591,6 +598,7 @@ export default function TeacherSocialPage() {
           triggerType: "COMMENT_KEYWORD",
           triggerKeywords: "",
           responseMessage: "",
+          followUpMessages: [{ message: "", delayMinutes: 60 }],
           includeBookingLink: true,
           bookingMessage: "Click below to book your spot! 👇",
           linkToActiveHomework: false
@@ -1855,6 +1863,91 @@ export default function TeacherSocialPage() {
                       placeholder="Hey! Thanks for your interest! 🙌"
                       rows={3}
                     />
+                  </div>
+
+                  <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <Label className="text-base">Follow-up Messages</Label>
+                        <p className="mt-1 text-xs text-gray-500">
+                          Queue extra Instagram follow-ups after the first reply. These are processed by the social follow-up cron route.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setNewFlow({
+                            ...newFlow,
+                            followUpMessages: [...newFlow.followUpMessages, { message: "", delayMinutes: 180 }],
+                          })
+                        }
+                      >
+                        <Plus className="mr-2 h-4 w-4" />
+                        Add follow-up
+                      </Button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {newFlow.followUpMessages.map((followUp, index) => (
+                        <div key={`teacher-follow-up-${index}`} className="rounded-lg border bg-white p-3">
+                          <div className="mb-3 flex items-center justify-between gap-3">
+                            <p className="text-sm font-medium text-gray-900">Follow-up {index + 1}</p>
+                            {newFlow.followUpMessages.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  setNewFlow({
+                                    ...newFlow,
+                                    followUpMessages: newFlow.followUpMessages.filter((_, itemIndex) => itemIndex !== index),
+                                  })
+                                }
+                              >
+                                <X className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_180px]">
+                            <Textarea
+                              value={followUp.message}
+                              onChange={(e) =>
+                                setNewFlow({
+                                  ...newFlow,
+                                  followUpMessages: newFlow.followUpMessages.map((item, itemIndex) =>
+                                    itemIndex === index ? { ...item, message: e.target.value } : item
+                                  ),
+                                })
+                              }
+                              placeholder="Checking back in - want the class times or intro offer?"
+                              rows={3}
+                            />
+                            <div className="space-y-2">
+                              <Label>Delay (minutes)</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={5}
+                                value={followUp.delayMinutes}
+                                onChange={(e) =>
+                                  setNewFlow({
+                                    ...newFlow,
+                                    followUpMessages: newFlow.followUpMessages.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, delayMinutes: Number(e.target.value) || 0 }
+                                        : item
+                                    ),
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
