@@ -45,6 +45,21 @@ function serializeAccountOwnerType<T extends { teacherId: string | null }>(item:
   }
 }
 
+function withEventCountFallback<
+  T extends {
+    totalTriggered: number
+    _count?: { events?: number }
+  }
+>(flow: T) {
+  return {
+    ...flow,
+    _count: {
+      ...flow._count,
+      events: Math.max(flow._count?.events || 0, flow.totalTriggered || 0),
+    },
+  }
+}
+
 // GET - Fetch social media flows
 export async function GET() {
   const session = await getSession()
@@ -86,10 +101,12 @@ export async function GET() {
 
     return NextResponse.json({
       accounts: accounts.map(serializeAccountOwnerType),
-      flows: flows.map((flow) => ({
-        ...flow,
-        account: serializeAccountOwnerType(flow.account),
-      })),
+      flows: flows.map((flow) =>
+        withEventCountFallback({
+          ...flow,
+          account: serializeAccountOwnerType(flow.account),
+        })
+      ),
     })
   } catch (error) {
     console.error("Failed to fetch flows:", error)
@@ -200,7 +217,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create flow" }, { status: 500 })
   }
 }
-
 
 
 

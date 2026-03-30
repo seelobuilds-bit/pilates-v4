@@ -31,6 +31,10 @@ function parseFollowUpMessages(rawValue: string | null): { message: string; dela
   }
 }
 
+function estimateEventCount(totalTriggered: number, actualEvents: number) {
+  return Math.max(actualEvents, totalTriggered)
+}
+
 async function resolveSocialSession(request: NextRequest) {
   const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
   if (!auth.ok) {
@@ -186,6 +190,7 @@ export async function GET(
     const followUps = parseFollowUpMessages(flow.followUpMessages)
     const clickedEvents = flow.events.filter((event) => event.clickedLink).length
     const convertedEvents = flow.events.filter((event) => event.converted).length
+    const eventCount = estimateEventCount(flow.totalTriggered, flow.events.length)
 
     return NextResponse.json({
       role: decoded.role,
@@ -219,10 +224,11 @@ export async function GET(
         },
       },
       stats: {
+        eventCount,
         responseRate: ratioPercentage(flow.totalResponded, flow.totalTriggered, 1),
         bookingRate: ratioPercentage(flow.totalBooked, flow.totalTriggered, 1),
-        clickRateFromEvents: ratioPercentage(clickedEvents, flow.events.length, 1),
-        conversionRateFromEvents: ratioPercentage(convertedEvents, flow.events.length, 1),
+        clickRateFromEvents: ratioPercentage(clickedEvents, eventCount, 1),
+        conversionRateFromEvents: ratioPercentage(convertedEvents, eventCount, 1),
       },
       trackingLinks: flow.trackingLinks.map((link) => ({
         id: link.id,
