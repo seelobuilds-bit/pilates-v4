@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildEmptyAnswers, normalizeFormSchema } from "@/components/clients/client-forms-shared"
+import { sendSignedCopy } from "@/lib/client-forms"
 
 type FormType = "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "CUSTOM"
 type FormStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED"
@@ -24,6 +25,9 @@ function serializeRequest(request: {
     id: string
     title: string
     description: string | null
+    contactName: string | null
+    contactEmail: string | null
+    contactPhone: string | null
     type: FormType
     status: FormStatus
     isRequired: boolean
@@ -35,6 +39,24 @@ function serializeRequest(request: {
     firstName: string
     lastName: string
     email: string | null
+  }
+  studio: {
+    id: string
+    name: string
+    subdomain: string
+    primaryColor: string | null
+    logoUrl: string | null
+    owner: {
+      email: string
+      firstName: string
+      lastName: string
+    } | null
+    appConfig: {
+      supportEmail: string | null
+    } | null
+    emailConfig: {
+      replyToEmail: string | null
+    } | null
   }
   submission: {
     id: string
@@ -68,10 +90,14 @@ function serializeRequest(request: {
     createdAt: request.createdAt.toISOString(),
     updatedAt: request.updatedAt.toISOString(),
     client: request.client,
+    studio: request.studio,
     template: {
       id: request.template.id,
       title: request.template.title,
       description: request.template.description,
+      contactName: request.template.contactName,
+      contactEmail: request.template.contactEmail,
+      contactPhone: request.template.contactPhone,
       type: request.template.type,
       status: request.template.status,
       isRequired: request.template.isRequired,
@@ -104,7 +130,32 @@ export async function GET(
       include: {
         template: true,
         client: true,
-        studio: { select: { id: true, name: true, subdomain: true } },
+        studio: {
+          select: {
+            id: true,
+            name: true,
+            subdomain: true,
+            primaryColor: true,
+            logoUrl: true,
+            owner: {
+              select: {
+                email: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+            appConfig: {
+              select: {
+                supportEmail: true,
+              },
+            },
+            emailConfig: {
+              select: {
+                replyToEmail: true,
+              },
+            },
+          },
+        },
       },
     })
 
@@ -144,6 +195,32 @@ export async function POST(
       include: {
         template: true,
         client: true,
+        studio: {
+          select: {
+            id: true,
+            name: true,
+            subdomain: true,
+            primaryColor: true,
+            logoUrl: true,
+            owner: {
+              select: {
+                email: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+            appConfig: {
+              select: {
+                supportEmail: true,
+              },
+            },
+            emailConfig: {
+              select: {
+                replyToEmail: true,
+              },
+            },
+          },
+        },
       },
     })
 
@@ -206,6 +283,28 @@ export async function POST(
         openedAt: formRequest.openedAt || submittedAt,
         completedAt: submittedAt,
       },
+    })
+
+    await sendSignedCopy({
+      studio: formRequest.studio,
+      client: {
+        id: formRequest.client.id,
+        firstName: formRequest.client.firstName,
+        lastName: formRequest.client.lastName,
+        email: formRequest.client.email,
+        phone: formRequest.client.phone,
+      },
+      template: {
+        id: formRequest.template.id,
+        title: formRequest.template.title,
+        description: formRequest.template.description,
+        type: formRequest.template.type,
+        contactName: formRequest.template.contactName,
+        contactEmail: formRequest.template.contactEmail,
+        contactPhone: formRequest.template.contactPhone,
+      },
+      token: formRequest.token,
+      baseUrl: request.url,
     })
 
     return NextResponse.json({

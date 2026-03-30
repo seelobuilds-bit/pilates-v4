@@ -612,6 +612,10 @@ model Automation {
   // Template used (optional)
   templateId    String?
   template      MessageTemplate?  @relation(fields: [templateId], references: [id])
+
+  // Linked form / waiver request (optional)
+  formTemplateId String?
+  formTemplate   ClientFormTemplate? @relation("AutomationFormTemplate", fields: [formTemplateId], references: [id])
   
   steps         AutomationStep[]
   messages      Message[]
@@ -3477,6 +3481,9 @@ model ClientFormTemplate {
   id                String         @id @default(cuid())
   title             String
   description       String?        @db.Text
+  contactName       String?
+  contactEmail      String?
+  contactPhone      String?
   type              ClientFormType
   status            ClientFormStatus @default(DRAFT)
   schemaJson        Json
@@ -3490,6 +3497,7 @@ model ClientFormTemplate {
 
   submissions       ClientFormSubmission[]
   requests          ClientFormRequest[]
+  automations       Automation[]   @relation("AutomationFormTemplate")
 
   @@index([studioId, status, type])
 }

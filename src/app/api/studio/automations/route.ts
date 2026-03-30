@@ -60,6 +60,9 @@ export async function GET() {
         template: {
           select: { id: true, name: true },
         },
+        formTemplate: {
+          select: { id: true, title: true, type: true },
+        },
         steps: {
           orderBy: { stepOrder: "asc" },
           select: { id: true },
@@ -85,6 +88,7 @@ export async function GET() {
           body: stripAutomationBodyMarkers(automation.body),
           stopOnBooking: hasStopOnBookingMarker(automation.body),
           stopOnReply: hasStopOnReplyMarker(automation.body),
+          formTemplate: automation.formTemplate,
         }
       }),
     })
@@ -120,6 +124,7 @@ export async function POST(request: NextRequest) {
       segmentId,
       segmentIds,
       templateId,
+      formTemplateId,
       steps: rawSteps,
       stopOnBooking,
       stopOnReply,
@@ -180,6 +185,7 @@ export async function POST(request: NextRequest) {
         locationId: locationId || null,
         segmentId: segments[0]?.id || null,
         templateId: templateId || null,
+        formTemplateId: typeof formTemplateId === "string" && formTemplateId.trim() ? formTemplateId : null,
         status: "DRAFT",
         targetSegments: {
           create: segments.map((segment) => ({
@@ -211,6 +217,9 @@ export async function POST(request: NextRequest) {
           select: { id: true, name: true },
         },
         template: true,
+        formTemplate: {
+          select: { id: true, title: true, type: true },
+        },
         steps: {
           orderBy: { stepOrder: "asc" },
         },
@@ -238,6 +247,7 @@ export async function POST(request: NextRequest) {
         body: stripAutomationBodyMarkers(created.body),
         stopOnBooking: hasStopOnBookingMarker(created.body),
         stopOnReply: hasStopOnReplyMarker(created.body),
+        formTemplate: created.formTemplate,
       },
       chainCount: persistedSteps.length,
       chainIds: [created.id],

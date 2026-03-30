@@ -14,6 +14,9 @@ function serializeTemplate(template: {
   id: string
   title: string
   description: string | null
+  contactName: string | null
+  contactEmail: string | null
+  contactPhone: string | null
   type: FormType
   status: FormStatus
   isRequired: boolean
@@ -26,6 +29,9 @@ function serializeTemplate(template: {
     id: template.id,
     title: template.title,
     description: template.description,
+    contactName: template.contactName,
+    contactEmail: template.contactEmail,
+    contactPhone: template.contactPhone,
     type: template.type,
     status: template.status,
     isRequired: template.isRequired,
@@ -84,6 +90,9 @@ export async function POST(request: Request) {
         studioId: access.studioId,
         title,
         description: typeof body.description === "string" ? body.description.trim() || null : null,
+        contactName: typeof body.contactName === "string" ? body.contactName.trim() || null : null,
+        contactEmail: typeof body.contactEmail === "string" ? body.contactEmail.trim() || null : null,
+        contactPhone: typeof body.contactPhone === "string" ? body.contactPhone.trim() || null : null,
         type,
         status,
         isRequired: Boolean(body.isRequired),

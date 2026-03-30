@@ -14,6 +14,7 @@ import {
   type ClientFormRequestRecord,
   type ClientFormSchema,
 } from "@/components/clients/client-forms-shared"
+import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 
 type FormRequestResponse = {
   request: ClientFormRequestRecord & {
@@ -25,10 +26,22 @@ type FormRequestResponse = {
     template: {
       title: string
       description: string | null
+      contactName: string | null
+      contactEmail: string | null
+      contactPhone: string | null
       schema: ClientFormSchema
       isRequired: boolean
       profileVisible: boolean
       type: string
+    }
+    studio: {
+      id: string
+      name: string
+      primaryColor: string | null
+      logoUrl: string | null
+      appConfig: {
+        supportEmail: string | null
+      } | null
     }
     submission: {
       status: "PENDING" | "COMPLETED" | "REVOKED"
@@ -87,6 +100,11 @@ export default function PublicFormPage({
 
   const title = request?.template.title || "Client form"
   const subtitle = request?.template.description || "Complete the form below and sign to submit it back to the studio."
+  const brandColor = resolveStudioPrimaryColor(request?.studio.primaryColor)
+  const brandShades = buildShades(brandColor)
+  const contactName = request?.template.contactName || request?.studio.name || "Studio team"
+  const contactEmail = request?.template.contactEmail || request?.studio.appConfig?.supportEmail || null
+  const contactPhone = request?.template.contactPhone || null
 
   const fields = useMemo(() => request?.template.schema.fields || [], [request])
 
@@ -121,7 +139,7 @@ export default function PublicFormPage({
     return (
       <div className="min-h-screen bg-slate-50 px-4 py-12">
         <div className="mx-auto flex max-w-2xl items-center justify-center rounded-3xl border border-slate-200 bg-white p-12 shadow-sm">
-          <Loader2 className="h-6 w-6 animate-spin text-violet-600" />
+          <Loader2 className="h-6 w-6 animate-spin" style={{ color: brandShades[600] }} />
         </div>
       </div>
     )
@@ -146,11 +164,14 @@ export default function PublicFormPage({
         <Card className="overflow-hidden border-slate-200 bg-white shadow-[0_30px_80px_rgba(15,23,42,0.10)]">
           <div className="border-b border-slate-100 bg-slate-50 px-6 py-5">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
+              <div
+                className="flex h-11 w-11 items-center justify-center rounded-2xl"
+                style={{ backgroundColor: brandShades[100], color: brandShades[700] }}
+              >
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-medium uppercase tracking-[0.18em] text-slate-400">Current form request</p>
+                <p className="text-sm font-medium uppercase tracking-[0.18em] text-slate-400">{request.studio.name}</p>
                 <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
               </div>
             </div>
@@ -173,6 +194,15 @@ export default function PublicFormPage({
                 {request.client.firstName} {request.client.lastName}
               </p>
               {request.client.email ? <p className="text-sm text-slate-500">{request.client.email}</p> : null}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white px-4 py-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Form contact</p>
+              <div className="mt-2 space-y-1 text-sm text-slate-600">
+                <p className="font-medium text-slate-900">{contactName}</p>
+                {contactEmail ? <p>{contactEmail}</p> : null}
+                {contactPhone ? <p>{contactPhone}</p> : null}
+              </div>
             </div>
 
             <div className="space-y-4">
@@ -207,7 +237,8 @@ export default function PublicFormPage({
                   ) : field.type === "select" ? (
                     <select
                       id={`form-${field.id}`}
-                      className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none ring-0 focus:border-rose-400"
+                      className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none ring-0"
+                      style={{ borderColor: brandShades[200] }}
                       value={String(answers[field.id] ?? "")}
                       onChange={(event) => setAnswers((current) => ({ ...current, [field.id]: event.target.value }))}
                       disabled={completed}
@@ -248,11 +279,17 @@ export default function PublicFormPage({
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+              {completed ? (
+                <Button type="button" variant="outline" onClick={() => window.print()}>
+                  Print / save copy
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 onClick={() => void submitForm()}
                 disabled={saving || completed}
-                className="bg-rose-600 hover:bg-rose-700"
+                className="hover:opacity-95"
+                style={{ backgroundColor: brandShades[600], color: "#ffffff" }}
               >
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSignature className="mr-2 h-4 w-4" />}
                 {completed ? "Submitted" : "Sign and submit"}

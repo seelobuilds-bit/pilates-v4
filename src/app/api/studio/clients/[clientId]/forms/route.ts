@@ -16,6 +16,9 @@ function serializeTemplate(template: {
   id: string
   title: string
   description: string | null
+  contactName: string | null
+  contactEmail: string | null
+  contactPhone: string | null
   type: FormType
   status: FormStatus
   isRequired: boolean
@@ -55,6 +58,9 @@ function serializeTemplate(template: {
     id: template.id,
     title: template.title,
     description: template.description,
+    contactName: template.contactName,
+    contactEmail: template.contactEmail,
+    contactPhone: template.contactPhone,
     type: template.type,
     status: template.status,
     isRequired: template.isRequired,
@@ -124,7 +130,13 @@ export async function GET(
     if ("error" in access) return access.error
 
     const templates = await db.clientFormTemplate.findMany({
-      where: { studioId: access.studioId },
+      where: {
+        studioId: access.studioId,
+        OR: [
+          { requests: { some: { clientId: access.clientId } } },
+          { submissions: { some: { clientId: access.clientId } } },
+        ],
+      },
       include: {
         requests: {
           where: { clientId: access.clientId },
@@ -140,8 +152,25 @@ export async function GET(
       orderBy: [{ updatedAt: "desc" }],
     })
 
+    const availableTemplates = await db.clientFormTemplate.findMany({
+      where: {
+        studioId: access.studioId,
+        status: "PUBLISHED",
+      },
+      orderBy: [{ updatedAt: "desc" }],
+    })
+
     return NextResponse.json({
       templates: templates.map(serializeTemplate),
+      availableTemplates: availableTemplates.map((template) => ({
+        id: template.id,
+        title: template.title,
+        type: template.type,
+        description: template.description,
+        contactName: template.contactName,
+        contactEmail: template.contactEmail,
+        contactPhone: template.contactPhone,
+      })),
     })
   } catch (error) {
     console.error("Failed to load client forms:", error)
@@ -172,6 +201,9 @@ export async function POST(
         studioId: access.studioId,
         title,
         description: typeof body.description === "string" ? body.description.trim() || null : null,
+        contactName: typeof body.contactName === "string" ? body.contactName.trim() || null : null,
+        contactEmail: typeof body.contactEmail === "string" ? body.contactEmail.trim() || null : null,
+        contactPhone: typeof body.contactPhone === "string" ? body.contactPhone.trim() || null : null,
         type,
         status,
         isRequired: Boolean(body.isRequired),

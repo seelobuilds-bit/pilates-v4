@@ -18,6 +18,9 @@ export type ClientFormTemplateRecord = {
   id: string
   title: string
   description: string | null
+  contactName?: string | null
+  contactEmail?: string | null
+  contactPhone?: string | null
   type: "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "CUSTOM"
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED"
   isRequired: boolean

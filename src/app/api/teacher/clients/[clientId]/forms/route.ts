@@ -11,6 +11,9 @@ function serializeTemplate(template: {
   id: string
   title: string
   description: string | null
+  contactName: string | null
+  contactEmail: string | null
+  contactPhone: string | null
   type: FormType
   status: FormStatus
   isRequired: boolean
@@ -35,6 +38,9 @@ function serializeTemplate(template: {
     id: template.id,
     title: template.title,
     description: template.description,
+    contactName: template.contactName,
+    contactEmail: template.contactEmail,
+    contactPhone: template.contactPhone,
     type: template.type,
     status: template.status,
     isRequired: template.isRequired,
@@ -98,6 +104,10 @@ export async function GET(
         studioId: client.studioId,
         profileVisible: true,
         status: "PUBLISHED",
+        OR: [
+          { requests: { some: { clientId } } },
+          { submissions: { some: { clientId } } },
+        ],
       },
       include: {
         submissions: {

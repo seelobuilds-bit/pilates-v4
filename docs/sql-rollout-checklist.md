@@ -36,3 +36,5 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_waves5_6_7_foundation.sql` is the shared schema foundation for Wave 5 core, Wave 6 commerce/payments, and Wave 7 forms.
 - `add_store_custom_products_and_embed_offers.sql` adds studio-owned product support plus per-product booking add-on fields.
 - `add_wave6_7_forms_and_client_purchases.sql` adds client-signable form requests plus initiated-by attribution and fulfillment metadata for studio merch orders.
+
+- `prisma/sql/add_forms_contact_and_automation_links.sql`

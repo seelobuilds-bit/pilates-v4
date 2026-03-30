@@ -36,12 +36,20 @@ import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck }
 type TemplateEditorState = {
   title: string
   description: string
+  contactName: string
+  contactEmail: string
+  contactPhone: string
   type: ClientFormTemplateRecord["type"]
   status: ClientFormTemplateRecord["status"]
   isRequired: boolean
   profileVisible: boolean
   fields: ClientFormFieldSchema[]
 }
+
+type AvailableTemplateOption = Pick<
+  ClientFormTemplateRecord,
+  "id" | "title" | "description" | "type" | "contactName" | "contactEmail" | "contactPhone"
+>
 
 const FIELD_TYPE_OPTIONS: Array<{ value: ClientFormFieldType; label: string }> = [
   { value: "text", label: "Short text" },
@@ -75,6 +83,9 @@ function emptyTemplateState(): TemplateEditorState {
   return {
     title: "",
     description: "",
+    contactName: "",
+    contactEmail: "",
+    contactPhone: "",
     type: "WAIVER",
     status: "PUBLISHED",
     isRequired: true,
@@ -96,6 +107,9 @@ function buildTemplateState(template: ClientFormTemplateRecord): TemplateEditorS
   return {
     title: template.title,
     description: template.description || "",
+    contactName: template.contactName || "",
+    contactEmail: template.contactEmail || "",
+    contactPhone: template.contactPhone || "",
     type: template.type,
     status: template.status,
     isRequired: template.isRequired,
@@ -155,9 +169,12 @@ export function ClientFormsPanel({
   scope?: "client" | "studio"
   className?: string
 }) {
-  const canManage = mode === "owner"
   const isStudioScope = scope === "studio"
+  const canManage = mode === "owner"
+  const canManageTemplates = canManage && isStudioScope
+  const canManageClientRequests = canManage && !isStudioScope
   const [templates, setTemplates] = useState<ClientFormTemplateRecord[]>([])
+  const [availableTemplates, setAvailableTemplates] = useState<AvailableTemplateOption[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
@@ -187,8 +204,11 @@ export function ClientFormsPanel({
     [activeSubmissionTemplateId, templates]
   )
   const activeRequestTemplate = useMemo(
-    () => templates.find((template) => template.id === activeRequestTemplateId) || null,
-    [activeRequestTemplateId, templates]
+    () =>
+      templates.find((template) => template.id === activeRequestTemplateId) ||
+      availableTemplates.find((template) => template.id === activeRequestTemplateId) ||
+      null,
+    [activeRequestTemplateId, availableTemplates, templates]
   )
 
   const loadTemplates = useCallback(async () => {
@@ -202,6 +222,7 @@ export function ClientFormsPanel({
 
       const data = await response.json()
       setTemplates(Array.isArray(data.templates) ? data.templates : [])
+      setAvailableTemplates(Array.isArray(data.availableTemplates) ? data.availableTemplates : [])
     } catch (fetchError) {
       console.error("Failed to load client forms:", fetchError)
       setError("We couldn't load forms for this client right now.")
@@ -234,12 +255,13 @@ export function ClientFormsPanel({
     setSubmissionDialogOpen(true)
   }
 
-  function openRequestDialog(template: ClientFormTemplateRecord) {
-    setActiveRequestTemplateId(template.id)
+  function openRequestDialog(template?: ClientFormTemplateRecord | AvailableTemplateOption | null) {
+    const fallbackTemplate = template || templates[0] || availableTemplates[0] || null
+    setActiveRequestTemplateId(fallbackTemplate?.id || null)
     setRequestDraft({
       deliveryChannel: "MANUAL",
-      subject: `Complete ${template.title}`,
-      message: `Please complete ${template.title} for this client.`,
+      subject: `Complete ${fallbackTemplate?.title || "form"}`,
+      message: `Please complete ${fallbackTemplate?.title || "this form"} for this client.`,
       expiresInDays: "7",
     })
     setRequestDialogOpen(true)
@@ -249,6 +271,9 @@ export function ClientFormsPanel({
     const payload = {
       title: templateDraft.title.trim(),
       description: templateDraft.description.trim(),
+      contactName: templateDraft.contactName.trim(),
+      contactEmail: templateDraft.contactEmail.trim(),
+      contactPhone: templateDraft.contactPhone.trim(),
       type: templateDraft.type,
       status: templateDraft.status,
       isRequired: templateDraft.isRequired,
@@ -358,22 +383,29 @@ export function ClientFormsPanel({
       const saved = (await response.json()) as {
         request: ClientFormRequestRecord
       }
-      setTemplates((current) =>
-        current.map((template) =>
-          template.id === activeRequestTemplate.id
-            ? {
-                ...template,
-                requests: [saved.request, ...(template.requests || [])],
-              }
-            : template
-        )
-      )
+      await loadTemplates()
       setRequestDialogOpen(false)
     } catch (sendError) {
       console.error("Failed to send form request:", sendError)
       setError(sendError instanceof Error ? sendError.message : "Failed to send form request")
     } finally {
       setSavingRequest(false)
+    }
+  }
+
+  async function handleResendSignedCopy(templateId: string) {
+    setError(null)
+    try {
+      const response = await fetch(`${endpointBase}/forms/${templateId}/resend-copy`, {
+        method: "POST",
+      })
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error || "Failed to resend signed copy")
+      }
+    } catch (sendError) {
+      console.error("Failed to resend signed copy:", sendError)
+      setError(sendError instanceof Error ? sendError.message : "Failed to resend signed copy")
     }
   }
 
@@ -407,7 +439,7 @@ export function ClientFormsPanel({
                   : "View the forms this client has on file, including waivers and onboarding details shared with teachers."}
             </p>
           </div>
-          {canManage ? (
+          {canManageTemplates ? (
             <Button
               type="button"
               size="sm"
@@ -417,6 +449,12 @@ export function ClientFormsPanel({
             >
               <Plus className="mr-2 h-4 w-4" />
               New Form Template
+            </Button>
+          ) : null}
+          {canManageClientRequests && availableTemplates.length > 0 ? (
+            <Button type="button" size="sm" className="hover:opacity-95" style={brandSolidStyle} onClick={() => openRequestDialog()}>
+              <FileSignature className="mr-2 h-4 w-4" />
+              Send Form / Waiver
             </Button>
           ) : null}
         </div>
@@ -434,7 +472,11 @@ export function ClientFormsPanel({
         ) : templates.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-sm text-slate-600">
             {canManage
-              ? "No forms exist for this studio yet. Create a waiver, health and safety form, onboarding checklist, or custom form to start tracking them on client profiles."
+              ? isStudioScope
+                ? "No forms exist for this studio yet. Create a waiver, health and safety form, onboarding checklist, or custom form to start tracking them on client profiles."
+                : availableTemplates.length > 0
+                  ? "No forms or waivers have been sent to this client yet. Send one from your studio templates when you're ready."
+                  : "No forms or waivers have been sent to this client yet. Create a template in studio settings first."
               : "No visible forms have been added for this client yet."}
           </div>
         ) : (
@@ -463,6 +505,12 @@ export function ClientFormsPanel({
                     {template.description ? (
                       <p className="mt-2 text-sm text-gray-600">{template.description}</p>
                     ) : null}
+                    {template.contactName || template.contactEmail || template.contactPhone ? (
+                      <div className="mt-2 text-xs text-slate-500">
+                        Contact:{" "}
+                        {[template.contactName, template.contactEmail, template.contactPhone].filter(Boolean).join(" • ")}
+                      </div>
+                    ) : null}
                     <div className="mt-3 flex flex-wrap gap-2 text-xs text-gray-500">
                       <span>{template.schema.fields.length} field{template.schema.fields.length === 1 ? "" : "s"}</span>
                       <span>&bull;</span>
@@ -479,11 +527,13 @@ export function ClientFormsPanel({
                   </div>
                   {canManage ? (
                     <div className="flex flex-wrap gap-2 lg:justify-end">
-                      <Button type="button" variant="outline" size="sm" onClick={() => openEditDialog(template)}>
-                        <FilePenLine className="mr-2 h-4 w-4" />
-                        Edit Template
-                      </Button>
-                      {!isStudioScope ? (
+                      {canManageTemplates ? (
+                        <Button type="button" variant="outline" size="sm" onClick={() => openEditDialog(template)}>
+                          <FilePenLine className="mr-2 h-4 w-4" />
+                          Edit Template
+                        </Button>
+                      ) : null}
+                      {canManageClientRequests ? (
                         <Button
                           type="button"
                           size="sm"
@@ -494,7 +544,7 @@ export function ClientFormsPanel({
                           Send Request
                         </Button>
                       ) : null}
-                      {!isStudioScope ? (
+                      {canManageClientRequests ? (
                         <Button
                           type="button"
                           size="sm"
@@ -594,6 +644,16 @@ export function ClientFormsPanel({
                                   Open form
                                 </a>
                               </Button>
+                              {request.status === "COMPLETED" ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => void handleResendSignedCopy(template.id)}
+                                >
+                                  Resend signed copy
+                                </Button>
+                              ) : null}
                             </div>
                           </div>
                         ))}
@@ -635,6 +695,33 @@ export function ClientFormsPanel({
                   onChange={(event) => setTemplateDraft((current) => ({ ...current, description: event.target.value }))}
                   placeholder="What this form covers and when the studio expects it to be completed."
                   rows={3}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="client-form-contact-name">Contact name</Label>
+                <Input
+                  id="client-form-contact-name"
+                  value={templateDraft.contactName}
+                  onChange={(event) => setTemplateDraft((current) => ({ ...current, contactName: event.target.value }))}
+                  placeholder="Studio manager or compliance contact"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="client-form-contact-email">Contact email</Label>
+                <Input
+                  id="client-form-contact-email"
+                  value={templateDraft.contactEmail}
+                  onChange={(event) => setTemplateDraft((current) => ({ ...current, contactEmail: event.target.value }))}
+                  placeholder="hello@studio.com"
+                />
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="client-form-contact-phone">Contact phone</Label>
+                <Input
+                  id="client-form-contact-phone"
+                  value={templateDraft.contactPhone}
+                  onChange={(event) => setTemplateDraft((current) => ({ ...current, contactPhone: event.target.value }))}
+                  placeholder="+44 ..."
                 />
               </div>
               <div className="space-y-2">
@@ -1046,6 +1133,37 @@ export function ClientFormsPanel({
 
           {activeRequestTemplate ? (
             <div className="space-y-5">
+              {!isStudioScope && availableTemplates.length > 0 ? (
+                <div className="space-y-2">
+                  <Label>Form template</Label>
+                  <Select
+                    value={activeRequestTemplate.id}
+                    onValueChange={(value) => {
+                      setActiveRequestTemplateId(value)
+                      const template = availableTemplates.find((item) => item.id === value)
+                      if (template) {
+                        setRequestDraft((current) => ({
+                          ...current,
+                          subject: `Complete ${template.title}`,
+                          message: `Please complete ${template.title} for this client.`,
+                        }))
+                      }
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableTemplates.map((template) => (
+                        <SelectItem key={template.id} value={template.id}>
+                          {template.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Delivery channel</Label>

@@ -1,7 +1,7 @@
-import { randomUUID } from "crypto"
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { createClientFormRequest } from "@/lib/client-forms"
 
 type RequestStatus = "DRAFT" | "SENT" | "OPENED" | "COMPLETED" | "CANCELLED"
 type DeliveryChannel = "EMAIL" | "SMS" | "MANUAL"
@@ -17,7 +17,7 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
       id: clientId,
       studioId: session.user.studioId,
     },
-    select: { id: true, email: true, firstName: true, lastName: true },
+    select: { id: true, email: true, phone: true, firstName: true, lastName: true },
   })
   if (!client) {
     return { error: NextResponse.json({ error: "Client not found" }, { status: 404 }) }
@@ -28,13 +28,54 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
       id: templateId,
       studioId: session.user.studioId,
     },
-    select: { id: true, title: true, type: true, isRequired: true, profileVisible: true },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      type: true,
+      isRequired: true,
+      profileVisible: true,
+      contactName: true,
+      contactEmail: true,
+      contactPhone: true,
+    },
   })
   if (!template) {
     return { error: NextResponse.json({ error: "Form template not found" }, { status: 404 }) }
   }
 
-  return { session, client, template }
+  const studio = await db.studio.findUnique({
+    where: { id: session.user.studioId },
+    select: {
+      id: true,
+      name: true,
+      subdomain: true,
+      primaryColor: true,
+      logoUrl: true,
+      owner: {
+        select: {
+          email: true,
+          firstName: true,
+          lastName: true,
+        },
+      },
+      appConfig: {
+        select: {
+          supportEmail: true,
+        },
+      },
+      emailConfig: {
+        select: {
+          replyToEmail: true,
+        },
+      },
+    },
+  })
+  if (!studio) {
+    return { error: NextResponse.json({ error: "Studio not found" }, { status: 404 }) }
+  }
+
+  return { session, client, template, studio }
 }
 
 export async function POST(
@@ -52,32 +93,17 @@ export async function POST(
     const subject = typeof body.subject === "string" ? body.subject.trim() || null : null
     const message = typeof body.message === "string" ? body.message.trim() || null : null
     const expiresInDays = Number(body.expiresInDays || 0)
-    const expiresAt = Number.isFinite(expiresInDays) && expiresInDays > 0
-      ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
-      : null
-
-    const requestToken = randomUUID()
-    const created = await db.clientFormRequest.create({
-      data: {
-        studioId: access.session.user.studioId!,
-        clientId,
-        templateId,
-        initiatedByUserId: access.session.user.id ?? undefined,
-        status: "SENT",
-        deliveryChannel: channel,
-        token: requestToken,
-        subject:
-          subject ||
-          `Complete ${access.template.title}${access.template.type === "WAIVER" ? " waiver" : ""}`,
-        message:
-          message ||
-          `Please complete ${access.template.title} for ${access.client.firstName} ${access.client.lastName}.`,
-        sentAt: new Date(),
-        expiresAt,
-      },
+    const { created, publicUrl } = await createClientFormRequest({
+      studio: access.studio,
+      client: access.client,
+      template: access.template,
+      initiatedByUserId: access.session.user.id ?? undefined,
+      deliveryChannel: channel,
+      subject,
+      message,
+      expiresInDays: Number.isFinite(expiresInDays) && expiresInDays > 0 ? expiresInDays : null,
+      baseUrl: request.url,
     })
-
-    const publicUrl = new URL(`/forms/${created.token}`, request.url).toString()
 
     return NextResponse.json({
       request: {

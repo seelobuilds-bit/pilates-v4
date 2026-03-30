@@ -12,6 +12,7 @@ import { sendSMS } from "@/lib/communications"
 import { generateReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
+import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
@@ -49,9 +50,32 @@ type AutomationWithSteps = Automation & {
   studio: {
     id: string
     name: string
+    subdomain?: string
+    primaryColor?: string | null
+    logoUrl?: string | null
     timezone?: string | null
     country?: string | null
+    owner?: {
+      email: string
+      firstName: string
+      lastName: string
+    } | null
+    appConfig?: {
+      supportEmail: string | null
+    } | null
+    emailConfig?: {
+      replyToEmail: string | null
+    } | null
   }
+  formTemplate?: {
+    id: string
+    title: string
+    description: string | null
+    type: string
+    contactName: string | null
+    contactEmail: string | null
+    contactPhone: string | null
+  } | null
 }
 
 type BookingRecord = Awaited<ReturnType<typeof loadBookingForAutomation>>
@@ -138,7 +162,43 @@ async function loadActiveAutomation(automationId: string) {
     where: { id: automationId },
     include: {
       studio: {
-        select: { id: true, name: true, timezone: true, country: true },
+        select: {
+          id: true,
+          name: true,
+          subdomain: true,
+          primaryColor: true,
+          logoUrl: true,
+          timezone: true,
+          country: true,
+          owner: {
+            select: {
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          appConfig: {
+            select: {
+              supportEmail: true,
+            },
+          },
+          emailConfig: {
+            select: {
+              replyToEmail: true,
+            },
+          },
+        },
+      },
+      formTemplate: {
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          type: true,
+          contactName: true,
+          contactEmail: true,
+          contactPhone: true,
+        },
       },
       targetSegments: {
         include: {
@@ -1382,8 +1442,47 @@ async function sendAutomationJob(jobId: string) {
   const job = await db.automationJob.findUnique({
     where: { id: jobId },
     include: {
-      studio: { select: { id: true, name: true } },
-      automation: true,
+      studio: {
+        select: {
+          id: true,
+          name: true,
+          subdomain: true,
+          primaryColor: true,
+          logoUrl: true,
+          owner: {
+            select: {
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          appConfig: {
+            select: {
+              supportEmail: true,
+            },
+          },
+          emailConfig: {
+            select: {
+              replyToEmail: true,
+            },
+          },
+        },
+      },
+      automation: {
+        include: {
+          formTemplate: {
+            select: {
+              id: true,
+              title: true,
+              description: true,
+              type: true,
+              contactName: true,
+              contactEmail: true,
+              contactPhone: true,
+            },
+          },
+        },
+      },
       client: true,
       booking: true,
       teacherReview: true,
@@ -1448,6 +1547,11 @@ async function sendAutomationJob(jobId: string) {
   }
 
   const vars = JSON.parse(job.templateVars || "{}") as TemplateVars
+  const formsBaseUrl =
+    process.env.NEXTAUTH_URL?.trim() ||
+    process.env.AUTOMATION_BASE_URL?.trim() ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
+    "https://www.thecurrent.app"
   const existingMessage = await db.message.findFirst({
     where: {
       studioId: job.studioId,
@@ -1467,9 +1571,48 @@ async function sendAutomationJob(jobId: string) {
     return { handled: true, status: "sent" as const }
   }
 
+  if (job.automation.formTemplate) {
+    const existingFormRequest = await db.clientFormRequest.findFirst({
+      where: {
+        studioId: job.studioId,
+        clientId: job.clientId,
+        templateId: job.automation.formTemplate.id,
+        status: { in: ["SENT", "OPENED", "COMPLETED"] },
+      },
+      orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+    })
+
+    const formLink =
+      existingFormRequest?.token
+        ? buildPublicFormUrl(formsBaseUrl, existingFormRequest.token)
+        : (
+            await createClientFormRequest({
+              studio: job.studio,
+              client: {
+                id: job.client.id,
+                firstName: job.client.firstName,
+                lastName: job.client.lastName,
+                email: job.client.email,
+                phone: job.client.phone,
+              },
+              template: job.automation.formTemplate,
+              deliveryChannel: "MANUAL",
+              baseUrl: formsBaseUrl,
+            })
+          ).publicUrl
+
+    vars.formLink = formLink
+    vars.formTitle = job.automation.formTemplate.title
+  }
+
   const renderedSubject = job.subject ? renderTemplate(job.subject, vars) : null
-  const renderedBody = renderTemplate(job.body, vars)
-  const renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars) : null
+  let renderedBody = renderTemplate(job.body, vars)
+  let renderedHtmlBody = job.htmlBody ? renderTemplate(job.htmlBody, vars) : null
+
+  if (vars.formLink && !job.body.includes("{{formLink}}")) {
+    renderedBody = `${renderedBody}\n\nComplete ${vars.formTitle || "your form"}: ${vars.formLink}`.trim()
+    renderedHtmlBody = `${renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`}<p><a href="${vars.formLink}">Complete ${vars.formTitle || "your form"}</a></p>`
+  }
 
   const targetEmail = job.client.email?.trim()
   const targetPhone = job.client.phone?.trim()
