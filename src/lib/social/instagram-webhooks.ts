@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
-import { FlowTriggerType, SocialPlatform } from "@prisma/client"
+import { FlowTriggerType, Prisma, SocialPlatform } from "@prisma/client"
 import { db } from "@/lib/db"
 import { scheduleInstagramFollowUpsForEvent } from "@/lib/social/follow-ups"
 import { getProviderConfig } from "@/lib/social/oauth"
@@ -203,6 +203,70 @@ function normalizeInstagramEvents(payload: InstagramWebhookPayload) {
   return events
 }
 
+function isMissingPlatformEventIdColumn(error: unknown) {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2022" &&
+    String(error.message || "").includes("SocialMediaFlowEvent.platformEventId")
+  )
+}
+
+async function findExistingFlowEventByPlatformEventId(platformEventId: string) {
+  try {
+    return await db.socialMediaFlowEvent.findFirst({
+      where: { platformEventId },
+      select: { id: true },
+    })
+  } catch (error) {
+    if (isMissingPlatformEventIdColumn(error)) {
+      return null
+    }
+    throw error
+  }
+}
+
+async function createFlowEventWithSchemaFallback(input: {
+  flowId: string
+  platformEventId: string | null
+  platformUserId: string
+  platformUsername: string | null
+  triggerContent: string | null
+  triggerType: FlowTriggerType
+  responseSent: boolean
+  responseAt: Date | null
+}) {
+  try {
+    return await db.socialMediaFlowEvent.create({
+      data: {
+        flowId: input.flowId,
+        platformEventId: input.platformEventId,
+        platformUserId: input.platformUserId,
+        platformUsername: input.platformUsername,
+        triggerContent: input.triggerContent,
+        triggerType: input.triggerType,
+        responseSent: input.responseSent,
+        responseAt: input.responseAt,
+      },
+    })
+  } catch (error) {
+    if (!isMissingPlatformEventIdColumn(error)) {
+      throw error
+    }
+
+    return db.socialMediaFlowEvent.create({
+      data: {
+        flowId: input.flowId,
+        platformUserId: input.platformUserId,
+        platformUsername: input.platformUsername,
+        triggerContent: input.triggerContent,
+        triggerType: input.triggerType,
+        responseSent: input.responseSent,
+        responseAt: input.responseAt,
+      },
+    })
+  }
+}
+
 async function createInboundMessageIfNeeded(accountId: string, event: NormalizedInstagramEvent) {
   if (!event.shouldCreateInboundMessage || !event.triggerContent) return { created: false, duplicate: false }
 
@@ -316,29 +380,23 @@ async function processInstagramFlow(account: {
     }
   }
 
-  const flowEvent = await db.$transaction(async (tx) => {
-    const createdEvent = await tx.socialMediaFlowEvent.create({
-      data: {
-        flowId: matchedFlow.id,
-        platformEventId: event.platformEventId,
-        platformUserId: event.platformUserId,
-        platformUsername: event.platformUsername,
-        triggerContent: event.triggerContent,
-        triggerType: event.triggerType,
-        responseSent,
-        responseAt: responseSent ? responseAt : null,
-      },
-    })
+  const flowEvent = await createFlowEventWithSchemaFallback({
+    flowId: matchedFlow.id,
+    platformEventId: event.platformEventId,
+    platformUserId: event.platformUserId,
+    platformUsername: event.platformUsername,
+    triggerContent: event.triggerContent,
+    triggerType: event.triggerType,
+    responseSent,
+    responseAt: responseSent ? responseAt : null,
+  })
 
-    await tx.socialMediaFlow.update({
-      where: { id: matchedFlow.id },
-      data: {
-        totalTriggered: { increment: 1 },
-        ...(responseSent ? { totalResponded: { increment: 1 } } : {}),
-      },
-    })
-
-    return createdEvent
+  await db.socialMediaFlow.update({
+    where: { id: matchedFlow.id },
+    data: {
+      totalTriggered: { increment: 1 },
+      ...(responseSent ? { totalResponded: { increment: 1 } } : {}),
+    },
   })
 
   if (responseSent) {
@@ -378,12 +436,7 @@ export async function processInstagramWebhookPayload(payload: InstagramWebhookPa
 
   for (const event of events) {
     if (event.platformEventId) {
-      const existingEvent = await db.socialMediaFlowEvent.findFirst({
-        where: {
-          platformEventId: event.platformEventId,
-        },
-        select: { id: true },
-      })
+      const existingEvent = await findExistingFlowEventByPlatformEventId(event.platformEventId)
 
       if (existingEvent) {
         continue
