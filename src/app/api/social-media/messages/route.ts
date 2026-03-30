@@ -85,6 +85,7 @@ export async function GET(request: NextRequest) {
 
     // Group by platformUserId to get conversations
     const conversationsMap = new Map<string, {
+      conversationKey: string
       platformUserId: string
       platformUsername: string | null
       profilePicture: string | null
@@ -94,9 +95,11 @@ export async function GET(request: NextRequest) {
     }>()
 
     messages.forEach(msg => {
-      const existing = conversationsMap.get(msg.platformUserId)
+      const conversationKey = `${msg.accountId}:${msg.platformUserId}`
+      const existing = conversationsMap.get(conversationKey)
       if (!existing) {
-        conversationsMap.set(msg.platformUserId, {
+        conversationsMap.set(conversationKey, {
+          conversationKey,
           platformUserId: msg.platformUserId,
           platformUsername: msg.platformUsername,
           profilePicture: msg.profilePicture,
@@ -242,7 +245,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to mark as read" }, { status: 500 })
   }
 }
-
 
 
 

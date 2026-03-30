@@ -1870,7 +1870,7 @@ export default function TeacherSocialPage() {
                       <div>
                         <Label className="text-base">Follow-up Messages</Label>
                         <p className="mt-1 text-xs text-gray-500">
-                          Queue extra Instagram follow-ups after the first reply. These are processed by the social follow-up cron route.
+                          Queue extra Instagram follow-ups after the first reply. Each one is scheduled individually so it sends close to the configured delay.
                         </p>
                       </div>
                       <Button

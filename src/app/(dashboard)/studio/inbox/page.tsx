@@ -97,6 +97,7 @@ export default function InboxPage() {
     username: string
   }>>([])
   const [socialConversations, setSocialConversations] = useState<Array<{
+    conversationKey: string
     platformUserId: string
     platformUsername: string | null
     profilePicture: string | null
@@ -1031,7 +1032,7 @@ export default function InboxPage() {
               ) : (
                 filteredSocialConversations.map(conv => (
                   <div
-                    key={conv.platformUserId}
+                    key={conv.conversationKey}
                     onClick={() => {
                       setSelectedSocialConv(conv)
                       setSocialComposing(false)
@@ -1040,7 +1041,7 @@ export default function InboxPage() {
                       }
                     }}
                     className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedSocialConv?.platformUserId === conv.platformUserId ? 'bg-pink-50 border-l-4 border-l-pink-500' : ''
+                      selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-pink-50 border-l-4 border-l-pink-500' : ''
                     } ${conv.unreadCount > 0 ? 'bg-pink-50/50' : ''}`}
                   >
                     <div className="flex items-start gap-3">

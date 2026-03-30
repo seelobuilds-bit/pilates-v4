@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { FlowTriggerType, SocialPlatform } from "@prisma/client"
 import { db } from "@/lib/db"
+import { scheduleInstagramFollowUpsForEvent } from "@/lib/social/follow-ups"
 import { getProviderConfig } from "@/lib/social/oauth"
 import { sendLiveSocialMessage } from "@/lib/social/live-messaging"
 
@@ -253,6 +254,7 @@ async function processInstagramFlow(account: {
       triggerType: true,
       triggerKeywords: true,
       responseMessage: true,
+      followUpMessages: true,
       includeBookingLink: true,
       bookingMessage: true,
       trackingLinks: {
@@ -278,6 +280,7 @@ async function processInstagramFlow(account: {
   const responseContent = buildAutomatedResponseMessage(matchedFlow)
   let responseSent = false
   let providerMessageId: string | null = null
+  const responseAt = new Date()
 
   if (responseContent) {
     const sendResult = await sendLiveSocialMessage({
@@ -307,31 +310,55 @@ async function processInstagramFlow(account: {
           isAutomated: true,
           flowId: matchedFlow.id,
           platformMessageId: providerMessageId,
+          createdAt: responseAt,
         },
       })
     }
   }
 
-  await db.$transaction([
-    db.socialMediaFlowEvent.create({
+  const flowEvent = await db.$transaction(async (tx) => {
+    const createdEvent = await tx.socialMediaFlowEvent.create({
       data: {
         flowId: matchedFlow.id,
+        platformEventId: event.platformEventId,
         platformUserId: event.platformUserId,
         platformUsername: event.platformUsername,
         triggerContent: event.triggerContent,
         triggerType: event.triggerType,
         responseSent,
-        responseAt: responseSent ? new Date() : null,
+        responseAt: responseSent ? responseAt : null,
       },
-    }),
-    db.socialMediaFlow.update({
+    })
+
+    await tx.socialMediaFlow.update({
       where: { id: matchedFlow.id },
       data: {
         totalTriggered: { increment: 1 },
         ...(responseSent ? { totalResponded: { increment: 1 } } : {}),
       },
-    }),
-  ])
+    })
+
+    return createdEvent
+  })
+
+  if (responseSent) {
+    const scheduleResult = await scheduleInstagramFollowUpsForEvent({
+      eventId: flowEvent.id,
+      flowId: matchedFlow.id,
+      accountId: account.id,
+      platformUserId: event.platformUserId,
+      platformUsername: event.platformUsername,
+      baseTime: responseAt,
+      includeBookingLink: matchedFlow.includeBookingLink,
+      bookingMessage: matchedFlow.bookingMessage,
+      trackingLinkUrl: matchedFlow.trackingLinks[0]?.fullTrackingUrl || null,
+      followUpMessages: matchedFlow.followUpMessages,
+    })
+
+    if (scheduleResult.failedCount > 0) {
+      console.error("Failed to schedule one or more Instagram follow-ups:", scheduleResult.failures)
+    }
+  }
 
   return {
     matchedFlowId: matchedFlow.id,
@@ -350,6 +377,19 @@ export async function processInstagramWebhookPayload(payload: InstagramWebhookPa
   }> = []
 
   for (const event of events) {
+    if (event.platformEventId) {
+      const existingEvent = await db.socialMediaFlowEvent.findFirst({
+        where: {
+          platformEventId: event.platformEventId,
+        },
+        select: { id: true },
+      })
+
+      if (existingEvent) {
+        continue
+      }
+    }
+
     const account = await db.socialMediaAccount.findFirst({
       where: {
         platform: SocialPlatform.INSTAGRAM,

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { getInstagramFollowUpDispatchStatus } from "@/lib/social/follow-ups"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 import { missingProviderEnv } from "@/lib/social/oauth"
@@ -12,6 +13,7 @@ export async function GET() {
   const mode = getSocialMediaMode()
   const instagramMissing = missingProviderEnv("INSTAGRAM")
   const tiktokMissing = missingProviderEnv("TIKTOK")
+  const followUpDispatch = getInstagramFollowUpDispatchStatus()
 
   return NextResponse.json({
     mode,
@@ -39,8 +41,10 @@ export async function GET() {
       model: process.env.SOCIAL_HOOK_AI_MODEL || "gpt-4o-mini",
     },
     followUps: {
-      cronSecretConfigured: Boolean(process.env.CRON_SECRET),
-      windowMinutes: Number.parseInt(process.env.SOCIAL_INSTAGRAM_FOLLOW_UP_WINDOW_MINUTES || "1440", 10) || 1440,
+      scheduler: followUpDispatch.qstashConfigured ? "QSTASH" : "none",
+      qstashConfigured: followUpDispatch.qstashConfigured,
+      workerSecretConfigured: followUpDispatch.workerSecretConfigured,
+      baseUrlConfigured: followUpDispatch.baseUrlConfigured,
     },
     trendingIngest: {
       provider: process.env.SOCIAL_TRENDING_PROVIDER || "none",
