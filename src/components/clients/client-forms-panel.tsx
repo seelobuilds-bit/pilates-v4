@@ -169,6 +169,7 @@ export function ClientFormsPanel({
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [savingSubmission, setSavingSubmission] = useState(false)
   const [savingRequest, setSavingRequest] = useState(false)
+  const [copiedRequestId, setCopiedRequestId] = useState<string | null>(null)
 
   const activeSubmissionTemplate = useMemo(
     () => templates.find((template) => template.id === activeSubmissionTemplateId) || null,
@@ -365,6 +366,19 @@ export function ClientFormsPanel({
     }
   }
 
+  async function handleCopyRequestLink(request: ClientFormRequestRecord) {
+    const href = request.publicUrl
+      ? request.publicUrl.startsWith("http")
+        ? request.publicUrl
+        : `${window.location.origin}${request.publicUrl}`
+      : `${window.location.origin}/forms/${request.token}`
+    await navigator.clipboard.writeText(href)
+    setCopiedRequestId(request.id)
+    window.setTimeout(() => {
+      setCopiedRequestId((current) => (current === request.id ? null : current))
+    }, 2000)
+  }
+
   return (
     <Card className={cn("border-0 shadow-sm", className)}>
       <CardHeader className="pb-3">
@@ -539,6 +553,30 @@ export function ClientFormsPanel({
                               ) : null}
                             </div>
                             {request.subject ? <p className="mt-1 text-sm text-slate-600">{request.subject}</p> : null}
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void handleCopyRequestLink(request)}
+                              >
+                                {copiedRequestId === request.id ? "Copied link" : "Copy signing link"}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                asChild
+                              >
+                                <a
+                                  href={request.publicUrl || `/forms/${request.token}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  Open form
+                                </a>
+                              </Button>
+                            </div>
                           </div>
                         ))}
                       </div>

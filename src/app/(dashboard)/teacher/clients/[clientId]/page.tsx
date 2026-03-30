@@ -601,7 +601,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
             />
 
             <ClientStorePurchasePanel
-              endpointBase={`/api/studio/clients/${clientId}`}
+              endpointBase={`/api/studio/clients/${clientId}/store-purchases`}
               clientName={`${client.firstName} ${client.lastName}`.trim()}
               mode="teacher"
             />

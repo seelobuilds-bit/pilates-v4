@@ -76,6 +76,7 @@ function serializeTemplate(template: {
       expiresAt: request.expiresAt?.toISOString() || null,
       createdAt: request.createdAt.toISOString(),
       updatedAt: request.updatedAt.toISOString(),
+      publicUrl: `/forms/${request.token}`,
     })),
     submission: submission
       ? {

@@ -982,7 +982,7 @@ export default function ClientDetailPage({
 
           <TabsContent value="commerce" className="space-y-6">
             <ClientStorePurchasePanel
-              endpointBase={`/api/studio/clients/${resolvedParams.clientId}`}
+              endpointBase={`/api/studio/clients/${resolvedParams.clientId}/store-purchases`}
               clientName={client ? `${client.firstName} ${client.lastName}`.trim() : "this client"}
               mode="owner"
               onPurchaseCreated={() => void fetchClient()}
