@@ -341,6 +341,21 @@ async function processInstagramFlow(account: {
     return { matchedFlowId: null, responseSent: false }
   }
 
+  const existingAutomatedReply = await db.socialMediaMessage.findFirst({
+    where: {
+      accountId: account.id,
+      platformUserId: event.platformUserId,
+      flowId: matchedFlow.id,
+      direction: "OUTBOUND",
+      isAutomated: true,
+    },
+    select: { id: true },
+  })
+
+  if (existingAutomatedReply) {
+    return { matchedFlowId: matchedFlow.id, responseSent: false }
+  }
+
   const responseContent = buildAutomatedResponseMessage(matchedFlow)
   let responseSent = false
   let providerMessageId: string | null = null
