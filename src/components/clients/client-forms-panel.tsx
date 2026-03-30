@@ -260,13 +260,22 @@ export function ClientFormsPanel({
     setDialogBrandVariables(Object.keys(next).length > 0 ? (next as CSSProperties) : undefined)
   }, [])
 
+  function updateTemplateDraft(updater: (current: TemplateEditorState) => TemplateEditorState) {
+    setTemplateDraft((current) => updater(current))
+    if (error) {
+      setError(null)
+    }
+  }
+
   function openCreateDialog() {
+    setError(null)
     setEditingTemplateId(null)
     setTemplateDraft(emptyTemplateState())
     setTemplateDialogOpen(true)
   }
 
   function openEditDialog(template: ClientFormTemplateRecord) {
+    setError(null)
     setEditingTemplateId(template.id)
     setTemplateDraft(buildTemplateState(template))
     setTemplateDialogOpen(true)
@@ -756,7 +765,7 @@ export function ClientFormsPanel({
                 <Input
                   id="client-form-title"
                   value={templateDraft.title}
-                  onChange={(event) => setTemplateDraft((current) => ({ ...current, title: event.target.value }))}
+                  onChange={(event) => updateTemplateDraft((current) => ({ ...current, title: event.target.value }))}
                   placeholder="New client waiver"
                 />
               </div>
@@ -765,7 +774,7 @@ export function ClientFormsPanel({
                 <Textarea
                   id="client-form-description"
                   value={templateDraft.description}
-                  onChange={(event) => setTemplateDraft((current) => ({ ...current, description: event.target.value }))}
+                  onChange={(event) => updateTemplateDraft((current) => ({ ...current, description: event.target.value }))}
                   placeholder="What this form covers and when the studio expects it to be completed."
                   rows={3}
                 />
@@ -775,7 +784,7 @@ export function ClientFormsPanel({
                 <Textarea
                   id="client-form-content"
                   value={templateDraft.content}
-                  onChange={(event) => setTemplateDraft((current) => ({ ...current, content: event.target.value }))}
+                  onChange={(event) => updateTemplateDraft((current) => ({ ...current, content: event.target.value }))}
                   placeholder="Paste or write the actual waiver, agreement, or policy text the client is signing."
                   rows={10}
                 />
@@ -786,7 +795,7 @@ export function ClientFormsPanel({
                 <Input
                   id="client-form-contact-name"
                   value={templateDraft.contactName}
-                  onChange={(event) => setTemplateDraft((current) => ({ ...current, contactName: event.target.value }))}
+                  onChange={(event) => updateTemplateDraft((current) => ({ ...current, contactName: event.target.value }))}
                   placeholder="Studio manager or compliance contact"
                 />
               </div>
@@ -795,7 +804,7 @@ export function ClientFormsPanel({
                 <Input
                   id="client-form-contact-email"
                   value={templateDraft.contactEmail}
-                  onChange={(event) => setTemplateDraft((current) => ({ ...current, contactEmail: event.target.value }))}
+                  onChange={(event) => updateTemplateDraft((current) => ({ ...current, contactEmail: event.target.value }))}
                   placeholder="hello@studio.com"
                 />
               </div>
@@ -804,7 +813,7 @@ export function ClientFormsPanel({
                 <Input
                   id="client-form-contact-phone"
                   value={templateDraft.contactPhone}
-                  onChange={(event) => setTemplateDraft((current) => ({ ...current, contactPhone: event.target.value }))}
+                  onChange={(event) => updateTemplateDraft((current) => ({ ...current, contactPhone: event.target.value }))}
                   placeholder="+44 ..."
                 />
               </div>
@@ -813,7 +822,7 @@ export function ClientFormsPanel({
                 <Select
                   value={templateDraft.type}
                   onValueChange={(value) =>
-                    setTemplateDraft((current) => ({ ...current, type: value as ClientFormTemplateRecord["type"] }))
+                    updateTemplateDraft((current) => ({ ...current, type: value as ClientFormTemplateRecord["type"] }))
                   }
                 >
                   <SelectTrigger>
@@ -833,7 +842,7 @@ export function ClientFormsPanel({
                 <Select
                   value={templateDraft.status}
                   onValueChange={(value) =>
-                    setTemplateDraft((current) => ({ ...current, status: value as ClientFormTemplateRecord["status"] }))
+                    updateTemplateDraft((current) => ({ ...current, status: value as ClientFormTemplateRecord["status"] }))
                   }
                 >
                   <SelectTrigger>
@@ -855,7 +864,7 @@ export function ClientFormsPanel({
                 </div>
                 <Switch
                   checked={templateDraft.isRequired}
-                  onCheckedChange={(checked) => setTemplateDraft((current) => ({ ...current, isRequired: checked }))}
+                  onCheckedChange={(checked) => updateTemplateDraft((current) => ({ ...current, isRequired: checked }))}
                 />
               </div>
               <div className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3">
@@ -866,7 +875,7 @@ export function ClientFormsPanel({
                 <Switch
                   checked={templateDraft.profileVisible}
                   onCheckedChange={(checked) =>
-                    setTemplateDraft((current) => ({ ...current, profileVisible: checked }))
+                    updateTemplateDraft((current) => ({ ...current, profileVisible: checked }))
                   }
                 />
               </div>
@@ -885,7 +894,7 @@ export function ClientFormsPanel({
                   variant="outline"
                   size="sm"
                   onClick={() =>
-                    setTemplateDraft((current) => ({
+                    updateTemplateDraft((current) => ({
                       ...current,
                       fields: [
                         ...current.fields,
@@ -908,7 +917,7 @@ export function ClientFormsPanel({
 
               <div className="space-y-3">
                 {templateDraft.fields.map((field, index) => (
-                  <div key={`${field.id}-${index}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div key={field.id || `field-${index}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <div className="grid gap-4 md:grid-cols-2">
                       <div className="space-y-2 md:col-span-2">
                         <Label>Field label</Label>
@@ -916,14 +925,13 @@ export function ClientFormsPanel({
                           value={field.label}
                           onChange={(event) => {
                             const nextLabel = event.target.value
-                            setTemplateDraft((current) => ({
+                            updateTemplateDraft((current) => ({
                               ...current,
                               fields: current.fields.map((item, itemIndex) =>
                                 itemIndex === index
                                   ? {
                                       ...item,
                                       label: nextLabel,
-                                      id: slugifyFieldId(nextLabel || item.id, `field-${index + 1}`),
                                     }
                                   : item
                               ),
@@ -937,7 +945,7 @@ export function ClientFormsPanel({
                         <Select
                           value={field.type}
                           onValueChange={(value) =>
-                            setTemplateDraft((current) => ({
+                            updateTemplateDraft((current) => ({
                               ...current,
                               fields: current.fields.map((item, itemIndex) =>
                                 itemIndex === index
@@ -971,7 +979,7 @@ export function ClientFormsPanel({
                         <Switch
                           checked={Boolean(field.required)}
                           onCheckedChange={(checked) =>
-                            setTemplateDraft((current) => ({
+                            updateTemplateDraft((current) => ({
                               ...current,
                               fields: current.fields.map((item, itemIndex) =>
                                 itemIndex === index
@@ -990,7 +998,7 @@ export function ClientFormsPanel({
                         <Input
                           value={field.helpText || ""}
                           onChange={(event) =>
-                            setTemplateDraft((current) => ({
+                            updateTemplateDraft((current) => ({
                               ...current,
                               fields: current.fields.map((item, itemIndex) =>
                                 itemIndex === index
@@ -1011,7 +1019,7 @@ export function ClientFormsPanel({
                           <Input
                             value={(field.options || []).join(", ")}
                             onChange={(event) =>
-                              setTemplateDraft((current) => ({
+                              updateTemplateDraft((current) => ({
                                 ...current,
                                 fields: current.fields.map((item, itemIndex) =>
                                   itemIndex === index
@@ -1038,7 +1046,7 @@ export function ClientFormsPanel({
                         size="sm"
                         disabled={templateDraft.fields.length === 1}
                         onClick={() =>
-                          setTemplateDraft((current) => ({
+                          updateTemplateDraft((current) => ({
                             ...current,
                             fields: current.fields.filter((_, itemIndex) => itemIndex !== index),
                           }))
