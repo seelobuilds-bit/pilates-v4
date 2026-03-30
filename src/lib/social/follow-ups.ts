@@ -8,7 +8,8 @@ type ParsedFollowUpMessage = {
 }
 
 type ScheduledInstagramFollowUpPayload = {
-  eventId: string
+  eventId: string | null
+  referenceId: string
   flowId: string
   accountId: string
   platformUserId: string
@@ -18,6 +19,7 @@ type ScheduledInstagramFollowUpPayload = {
   includeBookingLink: boolean
   bookingMessage: string | null
   trackingLinkUrl: string | null
+  baseTimeIso: string
 }
 
 type FollowUpDispatchConfig = {
@@ -57,8 +59,14 @@ export function parseFollowUpMessages(rawValue: string | null): ParsedFollowUpMe
 }
 
 function resolveSocialFollowUpBaseUrl() {
+  const previewBase =
+    process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL}`
+      : ""
+
   const configuredBase =
     process.env.SOCIAL_FOLLOW_UP_BASE_URL?.trim() ||
+    previewBase ||
     process.env.AUTOMATION_BASE_URL?.trim() ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
     process.env.NEXTAUTH_URL?.trim() ||
@@ -110,8 +118,34 @@ function buildAutomatedFollowUpContent(input: {
   return parts.join("\n\n").trim()
 }
 
-function buildFollowUpMessageMarker(flowEventId: string, followUpIndex: number) {
-  return `followup:${flowEventId}:${followUpIndex}`
+function buildFollowUpMessageMarker(referenceId: string, followUpIndex: number) {
+  return `followup:${referenceId}:${followUpIndex}`
+}
+
+function buildFollowUpReferenceId(input: {
+  eventId: string | null
+  flowId: string
+  accountId: string
+  platformUserId: string
+  followUpIndex: number
+  baseTime: Date
+}) {
+  if (input.eventId) {
+    return input.eventId
+  }
+
+  const safeBaseTime = Number.isFinite(input.baseTime.getTime())
+    ? input.baseTime.toISOString()
+    : new Date().toISOString()
+
+  return [
+    "synthetic",
+    input.flowId,
+    input.accountId,
+    input.platformUserId,
+    safeBaseTime,
+    String(input.followUpIndex),
+  ].join(":")
 }
 
 async function dispatchScheduledFollowUp(
@@ -152,7 +186,7 @@ async function dispatchScheduledFollowUp(
 }
 
 export async function scheduleInstagramFollowUpsForEvent(input: {
-  eventId: string
+  eventId: string | null
   flowId: string
   accountId: string
   platformUserId: string
@@ -173,9 +207,18 @@ export async function scheduleInstagramFollowUpsForEvent(input: {
 
   for (const [followUpIndex, followUp] of followUps.entries()) {
     const runAt = new Date(input.baseTime.getTime() + followUp.delayMinutes * 60 * 1000)
+    const referenceId = buildFollowUpReferenceId({
+      eventId: input.eventId,
+      flowId: input.flowId,
+      accountId: input.accountId,
+      platformUserId: input.platformUserId,
+      followUpIndex,
+      baseTime: input.baseTime,
+    })
     const dispatchResult = await dispatchScheduledFollowUp(
       {
         eventId: input.eventId,
+        referenceId,
         flowId: input.flowId,
         accountId: input.accountId,
         platformUserId: input.platformUserId,
@@ -185,6 +228,7 @@ export async function scheduleInstagramFollowUpsForEvent(input: {
         includeBookingLink: input.includeBookingLink,
         bookingMessage: input.bookingMessage,
         trackingLinkUrl: input.trackingLinkUrl,
+        baseTimeIso: input.baseTime.toISOString(),
       },
       runAt
     )
@@ -208,58 +252,95 @@ export async function processInstagramFollowUpDelivery(
   payload: ScheduledInstagramFollowUpPayload,
   now = new Date()
 ) {
-  const event = await db.socialMediaFlowEvent.findUnique({
-    where: { id: payload.eventId },
-    select: {
-      id: true,
-      flowId: true,
-      platformUserId: true,
-      platformUsername: true,
-      responseSent: true,
-      responseAt: true,
-      createdAt: true,
-      converted: true,
-      flow: {
+  const event = payload.eventId
+    ? await db.socialMediaFlowEvent.findUnique({
+        where: { id: payload.eventId },
         select: {
           id: true,
-          isActive: true,
-          account: {
+          flowId: true,
+          platformUserId: true,
+          platformUsername: true,
+          responseSent: true,
+          responseAt: true,
+          createdAt: true,
+          converted: true,
+          flow: {
             select: {
               id: true,
               isActive: true,
-              platform: true,
-              platformUserId: true,
-              accessToken: true,
+              account: {
+                select: {
+                  id: true,
+                  isActive: true,
+                  platform: true,
+                  platformUserId: true,
+                  accessToken: true,
+                },
+              },
             },
           },
         },
-      },
-    },
-  })
+      })
+    : null
 
-  if (!event) {
-    return { ok: true, status: "missing-event" as const }
-  }
+  const baseTimeFromPayload = new Date(payload.baseTimeIso)
+  const baseTime = event?.responseAt || event?.createdAt || baseTimeFromPayload
+  const followUpMarker = buildFollowUpMessageMarker(payload.referenceId, payload.followUpIndex)
 
-  if (
-    event.flowId !== payload.flowId ||
-    event.flow.account.id !== payload.accountId ||
-    event.platformUserId !== payload.platformUserId
-  ) {
+  const flowAccount = event?.flow.account
+    ? {
+        id: event.flow.account.id,
+        isActive: event.flow.account.isActive,
+        platform: event.flow.account.platform,
+        platformUserId: event.flow.account.platformUserId,
+        accessToken: event.flow.account.accessToken,
+      }
+    : await db.socialMediaAccount.findFirst({
+        where: {
+          id: payload.accountId,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          isActive: true,
+          platform: true,
+          platformUserId: true,
+          accessToken: true,
+        },
+      })
+
+  const flow = event?.flow
+    ? {
+        id: event.flow.id,
+        isActive: event.flow.isActive,
+      }
+    : await db.socialMediaFlow.findFirst({
+        where: {
+          id: payload.flowId,
+          accountId: payload.accountId,
+        },
+        select: {
+          id: true,
+          isActive: true,
+        },
+      })
+
+  if (!flowAccount || !flow || flow.id !== payload.flowId || flowAccount.id !== payload.accountId) {
     return { ok: true, status: "stale-payload" as const }
   }
 
-  if (!event.responseSent || !event.flow.isActive || !event.flow.account.isActive || event.converted) {
+  if (event && event.platformUserId !== payload.platformUserId) {
+    return { ok: true, status: "stale-payload" as const }
+  }
+
+  if ((event && !event.responseSent) || !flow.isActive || !flowAccount.isActive || event?.converted) {
     return { ok: true, status: "cancelled" as const }
   }
 
-  const baseTime = event.responseAt || event.createdAt
-  const followUpMarker = buildFollowUpMessageMarker(event.id, payload.followUpIndex)
-
   const existingFollowUp = await db.socialMediaMessage.findFirst({
     where: {
-      accountId: event.flow.account.id,
-      platformUserId: event.platformUserId,
+      accountId: flowAccount.id,
+      platformUserId: payload.platformUserId,
       platformMessageId: {
         contains: followUpMarker,
       },
@@ -273,8 +354,8 @@ export async function processInstagramFollowUpDelivery(
 
   const inboundReplyAfterAutomation = await db.socialMediaMessage.findFirst({
     where: {
-      accountId: event.flow.account.id,
-      platformUserId: event.platformUserId,
+      accountId: flowAccount.id,
+      platformUserId: payload.platformUserId,
       direction: "INBOUND",
       createdAt: {
         gt: baseTime,
@@ -300,9 +381,9 @@ export async function processInstagramFollowUpDelivery(
 
   const sendResult = await sendLiveSocialMessage({
     account: {
-      platform: event.flow.account.platform,
-      platformUserId: event.flow.account.platformUserId,
-      accessToken: event.flow.account.accessToken,
+      platform: flowAccount.platform,
+      platformUserId: flowAccount.platformUserId,
+      accessToken: flowAccount.accessToken,
     },
     recipientPlatformUserId: payload.platformUserId,
     content,
@@ -320,14 +401,14 @@ export async function processInstagramFollowUpDelivery(
   await db.socialMediaMessage.create({
     data: {
       platform: SocialPlatform.INSTAGRAM,
-      accountId: event.flow.account.id,
+      accountId: flowAccount.id,
       platformUserId: payload.platformUserId,
       platformUsername: payload.platformUsername,
       direction: "OUTBOUND",
       content,
       isRead: true,
       isAutomated: true,
-      flowId: event.flow.id,
+      flowId: flow.id,
       platformMessageId: `${followUpMarker}${sendResult.providerMessageId ? `|${sendResult.providerMessageId}` : ""}`,
       createdAt: now,
     },

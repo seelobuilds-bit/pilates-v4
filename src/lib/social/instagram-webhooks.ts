@@ -345,6 +345,7 @@ async function processInstagramFlow(account: {
   let responseSent = false
   let providerMessageId: string | null = null
   const responseAt = new Date()
+  let flowEventId: string | null = null
 
   if (responseContent) {
     const sendResult = await sendLiveSocialMessage({
@@ -380,16 +381,21 @@ async function processInstagramFlow(account: {
     }
   }
 
-  const flowEvent = await createFlowEventWithSchemaFallback({
-    flowId: matchedFlow.id,
-    platformEventId: event.platformEventId,
-    platformUserId: event.platformUserId,
-    platformUsername: event.platformUsername,
-    triggerContent: event.triggerContent,
-    triggerType: event.triggerType,
-    responseSent,
-    responseAt: responseSent ? responseAt : null,
-  })
+  try {
+    const flowEvent = await createFlowEventWithSchemaFallback({
+      flowId: matchedFlow.id,
+      platformEventId: event.platformEventId,
+      platformUserId: event.platformUserId,
+      platformUsername: event.platformUsername,
+      triggerContent: event.triggerContent,
+      triggerType: event.triggerType,
+      responseSent,
+      responseAt: responseSent ? responseAt : null,
+    })
+    flowEventId = flowEvent.id
+  } catch (error) {
+    console.error("Failed to persist Instagram flow event:", error)
+  }
 
   await db.socialMediaFlow.update({
     where: { id: matchedFlow.id },
@@ -401,7 +407,7 @@ async function processInstagramFlow(account: {
 
   if (responseSent) {
     const scheduleResult = await scheduleInstagramFollowUpsForEvent({
-      eventId: flowEvent.id,
+      eventId: flowEventId,
       flowId: matchedFlow.id,
       accountId: account.id,
       platformUserId: event.platformUserId,

@@ -13,7 +13,13 @@ export async function POST(request: NextRequest) {
       typeof processInstagramFollowUpDelivery
     >[0] | null
 
-    if (!payload?.eventId || !payload?.accountId || !payload?.flowId || !payload?.platformUserId) {
+    if (
+      !payload?.referenceId ||
+      !payload?.accountId ||
+      !payload?.flowId ||
+      !payload?.platformUserId ||
+      !payload?.baseTimeIso
+    ) {
       return NextResponse.json({ error: "Invalid follow-up payload" }, { status: 400 })
     }
 
