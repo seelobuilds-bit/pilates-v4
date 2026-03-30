@@ -148,6 +148,14 @@ interface MerchOrder {
   status: string
   total: number
   customerName: string
+  clientId: string | null
+  paymentStatus: string
+  paymentMethod: string | null
+  paymentId: string | null
+  initiatedByUser: {
+    firstName: string
+    lastName: string
+  } | null
   createdAt: string
 }
 
@@ -846,6 +854,27 @@ export default function StudioStorePage() {
                       <div>
                         <p className="font-medium text-gray-900">Order #{order.orderNumber}</p>
                         <p className="text-sm text-gray-500">{order.customerName}</p>
+                        <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                          {order.paymentMethod && (
+                            <Badge variant="outline" className="bg-white text-gray-600">
+                              {order.paymentMethod === "CARD_ON_FILE"
+                                ? "Charged on file"
+                                : order.paymentMethod === "TAP_TO_PAY"
+                                  ? "Paid in store"
+                                  : order.paymentMethod}
+                            </Badge>
+                          )}
+                          {order.initiatedByUser && (
+                            <Badge variant="outline" className="bg-white text-gray-600">
+                              Added by {order.initiatedByUser.firstName} {order.initiatedByUser.lastName}
+                            </Badge>
+                          )}
+                          {order.paymentId && (
+                            <Badge variant="outline" className="bg-white text-gray-600">
+                              Linked payment
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                       <div className="text-left sm:text-right">
                         <p className="font-medium">${order.total.toFixed(2)}</p>
@@ -857,6 +886,14 @@ export default function StudioStorePage() {
                         }`}>
                           {order.status}
                         </Badge>
+                        <p className="mt-2 text-xs text-gray-500">
+                          Payment {order.paymentStatus}
+                        </p>
+                        {order.clientId && (
+                          <Link href={`/studio/clients/${order.clientId}`} className="mt-2 inline-block text-xs font-medium text-violet-600">
+                            View client profile
+                          </Link>
+                        )}
                       </div>
                     </div>
                   ))}

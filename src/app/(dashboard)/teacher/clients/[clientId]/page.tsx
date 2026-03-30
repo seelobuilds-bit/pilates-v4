@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
+import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
 import { ClientFormsPanel } from "@/components/clients/client-forms-panel"
 import {
   ClientNotesPanel,
@@ -597,6 +598,12 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               value={client.healthIssues}
               saving={savingHealthNotes}
               onSave={saveHealthNotes}
+            />
+
+            <ClientStorePurchasePanel
+              endpointBase={`/api/studio/clients/${clientId}`}
+              clientName={`${client.firstName} ${client.lastName}`.trim()}
+              mode="teacher"
             />
 
             <ClientFormsPanel endpointBase={`/api/teacher/clients/${clientId}`} mode="teacher" />

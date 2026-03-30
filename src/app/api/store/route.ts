@@ -54,6 +54,19 @@ const storeInclude = {
     take: 10,
     include: {
       items: true,
+      client: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+        },
+      },
+      initiatedByUser: {
+        select: {
+          firstName: true,
+          lastName: true,
+        },
+      },
     },
   },
 }
@@ -180,7 +193,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update store" }, { status: 500 })
   }
 }
-
 
 
 
