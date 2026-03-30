@@ -18,6 +18,7 @@ export type ClientFormTemplateRecord = {
   id: string
   title: string
   description: string | null
+  content: string | null
   contactName?: string | null
   contactEmail?: string | null
   contactPhone?: string | null

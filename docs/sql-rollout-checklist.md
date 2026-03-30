@@ -38,3 +38,4 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_wave6_7_forms_and_client_purchases.sql` adds client-signable form requests plus initiated-by attribution and fulfillment metadata for studio merch orders.
 
 - `prisma/sql/add_forms_contact_and_automation_links.sql`
+- `prisma/sql/add_forms_template_content.sql`

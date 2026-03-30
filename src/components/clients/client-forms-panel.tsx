@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -36,6 +36,7 @@ import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck }
 type TemplateEditorState = {
   title: string
   description: string
+  content: string
   contactName: string
   contactEmail: string
   contactPhone: string
@@ -83,6 +84,7 @@ function emptyTemplateState(): TemplateEditorState {
   return {
     title: "",
     description: "",
+    content: "",
     contactName: "",
     contactEmail: "",
     contactPhone: "",
@@ -107,6 +109,7 @@ function buildTemplateState(template: ClientFormTemplateRecord): TemplateEditorS
   return {
     title: template.title,
     description: template.description || "",
+    content: template.content || "",
     contactName: template.contactName || "",
     contactEmail: template.contactEmail || "",
     contactPhone: template.contactPhone || "",
@@ -199,6 +202,8 @@ export function ClientFormsPanel({
   const [savingRequest, setSavingRequest] = useState(false)
   const [copiedRequestId, setCopiedRequestId] = useState<string | null>(null)
 
+  const [dialogBrandVariables, setDialogBrandVariables] = useState<CSSProperties | undefined>(undefined)
+
   const activeSubmissionTemplate = useMemo(
     () => templates.find((template) => template.id === activeSubmissionTemplateId) || null,
     [activeSubmissionTemplateId, templates]
@@ -234,6 +239,18 @@ export function ClientFormsPanel({
   useEffect(() => {
     void loadTemplates()
   }, [loadTemplates])
+
+  useEffect(() => {
+    const scope = document.querySelector(".studio-brand-scope")
+    if (!scope) return
+    const computed = window.getComputedStyle(scope)
+    const next: Record<string, string> = {}
+    ;["--studio-50","--studio-100","--studio-200","--studio-300","--studio-400","--studio-500","--studio-600","--studio-700","--studio-800","--studio-900","--primary","--accent","--accent-foreground","--secondary","--secondary-foreground","--muted","--muted-foreground","--ring"].forEach((key) => {
+      const value = computed.getPropertyValue(key).trim()
+      if (value) next[key] = value
+    })
+    setDialogBrandVariables(Object.keys(next).length > 0 ? (next as CSSProperties) : undefined)
+  }, [])
 
   function openCreateDialog() {
     setEditingTemplateId(null)
@@ -271,6 +288,7 @@ export function ClientFormsPanel({
     const payload = {
       title: templateDraft.title.trim(),
       description: templateDraft.description.trim(),
+      content: templateDraft.content.trim(),
       contactName: templateDraft.contactName.trim(),
       contactEmail: templateDraft.contactEmail.trim(),
       contactPhone: templateDraft.contactPhone.trim(),
@@ -505,6 +523,9 @@ export function ClientFormsPanel({
                     {template.description ? (
                       <p className="mt-2 text-sm text-gray-600">{template.description}</p>
                     ) : null}
+                    {template.content ? (
+                      <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-sm text-slate-500">{template.content}</p>
+                    ) : null}
                     {template.contactName || template.contactEmail || template.contactPhone ? (
                       <div className="mt-2 text-xs text-slate-500">
                         Contact:{" "}
@@ -668,7 +689,7 @@ export function ClientFormsPanel({
       </CardContent>
 
       <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto" style={dialogBrandVariables}>
           <DialogHeader>
             <DialogTitle>{editingTemplateId ? "Edit form template" : "Create form template"}</DialogTitle>
             <DialogDescription>
@@ -696,6 +717,17 @@ export function ClientFormsPanel({
                   placeholder="What this form covers and when the studio expects it to be completed."
                   rows={3}
                 />
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="client-form-content">Waiver / contract content</Label>
+                <Textarea
+                  id="client-form-content"
+                  value={templateDraft.content}
+                  onChange={(event) => setTemplateDraft((current) => ({ ...current, content: event.target.value }))}
+                  placeholder="Paste or write the actual waiver, agreement, or policy text the client is signing."
+                  rows={10}
+                />
+                <p className="text-xs text-slate-500">This is the actual document content the client will read and sign.</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="client-form-contact-name">Contact name</Label>
@@ -992,7 +1024,7 @@ export function ClientFormsPanel({
       </Dialog>
 
       <Dialog open={submissionDialogOpen} onOpenChange={setSubmissionDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
           <DialogHeader>
             <DialogTitle>{activeSubmissionTemplate?.title || "Record form response"}</DialogTitle>
             <DialogDescription>
@@ -1123,7 +1155,7 @@ export function ClientFormsPanel({
       </Dialog>
 
       <Dialog open={requestDialogOpen} onOpenChange={setRequestDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" style={dialogBrandVariables}>
           <DialogHeader>
             <DialogTitle>{activeRequestTemplate?.title || "Send form request"}</DialogTitle>
             <DialogDescription>

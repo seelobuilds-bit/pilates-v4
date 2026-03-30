@@ -10,7 +10,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import {
   buildEmptyAnswers,
-  normalizeFormSchema,
   type ClientFormRequestRecord,
   type ClientFormSchema,
 } from "@/components/clients/client-forms-shared"
@@ -26,6 +25,7 @@ type FormRequestResponse = {
     template: {
       title: string
       description: string | null
+      content: string | null
       contactName: string | null
       contactEmail: string | null
       contactPhone: string | null
@@ -107,6 +107,7 @@ export default function PublicFormPage({
   const contactPhone = request?.template.contactPhone || null
 
   const fields = useMemo(() => request?.template.schema.fields || [], [request])
+  const documentContent = request?.template.content?.trim() || ""
 
   async function submitForm() {
     if (!request) return
@@ -204,6 +205,13 @@ export default function PublicFormPage({
                 {contactPhone ? <p>{contactPhone}</p> : null}
               </div>
             </div>
+
+            {documentContent ? (
+              <div className="rounded-2xl border border-slate-200 bg-white px-5 py-5">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Document</p>
+                <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-700">{documentContent}</div>
+              </div>
+            ) : null}
 
             <div className="space-y-4">
               {fields.map((field) => (

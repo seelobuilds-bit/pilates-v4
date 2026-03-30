@@ -16,6 +16,7 @@ function serializeTemplate(template: {
   id: string
   title: string
   description: string | null
+  content: string | null
   contactName: string | null
   contactEmail: string | null
   contactPhone: string | null
@@ -58,6 +59,7 @@ function serializeTemplate(template: {
     id: template.id,
     title: template.title,
     description: template.description,
+    content: template.content,
     contactName: template.contactName,
     contactEmail: template.contactEmail,
     contactPhone: template.contactPhone,
@@ -167,6 +169,7 @@ export async function GET(
         title: template.title,
         type: template.type,
         description: template.description,
+    content: template.content,
         contactName: template.contactName,
         contactEmail: template.contactEmail,
         contactPhone: template.contactPhone,
@@ -201,6 +204,7 @@ export async function POST(
         studioId: access.studioId,
         title,
         description: typeof body.description === "string" ? body.description.trim() || null : null,
+        content: typeof body.content === "string" ? body.content.trim() || null : null,
         contactName: typeof body.contactName === "string" ? body.contactName.trim() || null : null,
         contactEmail: typeof body.contactEmail === "string" ? body.contactEmail.trim() || null : null,
         contactPhone: typeof body.contactPhone === "string" ? body.contactPhone.trim() || null : null,

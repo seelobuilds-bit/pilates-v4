@@ -16,6 +16,7 @@ function serializeTemplate(template: {
   id: string
   title: string
   description: string | null
+  content: string | null
   contactName: string | null
   contactEmail: string | null
   contactPhone: string | null
@@ -58,6 +59,7 @@ function serializeTemplate(template: {
     id: template.id,
     title: template.title,
     description: template.description,
+    content: template.content,
     contactName: template.contactName,
     contactEmail: template.contactEmail,
     contactPhone: template.contactPhone,
@@ -167,6 +169,8 @@ export async function PATCH(
         title,
         description:
           typeof body.description === "string" ? body.description.trim() || null : access.template.description,
+        content:
+          typeof body.content === "string" ? body.content.trim() || null : access.template.content,
         contactName:
           typeof body.contactName === "string" ? body.contactName.trim() || null : access.template.contactName,
         contactEmail:

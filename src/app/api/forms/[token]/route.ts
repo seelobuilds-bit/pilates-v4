@@ -25,6 +25,7 @@ function serializeRequest(request: {
     id: string
     title: string
     description: string | null
+    content: string | null
     contactName: string | null
     contactEmail: string | null
     contactPhone: string | null
@@ -95,6 +96,7 @@ function serializeRequest(request: {
       id: request.template.id,
       title: request.template.title,
       description: request.template.description,
+      content: request.template.content,
       contactName: request.template.contactName,
       contactEmail: request.template.contactEmail,
       contactPhone: request.template.contactPhone,

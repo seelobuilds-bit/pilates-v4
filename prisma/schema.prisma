@@ -3481,6 +3481,7 @@ model ClientFormTemplate {
   id                String         @id @default(cuid())
   title             String
   description       String?        @db.Text
+  content           String?        @db.Text
   contactName       String?
   contactEmail      String?
   contactPhone      String?

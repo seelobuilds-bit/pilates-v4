@@ -11,6 +11,7 @@ function serializeTemplate(template: {
   id: string
   title: string
   description: string | null
+  content: string | null
   contactName: string | null
   contactEmail: string | null
   contactPhone: string | null
@@ -38,6 +39,7 @@ function serializeTemplate(template: {
     id: template.id,
     title: template.title,
     description: template.description,
+    content: template.content,
     contactName: template.contactName,
     contactEmail: template.contactEmail,
     contactPhone: template.contactPhone,
