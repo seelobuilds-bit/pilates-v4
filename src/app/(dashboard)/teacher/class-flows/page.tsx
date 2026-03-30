@@ -604,10 +604,7 @@ export default function TeacherClassFlowsPage() {
       <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Class Flows</h1>
-          <p className="text-gray-500">
-            Learn new techniques and class formats
-            {teacherContributionsEnabled ? " and contribute your own flow ideas." : "."}
-          </p>
+          <p className="text-gray-500">Learn new techniques, build out your library, and organise class flow content.</p>
         </div>
       </div>
 
@@ -803,10 +800,10 @@ export default function TeacherClassFlowsPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <h3 className="text-lg font-semibold text-gray-900">
-                      {editingContributionId ? "Edit Your Contribution" : "Contribute to Class Flows"}
+                      {editingContributionId ? "Edit Library Content" : "Add to Content Library"}
                     </h3>
                     <p className="text-sm text-gray-500">
-                      Add your own flow content directly into the library. Your contribution will be attributed to you.
+                      Add your own class flow content directly into the library. Your content will be attributed to you.
                     </p>
                   </div>
                   <Button
@@ -1044,16 +1041,7 @@ export default function TeacherClassFlowsPage() {
                 </div>
               </CardContent>
             </Card>
-          ) : (
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6">
-                <h3 className="text-lg font-semibold text-gray-900">Teacher Contributions</h3>
-                <p className="mt-2 text-sm text-gray-500">
-                  Your studio owner has not enabled direct class flow contributions yet. You can still request new modules above.
-                </p>
-              </CardContent>
-            </Card>
-          )}
+          ) : null}
 
         </TabsContent>
 
@@ -1270,8 +1258,6 @@ export default function TeacherClassFlowsPage() {
     </div>
   )
 }
-
-
 
 
 

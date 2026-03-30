@@ -19,10 +19,13 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import {
   buildEmptyAnswers,
+  formatClientFormDeliveryChannelLabel,
+  formatClientFormRequestStatusLabel,
   formatClientFormStatusLabel,
   formatClientFormSubmissionStatusLabel,
   formatClientFormTypeLabel,
   slugifyFieldId,
+  type ClientFormRequestRecord,
   type ClientFormFieldSchema,
   type ClientFormFieldType,
   type ClientFormTemplateRecord,
@@ -133,31 +136,47 @@ function getSubmissionBadgeClass(status: "PENDING" | "COMPLETED" | "REVOKED") {
 export function ClientFormsPanel({
   endpointBase,
   mode,
+  scope = "client",
   className,
 }: {
   endpointBase: string
   mode: "owner" | "teacher"
+  scope?: "client" | "studio"
   className?: string
 }) {
   const canManage = mode === "owner"
+  const isStudioScope = scope === "studio"
   const [templates, setTemplates] = useState<ClientFormTemplateRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
   const [submissionDialogOpen, setSubmissionDialogOpen] = useState(false)
+  const [requestDialogOpen, setRequestDialogOpen] = useState(false)
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null)
   const [activeSubmissionTemplateId, setActiveSubmissionTemplateId] = useState<string | null>(null)
+  const [activeRequestTemplateId, setActiveRequestTemplateId] = useState<string | null>(null)
   const [templateDraft, setTemplateDraft] = useState<TemplateEditorState>(emptyTemplateState)
   const [submissionDraft, setSubmissionDraft] = useState<Record<string, string | boolean>>({})
+  const [requestDraft, setRequestDraft] = useState({
+    deliveryChannel: "MANUAL" as ClientFormRequestRecord["deliveryChannel"],
+    subject: "",
+    message: "",
+    expiresInDays: "",
+  })
   const [submissionStatus, setSubmissionStatus] =
     useState<(typeof SUBMISSION_STATUS_OPTIONS)[number]["value"]>("COMPLETED")
   const [signatureName, setSignatureName] = useState("")
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [savingSubmission, setSavingSubmission] = useState(false)
+  const [savingRequest, setSavingRequest] = useState(false)
 
   const activeSubmissionTemplate = useMemo(
     () => templates.find((template) => template.id === activeSubmissionTemplateId) || null,
     [activeSubmissionTemplateId, templates]
+  )
+  const activeRequestTemplate = useMemo(
+    () => templates.find((template) => template.id === activeRequestTemplateId) || null,
+    [activeRequestTemplateId, templates]
   )
 
   const loadTemplates = useCallback(async () => {
@@ -201,6 +220,17 @@ export function ClientFormsPanel({
     setSubmissionStatus(template.submission?.status || "COMPLETED")
     setSignatureName(template.submission?.signatureName || "")
     setSubmissionDialogOpen(true)
+  }
+
+  function openRequestDialog(template: ClientFormTemplateRecord) {
+    setActiveRequestTemplateId(template.id)
+    setRequestDraft({
+      deliveryChannel: "MANUAL",
+      subject: `Complete ${template.title}`,
+      message: `Please complete ${template.title} for this client.`,
+      expiresInDays: "7",
+    })
+    setRequestDialogOpen(true)
   }
 
   async function handleSaveTemplate() {
@@ -296,6 +326,45 @@ export function ClientFormsPanel({
     }
   }
 
+  async function handleSendRequest() {
+    if (!activeRequestTemplate) return
+
+    setSavingRequest(true)
+    setError(null)
+    try {
+      const response = await fetch(`${endpointBase}/forms/${activeRequestTemplate.id}/request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestDraft),
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error || "Failed to send form request")
+      }
+
+      const saved = (await response.json()) as {
+        request: ClientFormRequestRecord
+      }
+      setTemplates((current) =>
+        current.map((template) =>
+          template.id === activeRequestTemplate.id
+            ? {
+                ...template,
+                requests: [saved.request, ...(template.requests || [])],
+              }
+            : template
+        )
+      )
+      setRequestDialogOpen(false)
+    } catch (sendError) {
+      console.error("Failed to send form request:", sendError)
+      setError(sendError instanceof Error ? sendError.message : "Failed to send form request")
+    } finally {
+      setSavingRequest(false)
+    }
+  }
+
   return (
     <Card className={cn("border-0 shadow-sm", className)}>
       <CardHeader className="pb-3">
@@ -303,12 +372,14 @@ export function ClientFormsPanel({
           <div>
             <CardTitle className="flex items-center gap-2 text-sm">
               <ShieldCheck className="h-4 w-4" />
-              Forms & Compliance
+              {isStudioScope ? "Forms & Waivers" : "Forms & Compliance"}
             </CardTitle>
             <p className="mt-1 text-sm text-gray-500">
-              {canManage
-                ? "Create waivers, onboarding, and compliance forms, then capture the client's response here."
-                : "View the forms this client has on file, including waivers and onboarding details shared with teachers."}
+              {isStudioScope
+                ? "Create reusable waiver, onboarding, and compliance templates for the whole studio."
+                : canManage
+                  ? "Create waivers, onboarding, and compliance forms, send them to this client, and capture the signed response on their profile."
+                  : "View the forms this client has on file, including waivers and onboarding details shared with teachers."}
             </p>
           </div>
           {canManage ? (
@@ -349,12 +420,14 @@ export function ClientFormsPanel({
                       <Badge variant="secondary" className="bg-violet-100 text-violet-700">
                         {formatClientFormStatusLabel(template.status)}
                       </Badge>
-                      <Badge
-                        variant="secondary"
-                        className={getSubmissionBadgeClass(template.submission?.status || "PENDING")}
-                      >
-                        {formatClientFormSubmissionStatusLabel(template.submission?.status || "PENDING")}
-                      </Badge>
+                      {!isStudioScope ? (
+                        <Badge
+                          variant="secondary"
+                          className={getSubmissionBadgeClass(template.submission?.status || "PENDING")}
+                        >
+                          {formatClientFormSubmissionStatusLabel(template.submission?.status || "PENDING")}
+                        </Badge>
+                      ) : null}
                     </div>
                     {template.description ? (
                       <p className="mt-2 text-sm text-gray-600">{template.description}</p>
@@ -365,7 +438,7 @@ export function ClientFormsPanel({
                       <span>{template.isRequired ? "Required" : "Optional"}</span>
                       <span>&bull;</span>
                       <span>{template.profileVisible ? "Visible on teacher profile" : "Hidden from teacher profile"}</span>
-                      {template.submission?.submittedAt ? (
+                      {!isStudioScope && template.submission?.submittedAt ? (
                         <>
                           <span>&bull;</span>
                           <span>Submitted {formatDateTime(template.submission.submittedAt)}</span>
@@ -379,15 +452,28 @@ export function ClientFormsPanel({
                         <FilePenLine className="mr-2 h-4 w-4" />
                         Edit Template
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="bg-violet-600 hover:bg-violet-700"
-                        onClick={() => openSubmissionDialog(template)}
-                      >
-                        <FileSignature className="mr-2 h-4 w-4" />
-                        {template.submission ? "Update Response" : "Record Response"}
-                      </Button>
+                      {!isStudioScope ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openRequestDialog(template)}
+                        >
+                          <FileSignature className="mr-2 h-4 w-4" />
+                          Send Request
+                        </Button>
+                      ) : null}
+                      {!isStudioScope ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="bg-violet-600 hover:bg-violet-700"
+                          onClick={() => openSubmissionDialog(template)}
+                        >
+                          <FileSignature className="mr-2 h-4 w-4" />
+                          {template.submission ? "Update Response" : "Record Response"}
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -408,31 +494,56 @@ export function ClientFormsPanel({
                     </ul>
                   </div>
 
-                  <div className="rounded-xl bg-slate-50 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Client record</p>
-                    {template.submission ? (
+                  {!isStudioScope ? (
+                    <div className="rounded-xl bg-slate-50 p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Client record</p>
+                      {template.submission ? (
+                        <div className="mt-3 space-y-2">
+                          {template.schema.fields.map((field) => (
+                            <div key={field.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                              <p className="text-xs text-slate-500">{field.label}</p>
+                              <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">
+                                {formatAnswer(template.submission?.answers?.[field.id] as string | boolean | null | undefined)}
+                              </p>
+                            </div>
+                          ))}
+                          {template.submission.signatureName ? (
+                            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                              Signed by {template.submission.signatureName}
+                              {template.submission.signedAt ? ` • ${formatDateTime(template.submission.signedAt)}` : ""}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="mt-3 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-sm text-slate-500">
+                          No response stored for this client yet.
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                  {!isStudioScope && template.requests && template.requests.length > 0 ? (
+                    <div className="rounded-xl bg-slate-50 p-4 lg:col-span-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Recent requests</p>
                       <div className="mt-3 space-y-2">
-                        {template.schema.fields.map((field) => (
-                          <div key={field.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-                            <p className="text-xs text-slate-500">{field.label}</p>
-                            <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">
-                              {formatAnswer(template.submission?.answers?.[field.id] as string | boolean | null | undefined)}
-                            </p>
+                        {template.requests.map((request) => (
+                          <div key={request.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-medium text-slate-900">
+                                {formatClientFormRequestStatusLabel(request.status)}
+                              </span>
+                              <Badge variant="secondary" className="bg-slate-100 text-slate-700">
+                                {formatClientFormDeliveryChannelLabel(request.deliveryChannel)}
+                              </Badge>
+                              {request.sentAt ? (
+                                <span className="text-xs text-slate-500">Sent {formatDateTime(request.sentAt)}</span>
+                              ) : null}
+                            </div>
+                            {request.subject ? <p className="mt-1 text-sm text-slate-600">{request.subject}</p> : null}
                           </div>
                         ))}
-                        {template.submission.signatureName ? (
-                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                            Signed by {template.submission.signatureName}
-                            {template.submission.signedAt ? ` • ${formatDateTime(template.submission.signedAt)}` : ""}
-                          </div>
-                        ) : null}
                       </div>
-                    ) : (
-                      <div className="mt-3 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-sm text-slate-500">
-                        No response stored for this client yet.
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ))}
@@ -861,6 +972,98 @@ export function ClientFormsPanel({
                 <FileSignature className="mr-2 h-4 w-4" />
               )}
               Save Response
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={requestDialogOpen} onOpenChange={setRequestDialogOpen}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{activeRequestTemplate?.title || "Send form request"}</DialogTitle>
+            <DialogDescription>
+              Create a request that the client can open, sign, and submit back to their profile.
+            </DialogDescription>
+          </DialogHeader>
+
+          {activeRequestTemplate ? (
+            <div className="space-y-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Delivery channel</Label>
+                  <Select
+                    value={requestDraft.deliveryChannel}
+                    onValueChange={(value) =>
+                      setRequestDraft((current) => ({
+                        ...current,
+                        deliveryChannel: value as ClientFormRequestRecord["deliveryChannel"],
+                      }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="MANUAL">{formatClientFormDeliveryChannelLabel("MANUAL")}</SelectItem>
+                      <SelectItem value="EMAIL">{formatClientFormDeliveryChannelLabel("EMAIL")}</SelectItem>
+                      <SelectItem value="SMS">{formatClientFormDeliveryChannelLabel("SMS")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="request-expiry">Expires in (days)</Label>
+                  <Input
+                    id="request-expiry"
+                    type="number"
+                    min="1"
+                    value={requestDraft.expiresInDays}
+                    onChange={(event) =>
+                      setRequestDraft((current) => ({ ...current, expiresInDays: event.target.value }))
+                    }
+                    placeholder="7"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="request-subject">Subject</Label>
+                <Input
+                  id="request-subject"
+                  value={requestDraft.subject}
+                  onChange={(event) => setRequestDraft((current) => ({ ...current, subject: event.target.value }))}
+                  placeholder="Complete your waiver"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="request-message">Message</Label>
+                <Textarea
+                  id="request-message"
+                  value={requestDraft.message}
+                  onChange={(event) => setRequestDraft((current) => ({ ...current, message: event.target.value }))}
+                  rows={4}
+                  placeholder="Please complete this form so it can be attached to your profile."
+                />
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                A public form link will be created and marked against the client profile once they submit it.
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRequestDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-violet-600 hover:bg-violet-700"
+              disabled={savingRequest}
+              onClick={() => void handleSendRequest()}
+            >
+              {savingRequest ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSignature className="mr-2 h-4 w-4" />}
+              Send Request
             </Button>
           </DialogFooter>
         </DialogContent>

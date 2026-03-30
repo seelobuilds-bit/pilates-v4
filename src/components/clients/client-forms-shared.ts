@@ -26,6 +26,7 @@ export type ClientFormTemplateRecord = {
   updatedAt: string
   schema: ClientFormSchema
   submission: ClientFormSubmissionRecord | null
+  requests?: ClientFormRequestRecord[]
 }
 
 export type ClientFormSubmissionRecord = {
@@ -37,6 +38,23 @@ export type ClientFormSubmissionRecord = {
   signedAt: string | null
   createdAt: string
   updatedAt: string
+}
+
+export type ClientFormRequestRecord = {
+  id: string
+  status: "DRAFT" | "SENT" | "OPENED" | "COMPLETED" | "CANCELLED"
+  deliveryChannel: "EMAIL" | "SMS" | "MANUAL"
+  token: string
+  subject: string | null
+  message: string | null
+  sentAt: string | null
+  openedAt: string | null
+  completedAt: string | null
+  cancelledAt: string | null
+  expiresAt: string | null
+  createdAt: string
+  updatedAt: string
+  publicUrl?: string | null
 }
 
 const DEFAULT_FIELD: ClientFormFieldSchema = {
@@ -151,5 +169,33 @@ export function formatClientFormSubmissionStatusLabel(value: ClientFormSubmissio
     case "PENDING":
     default:
       return "Pending"
+  }
+}
+
+export function formatClientFormRequestStatusLabel(value: ClientFormRequestRecord["status"]) {
+  switch (value) {
+    case "SENT":
+      return "Sent"
+    case "OPENED":
+      return "Opened"
+    case "COMPLETED":
+      return "Completed"
+    case "CANCELLED":
+      return "Cancelled"
+    case "DRAFT":
+    default:
+      return "Draft"
+  }
+}
+
+export function formatClientFormDeliveryChannelLabel(value: ClientFormRequestRecord["deliveryChannel"]) {
+  switch (value) {
+    case "SMS":
+      return "SMS"
+    case "MANUAL":
+      return "Manual link"
+    case "EMAIL":
+    default:
+      return "Email"
   }
 }

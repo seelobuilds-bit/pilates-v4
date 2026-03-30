@@ -17,7 +17,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_store_custom_products_and_embed_offers.sql`
 
 ## Prepared on `codex/waves5-7-core`
-- No unapplied Wave 5-7 SQL remains after the staging rollout on 2026-03-26.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave6_7_forms_and_client_purchases.sql`
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
@@ -34,3 +34,4 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_multi_segment_targets.sql` upgrades campaigns and automations from single-segment targeting to multi-segment targeting while backfilling existing selections.
 - `add_waves5_6_7_foundation.sql` is the shared schema foundation for Wave 5 core, Wave 6 commerce/payments, and Wave 7 forms.
 - `add_store_custom_products_and_embed_offers.sql` adds studio-owned product support plus per-product booking add-on fields.
+- `add_wave6_7_forms_and_client_purchases.sql` adds client-signable form requests plus initiated-by attribution and fulfillment metadata for studio merch orders.

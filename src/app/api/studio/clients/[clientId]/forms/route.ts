@@ -7,6 +7,7 @@ import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
 type FormType = "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "CUSTOM"
 type FormStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED"
 type SubmissionStatus = "PENDING" | "COMPLETED" | "REVOKED"
+type RequestStatus = "DRAFT" | "SENT" | "OPENED" | "COMPLETED" | "CANCELLED"
 
 const FORM_TYPES = new Set<FormType>(["WAIVER", "HEALTH_AND_SAFETY", "ONBOARDING", "COMPLIANCE", "CUSTOM"])
 const FORM_STATUSES = new Set<FormStatus>(["DRAFT", "PUBLISHED", "ARCHIVED"])
@@ -22,6 +23,21 @@ function serializeTemplate(template: {
   createdAt: Date
   updatedAt: Date
   schemaJson: unknown
+  requests: Array<{
+    id: string
+    status: RequestStatus
+    deliveryChannel: "EMAIL" | "SMS" | "MANUAL"
+    token: string
+    subject: string | null
+    message: string | null
+    sentAt: Date | null
+    openedAt: Date | null
+    completedAt: Date | null
+    cancelledAt: Date | null
+    expiresAt: Date | null
+    createdAt: Date
+    updatedAt: Date
+  }>
   submissions: Array<{
     id: string
     status: SubmissionStatus
@@ -46,6 +62,21 @@ function serializeTemplate(template: {
     createdAt: template.createdAt.toISOString(),
     updatedAt: template.updatedAt.toISOString(),
     schema: normalizeFormSchema(template.schemaJson),
+    requests: template.requests.map((request) => ({
+      id: request.id,
+      status: request.status,
+      deliveryChannel: request.deliveryChannel,
+      token: request.token,
+      subject: request.subject,
+      message: request.message,
+      sentAt: request.sentAt?.toISOString() || null,
+      openedAt: request.openedAt?.toISOString() || null,
+      completedAt: request.completedAt?.toISOString() || null,
+      cancelledAt: request.cancelledAt?.toISOString() || null,
+      expiresAt: request.expiresAt?.toISOString() || null,
+      createdAt: request.createdAt.toISOString(),
+      updatedAt: request.updatedAt.toISOString(),
+    })),
     submission: submission
       ? {
           id: submission.id,
@@ -94,6 +125,11 @@ export async function GET(
     const templates = await db.clientFormTemplate.findMany({
       where: { studioId: access.studioId },
       include: {
+        requests: {
+          where: { clientId: access.clientId },
+          take: 5,
+          orderBy: { createdAt: "desc" },
+        },
         submissions: {
           where: { clientId: access.clientId },
           take: 1,
@@ -142,6 +178,11 @@ export async function POST(
         schemaJson: normalizeFormSchema(body.schema) as unknown as Prisma.InputJsonValue,
       },
       include: {
+        requests: {
+          where: { clientId: access.clientId },
+          take: 5,
+          orderBy: { createdAt: "desc" },
+        },
         submissions: {
           where: { clientId: access.clientId },
           take: 1,

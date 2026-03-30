@@ -1,0 +1,266 @@
+"use client"
+
+import { use, useEffect, useMemo, useState } from "react"
+import { Loader2, ShieldCheck, FileSignature } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Switch } from "@/components/ui/switch"
+import {
+  buildEmptyAnswers,
+  normalizeFormSchema,
+  type ClientFormRequestRecord,
+  type ClientFormSchema,
+} from "@/components/clients/client-forms-shared"
+
+type FormRequestResponse = {
+  request: ClientFormRequestRecord & {
+    client: {
+      firstName: string
+      lastName: string
+      email: string | null
+    }
+    template: {
+      title: string
+      description: string | null
+      schema: ClientFormSchema
+      isRequired: boolean
+      profileVisible: boolean
+      type: string
+    }
+    submission: {
+      status: "PENDING" | "COMPLETED" | "REVOKED"
+      answers: Record<string, string | boolean | null>
+      signatureName: string | null
+      signedAt: string | null
+    } | null
+  }
+}
+
+export default function PublicFormPage({
+  params,
+}: {
+  params: Promise<{ token: string }>
+}) {
+  const resolvedParams = use(params)
+  const token = resolvedParams.token
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [request, setRequest] = useState<FormRequestResponse["request"] | null>(null)
+  const [answers, setAnswers] = useState<Record<string, string | boolean>>({})
+  const [signatureName, setSignatureName] = useState("")
+  const [opened, setOpened] = useState(false)
+
+  useEffect(() => {
+    async function loadRequest() {
+      setLoading(true)
+      setError(null)
+      try {
+        const response = await fetch(`/api/forms/${token}`)
+        if (!response.ok) {
+          const payload = await response.json().catch(() => null)
+          throw new Error(payload?.error || "Failed to load form")
+        }
+
+        const data = (await response.json()) as FormRequestResponse
+        setRequest(data.request)
+        setAnswers(buildEmptyAnswers(data.request.template.schema, data.request.submission?.answers || null))
+        setSignatureName(data.request.submission?.signatureName || "")
+      } catch (fetchError) {
+        setError(fetchError instanceof Error ? fetchError.message : "Failed to load form")
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    void loadRequest()
+  }, [token])
+
+  useEffect(() => {
+    if (!request || opened) return
+    setOpened(true)
+    void fetch(`/api/forms/${token}/open`, { method: "POST" }).catch(() => null)
+  }, [request, token, opened])
+
+  const title = request?.template.title || "Client form"
+  const subtitle = request?.template.description || "Complete the form below and sign to submit it back to the studio."
+
+  const fields = useMemo(() => request?.template.schema.fields || [], [request])
+
+  async function submitForm() {
+    if (!request) return
+    setSaving(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/forms/${token}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          answers,
+          signatureName,
+        }),
+      })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null)
+        throw new Error(payload?.error || "Failed to submit form")
+      }
+      const data = (await response.json()) as FormRequestResponse
+      setRequest(data.request)
+      setSignatureName(data.request.submission?.signatureName || "")
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Failed to submit form")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 px-4 py-12">
+        <div className="mx-auto flex max-w-2xl items-center justify-center rounded-3xl border border-slate-200 bg-white p-12 shadow-sm">
+          <Loader2 className="h-6 w-6 animate-spin text-violet-600" />
+        </div>
+      </div>
+    )
+  }
+
+  if (!request) {
+    return (
+      <div className="min-h-screen bg-slate-50 px-4 py-12">
+        <div className="mx-auto max-w-2xl rounded-3xl border border-rose-200 bg-white p-8 shadow-sm">
+          <h1 className="text-2xl font-semibold text-slate-900">Form not available</h1>
+          <p className="mt-2 text-sm text-slate-600">{error || "This form request could not be found."}</p>
+        </div>
+      </div>
+    )
+  }
+
+  const completed = request.submission?.status === "COMPLETED"
+
+  return (
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(226,17,11,0.08),_transparent_42%),linear-gradient(180deg,#fffaf5_0%,#f8f5f0_100%)] px-4 py-10">
+      <div className="mx-auto max-w-3xl">
+        <Card className="overflow-hidden border-slate-200 bg-white shadow-[0_30px_80px_rgba(15,23,42,0.10)]">
+          <div className="border-b border-slate-100 bg-slate-50 px-6 py-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-medium uppercase tracking-[0.18em] text-slate-400">Current form request</p>
+                <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
+              </div>
+            </div>
+            <p className="mt-3 max-w-2xl text-sm text-slate-600">{subtitle}</p>
+          </div>
+
+          <CardContent className="space-y-6 p-6">
+            {error ? (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>
+            ) : null}
+
+            {completed ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-sm text-emerald-800">
+                This form has already been submitted and is attached to the client profile.
+              </div>
+            ) : null}
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+              <p className="text-sm font-medium text-slate-900">
+                {request.client.firstName} {request.client.lastName}
+              </p>
+              {request.client.email ? <p className="text-sm text-slate-500">{request.client.email}</p> : null}
+            </div>
+
+            <div className="space-y-4">
+              {fields.map((field) => (
+                <div key={field.id} className="space-y-2">
+                  <Label htmlFor={`form-${field.id}`}>
+                    {field.label}
+                    {field.required ? " *" : ""}
+                  </Label>
+                  {field.type === "textarea" ? (
+                    <Textarea
+                      id={`form-${field.id}`}
+                      value={String(answers[field.id] ?? "")}
+                      onChange={(event) => setAnswers((current) => ({ ...current, [field.id]: event.target.value }))}
+                      rows={4}
+                      disabled={completed}
+                    />
+                  ) : field.type === "checkbox" ? (
+                    <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                      <div>
+                        <p className="text-sm font-medium text-slate-900">Yes / accepted</p>
+                        {field.helpText ? <p className="text-xs text-slate-500">{field.helpText}</p> : null}
+                      </div>
+                      <Switch
+                        checked={Boolean(answers[field.id])}
+                        onCheckedChange={(checked) =>
+                          setAnswers((current) => ({ ...current, [field.id]: checked }))
+                        }
+                        disabled={completed}
+                      />
+                    </div>
+                  ) : field.type === "select" ? (
+                    <select
+                      id={`form-${field.id}`}
+                      className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none ring-0 focus:border-rose-400"
+                      value={String(answers[field.id] ?? "")}
+                      onChange={(event) => setAnswers((current) => ({ ...current, [field.id]: event.target.value }))}
+                      disabled={completed}
+                    >
+                      <option value="">Select an option</option>
+                      {(field.options || []).map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      id={`form-${field.id}`}
+                      type={field.type === "date" ? "date" : "text"}
+                      value={String(answers[field.id] ?? "")}
+                      onChange={(event) => setAnswers((current) => ({ ...current, [field.id]: event.target.value }))}
+                      disabled={completed}
+                    />
+                  )}
+                  {field.helpText ? <p className="text-xs text-slate-500">{field.helpText}</p> : null}
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="signature-name">Signature name</Label>
+              <Input
+                id="signature-name"
+                value={signatureName}
+                onChange={(event) => setSignatureName(event.target.value)}
+                placeholder="Type your full name"
+                disabled={completed}
+              />
+              <p className="text-xs text-slate-500">
+                By signing, you confirm the information above is accurate and belongs to this client profile.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                onClick={() => void submitForm()}
+                disabled={saving || completed}
+                className="bg-rose-600 hover:bg-rose-700"
+              >
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSignature className="mr-2 h-4 w-4" />}
+                {completed ? "Submitted" : "Sign and submit"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}

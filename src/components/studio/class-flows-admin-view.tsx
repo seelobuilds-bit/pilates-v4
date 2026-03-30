@@ -1680,27 +1680,6 @@ export default function ClassFlowsAdminView({
                             </div>
                           </div>
                         </div>
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                          <div className="flex items-end gap-2">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              className="w-full"
-                              onClick={() => {
-                                const tomorrow = new Date()
-                                tomorrow.setDate(tomorrow.getDate() + 1)
-                                setTrainingForm((prev) => ({
-                                  ...prev,
-                                  scheduledDate: tomorrow.toISOString().slice(0, 10),
-                                  scheduledStartTime: DEFAULT_INTERNAL_START_TIME,
-                                  scheduledEndTime: DEFAULT_INTERNAL_END_TIME,
-                                }))
-                              }}
-                            >
-                              Tomorrow 10:00 - 12:00
-                            </Button>
-                          </div>
-                        </div>
                       </div>
                     </>
                   )}

@@ -19,10 +19,11 @@ import {
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
 import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
-import { 
+import {
   Building2, 
   Globe, 
   Palette, 
+  FileSignature,
   CreditCard, 
   ExternalLink, 
   CheckCircle, 
@@ -1719,6 +1720,32 @@ export default function SettingsPage() {
                 <p className="text-2xl font-bold text-violet-700">{activeTemplates}</p>
               </div>
             </div>
+        </CardContent>
+      </Card>
+
+        {/* Forms & Waivers */}
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <FileSignature className="h-5 w-5 text-gray-400" />
+              Forms & Waivers
+            </CardTitle>
+            <CardDescription>
+              Build reusable templates for waivers, onboarding, and compliance forms that attach back to client profiles.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/studio/settings/forms">
+              <div className="flex items-center justify-between rounded-lg bg-gray-50 p-4 transition-colors hover:bg-gray-100 cursor-pointer group">
+                <div>
+                  <p className="font-medium text-gray-900">Manage Forms</p>
+                  <p className="mt-1 text-sm text-gray-500">
+                    Set up editable templates, send them from client profiles, and keep signed responses on file.
+                  </p>
+                </div>
+                <ChevronRight className="h-5 w-5 text-gray-400 transition-colors group-hover:text-gray-600" />
+              </div>
+            </Link>
           </CardContent>
         </Card>
 
