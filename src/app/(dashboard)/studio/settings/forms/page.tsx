@@ -49,7 +49,7 @@ export default function StudioFormsSettingsPage() {
         </CardContent>
       </Card>
 
-      <ClientFormsPanel endpointBase="/api/studio/forms" mode="owner" scope="studio" />
+      <ClientFormsPanel endpointBase="/api/studio" mode="owner" scope="studio" />
 
       <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-4 text-sm text-slate-600 shadow-sm">
         <div className="flex items-start gap-3">

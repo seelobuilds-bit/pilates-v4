@@ -81,6 +81,12 @@ export function ClientStorePurchasePanel({
   className?: string
   onPurchaseCreated?: () => void | Promise<void>
 }) {
+  const brandSolidStyle = {
+    backgroundColor: "var(--studio-600, #e3120b)",
+    borderColor: "var(--studio-600, #e3120b)",
+    color: "#ffffff",
+  }
+
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -311,7 +317,12 @@ export function ClientStorePurchasePanel({
                   </>
                 )}
               </div>
-              <Button className="bg-violet-600 hover:bg-violet-700" disabled={saving || !selectedProduct} onClick={() => void handleCreatePurchase()}>
+              <Button
+                className="hover:opacity-95"
+                style={brandSolidStyle}
+                disabled={saving || !selectedProduct}
+                onClick={() => void handleCreatePurchase()}
+              >
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShoppingBag className="mr-2 h-4 w-4" />}
                 Add purchase to profile
               </Button>

@@ -133,6 +133,17 @@ function getSubmissionBadgeClass(status: "PENDING" | "COMPLETED" | "REVOKED") {
   }
 }
 
+const brandSolidStyle = {
+  backgroundColor: "var(--studio-600, #e3120b)",
+  borderColor: "var(--studio-600, #e3120b)",
+  color: "#ffffff",
+}
+
+const brandSoftStyle = {
+  backgroundColor: "var(--studio-100, #fce7e5)",
+  color: "var(--studio-700, #991b1b)",
+}
+
 export function ClientFormsPanel({
   endpointBase,
   mode,
@@ -397,7 +408,13 @@ export function ClientFormsPanel({
             </p>
           </div>
           {canManage ? (
-            <Button type="button" size="sm" className="bg-gray-900 hover:bg-gray-800" onClick={openCreateDialog}>
+            <Button
+              type="button"
+              size="sm"
+              className="hover:opacity-95"
+              style={brandSolidStyle}
+              onClick={openCreateDialog}
+            >
               <Plus className="mr-2 h-4 w-4" />
               New Form Template
             </Button>
@@ -431,7 +448,7 @@ export function ClientFormsPanel({
                       <Badge variant="secondary" className="bg-slate-100 text-slate-700">
                         {formatClientFormTypeLabel(template.type)}
                       </Badge>
-                      <Badge variant="secondary" className="bg-violet-100 text-violet-700">
+                      <Badge variant="secondary" style={brandSoftStyle}>
                         {formatClientFormStatusLabel(template.status)}
                       </Badge>
                       {!isStudioScope ? (
@@ -481,7 +498,8 @@ export function ClientFormsPanel({
                         <Button
                           type="button"
                           size="sm"
-                          className="bg-violet-600 hover:bg-violet-700"
+                          className="hover:opacity-95"
+                          style={brandSolidStyle}
                           onClick={() => openSubmissionDialog(template)}
                         >
                           <FileSignature className="mr-2 h-4 w-4" />
@@ -870,7 +888,8 @@ export function ClientFormsPanel({
             </Button>
             <Button
               type="button"
-              className="bg-gray-900 hover:bg-gray-800"
+              className="hover:opacity-95"
+              style={brandSolidStyle}
               disabled={savingTemplate}
               onClick={() => void handleSaveTemplate()}
             >
@@ -1000,7 +1019,8 @@ export function ClientFormsPanel({
             </Button>
             <Button
               type="button"
-              className="bg-violet-600 hover:bg-violet-700"
+              className="hover:opacity-95"
+              style={brandSolidStyle}
               disabled={savingSubmission}
               onClick={() => void handleSaveSubmission()}
             >
@@ -1096,7 +1116,8 @@ export function ClientFormsPanel({
             </Button>
             <Button
               type="button"
-              className="bg-violet-600 hover:bg-violet-700"
+              className="hover:opacity-95"
+              style={brandSolidStyle}
               disabled={savingRequest}
               onClick={() => void handleSendRequest()}
             >

@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import {
   ShoppingBag,
   Truck,
@@ -163,6 +164,7 @@ export default function StudioStorePage() {
   const [loading, setLoading] = useState(true)
   const [store, setStore] = useState<StudioStore | null>(null)
   const [subdomain, setSubdomain] = useState<string | null>(null)
+  const [studioPrimaryColor, setStudioPrimaryColor] = useState<string | null>(null)
   const [stats, setStats] = useState({ totalProducts: 0, activeProducts: 0, pendingOrders: 0, totalRevenue: 0 })
   
   // Modals
@@ -180,7 +182,7 @@ export default function StudioStorePage() {
     storeDescription: "",
     logoUrl: "",
     bannerUrl: "",
-    accentColor: "#e3120b",
+    accentColor: "",
     freeShippingThreshold: 100,
     flatShippingRate: 10,
     returnPolicy: "",
@@ -195,7 +197,6 @@ export default function StudioStorePage() {
   const [customProductForm, setCustomProductForm] = useState({
     name: "",
     description: "",
-    shortDescription: "",
     category: "DRINKS",
     brandName: "",
     isThirdPartyBrand: false,
@@ -235,6 +236,7 @@ export default function StudioStorePage() {
         setStore(data.store)
         setStats(data.stats)
         setSubdomain(data.subdomain)
+        setStudioPrimaryColor(typeof data.studioPrimaryColor === "string" ? data.studioPrimaryColor : null)
         if (data.store) {
           setStoreSettings({
             isEnabled: data.store.isEnabled,
@@ -243,7 +245,7 @@ export default function StudioStorePage() {
             storeDescription: data.store.storeDescription || "",
             logoUrl: data.store.logoUrl || "",
             bannerUrl: data.store.bannerUrl || "",
-            accentColor: data.store.accentColor || "#e3120b",
+            accentColor: data.store.accentColor || "",
             freeShippingThreshold: data.store.freeShippingThreshold || 100,
             flatShippingRate: data.store.flatShippingRate || 10,
             returnPolicy: data.store.returnPolicy || "",
@@ -278,7 +280,10 @@ export default function StudioStorePage() {
       const res = await fetch("/api/store", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(storeSettings)
+        body: JSON.stringify({
+          ...storeSettings,
+          accentColor: storeSettings.accentColor || null,
+        })
       })
 
       if (res.ok) {
@@ -302,7 +307,6 @@ export default function StudioStorePage() {
           createCustomProduct: true,
           name: customProductForm.name,
           description: customProductForm.description,
-          shortDescription: customProductForm.shortDescription || null,
           category: customProductForm.category,
           brandName: customProductForm.brandName || null,
           isThirdPartyBrand: customProductForm.isThirdPartyBrand,
@@ -326,7 +330,6 @@ export default function StudioStorePage() {
       setCustomProductForm({
         name: "",
         description: "",
-        shortDescription: "",
         category: "DRINKS",
         brandName: "",
         isThirdPartyBrand: false,
@@ -524,11 +527,25 @@ export default function StudioStorePage() {
   const thirdPartyCount =
     store?.products.filter((product) => product.product.isThirdPartyBrand).length || 0
   const tiktokConnection = store?.connections?.find((connection) => connection.platform === "TIKTOK_SHOP")
+  const resolvedBrandColor = resolveStudioPrimaryColor(storeSettings.accentColor || store?.accentColor || studioPrimaryColor)
+  const brandShades = buildShades(resolvedBrandColor)
+  const solidBrandStyle = {
+    backgroundColor: brandShades[600],
+    borderColor: brandShades[600],
+    color: "#ffffff",
+  }
+  const softBrandStyle = {
+    backgroundColor: brandShades[100],
+    color: brandShades[700],
+  }
+  const brandLinkStyle = {
+    color: brandShades[700],
+  }
 
   if (loading) {
     return (
       <div className="h-[calc(100vh-4rem)] flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+        <Loader2 className="h-8 w-8 animate-spin" style={brandLinkStyle} />
       </div>
     )
   }
@@ -563,7 +580,7 @@ export default function StudioStorePage() {
             Add Custom Product
           </Button>
           <Link href="/studio/store/catalog">
-            <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+            <Button className="w-full hover:opacity-95 sm:w-auto" style={solidBrandStyle}>
               <ShoppingBag className="h-4 w-4 mr-2" />
               Browse Catalog
             </Button>
@@ -576,8 +593,8 @@ export default function StudioStorePage() {
         <Card className="border-0 shadow-sm">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <div className="w-12 h-12 bg-violet-100 rounded-xl flex items-center justify-center">
-                <ShoppingBag className="h-6 w-6 text-violet-600" />
+              <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={softBrandStyle}>
+                <ShoppingBag className="h-6 w-6" style={brandLinkStyle} />
               </div>
               <div>
                 <p className="text-3xl font-bold text-gray-900">{stats.totalProducts}</p>
@@ -698,7 +715,7 @@ export default function StudioStorePage() {
                 <h3 className="text-lg font-medium text-gray-900 mb-2">No products in your store</h3>
                 <p className="text-gray-500 mb-4">Browse our catalog and add products to start selling</p>
                 <Link href="/studio/store/catalog">
-                  <Button className="bg-violet-600 hover:bg-violet-700">
+                  <Button className="hover:opacity-95" style={solidBrandStyle}>
                     <Plus className="h-4 w-4 mr-2" />
                     Browse Product Catalog
                   </Button>
@@ -723,7 +740,7 @@ export default function StudioStorePage() {
                         </div>
                       )}
                       {sp.hasCustomLogo && (
-                        <Badge className="absolute top-2 left-2 bg-violet-600">
+                        <Badge className="absolute top-2 left-2" style={solidBrandStyle}>
                           <Palette className="h-3 w-3 mr-1" />
                           Custom Logo
                         </Badge>
@@ -742,7 +759,7 @@ export default function StudioStorePage() {
                   </Link>
                   <CardContent className="p-4">
                     <Link href={`/studio/store/catalog/${sp.product.id}`}>
-                      <h3 className="font-semibold text-gray-900 mb-1 hover:text-violet-600 cursor-pointer">
+                      <h3 className="font-semibold text-gray-900 mb-1 cursor-pointer" style={brandLinkStyle}>
                         {sp.customTitle || sp.product.name}
                       </h3>
                     </Link>
@@ -890,7 +907,7 @@ export default function StudioStorePage() {
                           Payment {order.paymentStatus}
                         </p>
                         {order.clientId && (
-                          <Link href={`/studio/clients/${order.clientId}`} className="mt-2 inline-block text-xs font-medium text-violet-600">
+                          <Link href={`/studio/clients/${order.clientId}`} className="mt-2 inline-block text-xs font-medium" style={brandLinkStyle}>
                             View client profile
                           </Link>
                         )}
@@ -996,7 +1013,7 @@ export default function StudioStorePage() {
                 </div>
 
                 <div className="flex flex-wrap gap-3">
-                  <Button onClick={saveTiktokConnection} disabled={savingConnection} className="bg-violet-600 hover:bg-violet-700">
+                  <Button onClick={saveTiktokConnection} disabled={savingConnection} className="hover:opacity-95" style={solidBrandStyle}>
                     {savingConnection ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Link2 className="h-4 w-4 mr-2" />}
                     Save TikTok Shop
                   </Button>
@@ -1038,7 +1055,8 @@ export default function StudioStorePage() {
                           {link.affiliateCode && (
                             <button
                               type="button"
-                              className="mt-3 inline-flex items-center text-xs font-medium text-violet-600"
+                              className="mt-3 inline-flex items-center text-xs font-medium"
+                              style={brandLinkStyle}
                               onClick={() => navigator.clipboard.writeText(link.affiliateCode || "")}
                             >
                               <Copy className="h-3 w-3 mr-1" />
@@ -1173,11 +1191,7 @@ export default function StudioStorePage() {
             <Button variant="outline" onClick={() => setShowSettings(false)}>
               Cancel
             </Button>
-            <Button 
-              onClick={saveSettings} 
-              disabled={savingSettings}
-              className="bg-violet-600 hover:bg-violet-700"
-            >
+            <Button onClick={saveSettings} disabled={savingSettings} className="hover:opacity-95" style={solidBrandStyle}>
               {savingSettings ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Save Settings
             </Button>
@@ -1248,15 +1262,6 @@ export default function StudioStorePage() {
             </div>
 
             <div className="space-y-2">
-              <Label>Short Description</Label>
-              <Input
-                value={customProductForm.shortDescription}
-                onChange={(e) => setCustomProductForm({ ...customProductForm, shortDescription: e.target.value })}
-                placeholder="Ready after class"
-              />
-            </div>
-
-            <div className="space-y-2">
               <Label>Description</Label>
               <Textarea
                 value={customProductForm.description}
@@ -1301,7 +1306,7 @@ export default function StudioStorePage() {
             <Button variant="outline" onClick={() => setShowCustomProduct(false)}>
               Cancel
             </Button>
-            <Button onClick={saveCustomProduct} disabled={savingCustomProduct} className="bg-violet-600 hover:bg-violet-700">
+            <Button onClick={saveCustomProduct} disabled={savingCustomProduct} className="hover:opacity-95" style={solidBrandStyle}>
               {savingCustomProduct ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
               Save Product
             </Button>
@@ -1330,9 +1335,14 @@ export default function StudioStorePage() {
                     key={product.id}
                     className={`p-2 border rounded-lg cursor-pointer text-sm ${
                       sampleItems.some(i => i.productId === product.id)
-                        ? "border-violet-500 bg-violet-50"
+                        ? ""
                         : "hover:bg-gray-50"
                     }`}
+                    style={
+                      sampleItems.some(i => i.productId === product.id)
+                        ? { borderColor: brandShades[600], backgroundColor: brandShades[50] }
+                        : undefined
+                    }
                     onClick={() => {
                       if (sampleItems.some(i => i.productId === product.id)) {
                         setSampleItems(sampleItems.filter(i => i.productId !== product.id))
@@ -1405,11 +1415,7 @@ export default function StudioStorePage() {
             <Button variant="outline" onClick={() => setShowSampleOrder(false)}>
               Cancel
             </Button>
-            <Button 
-              onClick={orderSamples} 
-              disabled={sampleItems.length === 0 || orderingSample}
-              className="bg-violet-600 hover:bg-violet-700"
-            >
+            <Button onClick={orderSamples} disabled={sampleItems.length === 0 || orderingSample} className="hover:opacity-95" style={solidBrandStyle}>
               {orderingSample ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Truck className="h-4 w-4 mr-2" />}
               Order Samples
             </Button>

@@ -90,7 +90,7 @@ export async function GET() {
       // Create store if doesn't exist
       const studio = await db.studio.findUnique({
         where: { id: session.user.studioId },
-        select: { name: true }
+        select: { name: true, primaryColor: true }
       })
 
       await db.studioStore.create({
@@ -114,7 +114,7 @@ export async function GET() {
     // Get studio subdomain for preview link
     const studio = await db.studio.findUnique({
       where: { id: session.user.studioId },
-      select: { subdomain: true }
+      select: { subdomain: true, primaryColor: true }
     })
 
     // Get stats
@@ -125,7 +125,12 @@ export async function GET() {
       totalRevenue: store.orders.filter(o => o.paymentStatus === "paid").reduce((sum, o) => sum + (o.studioEarnings || 0), 0)
     }
 
-    return NextResponse.json({ store, stats, subdomain: studio?.subdomain })
+    return NextResponse.json({
+      store,
+      stats,
+      subdomain: studio?.subdomain,
+      studioPrimaryColor: studio?.primaryColor || null,
+    })
   } catch (error) {
     console.error("Failed to fetch store:", error)
     return NextResponse.json({ error: "Failed to fetch store" }, { status: 500 })
@@ -193,7 +198,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update store" }, { status: 500 })
   }
 }
-
 
 
 

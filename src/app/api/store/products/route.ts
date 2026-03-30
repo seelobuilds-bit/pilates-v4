@@ -27,7 +27,6 @@ export async function POST(request: NextRequest) {
       createCustomProduct,
       name,
       description,
-      shortDescription,
       category,
       brandName,
       isThirdPartyBrand,
@@ -90,7 +89,7 @@ export async function POST(request: NextRequest) {
           name: normalizedName,
           slug,
           description: normalizedDescription,
-          shortDescription: typeof shortDescription === "string" ? shortDescription.trim() || null : null,
+          shortDescription: null,
           category: normalizedCategory,
           brandName: typeof brandName === "string" ? brandName.trim() || null : null,
           isThirdPartyBrand: Boolean(isThirdPartyBrand),
@@ -301,7 +300,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })
   }
 }
-
 
 
 
