@@ -117,6 +117,13 @@ export async function POST(
     const providedAnswers =
       typeof body.answers === "object" && body.answers !== null ? (body.answers as Record<string, unknown>) : {}
     const status = SUBMISSION_STATUSES.has(body.status) ? body.status : "COMPLETED"
+    const signatureField = normalizedSchema.fields.find((field) => field.type === "signature")
+    const resolvedSignatureName =
+      (typeof body.signatureName === "string" ? body.signatureName.trim() : "") ||
+      (signatureField && typeof providedAnswers[signatureField.id] === "string"
+        ? String(providedAnswers[signatureField.id]).trim()
+        : "")
+    const signedDateValue = new Date().toISOString().slice(0, 10)
 
     const answers = Object.fromEntries(
       normalizedSchema.fields.map((field) => {
@@ -124,11 +131,17 @@ export async function POST(
         if (field.type === "checkbox") {
           return [field.id, typeof nextValue === "boolean" ? nextValue : Boolean(baseAnswers[field.id])]
         }
+        if (field.type === "signature") {
+          return [field.id, resolvedSignatureName]
+        }
+        if (field.type === "signed_date") {
+          return [field.id, signedDateValue]
+        }
         return [field.id, typeof nextValue === "string" ? nextValue.trim() : String(baseAnswers[field.id] ?? "")]
       })
     )
 
-    const signatureName = typeof body.signatureName === "string" ? body.signatureName.trim() || null : null
+    const signatureName = resolvedSignatureName || null
     const submittedAt = status === "COMPLETED" ? new Date() : null
     const signedAt = status === "COMPLETED" && signatureName ? new Date() : null
 

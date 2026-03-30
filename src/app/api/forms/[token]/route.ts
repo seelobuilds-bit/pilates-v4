@@ -239,16 +239,40 @@ export async function POST(
     const body = await request.json().catch(() => ({}))
     const normalizedSchema = normalizeFormSchema(formRequest.template.schemaJson)
     const rawAnswers = typeof body.answers === "object" && body.answers !== null ? (body.answers as Record<string, unknown>) : {}
+    const rawSignatureName = typeof body.signatureName === "string" ? body.signatureName.trim() || null : null
+    const signatureField = normalizedSchema.fields.find((field) => field.type === "signature")
+    const resolvedSignatureName =
+      rawSignatureName ||
+      (signatureField && typeof rawAnswers[signatureField.id] === "string"
+        ? String(rawAnswers[signatureField.id]).trim() || null
+        : null)
+    const signedDateValue = new Date().toISOString().slice(0, 10)
     const answers = Object.fromEntries(
       normalizedSchema.fields.map((field) => {
         const nextValue = rawAnswers[field.id]
         if (field.type === "checkbox") {
           return [field.id, typeof nextValue === "boolean" ? nextValue : Boolean(nextValue)]
         }
+        if (field.type === "signature") {
+          return [field.id, resolvedSignatureName || ""]
+        }
+        if (field.type === "signed_date") {
+          return [field.id, signedDateValue]
+        }
         return [field.id, typeof nextValue === "string" ? nextValue.trim() : ""]
       })
     )
-    const signatureName = typeof body.signatureName === "string" ? body.signatureName.trim() || null : null
+    const validationError = normalizedSchema.fields.find((field) => {
+      if (!field.required) return false
+      const value = answers[field.id]
+      if (field.type === "checkbox") return value !== true
+      return typeof value !== "string" || value.trim().length === 0
+    })
+    if (validationError) {
+      return NextResponse.json({ error: `${validationError.label} is required` }, { status: 400 })
+    }
+
+    const signatureName = resolvedSignatureName
     const submittedAt = new Date()
     const signedAt = signatureName ? submittedAt : null
 

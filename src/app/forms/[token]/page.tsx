@@ -47,6 +47,7 @@ type FormRequestResponse = {
       status: "PENDING" | "COMPLETED" | "REVOKED"
       answers: Record<string, string | boolean | null>
       signatureName: string | null
+      submittedAt: string | null
       signedAt: string | null
     } | null
   }
@@ -108,6 +109,15 @@ export default function PublicFormPage({
 
   const fields = useMemo(() => request?.template.schema.fields || [], [request])
   const documentContent = request?.template.content?.trim() || ""
+  const signatureFieldId = useMemo(
+    () => fields.find((field) => field.type === "signature")?.id || null,
+    [fields]
+  )
+  const hasDedicatedSignatureField = Boolean(signatureFieldId)
+  const signedDateValue =
+    request?.submission?.signedAt?.slice(0, 10) ||
+    request?.submission?.submittedAt?.slice(0, 10) ||
+    new Date().toISOString().slice(0, 10)
 
   async function submitForm() {
     if (!request) return
@@ -258,10 +268,30 @@ export default function PublicFormPage({
                         </option>
                       ))}
                     </select>
+                  ) : field.type === "signed_date" ? (
+                    <Input
+                      id={`form-${field.id}`}
+                      type="date"
+                      value={String(answers[field.id] || signedDateValue)}
+                      disabled
+                    />
+                  ) : field.type === "signature" ? (
+                    <Input
+                      id={`form-${field.id}`}
+                      type="text"
+                      value={signatureName}
+                      onChange={(event) => {
+                        const next = event.target.value
+                        setSignatureName(next)
+                        setAnswers((current) => ({ ...current, [field.id]: next }))
+                      }}
+                      placeholder="Type your full name"
+                      disabled={completed}
+                    />
                   ) : (
                     <Input
                       id={`form-${field.id}`}
-                      type={field.type === "date" ? "date" : "text"}
+                      type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"}
                       value={String(answers[field.id] ?? "")}
                       onChange={(event) => setAnswers((current) => ({ ...current, [field.id]: event.target.value }))}
                       disabled={completed}
@@ -272,19 +302,21 @@ export default function PublicFormPage({
               ))}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="signature-name">Signature name</Label>
-              <Input
-                id="signature-name"
-                value={signatureName}
-                onChange={(event) => setSignatureName(event.target.value)}
-                placeholder="Type your full name"
-                disabled={completed}
-              />
-              <p className="text-xs text-slate-500">
-                By signing, you confirm the information above is accurate and belongs to this client profile.
-              </p>
-            </div>
+            {!hasDedicatedSignatureField ? (
+              <div className="space-y-2">
+                <Label htmlFor="signature-name">Signature name</Label>
+                <Input
+                  id="signature-name"
+                  value={signatureName}
+                  onChange={(event) => setSignatureName(event.target.value)}
+                  placeholder="Type your full name"
+                  disabled={completed}
+                />
+                <p className="text-xs text-slate-500">
+                  By signing, you confirm the information above is accurate and belongs to this client profile.
+                </p>
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
               {completed ? (

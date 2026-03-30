@@ -31,7 +31,7 @@ import {
   type ClientFormTemplateRecord,
 } from "@/components/clients/client-forms-shared"
 import { cn } from "@/lib/utils"
-import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck } from "lucide-react"
+import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react"
 
 type TemplateEditorState = {
   title: string
@@ -55,9 +55,13 @@ type AvailableTemplateOption = Pick<
 const FIELD_TYPE_OPTIONS: Array<{ value: ClientFormFieldType; label: string }> = [
   { value: "text", label: "Short text" },
   { value: "textarea", label: "Long text" },
+  { value: "email", label: "Email" },
+  { value: "phone", label: "Phone" },
   { value: "checkbox", label: "Checkbox" },
   { value: "select", label: "Select" },
   { value: "date", label: "Date" },
+  { value: "signature", label: "Signature" },
+  { value: "signed_date", label: "Date signed (auto)" },
 ]
 
 const TEMPLATE_TYPE_OPTIONS: Array<{ value: ClientFormTemplateRecord["type"]; label: string }> = [
@@ -208,6 +212,10 @@ export function ClientFormsPanel({
     () => templates.find((template) => template.id === activeSubmissionTemplateId) || null,
     [activeSubmissionTemplateId, templates]
   )
+  const activeSubmissionHasSignatureField = useMemo(
+    () => Boolean(activeSubmissionTemplate?.schema.fields.some((field) => field.type === "signature")),
+    [activeSubmissionTemplate]
+  )
   const activeRequestTemplate = useMemo(
     () =>
       templates.find((template) => template.id === activeRequestTemplateId) ||
@@ -352,6 +360,25 @@ export function ClientFormsPanel({
   async function handleSaveSubmission() {
     if (!activeSubmissionTemplate) return
 
+    const signatureField = activeSubmissionTemplate.schema.fields.find((field) => field.type === "signature")
+    const resolvedSignatureName =
+      signatureName.trim() ||
+      (signatureField && typeof submissionDraft[signatureField.id] === "string"
+        ? String(submissionDraft[signatureField.id]).trim()
+        : "")
+    const signedDateValue = new Date().toISOString().slice(0, 10)
+    const normalizedAnswers = Object.fromEntries(
+      activeSubmissionTemplate.schema.fields.map((field) => {
+        if (field.type === "signature") {
+          return [field.id, resolvedSignatureName]
+        }
+        if (field.type === "signed_date") {
+          return [field.id, signedDateValue]
+        }
+        return [field.id, submissionDraft[field.id] ?? (field.type === "checkbox" ? false : "")]
+      })
+    )
+
     setSavingSubmission(true)
     setError(null)
     try {
@@ -360,8 +387,8 @@ export function ClientFormsPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           status: submissionStatus,
-          signatureName,
-          answers: submissionDraft,
+          signatureName: resolvedSignatureName,
+          answers: normalizedAnswers,
         }),
       })
 
@@ -424,6 +451,25 @@ export function ClientFormsPanel({
     } catch (sendError) {
       console.error("Failed to resend signed copy:", sendError)
       setError(sendError instanceof Error ? sendError.message : "Failed to resend signed copy")
+    }
+  }
+
+  async function handleDeleteTemplate(templateId: string) {
+    const confirmed = window.confirm("Delete this form template? Existing sent records stay on client profiles, but the reusable template will be removed.")
+    if (!confirmed) return
+
+    setError(null)
+    try {
+      const response = await fetch(`${endpointBase}/forms/${templateId}`, { method: "DELETE" })
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error || "Failed to delete form")
+      }
+
+      setTemplates((current) => current.filter((template) => template.id !== templateId))
+    } catch (deleteError) {
+      console.error("Failed to delete form template:", deleteError)
+      setError(deleteError instanceof Error ? deleteError.message : "Failed to delete form")
     }
   }
 
@@ -552,6 +598,12 @@ export function ClientFormsPanel({
                         <Button type="button" variant="outline" size="sm" onClick={() => openEditDialog(template)}>
                           <FilePenLine className="mr-2 h-4 w-4" />
                           Edit Template
+                        </Button>
+                      ) : null}
+                      {canManageTemplates ? (
+                        <Button type="button" variant="ghost" size="sm" onClick={() => void handleDeleteTemplate(template.id)}>
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          Delete
                         </Button>
                       ) : null}
                       {canManageClientRequests ? (
@@ -1055,15 +1107,17 @@ export function ClientFormsPanel({
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="client-form-signature">Signature name</Label>
-                  <Input
-                    id="client-form-signature"
-                    value={signatureName}
-                    onChange={(event) => setSignatureName(event.target.value)}
-                    placeholder="Client signature / full name"
-                  />
-                </div>
+                {!activeSubmissionHasSignatureField ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="client-form-signature">Signature name</Label>
+                    <Input
+                      id="client-form-signature"
+                      value={signatureName}
+                      onChange={(event) => setSignatureName(event.target.value)}
+                      placeholder="Client signature / full name"
+                    />
+                  </div>
+                ) : null}
               </div>
 
               <div className="space-y-4">
@@ -1113,10 +1167,27 @@ export function ClientFormsPanel({
                           ))}
                         </SelectContent>
                       </Select>
+                    ) : field.type === "signed_date" ? (
+                      <Input
+                        id={`submission-${field.id}`}
+                        value={String(submissionDraft[field.id] ?? new Date().toISOString().slice(0, 10))}
+                        disabled
+                      />
+                    ) : field.type === "signature" ? (
+                      <Input
+                        id={`submission-${field.id}`}
+                        type="text"
+                        value={signatureName || String(submissionDraft[field.id] ?? "")}
+                        onChange={(event) => {
+                          const next = event.target.value
+                          setSignatureName(next)
+                          setSubmissionDraft((current) => ({ ...current, [field.id]: next }))
+                        }}
+                      />
                     ) : (
                       <Input
                         id={`submission-${field.id}`}
-                        type={field.type === "date" ? "date" : "text"}
+                        type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"}
                         value={String(submissionDraft[field.id] ?? "")}
                         onChange={(event) =>
                           setSubmissionDraft((current) => ({ ...current, [field.id]: event.target.value }))

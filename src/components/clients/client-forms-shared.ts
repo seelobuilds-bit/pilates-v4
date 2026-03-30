@@ -1,4 +1,13 @@
-export type ClientFormFieldType = "text" | "textarea" | "checkbox" | "select" | "date"
+export type ClientFormFieldType =
+  | "text"
+  | "textarea"
+  | "checkbox"
+  | "select"
+  | "date"
+  | "email"
+  | "phone"
+  | "signature"
+  | "signed_date"
 
 export type ClientFormFieldSchema = {
   id: string
@@ -71,7 +80,14 @@ const DEFAULT_FIELD: ClientFormFieldSchema = {
 }
 
 function sanitizeFieldType(value: unknown): ClientFormFieldType {
-  return value === "textarea" || value === "checkbox" || value === "select" || value === "date"
+  return value === "textarea" ||
+    value === "checkbox" ||
+    value === "select" ||
+    value === "date" ||
+    value === "email" ||
+    value === "phone" ||
+    value === "signature" ||
+    value === "signed_date"
     ? value
     : "text"
 }
@@ -135,6 +151,9 @@ export function buildEmptyAnswers(schema: ClientFormSchema, current?: Record<str
       const existing = current?.[field.id]
       if (field.type === "checkbox") {
         return [field.id, Boolean(existing)]
+      }
+      if (field.type === "signed_date") {
+        return [field.id, typeof existing === "string" ? existing : ""]
       }
       if (typeof existing === "string") {
         return [field.id, existing]
