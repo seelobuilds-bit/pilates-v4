@@ -622,57 +622,6 @@ export default function StudioStorePage() {
         </Card>
       </div>
 
-      <div className="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Booking Embed</p>
-                <h3 className="text-xl font-semibold text-gray-900 mt-2">
-                  {store?.showOnBookingEmbed ? "Store visible during booking" : "Store hidden from embed"}
-                </h3>
-                <p className="text-sm text-gray-500 mt-2">
-                  Toggle products and drinks into the embedded booking journey without changing the full storefront.
-                </p>
-              </div>
-              <Smartphone className="h-6 w-6 text-violet-500" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Drinks</p>
-                <h3 className="text-xl font-semibold text-gray-900 mt-2">{drinksCount} drinks & matcha items</h3>
-                <p className="text-sm text-gray-500 mt-2">
-                  Pick which drinks or extras can be added during booking.
-                </p>
-              </div>
-              <Coffee className="h-6 w-6 text-emerald-600" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Affiliate & Brands</p>
-                <h3 className="text-xl font-semibold text-gray-900 mt-2">
-                  {store?.affiliateLinks?.length || 0} affiliate links • {thirdPartyCount} third-party brands
-                </h3>
-                <p className="text-sm text-gray-500 mt-2">
-                  Track TikTok Shop partnerships and stock outside brands without losing store ownership.
-                </p>
-              </div>
-              <Users className="h-6 w-6 text-slate-700" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
       {/* Store Status Banner */}
       {store?.isEnabled && subdomain ? (
         <Card className="border-0 shadow-sm mb-6 bg-green-50 border-green-200">
@@ -1433,4 +1382,3 @@ export default function StudioStorePage() {
     </div>
   )
 }
-

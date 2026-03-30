@@ -110,7 +110,9 @@ export async function GET(request: NextRequest) {
         ...content,
         canEdit:
           session.user.role === "OWNER" ||
-          (session.user.teacherId ? content.createdByTeacherId === session.user.teacherId : false),
+          (permissions.canContribute && session.user.teacherId
+            ? content.createdByTeacherId === session.user.teacherId
+            : false),
       })),
     }))
 
@@ -118,7 +120,9 @@ export async function GET(request: NextRequest) {
       ...content,
       canEdit:
         session.user.role === "OWNER" ||
-        (session.user.teacherId ? content.createdByTeacherId === session.user.teacherId : false),
+        (permissions.canContribute && session.user.teacherId
+          ? content.createdByTeacherId === session.user.teacherId
+          : false),
     }))
 
     return NextResponse.json({
@@ -132,7 +136,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch class flows" }, { status: 500 })
   }
 }
-
 
 
 

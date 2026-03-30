@@ -192,6 +192,13 @@ export default function TeacherClassFlowsPage() {
     void fetchData()
   }, [fetchData])
 
+  useEffect(() => {
+    if (!canContribute) {
+      setShowCategoryCreator(false)
+      setEditingContributionId(null)
+    }
+  }, [canContribute])
+
   async function markComplete(contentId: string) {
     try {
       await fetch(`/api/class-flows/${contentId}/progress`, {
@@ -789,184 +796,6 @@ export default function TeacherClassFlowsPage() {
               </Card>
             </div>
           )}
-        </TabsContent>
-
-        <TabsContent value="requests" className="space-y-6">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6 space-y-4">
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900">Request Support</h3>
-                <p className="text-sm text-gray-500">
-                  Ask studio admin for new class-flow content, expert training, or service support.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Request Type</Label>
-                  <Select value={requestKind} onValueChange={(value) => setRequestKind(value as RequestKind)}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="CLASS_FLOW">Class Flow Content</SelectItem>
-                        <SelectItem value="TRAINING">Teacher Training</SelectItem>
-                        <SelectItem value="SERVICE">Physio / Service / Software Support</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                {requestKind === "TRAINING" && (
-                  <div className="space-y-2">
-                    <Label>Training Type</Label>
-                    <Select
-                      value={requestForm.trainingType}
-                      onValueChange={(value) => setRequestForm((prev) => ({ ...prev, trainingType: value }))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="reformer-basics">Reformer Basics</SelectItem>
-                        <SelectItem value="reformer-advanced">Reformer Advanced</SelectItem>
-                        <SelectItem value="mat-certification">Mat Certification</SelectItem>
-                        <SelectItem value="tower-training">Tower Training</SelectItem>
-                        <SelectItem value="prenatal">Prenatal Pilates</SelectItem>
-                        <SelectItem value="rehabilitation">Rehabilitation Focus</SelectItem>
-                        <SelectItem value="custom">Custom Training</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-                {requestKind === "SERVICE" && (
-                  <div className="space-y-2">
-                    <Label>Service Type</Label>
-                    <Select
-                      value={requestForm.serviceRequestType}
-                      onValueChange={(value) =>
-                        setRequestForm((prev) => ({
-                          ...prev,
-                          serviceRequestType: value as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
-                        }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="PHYSIO">Physio Session</SelectItem>
-                        <SelectItem value="SERVICE">General Service Session</SelectItem>
-                        <SelectItem value="SOFTWARE_TRAINING">Software Training on a Module</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-              </div>
-
-              {requestKind === "SERVICE" && requestForm.serviceRequestType === "SERVICE" && (
-                <div className="space-y-2">
-                  <Label>Service Label</Label>
-                  <Input
-                    value={requestForm.serviceLabel}
-                    onChange={(e) => setRequestForm((prev) => ({ ...prev, serviceLabel: e.target.value }))}
-                    placeholder="e.g., Equipment service, movement screen, guest specialist session"
-                  />
-                </div>
-              )}
-
-              {requestKind === "SERVICE" && requestForm.serviceRequestType === "SOFTWARE_TRAINING" && (
-                <div className="space-y-2">
-                  <Label>Module</Label>
-                  <Select
-                    value={requestForm.moduleContentId}
-                    onValueChange={(value) => setRequestForm((prev) => ({ ...prev, moduleContentId: value }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select the module you want training on" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {allContent.map((content) => (
-                        <SelectItem key={content.id} value={content.id}>
-                          {content.categoryName} • {content.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Label>Title</Label>
-                <Input
-                  value={requestForm.title}
-                  onChange={(e) => setRequestForm((prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder={requestKind === "CLASS_FLOW" ? "e.g., Intermediate Reformer Sequence" : "e.g., Prenatal Teacher Workshop"}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label>{requestKind === "CLASS_FLOW" ? "Description" : "What should this training cover?"}</Label>
-                <Textarea
-                  value={requestForm.description}
-                  onChange={(e) => setRequestForm((prev) => ({ ...prev, description: e.target.value }))}
-                  placeholder={
-                    requestKind === "CLASS_FLOW"
-                      ? "Explain what you need and why."
-                      : requestKind === "TRAINING"
-                        ? "Be specific about the skills, corrections, sequences, or teaching gaps you want this training to focus on."
-                        : "Explain what you need booked, any preferred support format, and the outcome you want."
-                  }
-                  rows={4}
-                />
-              </div>
-
-              {requestKind !== "CLASS_FLOW" && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="space-y-2">
-                    <Label>Preferred Date 1</Label>
-                    <Input
-                      type="date"
-                      value={requestForm.preferredDate1}
-                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate1: e.target.value }))}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Preferred Date 2</Label>
-                    <Input
-                      type="date"
-                      value={requestForm.preferredDate2}
-                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate2: e.target.value }))}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Preferred Date 3</Label>
-                    <Input
-                      type="date"
-                      value={requestForm.preferredDate3}
-                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate3: e.target.value }))}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {requestError && <p className="text-sm text-red-600">{requestError}</p>}
-              {requestSuccess && <p className="text-sm text-emerald-600">{requestSuccess}</p>}
-
-              <div className="flex justify-end">
-                <Button
-                  onClick={submitTeacherRequest}
-                  disabled={submittingRequest}
-                  className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                >
-                  {submittingRequest ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4 mr-2" />
-                  )}
-                  Send Request
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
 
           {canContribute ? (
             <Card className="border-0 shadow-sm">
@@ -977,7 +806,7 @@ export default function TeacherClassFlowsPage() {
                       {editingContributionId ? "Edit Your Contribution" : "Contribute to Class Flows"}
                     </h3>
                     <p className="text-sm text-gray-500">
-                      Add your own flow content directly to the studio library. Your contribution will be attributed to you.
+                      Add your own flow content directly into the library. Your contribution will be attributed to you.
                     </p>
                   </div>
                   <Button
@@ -1210,7 +1039,7 @@ export default function TeacherClassFlowsPage() {
                     className="bg-violet-600 hover:bg-violet-700"
                   >
                     {savingContribution ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {editingContributionId ? "Save Changes" : "Add Contribution"}
+                    {editingContributionId ? "Save Changes" : "Add to Library"}
                   </Button>
                 </div>
               </CardContent>
@@ -1225,6 +1054,185 @@ export default function TeacherClassFlowsPage() {
               </CardContent>
             </Card>
           )}
+
+        </TabsContent>
+
+        <TabsContent value="requests" className="space-y-6">
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-6 space-y-4">
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900">Request Support</h3>
+                <p className="text-sm text-gray-500">
+                  Ask studio admin for new class-flow content, expert training, or service support.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Request Type</Label>
+                  <Select value={requestKind} onValueChange={(value) => setRequestKind(value as RequestKind)}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="CLASS_FLOW">Class Flow Content</SelectItem>
+                        <SelectItem value="TRAINING">Teacher Training</SelectItem>
+                        <SelectItem value="SERVICE">Physio / Service / Software Support</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                {requestKind === "TRAINING" && (
+                  <div className="space-y-2">
+                    <Label>Training Type</Label>
+                    <Select
+                      value={requestForm.trainingType}
+                      onValueChange={(value) => setRequestForm((prev) => ({ ...prev, trainingType: value }))}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="reformer-basics">Reformer Basics</SelectItem>
+                        <SelectItem value="reformer-advanced">Reformer Advanced</SelectItem>
+                        <SelectItem value="mat-certification">Mat Certification</SelectItem>
+                        <SelectItem value="tower-training">Tower Training</SelectItem>
+                        <SelectItem value="prenatal">Prenatal Pilates</SelectItem>
+                        <SelectItem value="rehabilitation">Rehabilitation Focus</SelectItem>
+                        <SelectItem value="custom">Custom Training</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {requestKind === "SERVICE" && (
+                  <div className="space-y-2">
+                    <Label>Service Type</Label>
+                    <Select
+                      value={requestForm.serviceRequestType}
+                      onValueChange={(value) =>
+                        setRequestForm((prev) => ({
+                          ...prev,
+                          serviceRequestType: value as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
+                        }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="PHYSIO">Physio Session</SelectItem>
+                        <SelectItem value="SERVICE">General Service Session</SelectItem>
+                        <SelectItem value="SOFTWARE_TRAINING">Software Training on a Module</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+
+              {requestKind === "SERVICE" && requestForm.serviceRequestType === "SERVICE" && (
+                <div className="space-y-2">
+                  <Label>Service Label</Label>
+                  <Input
+                    value={requestForm.serviceLabel}
+                    onChange={(e) => setRequestForm((prev) => ({ ...prev, serviceLabel: e.target.value }))}
+                    placeholder="e.g., Equipment service, movement screen, guest specialist session"
+                  />
+                </div>
+              )}
+
+              {requestKind === "SERVICE" && requestForm.serviceRequestType === "SOFTWARE_TRAINING" && (
+                <div className="space-y-2">
+                  <Label>Module</Label>
+                  <Select
+                    value={requestForm.moduleContentId}
+                    onValueChange={(value) => setRequestForm((prev) => ({ ...prev, moduleContentId: value }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select the module you want training on" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {allContent.map((content) => (
+                        <SelectItem key={content.id} value={content.id}>
+                          {content.categoryName} • {content.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <Label>Title</Label>
+                <Input
+                  value={requestForm.title}
+                  onChange={(e) => setRequestForm((prev) => ({ ...prev, title: e.target.value }))}
+                  placeholder={requestKind === "CLASS_FLOW" ? "e.g., Intermediate Reformer Sequence" : "e.g., Prenatal Teacher Workshop"}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>{requestKind === "CLASS_FLOW" ? "Description" : "What should this training cover?"}</Label>
+                <Textarea
+                  value={requestForm.description}
+                  onChange={(e) => setRequestForm((prev) => ({ ...prev, description: e.target.value }))}
+                  placeholder={
+                    requestKind === "CLASS_FLOW"
+                      ? "Explain what you need and why."
+                      : requestKind === "TRAINING"
+                        ? "Be specific about the skills, corrections, sequences, or teaching gaps you want this training to focus on."
+                        : "Explain what you need booked, any preferred support format, and the outcome you want."
+                  }
+                  rows={4}
+                />
+              </div>
+
+              {requestKind !== "CLASS_FLOW" && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label>Preferred Date 1</Label>
+                    <Input
+                      type="date"
+                      value={requestForm.preferredDate1}
+                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate1: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Preferred Date 2</Label>
+                    <Input
+                      type="date"
+                      value={requestForm.preferredDate2}
+                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate2: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Preferred Date 3</Label>
+                    <Input
+                      type="date"
+                      value={requestForm.preferredDate3}
+                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate3: e.target.value }))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {requestError && <p className="text-sm text-red-600">{requestError}</p>}
+              {requestSuccess && <p className="text-sm text-emerald-600">{requestSuccess}</p>}
+
+              <div className="flex justify-end">
+                <Button
+                  onClick={submitTeacherRequest}
+                  disabled={submittingRequest}
+                  className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+                >
+                  {submittingRequest ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4 mr-2" />
+                  )}
+                  Send Request
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
           <Card className="border-0 shadow-sm">
             <CardContent className="p-6">
