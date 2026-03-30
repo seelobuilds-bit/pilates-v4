@@ -15,9 +15,10 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_segment_targets.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_waves5_6_7_foundation.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_store_custom_products_and_embed_offers.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave6_7_forms_and_client_purchases.sql`
 
 ## Prepared on `codex/waves5-7-core`
-- `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave6_7_forms_and_client_purchases.sql`
+- No unapplied Wave 6/7 SQL remains after the staging rollout on 2026-03-30.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
