@@ -4,6 +4,16 @@ import type { NextRequest } from "next/server"
 export type SocialPlatform = "INSTAGRAM" | "TIKTOK"
 export type SocialOwnerType = "STUDIO" | "TEACHER"
 
+export class SocialOauthError extends Error {
+  debugLines: string[]
+
+  constructor(message: string, debugLines: string[] = []) {
+    super(message)
+    this.name = "SocialOauthError"
+    this.debugLines = debugLines
+  }
+}
+
 type SocialOauthStatePayload = {
   userId: string
   studioId: string
@@ -92,6 +102,10 @@ export function parseSocialOwnerType(value: string | null): SocialOwnerType | nu
     return normalized
   }
   return null
+}
+
+export function getSocialOauthDebugLines(error: unknown) {
+  return error instanceof SocialOauthError ? error.debugLines : []
 }
 
 function sanitizeReturnPath(path: string | null) {
@@ -456,10 +470,18 @@ async function fetchInstagramProfile(accessToken: string, platformUserIdFallback
   }
 
   if (!baseProfile) {
-    const suffix = debugFailures.length > 0 ? ` Attempts: ${debugFailures.slice(0, 4).join(" | ")}` : ""
-    throw new Error(
-      "Instagram profile fetch failed. The access token could not be resolved to an Instagram Login profile." +
-        suffix
+    const attemptDetails = debugFailures
+      .slice(0, 6)
+      .map((failure, index) => `profile attempt ${index + 1}: ${failure}`)
+
+    throw new SocialOauthError(
+      "Instagram profile fetch failed. Meta accepted the login, but did not return a usable Instagram API profile for this account.",
+      [
+        `profile fetch graph origin: ${resolveInstagramGraphOrigin()}`,
+        `profile fetch graph base: ${resolveInstagramGraphBaseUrl()}`,
+        "likely cause: this specific Instagram account is not fully eligible for the Instagram API with Instagram Login, even if it appears professional in the Instagram app",
+        ...attemptDetails,
+      ]
     )
   }
 

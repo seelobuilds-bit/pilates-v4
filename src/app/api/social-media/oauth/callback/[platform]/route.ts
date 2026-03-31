@@ -5,6 +5,7 @@ import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 import {
   exchangeInstagramCode,
+  getSocialOauthDebugLines,
   getProviderConfig,
   exchangeTikTokCode,
   missingProviderEnv,
@@ -36,11 +37,13 @@ function formatOauthErrorMessage(error: unknown) {
 
 function buildInstagramOauthDebugOutput(
   request: NextRequest,
-  authorizeRedirectUri: string | null | undefined
+  authorizeRedirectUri: string | null | undefined,
+  error?: unknown
 ) {
   const tokenExchangeRedirectUri = resolveCallbackUrl(request, "INSTAGRAM")
   const tokenConfig = getProviderConfig("INSTAGRAM")
   const normalizedAuthorizeRedirectUri = authorizeRedirectUri || "(missing from OAuth state)"
+  const extraLines = getSocialOauthDebugLines(error)
 
   return [
     `authorize redirectUri: ${normalizedAuthorizeRedirectUri}`,
@@ -48,6 +51,8 @@ function buildInstagramOauthDebugOutput(
     `exact equality: ${String(normalizedAuthorizeRedirectUri === tokenExchangeRedirectUri)}`,
     `app/client ID: ${tokenConfig.clientId || "(missing)"}`,
     `token endpoint: ${tokenConfig.tokenUrl}`,
+    `long-lived token endpoint: ${process.env.SOCIAL_INSTAGRAM_LONG_LIVED_TOKEN_URL || "https://graph.instagram.com/access_token"}`,
+    ...(extraLines.length > 0 ? extraLines : []),
   ].join("\n")
 }
 
@@ -150,7 +155,7 @@ export async function GET(
     console.error(`Failed to complete ${platform} OAuth callback:`, error)
     const debugOutput =
       platform === "INSTAGRAM"
-        ? buildInstagramOauthDebugOutput(request, statePayload.authorizeRedirectUri)
+        ? buildInstagramOauthDebugOutput(request, statePayload.authorizeRedirectUri, error)
         : undefined
 
     return buildRedirectUrl(
