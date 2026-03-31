@@ -383,30 +383,47 @@ async function fetchInstagramProfile(accessToken: string, platformUserIdFallback
   let lastError = "Instagram profile fetch failed. Ensure the account is a Professional (Business or Creator) Instagram account."
 
   for (const attempt of attempts) {
-    const profileUrl = new URL(attempt.url.toString())
-    profileUrl.searchParams.set("fields", attempt.fields)
-    profileUrl.searchParams.set("access_token", accessToken)
+    const authStyles: Array<"bearer" | "query"> = ["bearer", "query"]
 
-    const response = await fetch(profileUrl.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
+    for (const authStyle of authStyles) {
+      const profileUrl = new URL(attempt.url.toString())
+      profileUrl.searchParams.set("fields", attempt.fields)
 
-    if (!response.ok) {
-      lastError = await readProviderErrorMessage(
-        response,
-        `Instagram profile fetch failed (${response.status})`
+      const response = await fetch(
+        authStyle === "query"
+          ? (() => {
+              profileUrl.searchParams.set("access_token", accessToken)
+              return profileUrl.toString()
+            })()
+          : profileUrl.toString(),
+        {
+          method: "GET",
+          headers:
+            authStyle === "bearer"
+              ? {
+                  Accept: "application/json",
+                  Authorization: `Bearer ${accessToken}`,
+                }
+              : { Accept: "application/json" },
+        }
       )
-      continue
-    }
 
-    const profile = (await response.json()) as InstagramProfileResponse
-    const parsed = parseInstagramProfileData(profile, platformUserIdFallback)
-    if (parsed) {
-      return parsed
-    }
+      if (!response.ok) {
+        lastError = await readProviderErrorMessage(
+          response,
+          `Instagram profile fetch failed (${response.status})`
+        )
+        continue
+      }
 
-    lastError = "Instagram profile response did not include a professional account id and username"
+      const profile = (await response.json()) as InstagramProfileResponse
+      const parsed = parseInstagramProfileData(profile, platformUserIdFallback)
+      if (parsed) {
+        return parsed
+      }
+
+      lastError = "Instagram profile response did not include a professional account id and username"
+    }
   }
 
   throw new Error(lastError)
