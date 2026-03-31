@@ -216,6 +216,10 @@ type InstagramProfileResponse = {
   media_count?: number | string
 }
 
+type InstagramProfileAttemptResult =
+  | { ok: true; profile: InstagramProfileResponse }
+  | { ok: false; message: string }
+
 type TikTokTokenResponse = {
   access_token: string
   expires_in?: number
@@ -289,6 +293,50 @@ async function readProviderErrorMessage(response: Response, fallback: string) {
   return fallback
 }
 
+async function fetchInstagramProfileAttempt(params: {
+  url: URL
+  fields: string
+  accessToken: string
+  authStyle: "bearer" | "query"
+}): Promise<InstagramProfileAttemptResult> {
+  const profileUrl = new URL(params.url.toString())
+  profileUrl.searchParams.set("fields", params.fields)
+
+  const requestUrl =
+    params.authStyle === "query"
+      ? (() => {
+          profileUrl.searchParams.set("access_token", params.accessToken)
+          return profileUrl.toString()
+        })()
+      : profileUrl.toString()
+
+  const response = await fetch(requestUrl, {
+    method: "GET",
+    headers:
+      params.authStyle === "bearer"
+        ? {
+            Accept: "application/json",
+            Authorization: `Bearer ${params.accessToken}`,
+          }
+        : { Accept: "application/json" },
+  })
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      message: await readProviderErrorMessage(
+        response,
+        `Instagram profile fetch failed (${response.status})`
+      ),
+    }
+  }
+
+  return {
+    ok: true,
+    profile: (await response.json()) as InstagramProfileResponse,
+  }
+}
+
 function resolveInstagramGraphBaseUrl() {
   const baseUrl = process.env.SOCIAL_INSTAGRAM_GRAPH_API_BASE_URL || "https://graph.instagram.com"
   const normalizedBase = baseUrl.replace(/\/+$/, "")
@@ -349,14 +397,80 @@ function parseInstagramProfileData(profile: InstagramProfileResponse, platformUs
 }
 
 async function fetchInstagramProfile(accessToken: string, platformUserIdFallback: string) {
-  const attempts = [
+  const authStyles: Array<"bearer" | "query"> = ["bearer", "query"]
+  const requiredAttempts = [
+    {
+      label: "me user_id,username",
+      url: buildInstagramGraphUrlWithoutVersion("me"),
+      fields: "user_id,username",
+    },
+    {
+      label: "versioned me user_id,username",
+      url: buildInstagramGraphUrl("me"),
+      fields: "user_id,username",
+    },
+    {
+      label: "me id,username",
+      url: buildInstagramGraphUrlWithoutVersion("me"),
+      fields: "id,username",
+    },
+    {
+      label: "versioned me id,username",
+      url: buildInstagramGraphUrl("me"),
+      fields: "id,username",
+    },
+  ]
+
+  const debugFailures: string[] = []
+  let baseProfile: ReturnType<typeof parseInstagramProfileData> | null = null
+
+  for (const attempt of requiredAttempts) {
+    for (const authStyle of authStyles) {
+      const result = await fetchInstagramProfileAttempt({
+        url: attempt.url,
+        fields: attempt.fields,
+        accessToken,
+        authStyle,
+      })
+
+      if (!result.ok) {
+        debugFailures.push(`${attempt.label} via ${authStyle}: ${result.message}`)
+        continue
+      }
+
+      const parsed = parseInstagramProfileData(result.profile, platformUserIdFallback)
+      if (!parsed) {
+        debugFailures.push(
+          `${attempt.label} via ${authStyle}: Instagram profile response did not include a professional account id and username`
+        )
+        continue
+      }
+
+      baseProfile = parsed
+      break
+    }
+
+    if (baseProfile) {
+      break
+    }
+  }
+
+  if (!baseProfile) {
+    const suffix = debugFailures.length > 0 ? ` Attempts: ${debugFailures.slice(0, 4).join(" | ")}` : ""
+    throw new Error(
+      "Instagram profile fetch failed. The access token could not be resolved to an Instagram Login profile." +
+        suffix
+    )
+  }
+
+  const enrichmentAttempts = [
     {
       url: buildInstagramGraphUrlWithoutVersion("me"),
-      fields: "user_id,username,name,profile_picture_url,followers_count,follows_count,media_count",
+      fields: "user_id,username,name,profile_picture_url,media_count",
     },
     {
       url: buildInstagramGraphUrl("me"),
-      fields: "user_id,username,name,profile_picture_url,followers_count,follows_count,media_count",
+      fields: "user_id,username,name,profile_picture_url,media_count",
     },
     {
       url: buildInstagramGraphUrlWithoutVersion("me"),
@@ -380,53 +494,36 @@ async function fetchInstagramProfile(accessToken: string, platformUserIdFallback
       : []),
   ]
 
-  let lastError = "Instagram profile fetch failed. Ensure the account is a Professional (Business or Creator) Instagram account."
-
-  for (const attempt of attempts) {
-    const authStyles: Array<"bearer" | "query"> = ["bearer", "query"]
-
+  for (const attempt of enrichmentAttempts) {
     for (const authStyle of authStyles) {
-      const profileUrl = new URL(attempt.url.toString())
-      profileUrl.searchParams.set("fields", attempt.fields)
+      const result = await fetchInstagramProfileAttempt({
+        url: attempt.url,
+        fields: attempt.fields,
+        accessToken,
+        authStyle,
+      })
 
-      const response = await fetch(
-        authStyle === "query"
-          ? (() => {
-              profileUrl.searchParams.set("access_token", accessToken)
-              return profileUrl.toString()
-            })()
-          : profileUrl.toString(),
-        {
-          method: "GET",
-          headers:
-            authStyle === "bearer"
-              ? {
-                  Accept: "application/json",
-                  Authorization: `Bearer ${accessToken}`,
-                }
-              : { Accept: "application/json" },
-        }
-      )
-
-      if (!response.ok) {
-        lastError = await readProviderErrorMessage(
-          response,
-          `Instagram profile fetch failed (${response.status})`
-        )
+      if (!result.ok) {
         continue
       }
 
-      const profile = (await response.json()) as InstagramProfileResponse
-      const parsed = parseInstagramProfileData(profile, platformUserIdFallback)
-      if (parsed) {
-        return parsed
+      const parsed = parseInstagramProfileData(result.profile, baseProfile.platformUserId)
+      if (!parsed) {
+        continue
       }
 
-      lastError = "Instagram profile response did not include a professional account id and username"
+      return {
+        ...baseProfile,
+        displayName: parsed.displayName || baseProfile.displayName,
+        profilePicture: parsed.profilePicture || baseProfile.profilePicture,
+        followerCount: parsed.followerCount || baseProfile.followerCount,
+        followingCount: parsed.followingCount || baseProfile.followingCount,
+        postsCount: parsed.postsCount || baseProfile.postsCount,
+      }
     }
   }
 
-  throw new Error(lastError)
+  return baseProfile
 }
 
 export async function exchangeInstagramCode(request: NextRequest, code: string): Promise<SocialOauthAccountData> {
