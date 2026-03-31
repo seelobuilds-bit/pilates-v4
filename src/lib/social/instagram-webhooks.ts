@@ -56,6 +56,13 @@ function normalizeKeyword(keyword: string) {
   return keyword.trim().toLowerCase()
 }
 
+function isReactionLikeText(content: string | null | undefined) {
+  const text = String(content || "").trim()
+  if (!text) return false
+  if (/[\p{L}\p{N}]/u.test(text)) return false
+  return /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Symbol}]/u.test(text)
+}
+
 function flowMatchesKeyword(flow: { triggerKeywords: string[] }, content: string | null) {
   const keywords = flow.triggerKeywords.map(normalizeKeyword).filter(Boolean)
   if (keywords.length === 0) return true
@@ -145,13 +152,21 @@ function normalizeMessagingEvent(entryId: string | undefined, messaging: Instagr
   }
 
   if (messaging.message?.text?.trim()) {
+    const text = messaging.message.text.trim()
+    const isStoryReply = Boolean(messaging.message.reply_to)
+    const treatAsReaction = isStoryReply && isReactionLikeText(text)
+
     return {
       accountPlatformUserId,
       platformUserId,
       platformUsername: null,
       profilePicture: null,
-      triggerType: messaging.message.reply_to ? FlowTriggerType.STORY_REPLY : FlowTriggerType.INBOUND_DM_KEYWORD,
-      triggerContent: messaging.message.text.trim(),
+      triggerType: treatAsReaction
+        ? FlowTriggerType.STORY_REACTION
+        : isStoryReply
+          ? FlowTriggerType.STORY_REPLY
+          : FlowTriggerType.INBOUND_DM_KEYWORD,
+      triggerContent: text,
       platformEventId: messaging.message.mid || null,
       createdAt,
       shouldCreateInboundMessage: true,
