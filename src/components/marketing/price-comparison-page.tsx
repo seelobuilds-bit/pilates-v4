@@ -27,27 +27,27 @@ const DEFAULT_CURRENCY: CurrencyConfig = {
   symbol: "£",
 }
 
+const EURO_REGIONS = new Set([
+  "IE", "FR", "DE", "ES", "IT", "NL", "BE", "PT", "FI", "AT", "LU", "GR",
+  "SI", "SK", "EE", "LV", "LT", "CY", "MT",
+])
+
+function currencyFromRegion(region: string | null): CurrencyConfig | null {
+  if (!region) return null
+  if (region === "GB") return { code: "GBP", locale: "en-GB", symbol: "£" }
+  if (region === "US") return { code: "USD", locale: "en-US", symbol: "$" }
+  if (region === "AU") return { code: "AUD", locale: "en-AU", symbol: "$" }
+  if (region === "CA") return { code: "CAD", locale: "en-CA", symbol: "$" }
+  if (region === "NZ") return { code: "NZD", locale: "en-NZ", symbol: "$" }
+  if (EURO_REGIONS.has(region)) return { code: "EUR", locale: "en-IE", symbol: "€" }
+  return null
+}
+
 function resolveCurrencyFromSignals(locales: string[], timezone: string): CurrencyConfig {
-  const euroRegions = new Set([
-    "IE", "FR", "DE", "ES", "IT", "NL", "BE", "PT", "FI", "AT", "LU", "GR",
-    "SI", "SK", "EE", "LV", "LT", "CY", "MT",
-  ])
-
-  const fromRegion = (region: string | null): CurrencyConfig | null => {
-    if (!region) return null
-    if (region === "GB") return { code: "GBP", locale: "en-GB", symbol: "£" }
-    if (region === "US") return { code: "USD", locale: "en-US", symbol: "$" }
-    if (region === "AU") return { code: "AUD", locale: "en-AU", symbol: "$" }
-    if (region === "CA") return { code: "CAD", locale: "en-CA", symbol: "$" }
-    if (region === "NZ") return { code: "NZD", locale: "en-NZ", symbol: "$" }
-    if (euroRegions.has(region)) return { code: "EUR", locale: "en-IE", symbol: "€" }
-    return null
-  }
-
   for (const locale of locales) {
     const match = locale.match(/-([A-Z]{2})$/i)
     const region = match?.[1]?.toUpperCase() || null
-    const resolved = fromRegion(region)
+    const resolved = currencyFromRegion(region)
     if (resolved) return resolved
   }
 
@@ -63,8 +63,11 @@ function resolveCurrencyFromSignals(locales: string[], timezone: string): Curren
   return DEFAULT_CURRENCY
 }
 
-function detectCurrencyConfig(): CurrencyConfig {
+function detectCurrencyConfig(initialCountryCode?: string | null): CurrencyConfig {
   if (typeof window === "undefined") return DEFAULT_CURRENCY
+
+  const fromIp = currencyFromRegion(initialCountryCode?.toUpperCase() || null)
+  if (fromIp) return fromIp
 
   const locales = Array.isArray(navigator.languages) && navigator.languages.length > 0
     ? navigator.languages
@@ -93,7 +96,13 @@ function softwareName(value: SoftwareKey | "") {
   return value ? map[value] : "Competitor"
 }
 
-export default function PriceComparisonPage({ className }: { className: string }) {
+export default function PriceComparisonPage({
+  className,
+  initialCountryCode = null,
+}: {
+  className: string
+  initialCountryCode?: string | null
+}) {
   const [currentStep, setCurrentStep] = useState(0)
   const [currency, setCurrency] = useState<CurrencyConfig>(DEFAULT_CURRENCY)
   const [form, setForm] = useState<FormState>({
@@ -109,34 +118,8 @@ export default function PriceComparisonPage({ className }: { className: string }
   const [demoSuccess, setDemoSuccess] = useState(false)
 
   useEffect(() => {
-    let cancelled = false
-
-    async function resolveCurrency() {
-      const fallback = detectCurrencyConfig()
-      setCurrency(fallback)
-
-      try {
-        const response = await fetch("https://ipwho.is/", { cache: "no-store" })
-        if (!response.ok) return
-        const data = await response.json()
-        if (cancelled || data?.success === false) return
-
-        const countryCode = typeof data?.country_code === "string" ? data.country_code.toUpperCase() : null
-        const locale = countryCode ? `en-${countryCode}` : ""
-        const timezone = typeof data?.timezone?.id === "string" ? data.timezone.id : Intl.DateTimeFormat().resolvedOptions().timeZone || ""
-        const resolved = resolveCurrencyFromSignals(locale ? [locale] : [], timezone)
-        setCurrency(resolved)
-      } catch {
-        // Keep fallback currency when geo lookup is unavailable.
-      }
-    }
-
-    void resolveCurrency()
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    setCurrency(detectCurrencyConfig(initialCountryCode))
+  }, [initialCountryCode])
 
   const results = useMemo(() => {
     const theirMonthly = Number(form.monthlyCost) || 0
