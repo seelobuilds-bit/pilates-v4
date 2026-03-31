@@ -6,7 +6,6 @@ type SoftwareKey = "mindbody" | "momence" | "glofox" | "bsport" | "other"
 
 type FormState = {
   email: string
-  phone: string
   software: SoftwareKey | ""
   monthlyCost: string
   monthlyRevenue: string
@@ -28,14 +27,7 @@ const DEFAULT_CURRENCY: CurrencyConfig = {
   symbol: "£",
 }
 
-function detectCurrencyConfig(): CurrencyConfig {
-  if (typeof window === "undefined") return DEFAULT_CURRENCY
-
-  const locales = Array.isArray(navigator.languages) && navigator.languages.length > 0
-    ? navigator.languages
-    : [navigator.language].filter(Boolean)
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""
-
+function resolveCurrencyFromSignals(locales: string[], timezone: string): CurrencyConfig {
   const euroRegions = new Set([
     "IE", "FR", "DE", "ES", "IT", "NL", "BE", "PT", "FI", "AT", "LU", "GR",
     "SI", "SK", "EE", "LV", "LT", "CY", "MT",
@@ -71,6 +63,17 @@ function detectCurrencyConfig(): CurrencyConfig {
   return DEFAULT_CURRENCY
 }
 
+function detectCurrencyConfig(): CurrencyConfig {
+  if (typeof window === "undefined") return DEFAULT_CURRENCY
+
+  const locales = Array.isArray(navigator.languages) && navigator.languages.length > 0
+    ? navigator.languages
+    : [navigator.language].filter(Boolean)
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""
+
+  return resolveCurrencyFromSignals(locales, timezone)
+}
+
 function fmt(n: number, currency: CurrencyConfig) {
   return new Intl.NumberFormat(currency.locale, {
     style: "currency",
@@ -95,7 +98,6 @@ export default function PriceComparisonPage({ className }: { className: string }
   const [currency, setCurrency] = useState<CurrencyConfig>(DEFAULT_CURRENCY)
   const [form, setForm] = useState<FormState>({
     email: "",
-    phone: "",
     software: "",
     monthlyCost: "",
     monthlyRevenue: "",
@@ -107,7 +109,33 @@ export default function PriceComparisonPage({ className }: { className: string }
   const [demoSuccess, setDemoSuccess] = useState(false)
 
   useEffect(() => {
-    setCurrency(detectCurrencyConfig())
+    let cancelled = false
+
+    async function resolveCurrency() {
+      const fallback = detectCurrencyConfig()
+      setCurrency(fallback)
+
+      try {
+        const response = await fetch("https://ipwho.is/", { cache: "no-store" })
+        if (!response.ok) return
+        const data = await response.json()
+        if (cancelled || data?.success === false) return
+
+        const countryCode = typeof data?.country_code === "string" ? data.country_code.toUpperCase() : null
+        const locale = countryCode ? `en-${countryCode}` : ""
+        const timezone = typeof data?.timezone?.id === "string" ? data.timezone.id : Intl.DateTimeFormat().resolvedOptions().timeZone || ""
+        const resolved = resolveCurrencyFromSignals(locale ? [locale] : [], timezone)
+        setCurrency(resolved)
+      } catch {
+        // Keep fallback currency when geo lookup is unavailable.
+      }
+    }
+
+    void resolveCurrency()
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const results = useMemo(() => {
@@ -152,9 +180,6 @@ export default function PriceComparisonPage({ className }: { className: string }
     if (step === 0) {
       if (!form.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
         nextErrors.email = "Please enter a valid email"
-      }
-      if (!form.phone.trim()) {
-        nextErrors.phone = "Please enter your phone number"
       }
     }
 
@@ -226,7 +251,6 @@ export default function PriceComparisonPage({ className }: { className: string }
           studioName,
           contactName: `${firstName} ${lastName}`,
           contactEmail: email,
-          contactPhone: form.phone.trim() || undefined,
           currentSoftware: results.competitorName,
           interests:
             message ||
@@ -1148,11 +1172,6 @@ export default function PriceComparisonPage({ className }: { className: string }
                       <label htmlFor="email">Email address</label>
                       <input id="email" type="email" placeholder="you@studio.com" autoComplete="email" className={errors.email ? "error" : ""} value={form.email} onChange={(event) => setField("email", event.target.value)} />
                       {errors.email ? <div className="field-error">{errors.email}</div> : null}
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor="phone">Phone number</label>
-                      <input id="phone" type="tel" placeholder="+44 7700 000000" autoComplete="tel" className={errors.phone ? "error" : ""} value={form.phone} onChange={(event) => setField("phone", event.target.value)} />
-                      {errors.phone ? <div className="field-error">{errors.phone}</div> : null}
                     </div>
                   </div>
                   <button className="btn-primary" type="button" onClick={() => nextStep(0)}>Continue</button>
