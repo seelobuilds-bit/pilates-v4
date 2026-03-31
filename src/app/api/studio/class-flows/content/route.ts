@@ -195,9 +195,9 @@ export async function PATCH(request: NextRequest) {
 
 // DELETE - Delete content
 export async function DELETE(request: NextRequest) {
-  const session = await getSession()
+  const { session, canContribute } = await resolveContentWriteAccess()
 
-  if (!session?.user?.studioId || session.user.role !== "OWNER") {
+  if (!session?.user?.studioId || (session.user.role !== "OWNER" && !canContribute)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
@@ -216,11 +216,19 @@ export async function DELETE(request: NextRequest) {
           studioId: session.user.studioId,
         },
       },
-      select: { id: true },
+      select: { id: true, createdByTeacherId: true },
     })
 
     if (!existing) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
+    }
+
+    if (
+      session.user.role === "TEACHER" &&
+      session.user.teacherId &&
+      existing.createdByTeacherId !== session.user.teacherId
+    ) {
+      return NextResponse.json({ error: "Teachers can only delete their own contributions" }, { status: 403 })
     }
 
     await db.classFlowContent.delete({
@@ -233,7 +241,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete content" }, { status: 500 })
   }
 }
-
 
 
 

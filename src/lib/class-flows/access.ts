@@ -18,11 +18,12 @@ export async function resolveClassFlowContributionAccess(args: {
     return { canContribute: false, teacherContributionsEnabled: false }
   }
 
+  const teacherContributionsEnabled = await isTeacherClassFlowContributionEnabled(args.studioId)
+
   if (args.role === "OWNER") {
-    return { canContribute: true, teacherContributionsEnabled: true }
+    return { canContribute: true, teacherContributionsEnabled }
   }
 
-  const teacherContributionsEnabled = await isTeacherClassFlowContributionEnabled(args.studioId)
   const canContribute =
     args.role === "TEACHER" && Boolean(args.teacherId) && teacherContributionsEnabled
 

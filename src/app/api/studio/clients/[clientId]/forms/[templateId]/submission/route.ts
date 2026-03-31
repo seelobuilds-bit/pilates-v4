@@ -9,6 +9,24 @@ type SubmissionStatus = "PENDING" | "COMPLETED" | "REVOKED"
 
 const SUBMISSION_STATUSES = new Set<SubmissionStatus>(["PENDING", "COMPLETED", "REVOKED"])
 
+function getSignedDateValue(date: Date, timezone?: string | null) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone || "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date)
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date)
+  }
+}
+
 function serializeTemplate(template: {
   id: string
   title: string
@@ -95,7 +113,16 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
     return { error: NextResponse.json({ error: "Form template not found" }, { status: 404 }) }
   }
 
-  return { studioId: session.user.studioId, clientId, template }
+  const studio = await db.studio.findUnique({
+    where: { id: session.user.studioId },
+    select: { id: true, timezone: true },
+  })
+
+  if (!studio) {
+    return { error: NextResponse.json({ error: "Studio not found" }, { status: 404 }) }
+  }
+
+  return { studioId: session.user.studioId, clientId, template, studio }
 }
 
 export async function POST(
@@ -123,7 +150,7 @@ export async function POST(
       (signatureField && typeof providedAnswers[signatureField.id] === "string"
         ? String(providedAnswers[signatureField.id]).trim()
         : "")
-    const signedDateValue = new Date().toISOString().slice(0, 10)
+    const signedDateValue = getSignedDateValue(new Date(), access.studio.timezone)
 
     const answers = Object.fromEntries(
       normalizedSchema.fields.map((field) => {

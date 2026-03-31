@@ -464,7 +464,7 @@ export function ClientFormsPanel({
   }
 
   async function handleDeleteTemplate(templateId: string) {
-    const confirmed = window.confirm("Delete this form template? Existing sent records stay on client profiles, but the reusable template will be removed.")
+    const confirmed = window.confirm("Delete this form template? Templates that have already been sent or signed can no longer be deleted.")
     if (!confirmed) return
 
     setError(null)

@@ -67,13 +67,13 @@ export async function POST(
       where: {
         clientId,
         templateId,
-        status: { in: ["COMPLETED", "OPENED", "SENT"] },
+        status: "COMPLETED",
       },
       orderBy: [{ completedAt: "desc" }, { updatedAt: "desc" }],
     })
 
     if (!latestRequest) {
-      return NextResponse.json({ error: "No sent form request exists yet for this client" }, { status: 400 })
+      return NextResponse.json({ error: "No completed signed form exists yet for this client" }, { status: 400 })
     }
 
     const result = await sendSignedCopy({

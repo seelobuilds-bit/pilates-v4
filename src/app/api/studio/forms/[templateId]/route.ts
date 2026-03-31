@@ -122,6 +122,22 @@ export async function DELETE(
     const access = await requireOwnerAndTemplate(templateId)
     if ("error" in access) return access.error
 
+    const [requestCount, submissionCount] = await Promise.all([
+      db.clientFormRequest.count({
+        where: { templateId },
+      }),
+      db.clientFormSubmission.count({
+        where: { templateId },
+      }),
+    ])
+
+    if (requestCount > 0 || submissionCount > 0) {
+      return NextResponse.json(
+        { error: "This template has already been sent or signed. Archive it instead of deleting it." },
+        { status: 400 }
+      )
+    }
+
     await db.clientFormTemplate.delete({ where: { id: templateId } })
     return NextResponse.json({ ok: true })
   } catch (error) {

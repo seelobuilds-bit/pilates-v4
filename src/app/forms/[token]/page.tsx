@@ -39,6 +39,7 @@ type FormRequestResponse = {
       name: string
       primaryColor: string | null
       logoUrl: string | null
+      timezone?: string | null
       appConfig: {
         supportEmail: string | null
       } | null
@@ -58,6 +59,24 @@ export default function PublicFormPage({
 }: {
   params: Promise<{ token: string }>
 }) {
+  function formatSignedDate(date: Date, timezone?: string | null) {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone || "UTC",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(date)
+    } catch {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "UTC",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(date)
+    }
+  }
+
   const resolvedParams = use(params)
   const token = resolvedParams.token
   const [loading, setLoading] = useState(true)
@@ -115,9 +134,11 @@ export default function PublicFormPage({
   )
   const hasDedicatedSignatureField = Boolean(signatureFieldId)
   const signedDateValue =
-    request?.submission?.signedAt?.slice(0, 10) ||
-    request?.submission?.submittedAt?.slice(0, 10) ||
-    new Date().toISOString().slice(0, 10)
+    (request?.submission?.signedAt
+      ? formatSignedDate(new Date(request.submission.signedAt), request.studio.timezone)
+      : request?.submission?.submittedAt
+        ? formatSignedDate(new Date(request.submission.submittedAt), request.studio.timezone)
+        : formatSignedDate(new Date(), request?.studio.timezone))
 
   async function submitForm() {
     if (!request) return

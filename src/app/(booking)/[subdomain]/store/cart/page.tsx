@@ -208,11 +208,11 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
       <div className="min-h-screen bg-gray-50 py-16 px-4">
         <Card className="max-w-xl mx-auto border-0 shadow-sm">
           <CardHeader>
-            <CardTitle>Order placed</CardTitle>
+            <CardTitle>Order received</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-gray-600">
-              Your order <span className="font-semibold">#{orderNumber}</span> has been created.
+              Your order <span className="font-semibold">#{orderNumber}</span> has been created and is pending confirmation from the studio team.
             </p>
             <div className="flex gap-3">
               <Button onClick={() => router.push(`/${subdomain}/account`)} className="flex-1">

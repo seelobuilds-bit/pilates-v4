@@ -190,7 +190,7 @@ export function ClientStorePurchasePanel({
               Client Store Purchase
             </CardTitle>
             <p className="mt-1 text-sm text-gray-500">
-              Add a studio product to {clientName} and either charge the saved payment method or mark it for in-store collection.
+              Add a studio product to {clientName} and either charge the saved payment method or create a pending in-store collection record.
             </p>
           </div>
           <Badge variant="secondary" className="w-fit bg-slate-100 text-slate-700">
@@ -270,7 +270,7 @@ export function ClientStorePurchasePanel({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="CARD_ON_FILE">Charge payment method on file</SelectItem>
-                    <SelectItem value="TAP_TO_PAY">Take payment in store</SelectItem>
+                    <SelectItem value="TAP_TO_PAY">Create in-store collection</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -352,7 +352,7 @@ export function ClientStorePurchasePanel({
                               {order.paymentMethod === "CARD_ON_FILE"
                                 ? "Charged on file"
                                 : order.paymentMethod === "TAP_TO_PAY"
-                                  ? "Paid in store"
+                                  ? "Pending in-store collection"
                                   : "Uncollected"}
                             </Badge>
                             {order.initiatedByUser && (

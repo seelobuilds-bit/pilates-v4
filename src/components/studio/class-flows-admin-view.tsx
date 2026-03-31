@@ -208,6 +208,7 @@ export default function ClassFlowsAdminView({
   const [updatingRequestId, setUpdatingRequestId] = useState<string | null>(null)
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null)
   const [linkedTeacherRequestId, setLinkedTeacherRequestId] = useState<string | null>(null)
+  const [pendingApprovalRequest, setPendingApprovalRequest] = useState<TrainingRequest | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<string>("")
   const [previewContent, setPreviewContent] = useState<(Content & { categoryName?: string; categoryIcon?: string | null }) | null>(null)
 
@@ -454,9 +455,22 @@ export default function ClassFlowsAdminView({
         body: JSON.stringify(newCategory)
       })
       if (res.ok) {
+        const createdCategory = (await res.json()) as Category
         setShowAddCategory(false)
         setNewCategory({ name: "", description: "", icon: "📚", color: "#e3120b" })
-        void fetchData()
+        if (pendingApprovalRequest && !editingContentId) {
+          resetNewContent()
+          setSelectedCategory(createdCategory.id)
+          setNewContent((previous) => ({
+            ...previous,
+            categoryId: createdCategory.id,
+            title: pendingApprovalRequest.title,
+            description: pendingApprovalRequest.description,
+            tags: "teacher-request",
+          }))
+          setShowAddContent(true)
+        }
+        await fetchData()
       }
     } catch (error) {
       console.error("Failed to create category:", error)
@@ -483,8 +497,12 @@ export default function ClassFlowsAdminView({
         })
       })
       if (res.ok) {
+        if (!editingContentId && pendingApprovalRequest) {
+          await updateRequestStatus(pendingApprovalRequest, "APPROVED")
+          setPendingApprovalRequest(null)
+        }
         closeContentModal()
-        void fetchData()
+        await fetchData()
       }
     } catch (error) {
       console.error("Failed to create content:", error)
@@ -513,6 +531,7 @@ export default function ClassFlowsAdminView({
 
   function closeContentModal() {
     setShowAddContent(false)
+    setPendingApprovalRequest(null)
     resetNewContent()
   }
 
@@ -691,7 +710,7 @@ export default function ClassFlowsAdminView({
       const normalizedRequestKind = getNormalizedRequestKind(request)
 
       if (normalizedRequestKind === "CLASS_FLOW") {
-        await updateRequestStatus(request, "APPROVED")
+        setPendingApprovalRequest(request)
         const targetCategoryId = selectedCategory || categories[0]?.id || ""
         if (!targetCategoryId) {
           setNewCategory((prev) => ({
@@ -1754,13 +1773,26 @@ export default function ClassFlowsAdminView({
       {/* Add Category Modal */}
       {showAddCategory && (
         <>
-          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => setShowAddCategory(false)} />
+          <div
+            className="fixed inset-0 bg-black/50 z-50"
+            onClick={() => {
+              setShowAddCategory(false)
+              setPendingApprovalRequest(null)
+            }}
+          />
           <div className="fixed top-1/2 left-1/2 z-50 w-full max-h-[88vh] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-4">
             <Card className="border-0 shadow-xl">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between mb-6">
                   <h3 className="font-semibold text-gray-900">New Category</h3>
-                  <Button variant="ghost" size="sm" onClick={() => setShowAddCategory(false)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setShowAddCategory(false)
+                      setPendingApprovalRequest(null)
+                    }}
+                  >
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
@@ -1803,7 +1835,16 @@ export default function ClassFlowsAdminView({
                 </div>
 
                 <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                  <Button variant="outline" onClick={() => setShowAddCategory(false)} className="w-full sm:w-auto">Cancel</Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setShowAddCategory(false)
+                      setPendingApprovalRequest(null)
+                    }}
+                    className="w-full sm:w-auto"
+                  >
+                    Cancel
+                  </Button>
                   <Button 
                     onClick={createCategory} 
                     disabled={saving || !newCategory.name}

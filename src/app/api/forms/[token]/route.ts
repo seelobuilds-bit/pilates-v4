@@ -7,6 +7,24 @@ type FormType = "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "
 type FormStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED"
 type RequestStatus = "DRAFT" | "SENT" | "OPENED" | "COMPLETED" | "CANCELLED"
 
+function getSignedDateValue(date: Date, timezone?: string | null) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone || "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date)
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date)
+  }
+}
+
 function serializeRequest(request: {
   id: string
   status: RequestStatus
@@ -47,6 +65,7 @@ function serializeRequest(request: {
     subdomain: string
     primaryColor: string | null
     logoUrl: string | null
+    timezone?: string | null
     owner: {
       email: string
       firstName: string
@@ -139,6 +158,7 @@ export async function GET(
             subdomain: true,
             primaryColor: true,
             logoUrl: true,
+            timezone: true,
             owner: {
               select: {
                 email: true,
@@ -163,6 +183,12 @@ export async function GET(
 
     if (!formRequest) {
       return NextResponse.json({ error: "Form request not found" }, { status: 404 })
+    }
+    if (formRequest.status === "CANCELLED") {
+      return NextResponse.json({ error: "This request has been cancelled" }, { status: 400 })
+    }
+    if (formRequest.expiresAt && formRequest.expiresAt.getTime() < Date.now()) {
+      return NextResponse.json({ error: "This request has expired" }, { status: 400 })
     }
 
     const submission = await db.clientFormSubmission.findUnique({
@@ -204,6 +230,7 @@ export async function POST(
             subdomain: true,
             primaryColor: true,
             logoUrl: true,
+            timezone: true,
             owner: {
               select: {
                 email: true,
@@ -236,6 +263,18 @@ export async function POST(
       return NextResponse.json({ error: "This request has expired" }, { status: 400 })
     }
 
+    const existingSubmission = await db.clientFormSubmission.findUnique({
+      where: {
+        clientId_templateId: {
+          clientId: formRequest.clientId,
+          templateId: formRequest.templateId,
+        },
+      },
+    })
+    if (existingSubmission?.status === "COMPLETED") {
+      return NextResponse.json({ error: "This form has already been signed and can no longer be changed" }, { status: 400 })
+    }
+
     const body = await request.json().catch(() => ({}))
     const normalizedSchema = normalizeFormSchema(formRequest.template.schemaJson)
     const rawAnswers = typeof body.answers === "object" && body.answers !== null ? (body.answers as Record<string, unknown>) : {}
@@ -246,7 +285,7 @@ export async function POST(
       (signatureField && typeof rawAnswers[signatureField.id] === "string"
         ? String(rawAnswers[signatureField.id]).trim() || null
         : null)
-    const signedDateValue = new Date().toISOString().slice(0, 10)
+    const signedDateValue = getSignedDateValue(new Date(), formRequest.studio.timezone)
     const answers = Object.fromEntries(
       normalizedSchema.fields.map((field) => {
         const nextValue = rawAnswers[field.id]

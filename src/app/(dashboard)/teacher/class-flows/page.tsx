@@ -24,6 +24,7 @@ import {
   Send,
   ChevronRight,
   Plus,
+  Trash2,
 } from "lucide-react"
 
 interface Category {
@@ -105,7 +106,6 @@ export default function TeacherClassFlowsPage() {
   const [difficultyFilter, setDifficultyFilter] = useState<string>("all")
   const [teacherRequests, setTeacherRequests] = useState<TeacherRequest[]>([])
   const [canContribute, setCanContribute] = useState(false)
-  const [teacherContributionsEnabled, setTeacherContributionsEnabled] = useState(false)
   const [requestKind, setRequestKind] = useState<RequestKind>("CLASS_FLOW")
   const [requestForm, setRequestForm] = useState({
     title: "",
@@ -160,7 +160,6 @@ export default function TeacherClassFlowsPage() {
         setFeatured(data.featured || [])
         setProgress(data.progress || {})
         setCanContribute(data.permissions?.canContribute === true)
-        setTeacherContributionsEnabled(data.permissions?.teacherContributionsEnabled === true)
         setSelectedCategory((previous) => {
           if (nextCategories.length === 0) return ""
           if (previous && nextCategories.some((category: Category) => category.id === previous)) {
@@ -198,6 +197,22 @@ export default function TeacherClassFlowsPage() {
       setEditingContributionId(null)
     }
   }, [canContribute])
+
+  function resetContributionForm(categoryId = categories[0]?.id || "") {
+    setContributionForm({
+      categoryId,
+      title: "",
+      description: "",
+      type: "VIDEO",
+      difficulty: "BEGINNER",
+      videoUrl: "",
+      pdfUrl: "",
+      articleContent: "",
+      duration: 0,
+      tags: "",
+      inspirationTimestampSeconds: "",
+    })
+  }
 
   async function markComplete(contentId: string) {
     try {
@@ -350,19 +365,7 @@ export default function TeacherClassFlowsPage() {
         throw new Error(data.error || "Failed to save contribution")
       }
 
-      setContributionForm({
-        categoryId: categories[0]?.id || "",
-        title: "",
-        description: "",
-        type: "VIDEO",
-        difficulty: "BEGINNER",
-        videoUrl: "",
-        pdfUrl: "",
-        articleContent: "",
-        duration: 0,
-        tags: "",
-        inspirationTimestampSeconds: "",
-      })
+      resetContributionForm()
       setEditingContributionId(null)
       setContributionMessage(editingContributionId ? "Contribution updated." : "Contribution saved.")
       void fetchData()
@@ -395,7 +398,7 @@ export default function TeacherClassFlowsPage() {
       }
 
       const created = await response.json()
-      setCategories((current) => [...current, { ...created, contents: [], _count: { contents: 0 } }])
+      await fetchData()
       setSelectedCategory(created.id)
       setContributionForm((prev) => ({ ...prev, categoryId: created.id }))
       setNewCategory({
@@ -417,9 +420,7 @@ export default function TeacherClassFlowsPage() {
   function startEditingContribution(content: Content & { categoryId?: string }) {
     setEditingContributionId(content.id)
     setContributionForm({
-      categoryId: content.category?.name
-        ? categories.find((category) => category.name === content.category?.name)?.id || content.categoryId || categories[0]?.id || ""
-        : content.categoryId || categories[0]?.id || "",
+      categoryId: content.categoryId || categories[0]?.id || "",
       title: content.title,
       description: content.description || "",
       type: content.type,
@@ -432,6 +433,32 @@ export default function TeacherClassFlowsPage() {
       inspirationTimestampSeconds:
         typeof content.inspirationTimestampSeconds === "number" ? String(content.inspirationTimestampSeconds) : "",
     })
+  }
+
+  async function deleteContribution(contentId: string) {
+    if (!window.confirm("Delete this contribution?")) return
+
+    setContributionMessage(null)
+    try {
+      const response = await fetch(`/api/studio/class-flows/content?id=${contentId}`, {
+        method: "DELETE",
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || "Failed to delete contribution")
+      }
+
+      if (editingContributionId === contentId) {
+        setEditingContributionId(null)
+        resetContributionForm()
+      }
+      setContributionMessage("Contribution deleted.")
+      await fetchData()
+    } catch (error) {
+      console.error("Failed to delete contribution:", error)
+      setContributionMessage(error instanceof Error ? error.message : "Failed to delete contribution")
+    }
   }
 
   const allContent = categories.flatMap(c => c.contents.map(content => ({
@@ -769,18 +796,31 @@ export default function TeacherClassFlowsPage() {
                             </div>
                             <div className="flex items-center gap-2">
                               {canContribute && content.canEdit ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    startEditingContribution(content)
-                                    setSelectedCategory(content.categoryId)
-                                  }}
-                                >
-                                  Edit
-                                </Button>
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      startEditingContribution(content)
+                                      setSelectedCategory(content.categoryId)
+                                    }}
+                                  >
+                                    Edit
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      void deleteContribution(content.id)
+                                    }}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </>
                               ) : null}
                               <ChevronRight className="hidden h-4 w-4 shrink-0 text-gray-400 sm:block" />
                             </div>
@@ -1012,19 +1052,7 @@ export default function TeacherClassFlowsPage() {
                       onClick={() => {
                         setEditingContributionId(null)
                         setContributionMessage(null)
-                        setContributionForm({
-                          categoryId: categories[0]?.id || "",
-                          title: "",
-                          description: "",
-                          type: "VIDEO",
-                          difficulty: "BEGINNER",
-                          videoUrl: "",
-                          pdfUrl: "",
-                          articleContent: "",
-                          duration: 0,
-                          tags: "",
-                          inspirationTimestampSeconds: "",
-                        })
+                        resetContributionForm()
                       }}
                     >
                       Cancel Edit
@@ -1258,6 +1286,5 @@ export default function TeacherClassFlowsPage() {
     </div>
   )
 }
-
 
 

@@ -1596,7 +1596,7 @@ async function sendAutomationJob(jobId: string) {
                 phone: job.client.phone,
               },
               template: job.automation.formTemplate,
-              deliveryChannel: "MANUAL",
+              deliveryChannel: job.channel === "EMAIL" ? "EMAIL" : job.channel === "SMS" ? "SMS" : "MANUAL",
               baseUrl: formsBaseUrl,
             })
           ).publicUrl
