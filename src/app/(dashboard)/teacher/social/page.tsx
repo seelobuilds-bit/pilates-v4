@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { GrowthAcademyBookingPanel } from "@/components/social/growth-academy-booking-panel"
+import { SocialOauthFeedback } from "@/components/social/social-oauth-feedback"
 import { SocialConnectionOverview } from "@/components/social/social-connection-overview"
 import { GrowthAcademySupportPanel } from "@/components/social/growth-academy-support-panel"
 import { TrainingModuleComments } from "@/components/social/training-module-comments"
@@ -712,21 +713,11 @@ export default function TeacherSocialPage() {
         </div>
       )}
 
-      {oauthState === "connected" && (
-        <div className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-          {oauthMessage || "Social account connected successfully."}
-        </div>
-      )}
-      {oauthState === "error" && (
-        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          Social connection failed{oauthMessage ? `: ${oauthMessage}` : "."}
-          {oauthDebug && (
-            <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-md border border-red-200 bg-white/70 p-3 text-xs text-red-900">
-              {oauthDebug}
-            </pre>
-          )}
-        </div>
-      )}
+      <SocialOauthFeedback
+        state={oauthState}
+        message={oauthMessage}
+        debug={oauthDebug}
+      />
 
       {/* Progress Banner */}
       <Card className="border-0 shadow-sm bg-gradient-to-r from-pink-500 via-rose-500 to-violet-500 text-white mb-8">
