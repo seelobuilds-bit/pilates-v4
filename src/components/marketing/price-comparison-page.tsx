@@ -116,10 +116,43 @@ export default function PriceComparisonPage({
   const [modalOpen, setModalOpen] = useState(false)
   const [submittingDemo, setSubmittingDemo] = useState(false)
   const [demoSuccess, setDemoSuccess] = useState(false)
+  const [capturedLeadEmail, setCapturedLeadEmail] = useState<string | null>(null)
 
   useEffect(() => {
     setCurrency(detectCurrencyConfig(initialCountryCode))
   }, [initialCountryCode])
+
+  useEffect(() => {
+    const email = form.email.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return
+
+    const timeout = window.setTimeout(() => {
+      if (capturedLeadEmail === email && !form.software && !form.monthlyCost && !form.monthlyRevenue) {
+        return
+      }
+
+      void fetch("/api/price-comparison-lead", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          software: form.software ? softwareName(form.software) : null,
+          monthlyCost: form.monthlyCost || null,
+          monthlyRevenue: form.monthlyRevenue || null,
+        }),
+      })
+        .then((response) => {
+          if (response.ok) {
+            setCapturedLeadEmail(email)
+          }
+        })
+        .catch(() => null)
+    }, 700)
+
+    return () => {
+      window.clearTimeout(timeout)
+    }
+  }, [capturedLeadEmail, form.email, form.monthlyCost, form.monthlyRevenue, form.software])
 
   const results = useMemo(() => {
     const theirMonthly = Number(form.monthlyCost) || 0
