@@ -268,9 +268,7 @@ export default function PriceComparisonPage({
           contactName: `${firstName} ${lastName}`,
           contactEmail: email,
           currentSoftware: results.competitorName,
-          interests:
-            message ||
-            `Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving, currency)}.`,
+          interests: message || undefined,
           referralSource,
         }),
       })
@@ -1123,7 +1121,6 @@ export default function PriceComparisonPage({
                   <textarea
                     className="demo-textarea"
                     name="message"
-                    defaultValue={`Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving, currency)}.`}
                     placeholder="What's your biggest challenge right now? (Optional)"
                   />
                   <button className="demo-submit" type="submit" disabled={submittingDemo}>
