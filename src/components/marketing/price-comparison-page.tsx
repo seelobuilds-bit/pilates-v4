@@ -603,7 +603,7 @@ export default function PriceComparisonPage({
         .calc-section {
           max-width: 680px;
           margin: 0 auto;
-          padding: 100px 24px;
+          padding: 88px 24px 100px;
         }
         .section-label {
           font-size: 11px;
@@ -1130,33 +1130,6 @@ export default function PriceComparisonPage({
                 <p className="demo-footer">No commitment. No pressure. Just a conversation.</p>
               </>
             )}
-          </div>
-        </div>
-
-        <section className="hero">
-          <div className="hero-eyebrow">Free Savings Calculator</div>
-          <h1>Find out how much you're <em>overpaying</em> for studio software.</h1>
-          <p className="hero-sub">Most studio owners are losing thousands every year to inflated subscription costs and excessive transaction fees. See exactly what you're giving away.</p>
-          <div className="trust-row">
-            <div className="trust-item">Takes 60 seconds</div>
-            <div className="trust-item">No commitment</div>
-            <div className="trust-item">Instant results</div>
-          </div>
-          <div className="scroll-hint">Scroll to calculate</div>
-        </section>
-
-        <div className="strip">
-          <div className="strip-inner">
-            {Array.from({ length: 2 }).flatMap(() => [
-              "Lower subscription costs",
-              "2.2% transaction fees",
-              "Full data migration included",
-              "Live within 48 hours",
-              "24/7 human support",
-              "No lock-in contracts",
-            ]).map((item, index) => (
-              <div className="strip-item" key={`${item}-${index}`}><span className="strip-dot" />{item}</div>
-            ))}
           </div>
         </div>
 
