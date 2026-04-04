@@ -1,12 +1,14 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 
 type SoftwareKey = "mindbody" | "momence" | "glofox" | "bsport" | "other"
+type CountryKey = "gb" | "ie" | "us" | "ca" | "au" | "nz" | "other"
 
 type FormState = {
   email: string
   software: SoftwareKey | ""
+  country: CountryKey | ""
   monthlyCost: string
   monthlyRevenue: string
 }
@@ -15,74 +17,8 @@ const THEIR_TX_RATE = 0.0275
 const OUR_TX_RATE = 0.022
 const OUR_SUB_MULT = 0.85
 
-type CurrencyConfig = {
-  code: string
-  locale: string
-  symbol: string
-}
-
-const DEFAULT_CURRENCY: CurrencyConfig = {
-  code: "GBP",
-  locale: "en-GB",
-  symbol: "£",
-}
-
-const EURO_REGIONS = new Set([
-  "IE", "FR", "DE", "ES", "IT", "NL", "BE", "PT", "FI", "AT", "LU", "GR",
-  "SI", "SK", "EE", "LV", "LT", "CY", "MT",
-])
-
-function currencyFromRegion(region: string | null): CurrencyConfig | null {
-  if (!region) return null
-  if (region === "GB") return { code: "GBP", locale: "en-GB", symbol: "£" }
-  if (region === "US") return { code: "USD", locale: "en-US", symbol: "$" }
-  if (region === "AU") return { code: "AUD", locale: "en-AU", symbol: "$" }
-  if (region === "CA") return { code: "CAD", locale: "en-CA", symbol: "$" }
-  if (region === "NZ") return { code: "NZD", locale: "en-NZ", symbol: "$" }
-  if (EURO_REGIONS.has(region)) return { code: "EUR", locale: "en-IE", symbol: "€" }
-  return null
-}
-
-function resolveCurrencyFromSignals(locales: string[], timezone: string): CurrencyConfig {
-  for (const locale of locales) {
-    const match = locale.match(/-([A-Z]{2})$/i)
-    const region = match?.[1]?.toUpperCase() || null
-    const resolved = currencyFromRegion(region)
-    if (resolved) return resolved
-  }
-
-  if (timezone.startsWith("Australia/")) return { code: "AUD", locale: "en-AU", symbol: "$" }
-  if (timezone === "Pacific/Auckland") return { code: "NZD", locale: "en-NZ", symbol: "$" }
-  if (timezone === "Europe/London") return { code: "GBP", locale: "en-GB", symbol: "£" }
-  if (timezone.startsWith("Europe/")) return { code: "EUR", locale: "en-IE", symbol: "€" }
-  if (timezone.startsWith("America/Toronto") || timezone.startsWith("America/Vancouver") || timezone.startsWith("America/Halifax") || timezone.startsWith("America/Edmonton") || timezone.startsWith("America/Winnipeg") || timezone.startsWith("America/Regina") || timezone.startsWith("America/St_Johns") || timezone.startsWith("America/Montreal")) {
-    return { code: "CAD", locale: "en-CA", symbol: "$" }
-  }
-  if (timezone.startsWith("America/")) return { code: "USD", locale: "en-US", symbol: "$" }
-
-  return DEFAULT_CURRENCY
-}
-
-function detectCurrencyConfig(initialCountryCode?: string | null): CurrencyConfig {
-  if (typeof window === "undefined") return DEFAULT_CURRENCY
-
-  const fromIp = currencyFromRegion(initialCountryCode?.toUpperCase() || null)
-  if (fromIp) return fromIp
-
-  const locales = Array.isArray(navigator.languages) && navigator.languages.length > 0
-    ? navigator.languages
-    : [navigator.language].filter(Boolean)
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""
-
-  return resolveCurrencyFromSignals(locales, timezone)
-}
-
-function fmt(n: number, currency: CurrencyConfig) {
-  return new Intl.NumberFormat(currency.locale, {
-    style: "currency",
-    currency: currency.code,
-    maximumFractionDigits: 0,
-  }).format(Math.max(0, Math.round(n)))
+function fmt(n: number) {
+  return `£${Math.round(Math.max(0, n)).toLocaleString("en-GB")}`
 }
 
 function softwareName(value: SoftwareKey | "") {
@@ -96,18 +32,12 @@ function softwareName(value: SoftwareKey | "") {
   return value ? map[value] : "Competitor"
 }
 
-export default function PriceComparisonPage({
-  className,
-  initialCountryCode = null,
-}: {
-  className: string
-  initialCountryCode?: string | null
-}) {
+export default function PriceComparisonPage({ className }: { className: string }) {
   const [currentStep, setCurrentStep] = useState(0)
-  const [currency, setCurrency] = useState<CurrencyConfig>(DEFAULT_CURRENCY)
   const [form, setForm] = useState<FormState>({
     email: "",
     software: "",
+    country: "",
     monthlyCost: "",
     monthlyRevenue: "",
   })
@@ -116,43 +46,6 @@ export default function PriceComparisonPage({
   const [modalOpen, setModalOpen] = useState(false)
   const [submittingDemo, setSubmittingDemo] = useState(false)
   const [demoSuccess, setDemoSuccess] = useState(false)
-  const [capturedLeadEmail, setCapturedLeadEmail] = useState<string | null>(null)
-
-  useEffect(() => {
-    setCurrency(detectCurrencyConfig(initialCountryCode))
-  }, [initialCountryCode])
-
-  useEffect(() => {
-    const email = form.email.trim().toLowerCase()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return
-
-    const timeout = window.setTimeout(() => {
-      if (capturedLeadEmail === email && !form.software && !form.monthlyCost && !form.monthlyRevenue) {
-        return
-      }
-
-      void fetch("/api/price-comparison-lead", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email,
-          software: form.software ? softwareName(form.software) : null,
-          monthlyCost: form.monthlyCost || null,
-          monthlyRevenue: form.monthlyRevenue || null,
-        }),
-      })
-        .then((response) => {
-          if (response.ok) {
-            setCapturedLeadEmail(email)
-          }
-        })
-        .catch(() => null)
-    }, 700)
-
-    return () => {
-      window.clearTimeout(timeout)
-    }
-  }, [capturedLeadEmail, form.email, form.monthlyCost, form.monthlyRevenue, form.software])
 
   const results = useMemo(() => {
     const theirMonthly = Number(form.monthlyCost) || 0
@@ -203,14 +96,18 @@ export default function PriceComparisonPage({
       nextErrors.software = "Please select your software"
     }
 
-    if (step === 2) {
+    if (step === 2 && !form.country) {
+      nextErrors.country = "Please select your country"
+    }
+
+    if (step === 3) {
       const cost = parseFloat(form.monthlyCost)
       if (!cost || cost <= 0) {
         nextErrors.monthlyCost = "Please enter your monthly cost"
       }
     }
 
-    if (step === 3) {
+    if (step === 4) {
       const rev = parseFloat(form.monthlyRevenue)
       if (!rev || rev <= 0) {
         nextErrors.monthlyRevenue = "Please enter your monthly revenue"
@@ -231,7 +128,7 @@ export default function PriceComparisonPage({
   }
 
   function calculateSavings() {
-    if (!validateStep(3)) return
+    if (!validateStep(4)) return
     setShowResults(true)
     requestAnimationFrame(() => {
       document.getElementById("results-section")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -267,8 +164,11 @@ export default function PriceComparisonPage({
           studioName,
           contactName: `${firstName} ${lastName}`,
           contactEmail: email,
+          contactPhone: undefined,
           currentSoftware: results.competitorName,
-          interests: message || undefined,
+          interests:
+            message ||
+            `Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving)}.`,
           referralSource,
         }),
       })
@@ -293,10 +193,10 @@ export default function PriceComparisonPage({
         :root {
           --red: #E3120B;
           --dark: #0A0A0A;
-          --mid: #141414;
-          --border: rgba(255,255,255,0.08);
-          --text: #FFFFFF;
-          --muted: rgba(255,255,255,0.45);
+          --mid: #F5F2ED;
+          --border: rgba(12,12,12,0.08);
+          --text: #0C0C0C;
+          --muted: rgba(12,12,12,0.5);
           --cream: #F0ECE6;
           --ink: #0C0C0C;
         }
@@ -306,7 +206,7 @@ export default function PriceComparisonPage({
         .pc-page {
           --serif: var(--font-v6-display), "Instrument Serif", Georgia, serif;
           --sans: var(--font-v6-body), "Urbanist", system-ui, sans-serif;
-          background: var(--dark);
+          background: var(--cream);
           color: var(--text);
           font-family: var(--sans);
           font-weight: 300;
@@ -325,14 +225,16 @@ export default function PriceComparisonPage({
           display: flex;
           align-items: center;
           justify-content: space-between;
-          mix-blend-mode: difference;
+          background: rgba(240,236,230,0.85);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
         }
         .header-wordmark {
           font-family: var(--serif);
           font-style: italic;
           font-size: 2.2rem;
           letter-spacing: -0.04em;
-          color: #fff;
+          color: var(--ink);
           text-decoration: none;
         }
         .header-right {
@@ -342,17 +244,17 @@ export default function PriceComparisonPage({
         }
         .header-signin {
           font: 400 0.82rem/1 var(--sans);
-          color: rgba(255,255,255,0.65);
+          color: var(--muted);
           text-decoration: none;
           transition: color 0.2s ease;
         }
-        .header-signin:hover { color: #fff; }
+        .header-signin:hover { color: var(--ink); }
         .header-cta {
           font: 600 0.72rem/1 var(--sans);
           letter-spacing: 0.1em;
           text-transform: uppercase;
-          color: var(--dark);
-          background: #fff;
+          color: #fff;
+          background: var(--ink);
           padding: 12px 24px;
           border: none;
           cursor: pointer;
@@ -642,12 +544,13 @@ export default function PriceComparisonPage({
         .step-dot.active { background: var(--red); }
         .step-dot.done { background: rgba(227,18,11,0.4); }
         .form-card {
-          background: var(--mid);
+          background: #fff;
           border: 1px solid var(--border);
           border-radius: 4px;
           padding: 48px;
           position: relative;
           overflow: hidden;
+          box-shadow: 0 16px 48px rgba(12,12,12,0.06);
         }
         .form-card::before {
           content: '';
@@ -685,7 +588,7 @@ export default function PriceComparisonPage({
         }
         input, select {
           width: 100%;
-          background: rgba(255,255,255,0.04);
+          background: #fff;
           border: 1px solid var(--border);
           border-radius: 2px;
           color: var(--text);
@@ -698,7 +601,7 @@ export default function PriceComparisonPage({
           -webkit-appearance: none;
         }
         input:focus, select:focus { border-color: rgba(227,18,11,0.5); }
-        input::placeholder { color: rgba(255,255,255,0.2); }
+        input::placeholder { color: rgba(12,12,12,0.25); }
         select {
           cursor: pointer;
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -706,7 +609,7 @@ export default function PriceComparisonPage({
           background-position: right 16px center;
           padding-right: 40px;
         }
-        select option { background: #1a1a1a; }
+        select option { background: #fff; }
         .field-group { margin-bottom: 20px; }
         .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
         .input-prefix-wrap { position: relative; }
@@ -797,7 +700,7 @@ export default function PriceComparisonPage({
           overflow: hidden;
         }
         .comparison-col {
-          background: var(--dark);
+          background: #fff;
           padding: 40px;
         }
         .comparison-col.current-col {
@@ -824,7 +727,7 @@ export default function PriceComparisonPage({
           font-size: 26px;
           font-weight: 400;
         }
-        .comp-col-label.red { color: var(--red); }
+        .comp-col-label.red { color: var(--red); font-style: italic; }
         .metric-row {
           padding: 20px 0;
           border-bottom: 1px solid var(--border);
@@ -843,7 +746,7 @@ export default function PriceComparisonPage({
           font-weight: 400;
           line-height: 1;
         }
-        .metric-value.loss { color: rgba(255,255,255,0.3); }
+        .metric-value.loss { color: var(--text); }
         .metric-value.gain { color: var(--text); }
         .metric-sub {
           font-size: 12px;
@@ -857,6 +760,7 @@ export default function PriceComparisonPage({
         }
         .savings-inner {
           background: var(--red);
+          color: #fff;
           border-radius: 4px;
           padding: 48px;
           display: grid;
@@ -925,9 +829,9 @@ export default function PriceComparisonPage({
           padding: 14px 28px;
         }
         .br-label { font-size: 13px; color: var(--muted); }
-        .br-theirs { font-family: var(--serif); font-size: 22px; color: rgba(255,255,255,0.4); }
+        .br-theirs { font-family: var(--serif); font-size: 22px; color: var(--text); }
         .br-ours { font-family: var(--serif); font-size: 22px; color: var(--text); }
-        .br-ours.positive { color: #4ade80; }
+        .br-ours.positive { color: #16a34a; }
         .cta-section {
           max-width: 780px;
           margin: 0 auto;
@@ -988,11 +892,10 @@ export default function PriceComparisonPage({
           justify-content: space-between;
         }
         .footer-logo {
-          font-family: var(--sans);
-          font-weight: 600;
-          font-size: 12px;
-          letter-spacing: 0.15em;
-          text-transform: uppercase;
+          font-family: var(--serif);
+          font-style: italic;
+          font-size: 1.4rem;
+          letter-spacing: -0.04em;
         }
         .footer-copy { font-size: 12px; color: var(--muted); }
         .field-error {
@@ -1016,7 +919,7 @@ export default function PriceComparisonPage({
           font-size: 12px;
           color: var(--muted);
         }
-        .trust-item svg { color: rgba(255,255,255,0.25); }
+        .trust-item svg { color: rgba(12,12,12,0.25); }
         @media (max-width: 640px) {
           .header { padding: 0 16px; }
           .header-wordmark { font-size: 1.6rem; }
@@ -1121,6 +1024,7 @@ export default function PriceComparisonPage({
                   <textarea
                     className="demo-textarea"
                     name="message"
+                    defaultValue={`Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving)}.`}
                     placeholder="What's your biggest challenge right now? (Optional)"
                   />
                   <button className="demo-submit" type="submit" disabled={submittingDemo}>
@@ -1136,12 +1040,12 @@ export default function PriceComparisonPage({
         {!showResults ? (
           <div id="calculator-section">
             <div className="calc-section">
-              <div className="section-label">Your Savings Report</div>
-              <h2 className="section-title">Three questions.<br /><em>One number that matters.</em></h2>
-              <p className="section-desc">Enter your details below and we'll calculate exactly what you're overpaying — in subscription costs, transaction fees, and lost revenue — every single year.</p>
+              <div className="section-label">Free 60-Second Calculator</div>
+              <h2 className="section-title">You&apos;re overpaying.<br /><em>We&apos;ll prove it.</em></h2>
+              <p className="section-desc">Answer 4 quick questions. Get your exact number — the amount you&apos;re losing every year on inflated fees. Takes less than a minute.</p>
 
               <div className="steps-indicator">
-                {[0,1,2,3].map((step) => (
+                {[0,1,2,3,4].map((step) => (
                   <div
                     key={step}
                     className={`step-dot ${step === currentStep ? "active" : ""} ${step < currentStep ? "done" : ""}`}
@@ -1151,20 +1055,17 @@ export default function PriceComparisonPage({
 
               <div className="form-card">
                 <div className={`step-pane ${currentStep === 0 ? "active" : ""}`}>
-                  <div className="step-number">Before we begin —</div>
-                  <h3 className="step-question">Where should we send your <em>savings report?</em></h3>
-                  <div className="field-row">
-                    <div className="field-group">
-                      <label htmlFor="email">Email address</label>
-                      <input id="email" type="email" placeholder="you@studio.com" autoComplete="email" className={errors.email ? "error" : ""} value={form.email} onChange={(event) => setField("email", event.target.value)} />
-                      {errors.email ? <div className="field-error">{errors.email}</div> : null}
-                    </div>
+                  <h3 className="step-question">Where should we send <em>your results?</em></h3>
+                  <div className="field-group">
+                    <label htmlFor="email">Email address</label>
+                    <input id="email" type="email" placeholder="you@studio.com" autoComplete="email" className={errors.email ? "error" : ""} value={form.email} onChange={(event) => setField("email", event.target.value)} />
+                    {errors.email ? <div className="field-error">{errors.email}</div> : null}
                   </div>
                   <button className="btn-primary" type="button" onClick={() => nextStep(0)}>Continue</button>
                 </div>
 
                 <div className={`step-pane ${currentStep === 1 ? "active" : ""}`}>
-                  <div className="step-number">Question 1 of 3</div>
+                  <div className="step-number">Question 1 of 4</div>
                   <h3 className="step-question">Which platform are you <em>currently using?</em></h3>
                   <div className="field-group">
                     <label htmlFor="software">Your current software</label>
@@ -1183,33 +1084,54 @@ export default function PriceComparisonPage({
                 </div>
 
                 <div className={`step-pane ${currentStep === 2 ? "active" : ""}`}>
-                  <div className="step-number">Question 2 of 3</div>
-                  <h3 className="step-question">What do you pay in <em>monthly subscription fees?</em></h3>
+                  <div className="step-number">Question 2 of 4</div>
+                  <h3 className="step-question">Where is your <em>studio based?</em></h3>
                   <div className="field-group">
-                    <label htmlFor="monthly-cost">Monthly software cost</label>
-                    <div className="input-prefix-wrap">
-                      <span className="input-prefix">{currency.symbol}</span>
-                      <input id="monthly-cost" type="number" placeholder="0" min="0" className={errors.monthlyCost ? "error" : ""} value={form.monthlyCost} onChange={(event) => setField("monthlyCost", event.target.value)} />
-                    </div>
-                    {errors.monthlyCost ? <div className="field-error">{errors.monthlyCost}</div> : null}
+                    <label htmlFor="country">Your country</label>
+                    <select id="country" className={errors.country ? "error" : ""} value={form.country} onChange={(event) => setField("country", event.target.value as CountryKey | "") }>
+                      <option value="" disabled>Select your country...</option>
+                      <option value="gb">United Kingdom</option>
+                      <option value="ie">Ireland</option>
+                      <option value="us">United States</option>
+                      <option value="ca">Canada</option>
+                      <option value="au">Australia</option>
+                      <option value="nz">New Zealand</option>
+                      <option value="other">Other</option>
+                    </select>
+                    {errors.country ? <div className="field-error">{errors.country}</div> : null}
                   </div>
                   <button className="btn-primary" type="button" onClick={() => nextStep(2)}>Continue</button>
                   <button className="btn-secondary" type="button" onClick={() => prevStep(2)}>← Back</button>
                 </div>
 
                 <div className={`step-pane ${currentStep === 3 ? "active" : ""}`}>
-                  <div className="step-number">Question 3 of 3</div>
+                  <div className="step-number">Question 3 of 4</div>
+                  <h3 className="step-question">What do you pay in <em>monthly subscription fees?</em></h3>
+                  <div className="field-group">
+                    <label htmlFor="monthly-cost">Monthly software cost</label>
+                    <div className="input-prefix-wrap">
+                      <span className="input-prefix">£</span>
+                      <input id="monthly-cost" type="number" placeholder="0" min="0" className={errors.monthlyCost ? "error" : ""} value={form.monthlyCost} onChange={(event) => setField("monthlyCost", event.target.value)} />
+                    </div>
+                    {errors.monthlyCost ? <div className="field-error">{errors.monthlyCost}</div> : null}
+                  </div>
+                  <button className="btn-primary" type="button" onClick={() => nextStep(3)}>Continue</button>
+                  <button className="btn-secondary" type="button" onClick={() => prevStep(3)}>← Back</button>
+                </div>
+
+                <div className={`step-pane ${currentStep === 4 ? "active" : ""}`}>
+                  <div className="step-number">Question 4 of 4</div>
                   <h3 className="step-question">What's your average <em>monthly revenue?</em></h3>
                   <div className="field-group">
                     <label htmlFor="monthly-rev">Monthly studio revenue</label>
                     <div className="input-prefix-wrap">
-                      <span className="input-prefix">{currency.symbol}</span>
+                      <span className="input-prefix">£</span>
                       <input id="monthly-rev" type="number" placeholder="0" min="0" className={errors.monthlyRevenue ? "error" : ""} value={form.monthlyRevenue} onChange={(event) => setField("monthlyRevenue", event.target.value)} />
                     </div>
                     {errors.monthlyRevenue ? <div className="field-error">{errors.monthlyRevenue}</div> : null}
                   </div>
-                  <button className="btn-primary" type="button" onClick={calculateSavings}>Show My Savings Report</button>
-                  <button className="btn-secondary" type="button" onClick={() => prevStep(3)}>← Back</button>
+                  <button className="btn-primary" type="button" onClick={calculateSavings}>Show Me The Number</button>
+                  <button className="btn-secondary" type="button" onClick={() => prevStep(4)}>← Back</button>
                 </div>
               </div>
             </div>
@@ -1218,9 +1140,9 @@ export default function PriceComparisonPage({
 
         <div id="results-section" className={`results-section ${showResults ? "visible" : ""}`}>
           <div className="results-header">
-            <div className="section-label">Your Savings Report</div>
-            <div className="saving-amount">{fmt(results.totalSaving, currency)}</div>
-            <div className="saving-label">Lost every year by staying on <span>{results.competitorName}</span></div>
+            <div className="section-label">Your Results</div>
+            <div className="saving-amount">{fmt(results.totalSaving)}</div>
+            <div className="saving-label">You&apos;re losing this every year. Here&apos;s the breakdown.</div>
           </div>
 
           <div className="comparison-grid">
@@ -1231,22 +1153,22 @@ export default function PriceComparisonPage({
               </div>
               <div className="metric-row">
                 <div className="metric-name">Monthly subscription</div>
-                <div className="metric-value loss">{fmt(results.theirMonthly, currency)}</div>
+                <div className="metric-value loss">{fmt(results.theirMonthly)}</div>
                 <div className="metric-sub">per month</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Subscription cost (yearly)</div>
-                <div className="metric-value loss">{fmt(results.theirYearlySub, currency)}</div>
+                <div className="metric-value loss">{fmt(results.theirYearlySub)}</div>
                 <div className="metric-sub">per year</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Transaction fees (yearly)</div>
-                <div className="metric-value loss">{fmt(results.theirYearlyTx, currency)}</div>
+                <div className="metric-value loss">{fmt(results.theirYearlyTx)}</div>
                 <div className="metric-sub">at 2.75% of revenue</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Total annual cost</div>
-                <div className="metric-value loss">{fmt(results.theirTotal, currency)}</div>
+                <div className="metric-value loss">{fmt(results.theirTotal)}</div>
               </div>
             </div>
 
@@ -1257,22 +1179,22 @@ export default function PriceComparisonPage({
               </div>
               <div className="metric-row">
                 <div className="metric-name">Monthly subscription</div>
-                <div className="metric-value gain">{fmt(results.ourMonthly, currency)}</div>
+                <div className="metric-value gain">{fmt(results.ourMonthly)}</div>
                 <div className="metric-sub">per month</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Subscription cost (yearly)</div>
-                <div className="metric-value gain">{fmt(results.ourYearlySub, currency)}</div>
+                <div className="metric-value gain">{fmt(results.ourYearlySub)}</div>
                 <div className="metric-sub">per year</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Transaction fees (yearly)</div>
-                <div className="metric-value gain">{fmt(results.ourYearlyTx, currency)}</div>
+                <div className="metric-value gain">{fmt(results.ourYearlyTx)}</div>
                 <div className="metric-sub">at 2.2% of revenue</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Total annual cost</div>
-                <div className="metric-value gain">{fmt(results.ourTotal, currency)}</div>
+                <div className="metric-value gain">{fmt(results.ourTotal)}</div>
               </div>
             </div>
           </div>
@@ -1280,18 +1202,18 @@ export default function PriceComparisonPage({
           <div className="savings-banner">
             <div className="savings-inner">
               <div>
-                <div className="savings-text-label">Your annual saving</div>
-                <div className="savings-text-title">You could be keeping<br /><em>this much more</em> every year.</div>
+                <div className="savings-text-label">Bottom line</div>
+                <div className="savings-text-title">This money is leaving<br /><em>your account</em> every year.</div>
               </div>
               <div className="savings-amount-box">
-                <div className="amount">{fmt(results.totalSaving, currency)}</div>
+                <div className="amount">{fmt(results.totalSaving)}</div>
                 <div className="per-year">Saved per year</div>
               </div>
             </div>
           </div>
 
           <div className="breakdown-section">
-            <div className="breakdown-title">Where the money goes.</div>
+            <div className="breakdown-title">Line by line — where your money goes.</div>
             <div className="breakdown-rows">
               <div className="breakdown-row breakdown-row-header">
                 <div>Cost category</div>
@@ -1300,33 +1222,33 @@ export default function PriceComparisonPage({
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Monthly subscription</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirMonthly, currency)}</div>
-                <div className="br-ours">{fmt(results.ourMonthly, currency)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirMonthly)}</div>
+                <div className="br-ours">{fmt(results.ourMonthly)}</div>
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Yearly subscription</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlySub, currency)}</div>
-                <div className="br-ours">{fmt(results.ourYearlySub, currency)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlySub)}</div>
+                <div className="br-ours">{fmt(results.ourYearlySub)}</div>
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Transaction fees (yearly)</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlyTx, currency)}</div>
-                <div className="br-ours">{fmt(results.ourYearlyTx, currency)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlyTx)}</div>
+                <div className="br-ours">{fmt(results.ourYearlyTx)}</div>
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Total cost per year</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirTotal, currency)}</div>
-                <div className="br-ours positive">{fmt(results.ourTotal, currency)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirTotal)}</div>
+                <div className="br-ours positive">{fmt(results.ourTotal)}</div>
               </div>
             </div>
           </div>
 
           <div className="cta-section">
-            <div className="cta-eyebrow">Ready to switch?</div>
-            <h2 className="cta-title">Book a call with<br />the <em>Current</em> team.</h2>
-            <p className="cta-desc">We'll walk you through the full platform, handle your data migration, and have you live within 48 hours. No pressure. No commitment.</p>
-            <button type="button" className="cta-btn" onClick={openDemoModal}>Book a Demo Call</button>
-            <p className="cta-note">No commitment. No pressure. Just a conversation.</p>
+            <div className="cta-eyebrow">Stop overpaying</div>
+            <h2 className="cta-title">Switch in <em>48 hours.</em><br />Keep the difference.</h2>
+            <p className="cta-desc">We handle the full migration. You keep {fmt(results.totalSaving)} more every year. Book a 15-minute call and we&apos;ll show you exactly how.</p>
+            <button type="button" className="cta-btn" onClick={openDemoModal}>Get My Free Demo</button>
+            <p className="cta-note">15 minutes. No obligation. No sales pitch.</p>
           </div>
         </div>
 
