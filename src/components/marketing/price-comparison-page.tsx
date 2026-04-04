@@ -13,12 +13,102 @@ type FormState = {
   monthlyRevenue: string
 }
 
-const THEIR_TX_RATE = 0.0275
-const OUR_TX_RATE = 0.022
-const OUR_SUB_MULT = 0.85
+type CurrencyConfig = {
+  code: string
+  locale: string
+  symbol: string
+}
 
-function fmt(n: number) {
-  return `£${Math.round(Math.max(0, n)).toLocaleString("en-GB")}`
+type CountryPricing = {
+  label: string
+  currency: CurrencyConfig
+  currentPercent: number
+  currentFixed: number
+  mindbodyPercent: number
+  mindbodyFixed: number
+  momencePercent: number
+  momenceFixed: number
+}
+
+const COUNTRY_PRICING: Record<CountryKey, CountryPricing> = {
+  gb: {
+    label: "United Kingdom",
+    currency: { code: "GBP", locale: "en-GB", symbol: "£" },
+    currentPercent: 0.0219,
+    currentFixed: 0.2,
+    mindbodyPercent: 0.0219,
+    mindbodyFixed: 0.2,
+    momencePercent: 0.025,
+    momenceFixed: 0.2,
+  },
+  ie: {
+    label: "Ireland",
+    currency: { code: "EUR", locale: "en-IE", symbol: "€" },
+    currentPercent: 0.022,
+    currentFixed: 0.25,
+    mindbodyPercent: 0.024,
+    mindbodyFixed: 0.25,
+    momencePercent: 0.025,
+    momenceFixed: 0.25,
+  },
+  us: {
+    label: "United States",
+    currency: { code: "USD", locale: "en-US", symbol: "$" },
+    currentPercent: 0.03,
+    currentFixed: 0.15,
+    mindbodyPercent: 0.036,
+    mindbodyFixed: 0.15,
+    momencePercent: 0.039,
+    momenceFixed: 0.3,
+  },
+  ca: {
+    label: "Canada",
+    currency: { code: "CAD", locale: "en-CA", symbol: "$" },
+    currentPercent: 0.029,
+    currentFixed: 0.25,
+    mindbodyPercent: 0.029,
+    mindbodyFixed: 0.25,
+    momencePercent: 0.039,
+    momenceFixed: 0.3,
+  },
+  au: {
+    label: "Australia",
+    currency: { code: "AUD", locale: "en-AU", symbol: "$" },
+    currentPercent: 0.0199,
+    currentFixed: 0.55,
+    mindbodyPercent: 0.0199,
+    mindbodyFixed: 0.55,
+    momencePercent: 0.027,
+    momenceFixed: 0.3,
+  },
+  nz: {
+    label: "New Zealand",
+    currency: { code: "NZD", locale: "en-NZ", symbol: "$" },
+    currentPercent: 0.0265,
+    currentFixed: 0.55,
+    mindbodyPercent: 0.025,
+    mindbodyFixed: 0.55,
+    momencePercent: 0.0265,
+    momenceFixed: 0.55,
+  },
+  other: {
+    label: "Other",
+    currency: { code: "GBP", locale: "en-GB", symbol: "£" },
+    currentPercent: 0.022,
+    currentFixed: 0.25,
+    mindbodyPercent: 0.024,
+    mindbodyFixed: 0.25,
+    momencePercent: 0.025,
+    momenceFixed: 0.25,
+  },
+}
+
+function fmt(n: number, currency: CurrencyConfig) {
+  return new Intl.NumberFormat(currency.locale, {
+    style: "currency",
+    currency: currency.code,
+    maximumFractionDigits: 0,
+  }).format(Math.max(0, Math.round(n)))
 }
 
 function softwareName(value: SoftwareKey | "") {
@@ -54,18 +144,24 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
   const [demoSuccess, setDemoSuccess] = useState(false)
 
   const results = useMemo(() => {
+    const pricing = COUNTRY_PRICING[form.country || "other"]
+    const currency = pricing.currency
     const theirMonthly = Number(form.monthlyCost) || 0
     const monthlyRev = Number(form.monthlyRevenue) || 0
-    const ourMonthly = theirMonthly * OUR_SUB_MULT
+    const ourMonthly = theirMonthly * (form.software === "mindbody" ? 0.8 : 0.85)
     const theirYearlySub = theirMonthly * 12
     const ourYearlySub = ourMonthly * 12
-    const theirYearlyTx = monthlyRev * THEIR_TX_RATE * 12
-    const ourYearlyTx = monthlyRev * OUR_TX_RATE * 12
+    const competitorPercent =
+      form.software === "mindbody" ? pricing.mindbodyPercent : pricing.momencePercent
+    const theirYearlyTx = monthlyRev * competitorPercent * 12
+    const ourYearlyTx = monthlyRev * pricing.currentPercent * 12
     const theirTotal = theirYearlySub + theirYearlyTx
     const ourTotal = ourYearlySub + ourYearlyTx
     const totalSaving = theirTotal - ourTotal
 
     return {
+      currency,
+      countryLabel: pricing.label,
       theirMonthly,
       ourMonthly,
       theirYearlySub,
@@ -75,9 +171,11 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
       theirTotal,
       ourTotal,
       totalSaving,
+      competitorPercent,
+      currentPercent: pricing.currentPercent,
       competitorName: softwareName(form.software),
     }
-  }, [form.monthlyCost, form.monthlyRevenue, form.software])
+  }, [form.country, form.monthlyCost, form.monthlyRevenue, form.software])
 
   function setField<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -174,7 +272,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
           currentSoftware: results.competitorName,
           interests:
             message ||
-            `Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving)}.`,
+            `Currently using ${results.competitorName} in ${results.countryLabel}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving, results.currency)}.`,
           referralSource,
         }),
       })
@@ -1030,7 +1128,6 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
                   <textarea
                     className="demo-textarea"
                     name="message"
-                    defaultValue={`Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving)}.`}
                     placeholder="What's your biggest challenge right now? (Optional)"
                   />
                   <button className="demo-submit" type="submit" disabled={submittingDemo}>
@@ -1116,7 +1213,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
                   <div className="field-group">
                     <label htmlFor="monthly-cost">Monthly software cost</label>
                     <div className="input-prefix-wrap">
-                      <span className="input-prefix">£</span>
+                      <span className="input-prefix">{results.currency.symbol}</span>
                       <input id="monthly-cost" type="number" placeholder="0" min="0" className={errors.monthlyCost ? "error" : ""} value={form.monthlyCost} onChange={(event) => setField("monthlyCost", event.target.value)} />
                     </div>
                     {errors.monthlyCost ? <div className="field-error">{errors.monthlyCost}</div> : null}
@@ -1131,7 +1228,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
                   <div className="field-group">
                     <label htmlFor="monthly-rev">Monthly studio revenue</label>
                     <div className="input-prefix-wrap">
-                      <span className="input-prefix">£</span>
+                      <span className="input-prefix">{results.currency.symbol}</span>
                       <input id="monthly-rev" type="number" placeholder="0" min="0" className={errors.monthlyRevenue ? "error" : ""} value={form.monthlyRevenue} onChange={(event) => setField("monthlyRevenue", event.target.value)} />
                     </div>
                     {errors.monthlyRevenue ? <div className="field-error">{errors.monthlyRevenue}</div> : null}
@@ -1147,7 +1244,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
         <div id="results-section" className={`results-section ${showResults ? "visible" : ""}`}>
           <div className="results-header">
             <div className="section-label">Your Results</div>
-            <div className="saving-amount">{fmt(results.totalSaving)}</div>
+            <div className="saving-amount">{fmt(results.totalSaving, results.currency)}</div>
             <div className="saving-label">You&apos;re losing this every year. Here&apos;s the breakdown.</div>
           </div>
 
@@ -1159,22 +1256,22 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
               </div>
               <div className="metric-row">
                 <div className="metric-name">Monthly subscription</div>
-                <div className="metric-value loss">{fmt(results.theirMonthly)}</div>
+                <div className="metric-value loss">{fmt(results.theirMonthly, results.currency)}</div>
                 <div className="metric-sub">per month</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Subscription cost (yearly)</div>
-                <div className="metric-value loss">{fmt(results.theirYearlySub)}</div>
+                <div className="metric-value loss">{fmt(results.theirYearlySub, results.currency)}</div>
                 <div className="metric-sub">per year</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Transaction fees (yearly)</div>
-                <div className="metric-value loss">{fmt(results.theirYearlyTx)}</div>
-                <div className="metric-sub">at 2.75% of revenue</div>
+                <div className="metric-value loss">{fmt(results.theirYearlyTx, results.currency)}</div>
+                <div className="metric-sub">estimated from your revenue</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Total annual cost</div>
-                <div className="metric-value loss">{fmt(results.theirTotal)}</div>
+                <div className="metric-value loss">{fmt(results.theirTotal, results.currency)}</div>
               </div>
             </div>
 
@@ -1185,22 +1282,22 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
               </div>
               <div className="metric-row">
                 <div className="metric-name">Monthly subscription</div>
-                <div className="metric-value gain">{fmt(results.ourMonthly)}</div>
+                <div className="metric-value gain">{fmt(results.ourMonthly, results.currency)}</div>
                 <div className="metric-sub">per month</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Subscription cost (yearly)</div>
-                <div className="metric-value gain">{fmt(results.ourYearlySub)}</div>
+                <div className="metric-value gain">{fmt(results.ourYearlySub, results.currency)}</div>
                 <div className="metric-sub">per year</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Transaction fees (yearly)</div>
-                <div className="metric-value gain">{fmt(results.ourYearlyTx)}</div>
-                <div className="metric-sub">at 2.2% of revenue</div>
+                <div className="metric-value gain">{fmt(results.ourYearlyTx, results.currency)}</div>
+                <div className="metric-sub">estimated from your revenue</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Total annual cost</div>
-                <div className="metric-value gain">{fmt(results.ourTotal)}</div>
+                <div className="metric-value gain">{fmt(results.ourTotal, results.currency)}</div>
               </div>
             </div>
           </div>
@@ -1212,7 +1309,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
                 <div className="savings-text-title">This money is leaving<br /><em>your account</em> every year.</div>
               </div>
               <div className="savings-amount-box">
-                <div className="amount">{fmt(results.totalSaving)}</div>
+                <div className="amount">{fmt(results.totalSaving, results.currency)}</div>
                 <div className="per-year">Saved per year</div>
               </div>
             </div>
@@ -1228,23 +1325,23 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Monthly subscription</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirMonthly)}</div>
-                <div className="br-ours">{fmt(results.ourMonthly)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirMonthly, results.currency)}</div>
+                <div className="br-ours">{fmt(results.ourMonthly, results.currency)}</div>
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Yearly subscription</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlySub)}</div>
-                <div className="br-ours">{fmt(results.ourYearlySub)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlySub, results.currency)}</div>
+                <div className="br-ours">{fmt(results.ourYearlySub, results.currency)}</div>
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Transaction fees (yearly)</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlyTx)}</div>
-                <div className="br-ours">{fmt(results.ourYearlyTx)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlyTx, results.currency)}</div>
+                <div className="br-ours">{fmt(results.ourYearlyTx, results.currency)}</div>
               </div>
               <div className="breakdown-row">
                 <div className="br-label">Total cost per year</div>
-                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirTotal)}</div>
-                <div className="br-ours positive">{fmt(results.ourTotal)}</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirTotal, results.currency)}</div>
+                <div className="br-ours positive">{fmt(results.ourTotal, results.currency)}</div>
               </div>
             </div>
           </div>
@@ -1252,7 +1349,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
           <div className="cta-section">
             <div className="cta-eyebrow">Stop overpaying</div>
             <h2 className="cta-title">Switch in <em>48 hours.</em><br />Keep the difference.</h2>
-            <p className="cta-desc">We handle the full migration. You keep {fmt(results.totalSaving)} more every year. Book a 15-minute call and we&apos;ll show you exactly how.</p>
+            <p className="cta-desc">We handle the full migration. You keep {fmt(results.totalSaving, results.currency)} more every year. Book a 15-minute call and we&apos;ll show you exactly how.</p>
             <button type="button" className="cta-btn" onClick={openDemoModal}>Get My Free Demo</button>
             <p className="cta-note">15 minutes. No obligation. No sales pitch.</p>
           </div>
