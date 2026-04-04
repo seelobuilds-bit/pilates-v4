@@ -111,6 +111,11 @@ function fmt(n: number, currency: CurrencyConfig) {
   }).format(Math.max(0, Math.round(n)))
 }
 
+function formatPercent(value: number) {
+  const percent = value * 100
+  return `${Number(percent.toFixed(2)).toString()}%`
+}
+
 function softwareName(value: SoftwareKey | "") {
   const map: Record<SoftwareKey, string> = {
     mindbody: "Mindbody",
@@ -1267,7 +1272,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
               <div className="metric-row">
                 <div className="metric-name">Transaction fees (yearly)</div>
                 <div className="metric-value loss">{fmt(results.theirYearlyTx, results.currency)}</div>
-                <div className="metric-sub">estimated from your revenue</div>
+                <div className="metric-sub">at {formatPercent(results.competitorPercent)} of revenue</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Total annual cost</div>
@@ -1293,7 +1298,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
               <div className="metric-row">
                 <div className="metric-name">Transaction fees (yearly)</div>
                 <div className="metric-value gain">{fmt(results.ourYearlyTx, results.currency)}</div>
-                <div className="metric-sub">estimated from your revenue</div>
+                <div className="metric-sub">at {formatPercent(results.currentPercent)} of revenue</div>
               </div>
               <div className="metric-row">
                 <div className="metric-name">Total annual cost</div>
