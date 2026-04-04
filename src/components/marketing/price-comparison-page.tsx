@@ -32,12 +32,18 @@ function softwareName(value: SoftwareKey | "") {
   return value ? map[value] : "Competitor"
 }
 
-export default function PriceComparisonPage({ className }: { className: string }) {
+function resolveCountry(code: string | null): CountryKey | "" {
+  if (!code) return ""
+  const map: Record<string, CountryKey> = { GB: "gb", IE: "ie", US: "us", CA: "ca", AU: "au", NZ: "nz" }
+  return map[code.toUpperCase()] ?? "other"
+}
+
+export default function PriceComparisonPage({ className, initialCountryCode = null }: { className: string; initialCountryCode?: string | null }) {
   const [currentStep, setCurrentStep] = useState(0)
   const [form, setForm] = useState<FormState>({
     email: "",
     software: "",
-    country: "",
+    country: resolveCountry(initialCountryCode),
     monthlyCost: "",
     monthlyRevenue: "",
   })
