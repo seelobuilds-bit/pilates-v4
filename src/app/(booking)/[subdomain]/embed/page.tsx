@@ -1156,6 +1156,13 @@ export default function BookingPage() {
     )
   }
 
+  const primaryColor = embedTheme?.primaryColor || resolveStudioPrimaryColor(studioData.primaryColor)
+  const primaryButtonStyle = {
+    backgroundColor: primaryColor,
+    borderColor: primaryColor,
+    color: "#ffffff",
+  } satisfies React.CSSProperties
+
   // Show booking success screen
   if (bookingComplete || paymentSuccess) {
     return (
@@ -1465,7 +1472,6 @@ export default function BookingPage() {
     )
   }
 
-  const primaryColor = embedTheme?.primaryColor || resolveStudioPrimaryColor(studioData.primaryColor)
   const studioCurrency = (studioData.stripeCurrency || "usd").toLowerCase()
   const formatPrice = (amount: number) => formatCurrency(amount, studioCurrency)
   const accentBadgeStyle = {
@@ -1474,10 +1480,6 @@ export default function BookingPage() {
     borderColor: primaryColor,
   }
   const accentTextStyle = { color: primaryColor }
-  const primaryButtonStyle = {
-    backgroundColor: primaryColor,
-    borderColor: primaryColor,
-    color: "#ffffff",
   } satisfies React.CSSProperties
   const primarySurfaceStyle = {
     backgroundColor: `${primaryColor}14`,
