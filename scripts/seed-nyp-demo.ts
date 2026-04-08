@@ -170,7 +170,7 @@ async function main() {
         studioId: studio.id,
         bio: inst.bio,
         specialties: inst.specialties,
-        profileImageUrl: `https://api.dicebear.com/9.x/notionists/svg?seed=${inst.firstName}${inst.lastName}&backgroundColor=f3ecfd`,
+        profileImageUrl: `https://api.dicebear.com/9.x/lorelei/svg?seed=${inst.firstName}${inst.lastName}&backgroundColor=f3ecfd`,
       },
     })
     teacherRecords.push(teacher)

@@ -26,17 +26,19 @@ export const nypTheme: EmbedTheme = {
        Brand: ${navy} navy, ${gray} secondary, ${lightAccent} accent bg
        ========================================================= */
 
-    /* --- Headings: Instrument Serif matching NYP site exactly --- */
+    /* --- Headings: Instrument Serif matching NYP site --- */
     ${scope} h1,
     ${scope} h2,
     ${scope} .text-2xl {
       font-family: 'Instrument Serif', sans-serif !important;
       font-weight: 400 !important;
+      font-size: 1.5rem !important;
       letter-spacing: normal !important;
       text-transform: capitalize !important;
       color: ${navy} !important;
       -webkit-font-smoothing: antialiased !important;
       -moz-osx-font-smoothing: grayscale !important;
+      -webkit-text-stroke: 0.3px ${navy} !important;
     }
 
     /* --- Primary text: NYP navy --- */
