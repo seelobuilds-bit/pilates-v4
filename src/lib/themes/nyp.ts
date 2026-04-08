@@ -166,6 +166,25 @@ export const nypTheme: EmbedTheme = {
       --tw-ring-color: ${navy} !important;
     }
 
+    /* --- Glass-effect cards (inspired by NYP header) --- */
+    ${scope} button.rounded-2xl.bg-white,
+    ${scope} button.rounded-2xl.border-gray-200 {
+      background: rgba(255, 255, 255, 0.55) !important;
+      backdrop-filter: blur(12px) !important;
+      -webkit-backdrop-filter: blur(12px) !important;
+      border-color: rgba(255, 255, 255, 0.35) !important;
+    }
+    ${scope} button.rounded-2xl.bg-white:hover,
+    ${scope} button.rounded-2xl.border-gray-200:hover {
+      background: rgba(255, 255, 255, 0.75) !important;
+      border-color: #c7c5e2 !important;
+    }
+
+    /* --- Center section titles --- */
+    ${scope} .flex.items-center.gap-2.mb-4 {
+      justify-content: center !important;
+    }
+
     /* --- Global font smoothing for crisp rendering --- */
     ${scope} {
       -webkit-font-smoothing: antialiased !important;
