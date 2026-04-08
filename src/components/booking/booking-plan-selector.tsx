@@ -149,7 +149,7 @@ export function BookingPlanSelector({
                   : undefined
               }
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
@@ -165,9 +165,9 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {singleOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
+                  <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
+                  <p className="font-semibold text-gray-900 shrink-0">
                     {formatPrice(
                       calculateBookingFlowPrice({
                         basePrice,
@@ -208,12 +208,12 @@ export function BookingPlanSelector({
                       }`}
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-center justify-between gap-3">
                         <div>
                           <p className="font-medium text-gray-900">{offer.label}</p>
                           <p className="text-sm text-gray-500">{offer.description}</p>
                         </div>
-                        <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
+                        <p className="font-semibold text-gray-900 shrink-0">{formatPrice(offerPrice)}</p>
                       </div>
                     </button>
                   )
@@ -242,7 +242,7 @@ export function BookingPlanSelector({
                   : undefined
               }
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
@@ -263,9 +263,9 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {subscriptionOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
+                  <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
+                  <p className="font-semibold text-gray-900 shrink-0">
                     {formatPrice(
                       calculateBookingFlowPrice({
                         basePrice,
@@ -311,7 +311,7 @@ export function BookingPlanSelector({
                       }`}
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-center justify-between gap-3">
                         <div>
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-gray-900">{offer.label}</p>
@@ -359,7 +359,7 @@ export function BookingPlanSelector({
                   : undefined
               }
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
@@ -382,9 +382,9 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {packOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose size →</p>
+                  <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose size →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
+                  <p className="font-semibold text-gray-900 shrink-0">
                     {formatPrice(
                       calculateBookingFlowPrice({
                         basePrice,

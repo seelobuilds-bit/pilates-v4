@@ -62,27 +62,7 @@ export function BookingFlowChrome({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-center gap-3 pb-3">
-        {STEPS.map((s, i) => {
-          const Icon = stepIcons[s]
-          const isCompleted = i < currentStepIndex
-          const isCurrent = i === currentStepIndex
-          return (
-            <div
-              key={s}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
-                isCompleted
-                  ? "bg-violet-600 text-white"
-                  : isCurrent
-                    ? "bg-violet-600 text-white"
-                    : "bg-white border-2 border-gray-200 text-gray-400"
-              }`}
-            >
-              {isCompleted ? <Check className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
-            </div>
-          )
-        })}
-      </div>
+{/* Step indicators hidden for cleaner look */}
 
       {(selectedLocationName || selectedClassName) && step !== "location" ? (
         <div
