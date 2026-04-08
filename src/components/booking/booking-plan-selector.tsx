@@ -137,7 +137,7 @@ export function BookingPlanSelector({
                 onChoose({ mode: "single", offerId: selectedSingleOffer.id })
                 setExpandedMode(singleOffers.length > 1 ? (expandedMode === "single" ? null : "single") : null)
               }}
-              className={`w-full p-4 border rounded-xl transition-all text-left ${
+              className={`w-full p-4 border rounded-xl shadow-sm hover:shadow-md transition-all text-left ${
                 bookingType === "single" ? "" : "hover:border-gray-300"
               }`}
               style={
@@ -205,7 +205,7 @@ export function BookingPlanSelector({
                 onChoose({ mode: "recurring", offerId: selectedRecurringOffer.id })
                 setExpandedMode(subscriptionOffers.length > 1 ? (expandedMode === "recurring" ? null : "recurring") : null)
               }}
-              className={`w-full p-4 border rounded-xl transition-all text-left ${
+              className={`w-full p-4 border rounded-xl shadow-sm hover:shadow-md transition-all text-left ${
                 bookingType === "recurring" ? "" : "hover:border-gray-300"
               }`}
               style={
@@ -229,9 +229,9 @@ export function BookingPlanSelector({
                     {subscriptionOffers.length > 1 ? (
                       <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose →</p>
                     ) : (
-                      <p className="font-semibold text-gray-900 shrink-0 text-right">
+                      <p className="font-semibold text-gray-900 shrink-0 whitespace-nowrap">
                         {formatPrice(calculateBookingFlowPrice({ basePrice, bookingType: "recurring", flow, offerId: selectedRecurringOffer.id }))}
-                        <span className="block text-xs font-normal text-gray-500">
+                        <span className="text-xs font-normal text-gray-500">
                           /{selectedRecurringOffer.intervalCount > 1 ? `${selectedRecurringOffer.intervalCount} ` : ""}
                           {selectedRecurringOffer.billingInterval}
                           {selectedRecurringOffer.intervalCount > 1 ? "s" : ""}
@@ -239,8 +239,8 @@ export function BookingPlanSelector({
                       </p>
                     )}
                   </div>
-                  <p className="text-sm text-gray-500 mt-0.5">{selectedRecurringOffer.description}</p>
-                  <Badge className="border-0 text-xs mt-1.5 inline-flex" style={accentBadgeStyle}>
+                  <p className="text-sm text-gray-500 mt-0.5 line-clamp-1">{selectedRecurringOffer.description}</p>
+                  <Badge className="border-0 text-xs mt-1 inline-flex" style={accentBadgeStyle}>
                     {subscriptionOffers.length > 1 ? `Save up to ${maxSubscriptionDiscount}%` : `Save ${selectedRecurringOffer.discountPercent}%`}
                   </Badge>
                 </div>
@@ -296,7 +296,7 @@ export function BookingPlanSelector({
                 })
                 setExpandedMode(packOffers.length > 1 ? (expandedMode === "pack" ? null : "pack") : null)
               }}
-              className={`w-full p-4 border rounded-xl transition-all text-left ${
+              className={`w-full p-4 border rounded-xl shadow-sm hover:shadow-md transition-all text-left ${
                 bookingType === "pack" ? "" : "hover:border-gray-300"
               }`}
               style={

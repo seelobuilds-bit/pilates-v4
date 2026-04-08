@@ -101,14 +101,13 @@ export function BookingSelectionSteps({
               <button
                 key={loc.id}
                 onClick={() => onSelectLocation(loc)}
-                className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
+                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center gap-3 text-left"
               >
                 <div>
                   <p className="font-medium text-gray-900 text-base">{loc.name}</p>
                   <p className="text-sm sm:text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-300" />
-              </button>
+                              </button>
             ))}
           </div>
         </CardContent>
@@ -129,7 +128,7 @@ export function BookingSelectionSteps({
               <button
                 key={ct.id}
                 onClick={() => onSelectClass(ct)}
-                className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
+                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
@@ -143,8 +142,7 @@ export function BookingSelectionSteps({
                       <span className="font-medium text-gray-900">{formatPrice(ct.price)}</span>
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-gray-300 mt-1" />
-                </div>
+                                  </div>
               </button>
             ))}
           </div>
@@ -164,19 +162,18 @@ export function BookingSelectionSteps({
           <div className="space-y-3">
             <button
               onClick={() => onSelectTeacher(null)}
-              className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
+              className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center gap-3 text-left"
             >
               <div>
                 <p className="font-medium text-gray-900 text-base">Any Available Teacher</p>
                 <p className="text-sm sm:text-sm text-gray-500">Show all available time slots</p>
               </div>
-              <ChevronRight className="w-5 h-5 text-gray-300" />
-            </button>
+                          </button>
             {teachers.map((t) => (
               <button
                 key={t.id}
                 onClick={() => onSelectTeacher(t)}
-                className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
+                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center gap-3 text-left"
               >
                 <div className="flex items-center gap-3">
                   {t.profileImageUrl ? (
@@ -195,8 +192,7 @@ export function BookingSelectionSteps({
                     <p className="text-sm sm:text-sm text-gray-500">{t.bio || "Certified Pilates instructor."}</p>
                   </div>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-300" />
-              </button>
+                              </button>
             ))}
           </div>
         </CardContent>
@@ -280,7 +276,7 @@ export function BookingSelectionSteps({
                     className={`py-4 px-6 border rounded-2xl transition-all text-center ${
                       slot.isFull
                         ? "border-amber-200 bg-amber-50/70 hover:border-amber-300 hover:bg-amber-50"
-                        : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/30"
+                        : "border-gray-200 bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30"
                     }`}
                   >
                     <p className="font-bold text-gray-900 text-base">
