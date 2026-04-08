@@ -166,18 +166,7 @@ export const nypTheme: EmbedTheme = {
       --tw-ring-color: ${navy} !important;
     }
 
-    /* --- Apple-style frosted glass cards --- */
-    ${scope} button.rounded-2xl {
-      background: rgba(255, 255, 255, 0.72) !important;
-      backdrop-filter: blur(20px) saturate(180%) !important;
-      -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-      border: 0.5px solid rgba(0, 0, 0, 0.08) !important;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
-    }
-    ${scope} button.rounded-2xl:hover {
-      background: rgba(255, 255, 255, 0.85) !important;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07) !important;
-    }
+
 
     /* --- Center section titles --- */
     ${scope} .flex.items-center.gap-2.mb-4 {
