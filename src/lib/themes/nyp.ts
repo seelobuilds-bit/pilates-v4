@@ -26,6 +26,23 @@ export const nypTheme: EmbedTheme = {
        Brand: ${navy} navy, ${gray} secondary, ${lightAccent} accent bg
        ========================================================= */
 
+    /* --- Base body text: Lato matching NYP site --- */
+    ${scope} {
+      font-family: 'Lato', sans-serif !important;
+      font-size: 16px !important;
+      font-weight: 400 !important;
+      line-height: 1.15 !important;
+      letter-spacing: normal !important;
+      color: ${navy} !important;
+    }
+
+    ${scope} p,
+    ${scope} span,
+    ${scope} button,
+    ${scope} div {
+      font-family: 'Lato', sans-serif !important;
+    }
+
     /* --- Headings: Instrument Serif matching NYP site --- */
     ${scope} h1,
     ${scope} h2,
