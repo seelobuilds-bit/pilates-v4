@@ -283,6 +283,7 @@ model StudioAppConfig {
   waitlistChatEnabled   Boolean  @default(false)
   reviewAutoPublishMinRating Int @default(5)
   teacherClassFlowContributionEnabled Boolean @default(false)
+  featureVisibilityConfig Json?
   bookingFlowConfig     Json?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -889,6 +890,7 @@ model ClassType {
 model Teacher {
   id          String   @id @default(cuid())
   bio         String?
+  profileImageUrl String?
   specialties String[]
   isActive    Boolean  @default(true)
   engagementType TeacherEngagementType @default(CONTRACTOR)
@@ -3490,6 +3492,7 @@ model ClientFormTemplate {
   schemaJson        Json
   isRequired        Boolean        @default(false)
   profileVisible    Boolean        @default(true)
+  deletedAt         DateTime?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
@@ -3532,6 +3535,20 @@ model ClientFormRequest {
   status            ClientFormRequestStatus   @default(DRAFT)
   deliveryChannel   ClientFormDeliveryChannel @default(EMAIL)
   token             String                    @unique
+  snapshotTitle     String
+  snapshotDescription String?                 @db.Text
+  snapshotContent   String?                   @db.Text
+  snapshotContactName String?
+  snapshotContactEmail String?
+  snapshotContactPhone String?
+  snapshotType      ClientFormType
+  snapshotStatus    ClientFormStatus          @default(PUBLISHED)
+  snapshotIsRequired Boolean                  @default(false)
+  snapshotProfileVisible Boolean              @default(true)
+  snapshotSchemaJson Json
+  recipientEmail    String?
+  recipientPhone    String?
+  sentFromEmail     String?
   subject           String?
   message           String?                   @db.Text
   sentAt            DateTime?
@@ -3539,6 +3556,10 @@ model ClientFormRequest {
   completedAt       DateTime?
   cancelledAt       DateTime?
   expiresAt         DateTime?
+  openedIpAddress   String?
+  openedUserAgent   String?                   @db.Text
+  signedIpAddress   String?
+  signedUserAgent   String?                   @db.Text
   createdAt         DateTime                  @default(now())
   updatedAt         DateTime                  @updatedAt
 

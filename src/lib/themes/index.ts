@@ -1,0 +1,31 @@
+/**
+ * Embed theme registry
+ *
+ * Themes allow per-prospect / per-studio visual overrides
+ * without touching the default embed code. Activated via
+ * ?theme=<key> on the embed URL.
+ */
+
+import { nypTheme } from "./nyp"
+
+export type EmbedTheme = {
+  key: string
+  label: string
+  /** Override the embed font key (maps to EMBED_FONT_OPTIONS) */
+  fontKey?: string
+  /** Scoped CSS injected via <style> when the theme is active */
+  css: string
+}
+
+const THEME_REGISTRY: Record<string, EmbedTheme> = {
+  nyp: nypTheme,
+}
+
+/**
+ * Resolve a theme by key. Returns null for unknown keys,
+ * which means the default embed renders with zero changes.
+ */
+export function resolveEmbedTheme(key: string | null | undefined): EmbedTheme | null {
+  if (!key) return null
+  return THEME_REGISTRY[key.toLowerCase()] ?? null
+}

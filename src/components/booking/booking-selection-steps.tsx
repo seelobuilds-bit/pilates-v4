@@ -24,6 +24,7 @@ type ClassOption = {
 type TeacherOption = {
   id: string
   bio?: string
+  profileImageUrl?: string | null
   user: { firstName: string; lastName: string }
 }
 
@@ -178,9 +179,17 @@ export function BookingSelectionSteps({
                 className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-violet-600 text-white flex items-center justify-center text-sm font-medium shrink-0">
-                    {t.user.firstName[0]}{t.user.lastName[0]}
-                  </div>
+                  {t.profileImageUrl ? (
+                    <img
+                      src={t.profileImageUrl}
+                      alt={`${t.user.firstName} ${t.user.lastName}`}
+                      className="w-10 h-10 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-violet-600 text-white flex items-center justify-center text-sm font-medium shrink-0">
+                      {t.user.firstName[0]}{t.user.lastName[0]}
+                    </div>
+                  )}
                   <div>
                     <p className="font-medium text-gray-900">{t.user.firstName} {t.user.lastName}</p>
                     <p className="text-sm text-gray-500">{t.bio || "Certified Pilates instructor."}</p>

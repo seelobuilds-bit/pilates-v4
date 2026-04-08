@@ -57,11 +57,13 @@ export async function GET(
         },
         teachers: {
           where: { isActive: true },
-          include: {
-            user: {
-              select: { firstName: true, lastName: true }
-            }
-          }
+          select: {
+            id: true,
+            bio: true,
+            profileImageUrl: true,
+            specialties: true,
+            user: { select: { firstName: true, lastName: true } },
+          },
         },
         merchStore: {
           select: { isEnabled: true }

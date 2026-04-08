@@ -39,7 +39,8 @@ export async function GET(
           },
           include: {
             teacher: {
-              include: {
+              select: {
+                id: true, bio: true, profileImageUrl: true, specialties: true,
                 user: { select: { firstName: true, lastName: true } },
               },
             },
@@ -82,7 +83,8 @@ export async function GET(
           },
           include: {
             teacher: {
-              include: {
+              select: {
+                id: true, bio: true, profileImageUrl: true, specialties: true,
                 user: { select: { firstName: true, lastName: true } },
               },
             },

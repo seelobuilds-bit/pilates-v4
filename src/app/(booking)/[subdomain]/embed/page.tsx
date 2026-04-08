@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
+import { resolveEmbedTheme } from "@/lib/themes"
 import { startEmbedAutoResize } from "@/lib/embed-resize"
 import { formatDateInTimeZone, formatTimeInTimeZone, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
 import {
@@ -447,6 +448,8 @@ export default function BookingPage() {
   const waitlistClaimIdFromUrl = searchParams.get("claim")
   const queryFontParam = searchParams.get("font")
   const seamless = searchParams.get("seamless") === "true"
+  const themeParam = searchParams.get("theme")
+  const embedTheme = resolveEmbedTheme(themeParam)
   const trackingCodeFromUrl = normalizeTrackingCode(searchParams.get("sf_track"))
 
   const [step, setStep] = useState<Step>("location")
@@ -459,9 +462,10 @@ export default function BookingPage() {
   const embedFontKey = useMemo(
     () =>
       (queryFontParam ? resolveEmbedFontKey(queryFontParam) : null) ||
+      (embedTheme?.fontKey ? resolveEmbedFontKey(embedTheme.fontKey) : null) ||
       (studioData?.bookingFontKey ? resolveEmbedFontKey(studioData.bookingFontKey) : null) ||
       "inter",
-    [queryFontParam, studioData?.bookingFontKey]
+    [queryFontParam, embedTheme?.fontKey, studioData?.bookingFontKey]
   )
   const embedFontFamily = resolveEmbedFontFamily(embedFontKey)
   const embedFontHref = resolveEmbedFontGoogleHref(embedFontKey)
@@ -1454,6 +1458,7 @@ export default function BookingPage() {
     <div
       className="booking-font-scope bg-transparent"
       data-seamless={seamless || undefined}
+      data-theme={embedTheme?.key || undefined}
       style={
         {
           "--booking-font-family": embedFontFamily,
@@ -1461,6 +1466,9 @@ export default function BookingPage() {
         } as React.CSSProperties
       }
     >
+      {embedTheme ? (
+        <style>{embedTheme.css}</style>
+      ) : null}
       {seamless ? (
         <style>{`
           [data-seamless] .bg-white:not(button[role="switch"] > span) { background-color: transparent !important; }
