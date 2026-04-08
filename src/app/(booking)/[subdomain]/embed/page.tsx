@@ -1480,7 +1480,6 @@ export default function BookingPage() {
     borderColor: primaryColor,
   }
   const accentTextStyle = { color: primaryColor }
-  } satisfies React.CSSProperties
   const primarySurfaceStyle = {
     backgroundColor: `${primaryColor}14`,
     borderColor: `${primaryColor}55`,
