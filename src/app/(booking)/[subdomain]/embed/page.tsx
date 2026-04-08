@@ -469,6 +469,9 @@ export default function BookingPage() {
   )
   const embedFontFamily = resolveEmbedFontFamily(embedFontKey)
   const embedFontHref = resolveEmbedFontGoogleHref(embedFontKey)
+  const displayFontHref = embedTheme?.displayFontKey
+    ? resolveEmbedFontGoogleHref(resolveEmbedFontKey(embedTheme.displayFontKey) || "")
+    : null
 
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
   const [selectedClass, setSelectedClass] = useState<ClassType | null>(null)
@@ -573,6 +576,18 @@ export default function BookingPage() {
     link.setAttribute("data-embed-font", embedFontKey)
     document.head.appendChild(link)
   }, [embedFontHref, embedFontKey])
+
+  useEffect(() => {
+    if (!displayFontHref || typeof window === "undefined" || typeof document === "undefined") return
+    const tag = `embed-display-font-${embedTheme?.displayFontKey}`
+    const existing = document.querySelector(`link[data-embed-font="${tag}"]`)
+    if (existing) return
+    const link = document.createElement("link")
+    link.rel = "stylesheet"
+    link.href = displayFontHref
+    link.setAttribute("data-embed-font", tag)
+    document.head.appendChild(link)
+  }, [displayFontHref, embedTheme?.displayFontKey])
 
   useEffect(() => {
     if ((!bookingComplete && !paymentSuccess) || typeof window === "undefined") return

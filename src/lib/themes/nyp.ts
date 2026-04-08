@@ -18,6 +18,7 @@ export const nypTheme: EmbedTheme = {
   key: "nyp",
   label: "New York Pilates",
   fontKey: "lato",
+  displayFontKey: "instrument-serif",
   primaryColor: navy,
   css: `
     /* =========================================================
@@ -25,16 +26,17 @@ export const nypTheme: EmbedTheme = {
        Brand: ${navy} navy, ${gray} secondary, ${lightAccent} accent bg
        ========================================================= */
 
-    /* --- Load Instrument Serif for headings --- */
-    @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap');
-
-    /* --- Headings: Instrument Serif with NYP navy --- */
+    /* --- Headings: Instrument Serif matching NYP site exactly --- */
     ${scope} h1,
     ${scope} h2,
     ${scope} .text-2xl {
-      font-family: 'Instrument Serif', Georgia, serif !important;
-      letter-spacing: -0.01em !important;
+      font-family: 'Instrument Serif', sans-serif !important;
+      font-weight: 400 !important;
+      letter-spacing: normal !important;
+      text-transform: capitalize !important;
       color: ${navy} !important;
+      -webkit-font-smoothing: antialiased !important;
+      -moz-osx-font-smoothing: grayscale !important;
     }
 
     /* --- Primary text: NYP navy --- */
@@ -138,6 +140,12 @@ export const nypTheme: EmbedTheme = {
     ${scope} .ring-violet-600,
     ${scope} .focus-visible\\:ring-violet-600:focus-visible {
       --tw-ring-color: ${navy} !important;
+    }
+
+    /* --- Global font smoothing for crisp rendering --- */
+    ${scope} {
+      -webkit-font-smoothing: antialiased !important;
+      -moz-osx-font-smoothing: grayscale !important;
     }
   `,
 }
