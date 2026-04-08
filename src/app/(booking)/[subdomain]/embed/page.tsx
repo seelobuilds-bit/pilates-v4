@@ -1064,6 +1064,9 @@ export default function BookingPage() {
   function handlePaymentSuccess(bookingData: BookingDetails) {
     setBookingDetails(bookingData)
     setBookingComplete(true)
+    // Scroll to top so confirmation is visible (works in both iframe and standalone)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+    window.parent?.postMessage({ type: "embed-scroll-top" }, "*")
   }
 
   async function handleConfirmBooking() {
@@ -1158,25 +1161,27 @@ export default function BookingPage() {
     return (
       <div
         className="booking-font-scope bg-transparent flex items-center justify-center p-4"
+        data-theme={embedTheme?.key || undefined}
         style={{ "--booking-font-family": embedFontFamily } as React.CSSProperties}
       >
+        {embedTheme ? <style>{embedTheme.css}</style> : null}
         <Card className="border-0 shadow-none bg-transparent max-w-md w-full">
           <CardContent className="p-8 text-center">
             {/* Success Icon */}
-            <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
-              <CheckCircle className="h-10 w-10 text-emerald-600" />
+            <div className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6" style={{ backgroundColor: `${primaryColor}18` }}>
+              <CheckCircle className="h-10 w-10" style={{ color: primaryColor }} />
             </div>
-            
+
             <h1 className="text-2xl font-bold text-gray-900 mb-2">Booking Confirmed!</h1>
             <p className="text-gray-500 mb-6">Your class has been booked successfully.</p>
 
             {/* Booking Details */}
             {bookingDetails ? (
-              <div className="bg-gray-50 rounded-xl p-4 mb-6 text-left">
+              <div className="rounded-xl p-4 mb-6 text-left" style={{ backgroundColor: `${primaryColor}0a` }}>
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-violet-100 rounded-lg flex items-center justify-center">
-                      <CalendarCheck className="h-5 w-5 text-violet-600" />
+                    <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${primaryColor}18` }}>
+                      <CalendarCheck className="h-5 w-5" style={{ color: primaryColor }} />
                     </div>
                     <div>
                       <p className="font-medium text-gray-900">{bookingDetails.className}</p>
@@ -1184,8 +1189,8 @@ export default function BookingPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                      <MapPin className="h-5 w-5 text-blue-600" />
+                    <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${primaryColor}18` }}>
+                      <MapPin className="h-5 w-5" style={{ color: primaryColor }} />
                     </div>
                     <div>
                       <p className="font-medium text-gray-900">{bookingDetails.location}</p>
@@ -1195,7 +1200,7 @@ export default function BookingPage() {
                 </div>
               </div>
             ) : (
-              <div className="bg-gray-50 rounded-xl p-4 mb-6">
+              <div className="rounded-xl p-4 mb-6" style={{ backgroundColor: `${primaryColor}0a` }}>
                 <p className="text-gray-600">Your booking details have been sent to your email.</p>
               </div>
             )}
@@ -1208,13 +1213,14 @@ export default function BookingPage() {
 
             {/* Actions */}
             <div className="space-y-3">
-              <Button 
+              <Button
                 onClick={() => router.push(`/${subdomain}/embed/account`)}
-                className="w-full bg-violet-600 hover:bg-violet-700"
+                className="w-full"
+                style={primaryButtonStyle}
               >
                 View My Bookings
               </Button>
-              <Button 
+              <Button
                 variant="outline"
                 onClick={() => {
                   setBookingComplete(false)
