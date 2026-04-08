@@ -134,13 +134,10 @@ export function BookingPlanSelector({
           <div className="space-y-3">
             <button
               onClick={() => {
-                onChoose({
-                  mode: "single",
-                  offerId: selectedSingleOffer.id,
-                })
+                onChoose({ mode: "single", offerId: selectedSingleOffer.id })
                 setExpandedMode(singleOffers.length > 1 ? (expandedMode === "single" ? null : "single") : null)
               }}
-              className={`w-full p-4 border rounded-xl transition-all ${
+              className={`w-full p-4 border rounded-xl transition-all text-left ${
                 bookingType === "single" ? "" : "hover:border-gray-300"
               }`}
               style={
@@ -149,35 +146,28 @@ export function BookingPlanSelector({
                   : undefined
               }
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      bookingType === "single" ? "text-white" : "bg-gray-100 text-gray-600"
-                    }`}
-                    style={bookingType === "single" ? { backgroundColor: primaryColor } : undefined}
-                  >
-                    <Calendar className="w-5 h-5" />
-                  </div>
-                  <div className="text-left">
-                    <p className="font-medium text-gray-900">{singleHeadline}</p>
-                    <p className="text-sm text-gray-500">{singleDescription}</p>
-                  </div>
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${
+                    bookingType === "single" ? "text-white" : "bg-gray-100 text-gray-600"
+                  }`}
+                  style={bookingType === "single" ? { backgroundColor: primaryColor } : undefined}
+                >
+                  <Calendar className="w-4 h-4" />
                 </div>
-                {singleOffers.length > 1 ? (
-                  <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose option →</p>
-                ) : (
-                  <p className="font-semibold text-gray-900 shrink-0">
-                    {formatPrice(
-                      calculateBookingFlowPrice({
-                        basePrice,
-                        bookingType: "single",
-                        flow,
-                        offerId: selectedSingleOffer.id,
-                      })
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-medium text-gray-900">{singleHeadline}</p>
+                    {singleOffers.length > 1 ? (
+                      <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose →</p>
+                    ) : (
+                      <p className="font-semibold text-gray-900 shrink-0">
+                        {formatPrice(calculateBookingFlowPrice({ basePrice, bookingType: "single", flow, offerId: selectedSingleOffer.id }))}
+                      </p>
                     )}
-                  </p>
-                )}
+                  </div>
+                  <p className="text-sm text-gray-500 mt-0.5">{singleDescription}</p>
+                </div>
               </div>
             </button>
 
@@ -185,33 +175,18 @@ export function BookingPlanSelector({
               <div className="space-y-2 rounded-xl bg-white p-3">
                 {singleOffers.map((offer) => {
                   const selected = selectedOfferId === offer.id
-                  const offerPrice = calculateBookingFlowPrice({
-                    basePrice,
-                    bookingType: "single",
-                    flow,
-                    offerId: offer.id,
-                  })
+                  const offerPrice = calculateBookingFlowPrice({ basePrice, bookingType: "single", flow, offerId: offer.id })
                   return (
                     <button
                       key={offer.id}
-                      onClick={() =>
-                        {
-                          onChoose({
-                            mode: "single",
-                            offerId: offer.id,
-                          })
-                          setExpandedMode("single")
-                        }
-                      }
-                      className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
-                        selected ? "" : "hover:border-gray-300"
-                      }`}
+                      onClick={() => { onChoose({ mode: "single", offerId: offer.id }); setExpandedMode("single") }}
+                      className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${selected ? "" : "hover:border-gray-300"}`}
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
                           <p className="font-medium text-gray-900">{offer.label}</p>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-sm text-gray-500 mt-0.5">{offer.description}</p>
                         </div>
                         <p className="font-semibold text-gray-900 shrink-0">{formatPrice(offerPrice)}</p>
                       </div>
@@ -227,13 +202,10 @@ export function BookingPlanSelector({
           <div className="space-y-3">
             <button
               onClick={() => {
-                onChoose({
-                  mode: "recurring",
-                  offerId: selectedRecurringOffer.id,
-                })
+                onChoose({ mode: "recurring", offerId: selectedRecurringOffer.id })
                 setExpandedMode(subscriptionOffers.length > 1 ? (expandedMode === "recurring" ? null : "recurring") : null)
               }}
-              className={`w-full p-4 border rounded-xl transition-all ${
+              className={`w-full p-4 border rounded-xl transition-all text-left ${
                 bookingType === "recurring" ? "" : "hover:border-gray-300"
               }`}
               style={
@@ -242,45 +214,40 @@ export function BookingPlanSelector({
                   : undefined
               }
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      bookingType === "recurring" ? "text-white" : "bg-gray-100 text-gray-600"
-                    }`}
-                    style={bookingType === "recurring" ? { backgroundColor: primaryColor } : undefined}
-                  >
-                    <RefreshCw className="w-5 h-5" />
-                  </div>
-                  <div className="text-left">
-                    <div className="flex items-center gap-2">
-                      <p className="font-medium text-gray-900">{selectedRecurringOffer.label}</p>
-                      <Badge className="border-0" style={accentBadgeStyle}>
-                        {subscriptionOffers.length > 1 ? `Save up to ${maxSubscriptionDiscount}%` : `Save ${selectedRecurringOffer.discountPercent}%`}
-                      </Badge>
-                    </div>
-                    <p className="text-sm text-gray-500">{selectedRecurringOffer.description}</p>
-                  </div>
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${
+                    bookingType === "recurring" ? "text-white" : "bg-gray-100 text-gray-600"
+                  }`}
+                  style={bookingType === "recurring" ? { backgroundColor: primaryColor } : undefined}
+                >
+                  <RefreshCw className="w-4 h-4" />
                 </div>
-                {subscriptionOffers.length > 1 ? (
-                  <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose option →</p>
-                ) : (
-                  <p className="font-semibold text-gray-900 shrink-0">
-                    {formatPrice(
-                      calculateBookingFlowPrice({
-                        basePrice,
-                        bookingType: "recurring",
-                        flow,
-                        offerId: selectedRecurringOffer.id,
-                      })
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-medium text-gray-900">{selectedRecurringOffer.label}</p>
+                        <Badge className="border-0 text-xs" style={accentBadgeStyle}>
+                          {subscriptionOffers.length > 1 ? `Save up to ${maxSubscriptionDiscount}%` : `Save ${selectedRecurringOffer.discountPercent}%`}
+                        </Badge>
+                      </div>
+                    </div>
+                    {subscriptionOffers.length > 1 ? (
+                      <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose →</p>
+                    ) : (
+                      <p className="font-semibold text-gray-900 shrink-0 text-right">
+                        {formatPrice(calculateBookingFlowPrice({ basePrice, bookingType: "recurring", flow, offerId: selectedRecurringOffer.id }))}
+                        <span className="block text-xs font-normal text-gray-500">
+                          /{selectedRecurringOffer.intervalCount > 1 ? `${selectedRecurringOffer.intervalCount} ` : ""}
+                          {selectedRecurringOffer.billingInterval}
+                          {selectedRecurringOffer.intervalCount > 1 ? "s" : ""}
+                        </span>
+                      </p>
                     )}
-                    <span className="text-sm font-normal text-gray-500">
-                      /{selectedRecurringOffer.intervalCount > 1 ? `${selectedRecurringOffer.intervalCount} ` : ""}
-                      {selectedRecurringOffer.billingInterval}
-                      {selectedRecurringOffer.intervalCount > 1 ? "s" : ""}
-                    </span>
-                  </p>
-                )}
+                  </div>
+                  <p className="text-sm text-gray-500 mt-0.5">{selectedRecurringOffer.description}</p>
+                </div>
               </div>
             </button>
 
@@ -288,43 +255,26 @@ export function BookingPlanSelector({
               <div className="space-y-2 rounded-xl bg-white p-3">
                 {subscriptionOffers.map((offer) => {
                   const selected = selectedOfferId === offer.id
-                  const offerPrice = calculateBookingFlowPrice({
-                    basePrice,
-                    bookingType: "recurring",
-                    flow,
-                    offerId: offer.id,
-                  })
+                  const offerPrice = calculateBookingFlowPrice({ basePrice, bookingType: "recurring", flow, offerId: offer.id })
                   return (
                     <button
                       key={offer.id}
-                      onClick={() =>
-                        {
-                          onChoose({
-                            mode: "recurring",
-                            offerId: offer.id,
-                          })
-                          setExpandedMode("recurring")
-                        }
-                      }
-                      className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
-                        selected ? "" : "hover:border-gray-300"
-                      }`}
+                      onClick={() => { onChoose({ mode: "recurring", offerId: offer.id }); setExpandedMode("recurring") }}
+                      className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${selected ? "" : "hover:border-gray-300"}`}
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                          <div className="flex items-center gap-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <p className="font-medium text-gray-900">{offer.label}</p>
-                            <Badge className="border-0" style={accentBadgeStyle}>
-                              Save {offer.discountPercent}%
-                            </Badge>
+                            <Badge className="border-0 text-xs" style={accentBadgeStyle}>Save {offer.discountPercent}%</Badge>
                           </div>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
-                          <p className="text-xs text-gray-400 mt-1">{describeSubscriptionCadence(offer)}</p>
+                          <p className="text-sm text-gray-500 mt-0.5">{offer.description}</p>
+                          <p className="text-xs text-gray-400 mt-0.5">{describeSubscriptionCadence(offer)}</p>
                         </div>
-                        <p className="font-semibold text-gray-900">
+                        <p className="font-semibold text-gray-900 shrink-0 text-right">
                           {formatPrice(offerPrice)}
-                          <span className="text-sm font-normal text-gray-500">
+                          <span className="block text-xs font-normal text-gray-500">
                             /{offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}
                             {offer.billingInterval}
                             {offer.intervalCount > 1 ? "s" : ""}
@@ -350,7 +300,7 @@ export function BookingPlanSelector({
                 })
                 setExpandedMode(packOffers.length > 1 ? (expandedMode === "pack" ? null : "pack") : null)
               }}
-              className={`w-full p-4 border rounded-xl transition-all ${
+              className={`w-full p-4 border rounded-xl transition-all text-left ${
                 bookingType === "pack" ? "" : "hover:border-gray-300"
               }`}
               style={
@@ -359,42 +309,37 @@ export function BookingPlanSelector({
                   : undefined
               }
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      bookingType === "pack" ? "text-white" : "bg-gray-100 text-gray-600"
-                    }`}
-                    style={bookingType === "pack" ? { backgroundColor: primaryColor } : undefined}
-                  >
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <div className="text-left">
-                    <div className="flex items-center gap-2">
-                      <p className="font-medium text-gray-900">{packOffers.length > 1 ? "Class Pack" : selectedPackOffer?.label ?? packOffers[0]?.label}</p>
-                      <Badge className="border-0" style={accentBadgeStyle}>
-                        {packOffers.length > 1 ? `Up to ${maxPackDiscount}% off` : `${selectedPackOffer?.discountPercent ?? packOffers[0]?.discountPercent ?? 0}% off`}
-                      </Badge>
-                    </div>
-                    <p className="text-sm text-gray-500">
-                      {packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
-                    </p>
-                  </div>
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${
+                    bookingType === "pack" ? "text-white" : "bg-gray-100 text-gray-600"
+                  }`}
+                  style={bookingType === "pack" ? { backgroundColor: primaryColor } : undefined}
+                >
+                  <Sparkles className="w-4 h-4" />
                 </div>
-                {packOffers.length > 1 ? (
-                  <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose size →</p>
-                ) : (
-                  <p className="font-semibold text-gray-900 shrink-0">
-                    {formatPrice(
-                      calculateBookingFlowPrice({
-                        basePrice,
-                        bookingType: "pack",
-                        flow,
-                        offerId: selectedPackOffer?.id ?? packOffers[0]?.id ?? null,
-                      })
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-medium text-gray-900">{packOffers.length > 1 ? "Class Pack" : selectedPackOffer?.label ?? packOffers[0]?.label}</p>
+                        <Badge className="border-0 text-xs" style={accentBadgeStyle}>
+                          {packOffers.length > 1 ? `Up to ${maxPackDiscount}% off` : `${selectedPackOffer?.discountPercent ?? packOffers[0]?.discountPercent ?? 0}% off`}
+                        </Badge>
+                      </div>
+                    </div>
+                    {packOffers.length > 1 ? (
+                      <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose →</p>
+                    ) : (
+                      <p className="font-semibold text-gray-900 shrink-0">
+                        {formatPrice(calculateBookingFlowPrice({ basePrice, bookingType: "pack", flow, offerId: selectedPackOffer?.id ?? packOffers[0]?.id ?? null }))}
+                      </p>
                     )}
+                  </div>
+                  <p className="text-sm text-gray-500 mt-0.5">
+                    {packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
                   </p>
-                )}
+                </div>
               </div>
             </button>
 
@@ -406,19 +351,8 @@ export function BookingPlanSelector({
                     return (
                       <button
                         key={offer.id}
-                        onClick={() =>
-                          {
-                            onChoose({
-                              mode: "pack",
-                              offerId: offer.id,
-                              packSize: offer.packSize,
-                            })
-                            setExpandedMode("pack")
-                          }
-                        }
-                        className={`p-3 rounded-lg border text-center transition-all flex-1 min-w-0 ${
-                          selected ? "" : "hover:border-gray-300"
-                        }`}
+                        onClick={() => { onChoose({ mode: "pack", offerId: offer.id, packSize: offer.packSize }); setExpandedMode("pack") }}
+                        className={`p-3 rounded-lg border text-center transition-all flex-1 min-w-0 ${selected ? "" : "hover:border-gray-300"}`}
                         style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                       >
                         <p className="font-bold text-gray-900">{offer.packSize}</p>
