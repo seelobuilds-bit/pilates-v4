@@ -1434,7 +1434,7 @@ export default function BookingPage() {
     )
   }
 
-  const primaryColor = resolveStudioPrimaryColor(studioData.primaryColor)
+  const primaryColor = embedTheme?.primaryColor || resolveStudioPrimaryColor(studioData.primaryColor)
   const studioCurrency = (studioData.stripeCurrency || "usd").toLowerCase()
   const formatPrice = (amount: number) => formatCurrency(amount, studioCurrency)
   const accentBadgeStyle = {

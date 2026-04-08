@@ -13,6 +13,8 @@ export type EmbedTheme = {
   label: string
   /** Override the embed font key (maps to EMBED_FONT_OPTIONS) */
   fontKey?: string
+  /** Override the studio primaryColor for accent/button styling */
+  primaryColor?: string
   /** Scoped CSS injected via <style> when the theme is active */
   css: string
 }
