@@ -280,9 +280,14 @@ function EmbeddedPaymentForm({
       {/* Card Form */}
       <form onSubmit={handleSubmit}>
         <div className="mb-4">
-          <PaymentElement 
+          <PaymentElement
             options={{
               layout: "tabs",
+              defaultValues: {
+                billingDetails: {
+                  address: { country: "US" },
+                },
+              },
             }}
           />
         </div>

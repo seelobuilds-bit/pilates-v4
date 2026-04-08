@@ -481,14 +481,15 @@ export async function POST(
       offerId: bookingOffer.id,
     })
     const amountInCents = Math.round(totalDollars * 100)
-    const platformFee = calculatePlatformFee(amountInCents)
+    const isDemo = DEMO_SUBDOMAINS.has(subdomain)
+    const platformFee = isDemo ? 0 : calculatePlatformFee(amountInCents)
 
     const paymentIntent = await stripe.paymentIntents.create(
       {
         amount: amountInCents,
         currency,
         customer: stripeCustomerId,
-        application_fee_amount: platformFee,
+        ...(platformFee > 0 ? { application_fee_amount: platformFee } : {}),
         automatic_payment_methods: {
           enabled: true,
         },
