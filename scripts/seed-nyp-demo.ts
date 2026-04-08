@@ -13,7 +13,7 @@ const db = new PrismaClient()
 const STUDIO_CONFIG = {
   name: "New York Pilates",
   subdomain: "new-york-pilates-demo",
-  primaryColor: "#720eec",
+  primaryColor: "#262262",
   logoUrl: "https://www.newyorkpilates.com/wp-content/uploads/elementor/thumbs/new-york-pilates-logo-purple-qol60h257tmcwre17p7u555mxwzgr12vc6gqit32zu.png",
   timezone: "America/New_York",
   currency: "USD",
@@ -113,14 +113,14 @@ async function main() {
     },
   })
 
-  // Typography config - Arial/Helvetica
+  // Typography config - Instrument Serif (display) + Lato (body)
   await db.studioTypographyConfig.create({
     data: {
       studioId: studio.id,
-      displayFontKey: "clean",
-      bodyFontKey: "clean",
-      displayFontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
-      bodyFontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+      displayFontKey: "instrument-serif",
+      bodyFontKey: "lato",
+      displayFontFamily: "'Instrument Serif', Georgia, serif",
+      bodyFontFamily: "'Lato', ui-sans-serif, system-ui, sans-serif",
     },
   })
 

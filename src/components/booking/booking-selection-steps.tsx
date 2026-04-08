@@ -243,7 +243,9 @@ export function BookingSelectionSteps({
                         }`}
                       >
                         {d.isToday || d.isTomorrow ? (
-                          <p className={`font-medium whitespace-nowrap ${isCompactMobile ? "text-xs" : "text-sm"}`}>{d.label}</p>
+                          <p className={`font-medium whitespace-nowrap ${isCompactMobile ? "text-xs" : "text-sm"}`}>
+                            {d.isToday ? "Today" : "Tmrw"}
+                          </p>
                         ) : (
                           <>
                             <p className="text-xs font-medium">{weekday}, {month}</p>

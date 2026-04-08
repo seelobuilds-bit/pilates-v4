@@ -9,16 +9,20 @@
 import type { EmbedTheme } from "./index"
 
 const scope = "[data-theme='nyp']"
+const navy = "#262262"
+const gray = "#7a7a7a"
+const lightAccent = "#EEF2FF"
+const navyLight = "#3a3690"
 
 export const nypTheme: EmbedTheme = {
   key: "nyp",
   label: "New York Pilates",
   fontKey: "lato",
-  primaryColor: "#262262",
+  primaryColor: navy,
   css: `
     /* =========================================================
        NYP THEME – scoped under ${scope}
-       Brand: #262262 navy, #7a7a7a secondary, #EEF2FF accent bg
+       Brand: ${navy} navy, ${gray} secondary, ${lightAccent} accent bg
        ========================================================= */
 
     /* --- Load Instrument Serif for headings --- */
@@ -30,7 +34,7 @@ export const nypTheme: EmbedTheme = {
     ${scope} .text-2xl {
       font-family: 'Instrument Serif', Georgia, serif !important;
       letter-spacing: -0.01em !important;
-      color: #262262 !important;
+      color: ${navy} !important;
     }
 
     /* --- Primary text: NYP navy --- */
@@ -38,22 +42,62 @@ export const nypTheme: EmbedTheme = {
     ${scope} .font-medium.text-gray-900,
     ${scope} .font-bold.text-gray-900,
     ${scope} .font-semibold.text-gray-900 {
-      color: #262262 !important;
+      color: ${navy} !important;
     }
 
     /* --- Secondary text: NYP gray --- */
     ${scope} .text-gray-500 {
-      color: #7a7a7a !important;
+      color: ${gray} !important;
     }
 
     /* --- Section label text: NYP navy --- */
     ${scope} .text-gray-700 {
-      color: #262262 !important;
+      color: ${navy} !important;
     }
 
     /* --- Muted text: NYP gray --- */
     ${scope} .text-gray-400 {
       color: #9a9a9a !important;
+    }
+
+    /* --- Kill all violet: icons, text, backgrounds --- */
+    ${scope} .text-violet-600 {
+      color: ${navy} !important;
+    }
+    ${scope} .text-violet-700 {
+      color: ${navy} !important;
+    }
+    ${scope} .bg-violet-600 {
+      background-color: ${navy} !important;
+    }
+    ${scope} .bg-violet-700,
+    ${scope} .hover\\:bg-violet-700:hover {
+      background-color: ${navyLight} !important;
+    }
+    ${scope} .bg-violet-100 {
+      background-color: ${lightAccent} !important;
+    }
+    ${scope} .bg-violet-50\\/30,
+    ${scope} .hover\\:bg-violet-50\\/30:hover {
+      background-color: ${lightAccent} !important;
+    }
+    ${scope} .border-violet-300,
+    ${scope} .hover\\:border-violet-300:hover {
+      border-color: #c7c5e2 !important;
+    }
+    ${scope} .border-violet-600 {
+      border-color: ${navy} !important;
+    }
+
+    /* --- Selected date pill --- */
+    ${scope} button .bg-violet-600,
+    ${scope} button.bg-violet-600 {
+      background-color: ${navy} !important;
+    }
+
+    /* --- Spinner / loader --- */
+    ${scope} .border-violet-600 {
+      border-color: ${navy} !important;
     }
 
     /* --- Primary action buttons: pill shape --- */
@@ -65,20 +109,35 @@ export const nypTheme: EmbedTheme = {
       font-weight: 700 !important;
     }
 
-    /* --- Selection card borders: softer NYP purple-gray --- */
+    /* --- Selection card borders: softer --- */
     ${scope} .border-gray-200 {
       border-color: #e0dfe8 !important;
     }
 
     /* --- Light accent backgrounds --- */
     ${scope} .bg-gray-100 {
-      background-color: #EEF2FF !important;
+      background-color: ${lightAccent} !important;
     }
-
-    /* --- Hover states with NYP accent --- */
-    ${scope} button:hover .bg-gray-200,
     ${scope} .hover\\:bg-gray-200:hover {
       background-color: #dde3fa !important;
+    }
+
+    /* --- Initials avatar fallback: navy instead of violet --- */
+    ${scope} .rounded-full.bg-violet-600 {
+      background-color: ${navy} !important;
+    }
+
+    /* --- Auth link colors --- */
+    ${scope} a.text-violet-600,
+    ${scope} button.text-violet-600,
+    ${scope} .text-violet-600.hover\\:underline {
+      color: ${navy} !important;
+    }
+
+    /* --- Ring / focus states --- */
+    ${scope} .ring-violet-600,
+    ${scope} .focus-visible\\:ring-violet-600:focus-visible {
+      --tw-ring-color: ${navy} !important;
     }
   `,
 }
