@@ -5,6 +5,7 @@ import { lockClassSession } from "@/lib/db-locks"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
+const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo"])
 
 export const dynamic = "force-dynamic"
 
@@ -114,8 +115,33 @@ export async function GET(
           take: 20,
         })
 
+    // Demo studios: skip heavy transaction/locking and return simple slot data
+    if (sessions.length > 0 && DEMO_SUBDOMAINS.has(subdomain)) {
+      return NextResponse.json(
+        sessions.map((session) => {
+          const bookedCount = session._count.bookings
+          const spotsLeft = Math.max(0, session.capacity - bookedCount)
+          return {
+            id: session.id,
+            startTime: session.startTime,
+            endTime: session.endTime,
+            timezone: session.timezone,
+            teacher: session.teacher,
+            classType: session.classType,
+            location: session.location,
+            capacity: session.capacity,
+            spotsLeft,
+            isFull: spotsLeft <= 0,
+            waitlistCount: session._count.waitlists,
+            canJoinWaitlist: spotsLeft <= 0,
+          }
+        }),
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
+      )
+    }
+
     // Demo studio fallback: generate synthetic slots when none exist for the selected filters
-    if (sessions.length === 0 && subdomain === DEMO_SUBDOMAIN && !classSessionId && date) {
+    if (sessions.length === 0 && DEMO_SUBDOMAINS.has(subdomain) && !classSessionId && date) {
       const [teacher, classType, location] = await Promise.all([
         teacherId
           ? db.teacher.findUnique({ where: { id: teacherId }, include: { user: { select: { firstName: true, lastName: true } } } })
