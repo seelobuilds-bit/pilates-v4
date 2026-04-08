@@ -101,7 +101,7 @@ export function BookingSelectionSteps({
               <button
                 key={loc.id}
                 onClick={() => onSelectLocation(loc)}
-                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-center"
+                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
               >
                 <p className="font-medium text-gray-900 text-base">{loc.name}</p>
                 <p className="text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
