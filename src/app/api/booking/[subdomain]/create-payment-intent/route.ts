@@ -352,13 +352,43 @@ export async function POST(
         }
       )
 
+      let expandedPaymentIntent: Stripe.PaymentIntent | null = null
+
+      // Try to get the payment intent from the expanded subscription first
       const latestInvoice = weeklySubscription.latest_invoice
       const expandedInvoice = latestInvoice && typeof latestInvoice !== "string" ? latestInvoice : null
       const rawPaymentIntent = (
         expandedInvoice as (Stripe.Invoice & { payment_intent?: string | Stripe.PaymentIntent | null }) | null
       )?.payment_intent
-      const expandedPaymentIntent =
+      expandedPaymentIntent =
         rawPaymentIntent && typeof rawPaymentIntent !== "string" ? rawPaymentIntent : null
+
+      // Stripe sometimes hasn't finalized the invoice PI yet — retry up to 3 times
+      if (!expandedPaymentIntent?.client_secret) {
+        const invoiceId = typeof latestInvoice === "string" ? latestInvoice : expandedInvoice?.id
+        for (let attempt = 0; attempt < 3 && !expandedPaymentIntent?.client_secret; attempt++) {
+          await new Promise((r) => setTimeout(r, 600))
+          if (invoiceId) {
+            const inv = await stripe.invoices.retrieve(
+              invoiceId,
+              { expand: ["payment_intent"] },
+              { stripeAccount: studio.stripeAccountId }
+            )
+            const pi = (inv as Stripe.Invoice & { payment_intent?: string | Stripe.PaymentIntent | null }).payment_intent
+            if (pi && typeof pi !== "string") expandedPaymentIntent = pi
+          } else {
+            const sub = await stripe.subscriptions.retrieve(
+              weeklySubscription.id,
+              { expand: ["latest_invoice.payment_intent"] },
+              { stripeAccount: studio.stripeAccountId }
+            )
+            const inv2 = sub.latest_invoice
+            const exp2 = inv2 && typeof inv2 !== "string" ? inv2 : null
+            const pi2 = (exp2 as (Stripe.Invoice & { payment_intent?: string | Stripe.PaymentIntent | null }) | null)?.payment_intent
+            if (pi2 && typeof pi2 !== "string") expandedPaymentIntent = pi2
+          }
+        }
+      }
 
       if (!expandedPaymentIntent?.client_secret) {
         await stripe.subscriptions.cancel(
