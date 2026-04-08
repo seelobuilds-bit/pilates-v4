@@ -280,7 +280,7 @@ export function BookingSelectionSteps({
                     }`}
                   >
                     <p className="font-bold text-gray-900 text-base">
-                      {new Date(slot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                      {new Date(slot.startTime).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}
                     </p>
                     <p className="text-sm sm:text-sm text-gray-500">{slot.teacher.user.firstName}</p>
                     <p className={`text-sm ${slot.isFull ? "text-amber-700 font-medium" : "text-gray-400"}`}>

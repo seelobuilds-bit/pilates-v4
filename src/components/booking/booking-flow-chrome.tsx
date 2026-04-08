@@ -69,16 +69,20 @@ export function BookingFlowChrome({
           className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pb-4"
           style={{ background: "transparent" }}
         >
-          <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-sm">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             {selectedLocationName ? (
-              <span className="flex items-center gap-1.5 text-gray-500">
-                <MapPin className="w-4 h-4" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-900 text-white px-4 py-2 text-xs tracking-wide uppercase"
+                style={{ fontFamily: "Helvetica, sans-serif", letterSpacing: "1.4px", fontWeight: 400 }}
+              >
+                <MapPin className="w-3 h-3" />
                 {selectedLocationName}
               </span>
             ) : null}
             {selectedClassName ? (
-              <span className="flex items-center gap-1.5 text-gray-500">
-                <Link2 className="w-4 h-4" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-900 text-white px-4 py-2 text-xs tracking-wide uppercase"
+                style={{ fontFamily: "Helvetica, sans-serif", letterSpacing: "1.4px", fontWeight: 400 }}
+              >
+                <Link2 className="w-3 h-3" />
                 {selectedClassName}
               </span>
             ) : null}

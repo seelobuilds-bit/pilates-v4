@@ -118,6 +118,11 @@ export const nypTheme: EmbedTheme = {
       border-color: #e0dfe8 !important;
     }
 
+    /* --- Tracker bar pills: NYP navy --- */
+    ${scope} .bg-gray-900 {
+      background-color: ${navy} !important;
+    }
+
     /* --- Light accent backgrounds --- */
     ${scope} .bg-gray-100 {
       background-color: ${lightAccent} !important;
