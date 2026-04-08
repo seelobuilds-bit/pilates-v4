@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { StudioMigrationSource } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { sanitizeStudioFeatureVisibilityInput } from "@/lib/studio-feature-visibility"
 
 const ALLOWED_MIGRATION_SOURCES = Object.values(StudioMigrationSource)
 
@@ -76,6 +77,11 @@ export async function GET(
           },
         },
         onboardingConfig: true,
+        appConfig: {
+          select: {
+            featureVisibilityConfig: true,
+          },
+        },
       },
     })
 
@@ -104,7 +110,7 @@ export async function PATCH(
 
     const { studioId } = await params
     const body = await request.json()
-    const { name, subdomain, primaryColor, onboardingConfig } = body
+    const { name, subdomain, primaryColor, onboardingConfig, featureVisibilityConfig } = body
 
     const sourceSystemProvided = Boolean(
       onboardingConfig &&
@@ -125,6 +131,8 @@ export async function PATCH(
     ) {
       return NextResponse.json({ error: "Invalid migration source" }, { status: 400 })
     }
+
+    const nextFeatureVisibilityConfig = sanitizeStudioFeatureVisibilityInput(featureVisibilityConfig)
 
     const studio = await db.studio.update({
       where: { id: studioId },
@@ -204,8 +212,67 @@ export async function PATCH(
           },
         },
         onboardingConfig: true,
+        appConfig: {
+          select: {
+            featureVisibilityConfig: true,
+          },
+        },
       },
     })
+
+    if (nextFeatureVisibilityConfig !== undefined) {
+      await db.studioAppConfig.upsert({
+        where: { studioId },
+        create: {
+          studioId,
+          featureVisibilityConfig: nextFeatureVisibilityConfig,
+        },
+        update: {
+          featureVisibilityConfig: nextFeatureVisibilityConfig,
+        },
+      })
+
+      const refreshedStudio = await db.studio.findUnique({
+        where: { id: studioId },
+        include: {
+          owner: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+            },
+          },
+          locations: true,
+          teachers: {
+            include: {
+              user: {
+                select: {
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                },
+              },
+            },
+          },
+          _count: {
+            select: {
+              clients: true,
+              classSessions: true,
+              bookings: true,
+            },
+          },
+          onboardingConfig: true,
+          appConfig: {
+            select: {
+              featureVisibilityConfig: true,
+            },
+          },
+        },
+      })
+
+      return NextResponse.json(refreshedStudio)
+    }
 
     return NextResponse.json(studio)
   } catch (error) {

@@ -65,7 +65,7 @@ interface Progress {
   [key: string]: { isCompleted: boolean; progressPercent: number }
 }
 
-type RequestKind = "CLASS_FLOW" | "TRAINING" | "SERVICE"
+type RequestKind = "TRAINING" | "SERVICE"
 
 interface TeacherRequest {
   id: string
@@ -106,7 +106,7 @@ export default function TeacherClassFlowsPage() {
   const [difficultyFilter, setDifficultyFilter] = useState<string>("all")
   const [teacherRequests, setTeacherRequests] = useState<TeacherRequest[]>([])
   const [canContribute, setCanContribute] = useState(false)
-  const [requestKind, setRequestKind] = useState<RequestKind>("CLASS_FLOW")
+  const [requestKind, setRequestKind] = useState<RequestKind>("TRAINING")
   const [requestForm, setRequestForm] = useState({
     title: "",
     description: "",
@@ -246,7 +246,7 @@ export default function TeacherClassFlowsPage() {
         requestSource: "TEACHER",
         title: requestForm.title.trim(),
         description: requestForm.description.trim(),
-        trainingType: requestKind === "TRAINING" ? requestForm.trainingType : CLASS_FLOW_REQUEST_TYPE,
+        trainingType: requestKind === "TRAINING" ? requestForm.trainingType : "",
         serviceRequestType: requestKind === "SERVICE" ? requestForm.serviceRequestType : undefined,
         serviceLabel:
           requestKind === "SERVICE" && requestForm.serviceRequestType !== "SOFTWARE_TRAINING"
@@ -775,11 +775,6 @@ export default function TeacherClassFlowsPage() {
                                   {progress[content.id]?.isCompleted ? (
                                     <Badge className="bg-emerald-100 text-emerald-700">Completed</Badge>
                                   ) : null}
-                                  {content.createdByTeacherId ? (
-                                    <Badge variant="outline" className="text-xs">
-                                      Teacher contribution
-                                    </Badge>
-                                  ) : null}
                                 </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-2 sm:gap-3">
                                   <Badge variant="outline" className={`text-xs ${getDifficultyColor(content.difficulty)}`}>
@@ -840,10 +835,10 @@ export default function TeacherClassFlowsPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <h3 className="text-lg font-semibold text-gray-900">
-                      {editingContributionId ? "Edit Library Content" : "Add to Content Library"}
+                      {editingContributionId ? "Edit Content" : "Add Content"}
                     </h3>
                     <p className="text-sm text-gray-500">
-                      Add your own class flow content directly into the library. Your content will be attributed to you.
+                      Manage class flow categories and content directly here when studio settings allow teacher editing.
                     </p>
                   </div>
                   <Button
@@ -1064,7 +1059,7 @@ export default function TeacherClassFlowsPage() {
                     className="bg-violet-600 hover:bg-violet-700"
                   >
                     {savingContribution ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {editingContributionId ? "Save Changes" : "Add to Library"}
+                    {editingContributionId ? "Save Changes" : "Add Content"}
                   </Button>
                 </div>
               </CardContent>
@@ -1091,7 +1086,6 @@ export default function TeacherClassFlowsPage() {
                       <SelectValue />
                     </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="CLASS_FLOW">Class Flow Content</SelectItem>
                         <SelectItem value="TRAINING">Teacher Training</SelectItem>
                         <SelectItem value="SERVICE">Physio / Service / Software Support</SelectItem>
                       </SelectContent>
@@ -1181,54 +1175,50 @@ export default function TeacherClassFlowsPage() {
                 <Input
                   value={requestForm.title}
                   onChange={(e) => setRequestForm((prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder={requestKind === "CLASS_FLOW" ? "e.g., Intermediate Reformer Sequence" : "e.g., Prenatal Teacher Workshop"}
+                  placeholder={requestKind === "TRAINING" ? "e.g., Prenatal Teacher Workshop" : "e.g., Software Training Follow-up"}
                 />
               </div>
 
               <div className="space-y-2">
-                <Label>{requestKind === "CLASS_FLOW" ? "Description" : "What should this training cover?"}</Label>
+                <Label>{requestKind === "TRAINING" ? "What should this training cover?" : "What support do you need?"}</Label>
                 <Textarea
                   value={requestForm.description}
                   onChange={(e) => setRequestForm((prev) => ({ ...prev, description: e.target.value }))}
                   placeholder={
-                    requestKind === "CLASS_FLOW"
-                      ? "Explain what you need and why."
-                      : requestKind === "TRAINING"
-                        ? "Be specific about the skills, corrections, sequences, or teaching gaps you want this training to focus on."
-                        : "Explain what you need booked, any preferred support format, and the outcome you want."
+                    requestKind === "TRAINING"
+                      ? "Be specific about the skills, corrections, sequences, or teaching gaps you want this training to focus on."
+                      : "Explain what you need booked, any preferred support format, and the outcome you want."
                   }
                   rows={4}
                 />
               </div>
 
-              {requestKind !== "CLASS_FLOW" && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="space-y-2">
-                    <Label>Preferred Date 1</Label>
-                    <Input
-                      type="date"
-                      value={requestForm.preferredDate1}
-                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate1: e.target.value }))}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Preferred Date 2</Label>
-                    <Input
-                      type="date"
-                      value={requestForm.preferredDate2}
-                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate2: e.target.value }))}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Preferred Date 3</Label>
-                    <Input
-                      type="date"
-                      value={requestForm.preferredDate3}
-                      onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate3: e.target.value }))}
-                    />
-                  </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="space-y-2">
+                  <Label>Preferred Date 1</Label>
+                  <Input
+                    type="date"
+                    value={requestForm.preferredDate1}
+                    onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate1: e.target.value }))}
+                  />
                 </div>
-              )}
+                <div className="space-y-2">
+                  <Label>Preferred Date 2</Label>
+                  <Input
+                    type="date"
+                    value={requestForm.preferredDate2}
+                    onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate2: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Preferred Date 3</Label>
+                  <Input
+                    type="date"
+                    value={requestForm.preferredDate3}
+                    onChange={(e) => setRequestForm((prev) => ({ ...prev, preferredDate3: e.target.value }))}
+                  />
+                </div>
+              </div>
 
               {requestError && <p className="text-sm text-red-600">{requestError}</p>}
               {requestSuccess && <p className="text-sm text-emerald-600">{requestSuccess}</p>}
@@ -1286,5 +1276,3 @@ export default function TeacherClassFlowsPage() {
     </div>
   )
 }
-
-

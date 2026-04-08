@@ -253,6 +253,8 @@ export default function ClientDetailPage({
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
   const [currency, setCurrency] = useState("usd")
+  const [formsEnabled, setFormsEnabled] = useState(true)
+  const [storeEnabled, setStoreEnabled] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
@@ -275,7 +277,11 @@ export default function ClientDetailPage({
         params.set("days", reportPeriod === CUSTOM_PERIOD_VALUE ? DEFAULT_REPORT_PERIOD : reportPeriod)
       }
 
-      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}?${params.toString()}`)
+      const [res, moduleRes] = await Promise.all([
+        fetch(`/api/studio/clients/${resolvedParams.clientId}?${params.toString()}`),
+        fetch("/api/studio/module-access"),
+      ])
+
       if (!res.ok) {
         setError("We couldn't load this client right now.")
         return
@@ -289,6 +295,11 @@ export default function ClientDetailPage({
       setNotes(data.notes || [])
       setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
       setCommerce(data.commerce || null)
+      if (moduleRes.ok) {
+        const moduleData = await moduleRes.json()
+        setFormsEnabled(moduleData?.formsEnabled !== false)
+        setStoreEnabled(moduleData?.storeEnabled !== false)
+      }
       setError(null)
     } catch (error) {
       console.error("Error fetching client:", error)
@@ -980,13 +991,15 @@ export default function ClientDetailPage({
           </Card>
         </TabsContent>
 
-          <TabsContent value="commerce" className="space-y-6">
-            <ClientStorePurchasePanel
-              endpointBase={`/api/studio/clients/${resolvedParams.clientId}/store-purchases`}
-              clientName={client ? `${client.firstName} ${client.lastName}`.trim() : "this client"}
-              mode="owner"
-              onPurchaseCreated={() => void fetchClient()}
-            />
+        <TabsContent value="commerce" className="space-y-6">
+            {storeEnabled ? (
+              <ClientStorePurchasePanel
+                endpointBase={`/api/studio/clients/${resolvedParams.clientId}/store-purchases`}
+                clientName={client ? `${client.firstName} ${client.lastName}`.trim() : "this client"}
+                mode="owner"
+                onPurchaseCreated={() => void fetchClient()}
+              />
+            ) : null}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
               <Card className="border-0 shadow-sm">
@@ -1386,11 +1399,13 @@ export default function ClientDetailPage({
               onSave={saveHealthNotes}
             />
 
-            <ClientFormsPanel
-              className="lg:col-span-2"
-              endpointBase={`/api/studio/clients/${resolvedParams.clientId}`}
-              mode="owner"
-            />
+            {formsEnabled ? (
+              <ClientFormsPanel
+                className="lg:col-span-2"
+                endpointBase={`/api/studio/clients/${resolvedParams.clientId}`}
+                mode="owner"
+              />
+            ) : null}
 
             <div className="lg:col-span-2">
               <ClientNotesPanel

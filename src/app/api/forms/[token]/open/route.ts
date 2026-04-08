@@ -2,14 +2,22 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
     const { token } = await params
     const formRequest = await db.clientFormRequest.findUnique({
       where: { token },
-      select: { id: true, status: true, openedAt: true, completedAt: true, expiresAt: true },
+      select: {
+        id: true,
+        status: true,
+        openedAt: true,
+        completedAt: true,
+        expiresAt: true,
+        openedIpAddress: true,
+        openedUserAgent: true,
+      },
     })
 
     if (!formRequest) {
@@ -22,11 +30,17 @@ export async function POST(
       return NextResponse.json({ error: "This request has expired" }, { status: 400 })
     }
 
+    const forwardedFor = request.headers.get("x-forwarded-for") || request.headers.get("cf-connecting-ip") || ""
+    const ipAddress = forwardedFor.split(",")[0]?.trim() || null
+    const userAgent = request.headers.get("user-agent")?.trim() || null
+
     const updated = await db.clientFormRequest.update({
       where: { id: formRequest.id },
       data: {
         status: formRequest.status === "COMPLETED" ? "COMPLETED" : "OPENED",
         openedAt: formRequest.openedAt || new Date(),
+        openedIpAddress: formRequest.openedAt ? formRequest.openedIpAddress : ipAddress,
+        openedUserAgent: formRequest.openedAt ? formRequest.openedUserAgent : userAgent,
       },
     })
 

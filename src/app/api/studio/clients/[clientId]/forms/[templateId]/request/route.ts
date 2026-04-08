@@ -27,12 +27,16 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
     where: {
       id: templateId,
       studioId: session.user.studioId,
+      deletedAt: null,
     },
     select: {
       id: true,
       title: true,
       description: true,
+      content: true,
       type: true,
+      status: true,
+      schemaJson: true,
       isRequired: true,
       profileVisible: true,
       contactName: true,
@@ -42,6 +46,9 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
   })
   if (!template) {
     return { error: NextResponse.json({ error: "Form template not found" }, { status: 404 }) }
+  }
+  if (template.status !== "PUBLISHED") {
+    return { error: NextResponse.json({ error: "Only published templates can be sent to clients" }, { status: 400 }) }
   }
 
   const studio = await db.studio.findUnique({

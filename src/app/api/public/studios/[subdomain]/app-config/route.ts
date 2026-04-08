@@ -65,6 +65,7 @@ export async function GET(_request: Request, context: RouteContext) {
             iosBundleIdentifier: true,
             androidPackageName: true,
             expoProjectId: true,
+            featureVisibilityConfig: true,
           },
         },
         vaultCourses: {

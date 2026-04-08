@@ -25,6 +25,7 @@ function serializeTemplate(template: {
   createdAt: Date
   updatedAt: Date
   schemaJson: unknown
+  deletedAt: Date | null
 }) {
   return {
     id: template.id,
@@ -60,7 +61,7 @@ export async function GET() {
     if ("error" in access) return access.error
 
     const templates = await db.clientFormTemplate.findMany({
-      where: { studioId: access.studioId },
+      where: { studioId: access.studioId, deletedAt: null },
       orderBy: [{ updatedAt: "desc" }],
     })
 
@@ -100,6 +101,7 @@ export async function POST(request: Request) {
         status,
         isRequired: Boolean(body.isRequired),
         profileVisible: body.profileVisible !== false,
+        deletedAt: null,
         schemaJson: normalizeFormSchema(body.schema) as unknown as Prisma.InputJsonValue,
       },
     })

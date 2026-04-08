@@ -2,805 +2,1267 @@
 
 import { useMemo, useState } from "react"
 
-const SOFTWARE_OPTIONS = [
-  { value: "momence", label: "Momence", feeRate: 0.0275 },
-  { value: "mindbody", label: "Mindbody", feeRate: 0.0275 },
-  { value: "glofox", label: "Glofox", feeRate: 0.0275 },
-  { value: "bsport", label: "Bsport", feeRate: 0.0275 },
-  { value: "other", label: "Other", feeRate: 0.0275 },
-] as const
+type SoftwareKey = "mindbody" | "momence" | "glofox" | "bsport" | "other"
+type CountryKey = "gb" | "ie" | "us" | "ca" | "au" | "nz" | "other"
 
-const CURRENT_TRANSACTION_RATE = 0.022
-const CURRENT_SUBSCRIPTION_MULTIPLIER = 0.85
-
-type Step = 1 | 2 | 3
-
-type CalculatorState = {
+type FormState = {
   email: string
-  phone: string
-  software: string
-  monthlySoftwareCost: string
+  software: SoftwareKey | ""
+  country: CountryKey | ""
+  monthlyCost: string
   monthlyRevenue: string
 }
 
-function currency(value: number) {
-  return new Intl.NumberFormat("en-GB", {
-    style: "currency",
-    currency: "GBP",
-    maximumFractionDigits: 0,
-  }).format(Math.max(0, value))
+const THEIR_TX_RATE = 0.0275
+const OUR_TX_RATE = 0.022
+const OUR_SUB_MULT = 0.85
+
+function fmt(n: number) {
+  return `£${Math.round(Math.max(0, n)).toLocaleString("en-GB")}`
 }
 
-function percentage(value: number) {
-  return `${(value * 100).toFixed(2)}%`
+function softwareName(value: SoftwareKey | "") {
+  const map: Record<SoftwareKey, string> = {
+    mindbody: "Mindbody",
+    momence: "Momence",
+    glofox: "Glofox",
+    bsport: "Bsport",
+    other: "Your Current Software",
+  }
+  return value ? map[value] : "Competitor"
 }
 
-export default function PriceComparisonPage({ className }: { className: string }) {
-  const [step, setStep] = useState<Step>(1)
-  const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState<CalculatorState>({
+function resolveCountry(code: string | null): CountryKey | "" {
+  if (!code) return ""
+  const map: Record<string, CountryKey> = { GB: "gb", IE: "ie", US: "us", CA: "ca", AU: "au", NZ: "nz" }
+  return map[code.toUpperCase()] ?? "other"
+}
+
+export default function PriceComparisonPage({ className, initialCountryCode = null }: { className: string; initialCountryCode?: string | null }) {
+  const [currentStep, setCurrentStep] = useState(0)
+  const [form, setForm] = useState<FormState>({
     email: "",
-    phone: "",
-    software: "momence",
-    monthlySoftwareCost: "",
+    software: "",
+    country: resolveCountry(initialCountryCode),
+    monthlyCost: "",
     monthlyRevenue: "",
   })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [showResults, setShowResults] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [submittingDemo, setSubmittingDemo] = useState(false)
+  const [demoSuccess, setDemoSuccess] = useState(false)
 
-  const selectedSoftware = SOFTWARE_OPTIONS.find((option) => option.value === form.software) ?? SOFTWARE_OPTIONS[0]
-
-  const calculations = useMemo(() => {
-    const monthlySoftwareCost = Number(form.monthlySoftwareCost) || 0
-    const monthlyRevenue = Number(form.monthlyRevenue) || 0
-
-    const currentSubscriptionYearly = monthlySoftwareCost * CURRENT_SUBSCRIPTION_MULTIPLIER * 12
-    const currentTransactionYearly = monthlyRevenue * CURRENT_TRANSACTION_RATE * 12
-    const competitorSubscriptionYearly = monthlySoftwareCost * 12
-    const competitorTransactionYearly = monthlyRevenue * selectedSoftware.feeRate * 12
-    const competitorTotalYearly = competitorSubscriptionYearly + competitorTransactionYearly
-    const currentTotalYearly = currentSubscriptionYearly + currentTransactionYearly
-    const savingsYearly = competitorTotalYearly - currentTotalYearly
+  const results = useMemo(() => {
+    const theirMonthly = Number(form.monthlyCost) || 0
+    const monthlyRev = Number(form.monthlyRevenue) || 0
+    const ourMonthly = theirMonthly * OUR_SUB_MULT
+    const theirYearlySub = theirMonthly * 12
+    const ourYearlySub = ourMonthly * 12
+    const theirYearlyTx = monthlyRev * THEIR_TX_RATE * 12
+    const ourYearlyTx = monthlyRev * OUR_TX_RATE * 12
+    const theirTotal = theirYearlySub + theirYearlyTx
+    const ourTotal = ourYearlySub + ourYearlyTx
+    const totalSaving = theirTotal - ourTotal
 
     return {
-      monthlySoftwareCost,
-      monthlyRevenue,
-      competitorSubscriptionYearly,
-      competitorTransactionYearly,
-      competitorTotalYearly,
-      currentSubscriptionYearly,
-      currentTransactionYearly,
-      currentTotalYearly,
-      savingsYearly,
+      theirMonthly,
+      ourMonthly,
+      theirYearlySub,
+      ourYearlySub,
+      theirYearlyTx,
+      ourYearlyTx,
+      theirTotal,
+      ourTotal,
+      totalSaving,
+      competitorName: softwareName(form.software),
     }
-  }, [form.monthlyRevenue, form.monthlySoftwareCost, selectedSoftware.feeRate])
+  }, [form.monthlyCost, form.monthlyRevenue, form.software])
 
-  function updateField(field: keyof CalculatorState, value: string) {
+  function setField<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [field]: value }))
-    if (error) setError(null)
+    setErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
   }
 
-  function handleContactContinue() {
-    if (!form.email.trim() || !form.phone.trim()) {
-      setError("Add your email and phone number to see your savings.")
-      return
+  function validateStep(step: number) {
+    const nextErrors: Record<string, string> = {}
+
+    if (step === 0) {
+      if (!form.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+        nextErrors.email = "Please enter a valid email"
+      }
     }
 
-    setError(null)
-    setStep(2)
+    if (step === 1 && !form.software) {
+      nextErrors.software = "Please select your software"
+    }
+
+    if (step === 2 && !form.country) {
+      nextErrors.country = "Please select your country"
+    }
+
+    if (step === 3) {
+      const cost = parseFloat(form.monthlyCost)
+      if (!cost || cost <= 0) {
+        nextErrors.monthlyCost = "Please enter your monthly cost"
+      }
+    }
+
+    if (step === 4) {
+      const rev = parseFloat(form.monthlyRevenue)
+      if (!rev || rev <= 0) {
+        nextErrors.monthlyRevenue = "Please enter your monthly revenue"
+      }
+    }
+
+    setErrors(nextErrors)
+    return Object.keys(nextErrors).length === 0
   }
 
-  function handleCalculate() {
-    if (!form.monthlySoftwareCost.trim() || !form.monthlyRevenue.trim()) {
-      setError("Add your current monthly software cost and average monthly revenue first.")
+  function nextStep(step: number) {
+    if (!validateStep(step)) return
+    setCurrentStep(step + 1)
+  }
+
+  function prevStep(step: number) {
+    setCurrentStep(step - 1)
+  }
+
+  function calculateSavings() {
+    if (!validateStep(4)) return
+    setShowResults(true)
+    requestAnimationFrame(() => {
+      document.getElementById("results-section")?.scrollIntoView({ behavior: "smooth", block: "start" })
+    })
+  }
+
+  function openDemoModal() {
+    setDemoSuccess(false)
+    setModalOpen(true)
+  }
+
+  async function handleDemoSubmit(event: React.FormEvent<HTMLFormElement>, referralSource = "price-comparison") {
+    event.preventDefault()
+
+    setSubmittingDemo(true)
+    const formData = new FormData(event.currentTarget)
+    const firstName = String(formData.get("firstName") || "").trim()
+    const lastName = String(formData.get("lastName") || "").trim()
+    const studioName = String(formData.get("studioName") || "").trim()
+    const email = String(formData.get("email") || "").trim()
+    const message = String(formData.get("message") || "").trim()
+
+    if (!studioName || !firstName || !lastName || !email) {
+      setSubmittingDemo(false)
       return
     }
 
-    const monthlySoftwareCost = Number(form.monthlySoftwareCost)
-    const monthlyRevenue = Number(form.monthlyRevenue)
+    try {
+      const response = await fetch("/api/demo-booking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studioName,
+          contactName: `${firstName} ${lastName}`,
+          contactEmail: email,
+          contactPhone: undefined,
+          currentSoftware: results.competitorName,
+          interests:
+            message ||
+            `Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving)}.`,
+          referralSource,
+        }),
+      })
 
-    if (!Number.isFinite(monthlySoftwareCost) || monthlySoftwareCost <= 0) {
-      setError("Enter a valid monthly software cost.")
-      return
+      if (!response.ok) {
+        throw new Error("Failed to submit")
+      }
+
+      setDemoSuccess(true)
+    } catch (error) {
+      console.error("Failed to submit demo request:", error)
+    } finally {
+      setSubmittingDemo(false)
     }
-
-    if (!Number.isFinite(monthlyRevenue) || monthlyRevenue <= 0) {
-      setError("Enter a valid average monthly revenue.")
-      return
-    }
-
-    setError(null)
-    setStep(3)
   }
 
   return (
     <div className={className}>
       <style>{`
-        .pc-shell {
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
           --red: #E3120B;
-          --dark-red: #B10E08;
-          --ink: #0C0C0C;
-          --muted: #666;
+          --dark: #0A0A0A;
+          --mid: #F5F2ED;
+          --border: rgba(12,12,12,0.08);
+          --text: #0C0C0C;
+          --muted: rgba(12,12,12,0.5);
           --cream: #F0ECE6;
-          --off: #E8E4DE;
-          --dark: #0C0C0C;
-          --serif: var(--font-v6-display), "Instrument Serif", Georgia, serif;
-          --body: var(--font-v6-body), "Urbanist", system-ui, sans-serif;
-          min-height: 100vh;
-          background: var(--cream);
-          color: var(--ink);
-          font-family: var(--body);
-          -webkit-font-smoothing: antialiased;
+          --ink: #0C0C0C;
         }
-        .pc-shell * { box-sizing: border-box; }
-        .pc-shell a { text-decoration: none; }
-        .pc-container { width: min(1280px, calc(100% - 48px)); margin: 0 auto; }
-        .pc-header {
-          position: sticky;
-          top: 0;
-          z-index: 30;
+
+        html { scroll-behavior: smooth; }
+
+        .pc-page {
+          --serif: var(--font-v6-display), "Instrument Serif", Georgia, serif;
+          --sans: var(--font-v6-body), "Urbanist", system-ui, sans-serif;
+          background: var(--cream);
+          color: var(--text);
+          font-family: var(--sans);
+          font-weight: 300;
+          line-height: 1.6;
+          -webkit-font-smoothing: antialiased;
+          overflow-x: hidden;
+          min-height: 100vh;
+        }
+
+        .header {
+          position: fixed;
+          top: 0; left: 0; right: 0;
+          z-index: 100;
+          padding: 0 32px;
+          height: 64px;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 22px 0;
-          backdrop-filter: blur(14px);
-          background: rgba(240, 236, 230, 0.82);
+          background: rgba(240,236,230,0.85);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
         }
-        .pc-wordmark {
+        .header-wordmark {
           font-family: var(--serif);
           font-style: italic;
-          font-size: 2.1rem;
+          font-size: 2.2rem;
           letter-spacing: -0.04em;
           color: var(--ink);
+          text-decoration: none;
         }
-        .pc-header-actions { display: flex; align-items: center; gap: 18px; }
-        .pc-header-link {
-          font: 400 0.82rem/1 var(--body);
-          color: rgba(12,12,12,0.56);
+        .header-right {
+          display: flex;
+          align-items: center;
+          gap: 24px;
         }
-        .pc-header-link:hover { color: var(--ink); }
-        .pc-header-cta {
-          font: 600 0.72rem/1 var(--body);
+        .header-signin {
+          font: 400 0.82rem/1 var(--sans);
+          color: var(--muted);
+          text-decoration: none;
+          transition: color 0.2s ease;
+        }
+        .header-signin:hover { color: var(--ink); }
+        .header-cta {
+          font: 600 0.72rem/1 var(--sans);
           letter-spacing: 0.1em;
           text-transform: uppercase;
           color: #fff;
           background: var(--ink);
-          padding: 13px 24px;
+          padding: 12px 24px;
           border: none;
           cursor: pointer;
-          transition: opacity 0.25s ease, transform 0.25s ease;
+          text-decoration: none;
+          transition: all 0.3s ease;
         }
-        .pc-header-cta:hover { opacity: 0.9; transform: translateY(-1px); }
-        .pc-hero {
-          padding: 64px 0 44px;
-          background:
-            radial-gradient(circle at top right, rgba(227,18,11,0.08), transparent 28%),
-            linear-gradient(180deg, rgba(255,255,255,0.5) 0%, rgba(240,236,230,1) 72%);
+        .header-cta:hover { opacity: 0.85; }
+        .header-cta span { position: relative; z-index: 1; }
+
+        .demo-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 9999;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.4s cubic-bezier(0.16,1,0.3,1);
         }
-        .pc-hero-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1.05fr) minmax(390px, 0.95fr);
-          gap: 40px;
-          align-items: start;
+        .demo-overlay.open {
+          opacity: 1;
+          pointer-events: auto;
         }
-        .pc-tag {
-          display: inline-flex;
+        .demo-backdrop {
+          position: absolute;
+          inset: 0;
+          background: rgba(12,12,12,0.6);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+        }
+        .demo-modal {
+          position: relative;
+          width: min(520px, calc(100% - 32px));
+          background: var(--cream);
+          border: 1px solid rgba(12,12,12,0.06);
+          padding: 56px 48px;
+          transform: translateY(24px) scale(0.97);
+          transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+        }
+        .demo-overlay.open .demo-modal {
+          transform: translateY(0) scale(1);
+        }
+        .demo-close {
+          position: absolute;
+          top: 20px; right: 20px;
+          width: 36px; height: 36px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: transparent;
+          border: 1px solid rgba(12,12,12,0.08);
+          cursor: pointer;
+          font-size: 1.2rem;
+          color: #666;
+          transition: all 0.25s ease;
+        }
+        .demo-close:hover { border-color: var(--red); color: var(--red); }
+        .demo-tag {
+          font: 600 0.58rem/1 var(--sans);
+          letter-spacing: 0.3em;
+          text-transform: uppercase;
+          color: var(--red);
+          display: flex;
           align-items: center;
           gap: 12px;
-          font: 600 0.58rem/1 var(--body);
-          letter-spacing: 0.3em;
+          margin-bottom: 16px;
+        }
+        .demo-tag::before {
+          content: "";
+          width: 32px; height: 1px;
+          background: var(--red);
+        }
+        .demo-heading {
+          font-family: var(--serif);
+          font-style: italic;
+          font-size: 2.4rem;
+          line-height: 0.95;
+          letter-spacing: -0.03em;
+          color: var(--ink);
+          margin-bottom: 8px;
+        }
+        .demo-sub {
+          font: 300 0.92rem/1.5 var(--sans);
+          color: #666;
+          margin-bottom: 36px;
+        }
+        .demo-form { display: grid; gap: 14px; }
+        .demo-row {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 14px;
+        }
+        .demo-input {
+          width: 100%;
+          padding: 16px 18px;
+          font: 400 0.88rem/1 var(--sans);
+          color: var(--ink);
+          background: #fff;
+          border: 1px solid rgba(12,12,12,0.08);
+          outline: none;
+          transition: border-color 0.25s ease;
+        }
+        .demo-input::placeholder { color: rgba(12,12,12,0.3); }
+        .demo-input:focus { border-color: var(--red); }
+        .demo-textarea {
+          width: 100%;
+          padding: 16px 18px;
+          font: 400 0.88rem/1.5 var(--sans);
+          color: var(--ink);
+          background: #fff;
+          border: 1px solid rgba(12,12,12,0.08);
+          outline: none;
+          resize: vertical;
+          min-height: 100px;
+          transition: border-color 0.25s ease;
+        }
+        .demo-textarea::placeholder { color: rgba(12,12,12,0.3); }
+        .demo-textarea:focus { border-color: var(--red); }
+        .demo-submit {
+          width: 100%;
+          height: 56px;
+          margin-top: 8px;
+          font: 600 0.78rem/1 var(--sans);
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          color: #fff;
+          background: var(--ink);
+          border: none;
+          cursor: pointer;
+          position: relative;
+          overflow: hidden;
+          transition: all 0.3s ease;
+        }
+        .demo-submit::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          background: var(--red);
+          transform: translateX(-101%);
+          transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+        }
+        .demo-submit:hover::after { transform: translateX(0); }
+        .demo-submit span { position: relative; z-index: 1; }
+        .demo-footer {
+          margin-top: 20px;
+          text-align: center;
+          font: 300 0.75rem/1.4 var(--sans);
+          color: rgba(12,12,12,0.3);
+        }
+
+        .hero {
+          min-height: 100vh;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          padding: 120px 24px 80px;
+          position: relative;
+          overflow: hidden;
+        }
+        .hero::before {
+          content: '';
+          position: absolute;
+          top: -200px; left: 50%; transform: translateX(-50%);
+          width: 800px; height: 800px;
+          background: radial-gradient(circle, rgba(227,18,11,0.12) 0%, transparent 65%);
+          pointer-events: none;
+        }
+        .hero-eyebrow {
+          font-family: var(--sans);
+          font-size: 11px;
+          font-weight: 500;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: var(--red);
+          margin-bottom: 24px;
+        }
+        .hero h1 {
+          font-family: var(--serif);
+          font-size: clamp(42px, 7vw, 88px);
+          font-weight: 400;
+          line-height: 1.0;
+          letter-spacing: -0.01em;
+          max-width: 780px;
+          margin-bottom: 24px;
+        }
+        .hero h1 em { font-style: italic; color: var(--red); }
+        .hero-sub {
+          font-size: 16px;
+          color: var(--muted);
+          max-width: 480px;
+          margin-bottom: 56px;
+          line-height: 1.7;
+        }
+        .scroll-hint {
+          position: absolute;
+          bottom: 40px; left: 50%; transform: translateX(-50%);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+          color: var(--muted);
+          font-size: 11px;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          animation: fadeUp 2s ease infinite;
+        }
+        .scroll-hint::after {
+          content: '';
+          width: 1px;
+          height: 40px;
+          background: linear-gradient(to bottom, var(--muted), transparent);
+        }
+        @keyframes fadeUp {
+          0%, 100% { opacity: 0.4; transform: translateX(-50%) translateY(0); }
+          50% { opacity: 1; transform: translateX(-50%) translateY(-6px); }
+        }
+
+        .strip {
+          border-top: 1px solid var(--border);
+          border-bottom: 1px solid var(--border);
+          overflow: hidden;
+          padding: 14px 0;
+          background: var(--mid);
+        }
+        .strip-inner {
+          display: flex;
+          gap: 48px;
+          white-space: nowrap;
+          animation: marquee 20s linear infinite;
+          width: max-content;
+        }
+        .strip-item {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          font-size: 12px;
+          letter-spacing: 0.12em;
+          text-transform: uppercase;
+          color: var(--muted);
+          flex-shrink: 0;
+        }
+        .strip-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--red); flex-shrink: 0; }
+        @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+        .calc-section {
+          max-width: 680px;
+          margin: 0 auto;
+          padding: 88px 24px 100px;
+        }
+        .section-label {
+          font-size: 11px;
+          font-weight: 500;
+          letter-spacing: 0.2em;
           text-transform: uppercase;
           color: var(--red);
           margin-bottom: 20px;
         }
-        .pc-tag::before {
-          content: "";
-          width: 34px;
-          height: 1px;
-          background: var(--red);
-        }
-        .pc-heading {
+        .section-title {
           font-family: var(--serif);
-          font-style: italic;
-          font-size: clamp(3.8rem, 7vw, 7rem);
-          line-height: 0.94;
-          letter-spacing: -0.05em;
-          max-width: 9ch;
+          font-size: clamp(32px, 5vw, 52px);
+          font-weight: 400;
+          line-height: 1.1;
+          margin-bottom: 16px;
         }
-        .pc-heading .accent { color: var(--red); }
-        .pc-sub {
-          margin-top: 22px;
-          max-width: 620px;
-          font: 300 clamp(1rem, 1.8vw, 1.16rem)/1.7 var(--body);
-          color: rgba(12,12,12,0.66);
+        .section-title em { font-style: italic; }
+        .section-desc {
+          font-size: 15px;
+          color: var(--muted);
+          max-width: 500px;
+          line-height: 1.7;
+          margin-bottom: 56px;
         }
-        .pc-mini-stats {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 14px;
-          margin-top: 34px;
+        .steps-indicator {
+          display: flex;
+          gap: 0;
+          margin-bottom: 48px;
         }
-        .pc-mini-stat {
-          background: rgba(255,255,255,0.62);
-          border: 1px solid rgba(12,12,12,0.06);
-          padding: 18px 18px 20px;
-          backdrop-filter: blur(14px);
-          box-shadow: 0 14px 40px rgba(12,12,12,0.06);
+        .step-dot {
+          height: 2px;
+          flex: 1;
+          background: var(--border);
+          transition: background 0.4s;
         }
-        .pc-mini-stat-value {
-          font: 500 clamp(1.6rem, 2.6vw, 2rem)/1 var(--body);
-          letter-spacing: -0.05em;
-          margin-bottom: 10px;
-        }
-        .pc-mini-stat-label {
-          font: 500 0.66rem/1.4 var(--body);
-          letter-spacing: 0.14em;
-          text-transform: uppercase;
-          color: rgba(12,12,12,0.46);
-        }
-        .pc-calculator {
+        .step-dot.active { background: var(--red); }
+        .step-dot.done { background: rgba(227,18,11,0.4); }
+        .form-card {
+          background: #fff;
+          border: 1px solid var(--border);
+          border-radius: 4px;
+          padding: 48px;
           position: relative;
           overflow: hidden;
-          background: rgba(255,255,255,0.72);
-          border: 1px solid rgba(12,12,12,0.07);
-          box-shadow: 0 28px 90px rgba(12,12,12,0.11), 0 4px 14px rgba(12,12,12,0.05);
-          backdrop-filter: blur(18px);
+          box-shadow: 0 16px 48px rgba(12,12,12,0.06);
         }
-        .pc-calculator::before {
-          content: "";
+        .form-card::before {
+          content: '';
           position: absolute;
-          inset: 0;
-          background: linear-gradient(140deg, rgba(255,255,255,0.45), rgba(255,255,255,0.08));
-          pointer-events: none;
+          top: 0; left: 0; right: 0;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, rgba(227,18,11,0.5), transparent);
         }
-        .pc-calculator-inner { position: relative; padding: 30px; }
-        .pc-calculator-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 16px;
-          margin-bottom: 26px;
-        }
-        .pc-panel-title {
-          font: 600 0.8rem/1 var(--body);
-          letter-spacing: 0.14em;
+        .step-pane { display: none; }
+        .step-pane.active { display: block; animation: fadeIn 0.35s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .step-number {
+          font-size: 11px;
+          letter-spacing: 0.15em;
           text-transform: uppercase;
-          color: rgba(12,12,12,0.5);
+          color: var(--muted);
+          margin-bottom: 8px;
         }
-        .pc-steps { display: flex; gap: 8px; }
-        .pc-step {
-          width: 34px;
-          height: 34px;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          border: 1px solid rgba(12,12,12,0.08);
-          background: rgba(255,255,255,0.7);
-          font: 600 0.76rem/1 var(--body);
-          color: rgba(12,12,12,0.48);
+        .step-question {
+          font-family: var(--serif);
+          font-size: clamp(22px, 3.5vw, 32px);
+          font-weight: 400;
+          line-height: 1.2;
+          margin-bottom: 36px;
         }
-        .pc-step.active {
-          color: #fff;
-          background: var(--red);
-          border-color: var(--red);
-        }
-        .pc-form-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 16px;
-        }
-        .pc-field, .pc-field-full { display: flex; flex-direction: column; gap: 10px; }
-        .pc-field-full { grid-column: 1 / -1; }
-        .pc-label {
-          font: 500 0.68rem/1 var(--body);
+        .step-question em { font-style: italic; color: var(--red); }
+        label {
+          display: block;
+          font-size: 11px;
+          font-weight: 500;
           letter-spacing: 0.12em;
           text-transform: uppercase;
-          color: rgba(12,12,12,0.44);
+          color: var(--muted);
+          margin-bottom: 10px;
         }
-        .pc-input, .pc-select {
+        input, select {
           width: 100%;
-          border: 1px solid rgba(12,12,12,0.08);
-          background: rgba(255,255,255,0.92);
-          color: var(--ink);
-          padding: 17px 18px;
-          font: 400 0.94rem/1.2 var(--body);
-          outline: none;
-          transition: border-color 0.2s ease, box-shadow 0.2s ease;
-          box-shadow: inset 0 1px 2px rgba(12,12,12,0.03);
-        }
-        .pc-input:focus, .pc-select:focus {
-          border-color: rgba(227,18,11,0.45);
-          box-shadow: 0 0 0 4px rgba(227,18,11,0.08);
-        }
-        .pc-hint {
-          font: 300 0.82rem/1.6 var(--body);
-          color: rgba(12,12,12,0.58);
-        }
-        .pc-error {
-          margin-top: 16px;
+          background: #fff;
+          border: 1px solid var(--border);
+          border-radius: 2px;
+          color: var(--text);
+          font-family: var(--sans);
+          font-size: 16px;
+          font-weight: 300;
           padding: 14px 16px;
-          background: rgba(227,18,11,0.07);
-          border: 1px solid rgba(227,18,11,0.14);
-          color: var(--dark-red);
-          font: 500 0.86rem/1.5 var(--body);
+          outline: none;
+          transition: border-color 0.2s;
+          -webkit-appearance: none;
         }
-        .pc-actions {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 12px;
-          margin-top: 22px;
+        input:focus, select:focus { border-color: rgba(227,18,11,0.5); }
+        input::placeholder { color: rgba(12,12,12,0.25); }
+        select {
+          cursor: pointer;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 16px center;
+          padding-right: 40px;
         }
-        .pc-btn {
+        select option { background: #fff; }
+        .field-group { margin-bottom: 20px; }
+        .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .input-prefix-wrap { position: relative; }
+        .input-prefix {
+          position: absolute;
+          left: 16px; top: 50%; transform: translateY(-50%);
+          font-size: 16px;
+          color: var(--muted);
+          pointer-events: none;
+        }
+        .input-prefix-wrap input { padding-left: 30px; }
+        .btn-primary {
           display: inline-flex;
           align-items: center;
-          justify-content: center;
           gap: 10px;
-          min-height: 56px;
-          padding: 0 22px;
-          border: 0;
-          cursor: pointer;
-          font: 600 0.78rem/1 var(--body);
-          letter-spacing: 0.1em;
-          text-transform: uppercase;
-          transition: transform 0.25s ease, opacity 0.25s ease;
-        }
-        .pc-btn:hover { transform: translateY(-1px); }
-        .pc-btn-primary { background: var(--red); color: #fff; }
-        .pc-btn-secondary {
-          background: transparent;
-          color: var(--ink);
-          border: 1px solid rgba(12,12,12,0.08);
-        }
-        .pc-results {
-          padding: 48px 0 28px;
-          background: var(--off);
-          border-top: 1px solid rgba(12,12,12,0.06);
-        }
-        .pc-results-top {
-          display: flex;
-          align-items: end;
-          justify-content: space-between;
-          gap: 24px;
-          margin-bottom: 28px;
-        }
-        .pc-results-heading {
-          font-family: var(--serif);
-          font-style: italic;
-          font-size: clamp(2.8rem, 5vw, 4.8rem);
-          line-height: 0.94;
-          letter-spacing: -0.04em;
-        }
-        .pc-results-sub {
-          max-width: 560px;
-          font: 300 0.98rem/1.7 var(--body);
-          color: rgba(12,12,12,0.62);
-        }
-        .pc-results-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 22px;
-        }
-        .pc-result-card {
-          background: rgba(255,255,255,0.74);
-          border: 1px solid rgba(12,12,12,0.06);
-          box-shadow: 0 20px 60px rgba(12,12,12,0.08);
-          overflow: hidden;
-        }
-        .pc-result-card.current {
-          background: linear-gradient(180deg, rgba(12,12,12,0.96), rgba(12,12,12,0.92));
-          color: #fff;
-        }
-        .pc-result-head {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 16px;
-          padding: 24px 24px 0;
-        }
-        .pc-result-title {
-          font: 600 0.74rem/1 var(--body);
-          letter-spacing: 0.16em;
-          text-transform: uppercase;
-          color: rgba(12,12,12,0.46);
-        }
-        .pc-result-card.current .pc-result-title { color: rgba(255,255,255,0.52); }
-        .pc-result-brand {
-          font-family: var(--serif);
-          font-style: italic;
-          font-size: 1.9rem;
-          letter-spacing: -0.04em;
-          color: var(--ink);
-        }
-        .pc-result-card.current .pc-result-brand { color: #fff; }
-        .pc-result-body { padding: 18px 24px 24px; }
-        .pc-total {
-          font: 600 clamp(2.6rem, 4vw, 3.5rem)/0.92 var(--body);
-          letter-spacing: -0.08em;
-        }
-        .pc-total-caption {
-          margin-top: 10px;
-          font: 500 0.72rem/1.4 var(--body);
-          letter-spacing: 0.14em;
-          text-transform: uppercase;
-          color: rgba(12,12,12,0.44);
-        }
-        .pc-result-card.current .pc-total-caption { color: rgba(255,255,255,0.46); }
-        .pc-line-items {
-          margin-top: 26px;
-          border-top: 1px solid rgba(12,12,12,0.08);
-        }
-        .pc-result-card.current .pc-line-items { border-top-color: rgba(255,255,255,0.09); }
-        .pc-line-item {
-          display: flex;
-          justify-content: space-between;
-          gap: 16px;
-          padding: 14px 0;
-          border-bottom: 1px solid rgba(12,12,12,0.08);
-          font: 400 0.92rem/1.45 var(--body);
-        }
-        .pc-result-card.current .pc-line-item { border-bottom-color: rgba(255,255,255,0.07); }
-        .pc-line-item:last-child { border-bottom: none; }
-        .pc-line-label { color: rgba(12,12,12,0.58); }
-        .pc-result-card.current .pc-line-label { color: rgba(255,255,255,0.6); }
-        .pc-line-value { font-weight: 600; }
-        .pc-savings-banner {
-          margin-top: 22px;
-          display: grid;
-          grid-template-columns: 1.1fr 0.9fr;
-          gap: 22px;
-          align-items: stretch;
-        }
-        .pc-savings-card {
           background: var(--red);
           color: #fff;
-          padding: 26px 26px 28px;
-          box-shadow: 0 22px 60px rgba(227,18,11,0.26);
-        }
-        .pc-savings-kicker {
-          font: 600 0.7rem/1 var(--body);
-          letter-spacing: 0.16em;
+          font-family: var(--sans);
+          font-size: 13px;
+          font-weight: 500;
+          letter-spacing: 0.08em;
           text-transform: uppercase;
-          color: rgba(255,255,255,0.74);
+          padding: 16px 32px;
+          border: none;
+          border-radius: 2px;
+          cursor: pointer;
+          transition: all 0.2s;
+          margin-top: 8px;
+          width: 100%;
+          justify-content: center;
         }
-        .pc-savings-value {
-          margin-top: 14px;
-          font: 600 clamp(3rem, 6vw, 4.8rem)/0.92 var(--body);
-          letter-spacing: -0.09em;
-        }
-        .pc-savings-body {
-          margin-top: 12px;
-          max-width: 42ch;
-          font: 300 0.98rem/1.7 var(--body);
-          color: rgba(255,255,255,0.88);
-        }
-        .pc-call-card {
-          background: rgba(12,12,12,0.96);
-          color: #fff;
-          padding: 26px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          gap: 18px;
-        }
-        .pc-call-title {
-          font-family: var(--serif);
-          font-style: italic;
-          font-size: clamp(2rem, 3vw, 2.8rem);
-          line-height: 0.95;
-          letter-spacing: -0.04em;
-        }
-        .pc-call-body {
-          font: 300 0.94rem/1.7 var(--body);
-          color: rgba(255,255,255,0.72);
-        }
-        .pc-call-link {
+        .btn-primary:hover { background: #c90f09; transform: translateY(-1px); }
+        .btn-primary:active { transform: translateY(0); }
+        .btn-primary svg { transition: transform 0.2s; }
+        .btn-primary:hover svg { transform: translateX(3px); }
+        .btn-secondary {
           display: inline-flex;
           align-items: center;
-          justify-content: center;
-          min-height: 56px;
-          padding: 0 22px;
-          background: #fff;
-          color: var(--ink);
-          font: 600 0.78rem/1 var(--body);
+          gap: 8px;
+          background: transparent;
+          color: var(--muted);
+          font-family: var(--sans);
+          font-size: 12px;
+          font-weight: 400;
           letter-spacing: 0.1em;
           text-transform: uppercase;
+          padding: 10px 0;
+          border: none;
+          cursor: pointer;
+          transition: color 0.2s;
+          margin-top: 12px;
         }
-        .pc-footnote {
-          padding: 18px 0 60px;
-          font: 300 0.84rem/1.7 var(--body);
-          color: rgba(12,12,12,0.5);
+        .btn-secondary:hover { color: var(--text); }
+
+        .results-section { display: none; }
+        .results-section.visible { display: block; animation: fadeIn 0.5s ease; }
+        .results-header {
+          text-align: center;
+          padding: 80px 24px 60px;
+          max-width: 780px;
+          margin: 0 auto;
         }
-        @media (max-width: 1080px) {
-          .pc-hero-grid, .pc-results-grid, .pc-savings-banner { grid-template-columns: 1fr; }
-          .pc-results-top { align-items: start; }
+        .saving-amount {
+          font-family: var(--serif);
+          font-size: clamp(56px, 10vw, 110px);
+          font-weight: 400;
+          line-height: 1;
+          color: var(--red);
+          margin-bottom: 16px;
         }
-        @media (max-width: 720px) {
-          .pc-container { width: calc(100% - 24px); }
-          .pc-header { padding: 16px 0; }
-          .pc-wordmark { font-size: 1.55rem; }
-          .pc-header-link { display: none; }
-          .pc-header-cta { padding: 12px 16px; }
-          .pc-hero { padding: 42px 0 26px; }
-          .pc-heading { max-width: none; font-size: clamp(3.1rem, 16vw, 4.4rem); }
-          .pc-sub { font-size: 0.96rem; }
-          .pc-mini-stats, .pc-form-grid { grid-template-columns: 1fr; }
-          .pc-calculator-inner { padding: 22px 18px; }
-          .pc-results { padding-top: 36px; }
-          .pc-result-head, .pc-result-body, .pc-savings-card, .pc-call-card { padding-left: 18px; padding-right: 18px; }
-          .pc-actions { flex-direction: column; }
-          .pc-btn, .pc-call-link { width: 100%; }
+        .saving-label {
+          font-size: 14px;
+          color: var(--muted);
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          margin-bottom: 48px;
+        }
+        .comparison-grid {
+          max-width: 960px;
+          margin: 0 auto;
+          padding: 0 24px 80px;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 2px;
+          background: var(--border);
+          border: 1px solid var(--border);
+          border-radius: 4px;
+          overflow: hidden;
+        }
+        .comparison-col {
+          background: #fff;
+          padding: 40px;
+        }
+        .comparison-col.current-col {
+          background: var(--mid);
+          position: relative;
+        }
+        .comparison-col.current-col::before {
+          content: '';
+          position: absolute;
+          top: 0; left: 0; right: 0;
+          height: 2px;
+          background: var(--red);
+        }
+        .comp-col-header { margin-bottom: 36px; }
+        .comp-col-name {
+          font-size: 11px;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: var(--muted);
+          margin-bottom: 8px;
+        }
+        .comp-col-label {
+          font-family: var(--serif);
+          font-size: 26px;
+          font-weight: 400;
+        }
+        .comp-col-label.red { color: var(--red); font-style: italic; }
+        .metric-row {
+          padding: 20px 0;
+          border-bottom: 1px solid var(--border);
+        }
+        .metric-row:last-child { border-bottom: none; }
+        .metric-name {
+          font-size: 11px;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          color: var(--muted);
+          margin-bottom: 8px;
+        }
+        .metric-value {
+          font-family: var(--serif);
+          font-size: 34px;
+          font-weight: 400;
+          line-height: 1;
+        }
+        .metric-value.loss { color: var(--text); }
+        .metric-value.gain { color: var(--text); }
+        .metric-sub {
+          font-size: 12px;
+          color: var(--muted);
+          margin-top: 4px;
+        }
+        .savings-banner {
+          max-width: 960px;
+          margin: 0 auto 80px;
+          padding: 0 24px;
+        }
+        .savings-inner {
+          background: var(--red);
+          color: #fff;
+          border-radius: 4px;
+          padding: 48px;
+          display: grid;
+          grid-template-columns: 1fr auto;
+          align-items: center;
+          gap: 32px;
+        }
+        .savings-text-label {
+          font-size: 11px;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: rgba(255,255,255,0.6);
+          margin-bottom: 8px;
+        }
+        .savings-text-title {
+          font-family: var(--serif);
+          font-size: clamp(28px, 4vw, 44px);
+          font-weight: 400;
+          line-height: 1.1;
+        }
+        .savings-text-title em { font-style: italic; }
+        .savings-amount-box { text-align: right; }
+        .savings-amount-box .amount {
+          font-family: var(--serif);
+          font-size: clamp(40px, 6vw, 70px);
+          font-weight: 400;
+          line-height: 1;
+        }
+        .savings-amount-box .per-year {
+          font-size: 12px;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          color: rgba(255,255,255,0.6);
+          margin-top: 4px;
+        }
+        .breakdown-section {
+          max-width: 960px;
+          margin: 0 auto 80px;
+          padding: 0 24px;
+        }
+        .breakdown-title {
+          font-family: var(--serif);
+          font-size: 28px;
+          margin-bottom: 24px;
+        }
+        .breakdown-rows {
+          border: 1px solid var(--border);
+          border-radius: 4px;
+          overflow: hidden;
+        }
+        .breakdown-row {
+          display: grid;
+          grid-template-columns: 1fr 1fr 1fr;
+          padding: 20px 28px;
+          border-bottom: 1px solid var(--border);
+          align-items: center;
+          gap: 16px;
+        }
+        .breakdown-row:last-child { border-bottom: none; }
+        .breakdown-row-header {
+          background: var(--mid);
+          font-size: 10px;
+          letter-spacing: 0.15em;
+          text-transform: uppercase;
+          color: var(--muted);
+          padding: 14px 28px;
+        }
+        .br-label { font-size: 13px; color: var(--muted); }
+        .br-theirs { font-family: var(--serif); font-size: 22px; color: var(--text); }
+        .br-ours { font-family: var(--serif); font-size: 22px; color: var(--text); }
+        .br-ours.positive { color: #16a34a; }
+        .cta-section {
+          max-width: 780px;
+          margin: 0 auto;
+          padding: 40px 24px 120px;
+          text-align: center;
+        }
+        .cta-eyebrow {
+          font-size: 11px;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: var(--red);
+          margin-bottom: 20px;
+        }
+        .cta-title {
+          font-family: var(--serif);
+          font-size: clamp(36px, 6vw, 64px);
+          font-weight: 400;
+          line-height: 1.1;
+          margin-bottom: 20px;
+        }
+        .cta-title em { font-style: italic; }
+        .cta-desc {
+          font-size: 16px;
+          color: var(--muted);
+          max-width: 460px;
+          margin: 0 auto 48px;
+          line-height: 1.7;
+        }
+        .cta-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 12px;
+          background: var(--red);
+          color: #fff;
+          font-family: var(--sans);
+          font-size: 13px;
+          font-weight: 500;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          padding: 18px 40px;
+          border-radius: 2px;
+          text-decoration: none;
+          transition: all 0.2s;
+          border: none;
+          cursor: pointer;
+        }
+        .cta-btn:hover { background: #c90f09; transform: translateY(-2px); box-shadow: 0 12px 40px rgba(227,18,11,0.3); }
+        .cta-note {
+          font-size: 12px;
+          color: var(--muted);
+          margin-top: 20px;
+        }
+        footer {
+          border-top: 1px solid var(--border);
+          padding: 40px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+        .footer-logo {
+          font-family: var(--serif);
+          font-style: italic;
+          font-size: 1.4rem;
+          letter-spacing: -0.04em;
+        }
+        .footer-copy { font-size: 12px; color: var(--muted); }
+        .field-error {
+          font-size: 12px;
+          color: var(--red);
+          margin-top: 6px;
+        }
+        input.error, select.error { border-color: rgba(227,18,11,0.5); }
+        .trust-row {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 32px;
+          flex-wrap: wrap;
+          margin-top: 16px;
+        }
+        .trust-item {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 12px;
+          color: var(--muted);
+        }
+        .trust-item svg { color: rgba(12,12,12,0.25); }
+        @media (max-width: 640px) {
+          .header { padding: 0 16px; }
+          .header-wordmark { font-size: 1.6rem; }
+          .header-cta { font-size: 0.65rem; padding: 10px 16px; }
+          .header-signin { display: none; }
+          .form-card { padding: 32px 24px; }
+          .field-row { grid-template-columns: 1fr; }
+          .comparison-grid { grid-template-columns: 1fr; }
+          .comparison-col.current-col { order: -1; }
+          .savings-inner { grid-template-columns: 1fr; }
+          .savings-amount-box { text-align: left; }
+          footer { flex-direction: column; gap: 12px; text-align: center; }
+          .breakdown-rows { border: none; background: transparent; }
+          .breakdown-row-header { display: none; }
+          .breakdown-row {
+            display: flex;
+            flex-direction: column;
+            gap: 0;
+            padding: 0;
+            border-bottom: none;
+            margin-bottom: 12px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            overflow: hidden;
+          }
+          .breakdown-row:last-child { margin-bottom: 0; }
+          .br-label {
+            background: var(--mid);
+            font-size: 10px;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--muted);
+            padding: 10px 16px;
+            border-bottom: 1px solid var(--border);
+          }
+          .br-theirs, .br-ours {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 18px;
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
+          }
+          .br-theirs:last-child, .br-ours:last-child { border-bottom: none; }
+          .br-theirs::before {
+            content: attr(data-label);
+            font-family: var(--sans);
+            font-size: 11px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--muted);
+            font-weight: 400;
+          }
+          .br-ours::before {
+            content: 'CURRENT';
+            font-family: var(--sans);
+            font-size: 11px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--red);
+            font-weight: 500;
+          }
+          .demo-overlay { align-items: flex-start; padding: 16px 0; overflow-y: auto; }
+          .demo-modal { padding: 40px 24px; max-height: none; }
+          .demo-row { grid-template-columns: 1fr; }
         }
       `}</style>
 
-      <div className="pc-shell">
-        <div className="pc-container">
-          <header className="pc-header">
-            <a href="/" className="pc-wordmark">CURRENT</a>
-            <div className="pc-header-actions">
-              <a href="/sales-deck" className="pc-header-link">Sales Deck</a>
-              <a href="/book-demo" className="pc-header-cta">Book a Call</a>
-            </div>
-          </header>
+      <div className="pc-page">
+        <header className="header">
+          <a href="/" className="header-wordmark">CURRENT</a>
+          <div className="header-right">
+            <a className="header-signin" href="/login">Sign In</a>
+            <button className="header-cta" type="button" onClick={openDemoModal}>
+              <span>Book a Demo</span>
+            </button>
+          </div>
+        </header>
+
+        <div className={`demo-overlay ${modalOpen ? "open" : ""}`}>
+          <div className="demo-backdrop" onClick={() => setModalOpen(false)} />
+          <div className="demo-modal">
+            <button className="demo-close" type="button" onClick={() => setModalOpen(false)}>&times;</button>
+            {demoSuccess ? (
+              <>
+                <div className="demo-tag">Get Started</div>
+                <h2 className="demo-heading">You&apos;re in.</h2>
+                <p className="demo-sub">We&apos;ll be in touch shortly to walk through your numbers and the switch properly.</p>
+              </>
+            ) : (
+              <>
+                <div className="demo-tag">Get Started</div>
+                <h2 className="demo-heading">Let&apos;s talk about<br />your studio.</h2>
+                <p className="demo-sub">Book a personalised demo and see how CURRENT can simplify your operations and grow your revenue.</p>
+                <form className="demo-form" onSubmit={(event) => void handleDemoSubmit(event)}>
+                  <input className="demo-input" type="text" name="studioName" placeholder="Studio name" required />
+                  <div className="demo-row">
+                    <input className="demo-input" type="text" name="firstName" placeholder="First name" required />
+                    <input className="demo-input" type="text" name="lastName" placeholder="Last name" required />
+                  </div>
+                  <input className="demo-input" type="email" name="email" defaultValue={form.email} placeholder="Email address" required />
+                  <textarea
+                    className="demo-textarea"
+                    name="message"
+                    defaultValue={`Currently using ${results.competitorName}. Estimated yearly saving with CURRENT: ${fmt(results.totalSaving)}.`}
+                    placeholder="What's your biggest challenge right now? (Optional)"
+                  />
+                  <button className="demo-submit" type="submit" disabled={submittingDemo}>
+                    <span>{submittingDemo ? "Sending..." : "Book My Demo"}</span>
+                  </button>
+                </form>
+                <p className="demo-footer">No commitment. No pressure. Just a conversation.</p>
+              </>
+            )}
+          </div>
         </div>
 
-        <section className="pc-hero">
-          <div className="pc-container">
-            <div className="pc-hero-grid">
-              <div>
-                <div className="pc-tag">Price Comparison</div>
-                <h1 className="pc-heading">
-                  See exactly what your studio could <span className="accent">save with CURRENT.</span>
-                </h1>
-                <p className="pc-sub">
-                  Put your current setup next to CURRENT and we’ll show you the yearly difference across software cost and transaction fees.
-                  Same revenue. Cleaner economics.
-                </p>
-                <div className="pc-mini-stats">
-                  <div className="pc-mini-stat">
-                    <div className="pc-mini-stat-value">85%</div>
-                    <div className="pc-mini-stat-label">of your current software fee</div>
-                  </div>
-                  <div className="pc-mini-stat">
-                    <div className="pc-mini-stat-value">2.20%</div>
-                    <div className="pc-mini-stat-label">CURRENT transaction rate</div>
-                  </div>
-                  <div className="pc-mini-stat">
-                    <div className="pc-mini-stat-value">12 mo</div>
-                    <div className="pc-mini-stat-label">annualised savings view</div>
-                  </div>
-                </div>
+        {!showResults ? (
+          <div id="calculator-section">
+            <div className="calc-section">
+              <div className="section-label">Free 60-Second Calculator</div>
+              <h2 className="section-title">You&apos;re overpaying.<br /><em>We&apos;ll prove it.</em></h2>
+              <p className="section-desc">Answer 4 quick questions. Get your exact number — the amount you&apos;re losing every year on inflated fees. Takes less than a minute.</p>
+
+              <div className="steps-indicator">
+                {[0,1,2,3,4].map((step) => (
+                  <div
+                    key={step}
+                    className={`step-dot ${step === currentStep ? "active" : ""} ${step < currentStep ? "done" : ""}`}
+                  />
+                ))}
               </div>
 
-              <div className="pc-calculator">
-                <div className="pc-calculator-inner">
-                  <div className="pc-calculator-top">
-                    <div>
-                      <div className="pc-panel-title">Savings Calculator</div>
-                    </div>
-                    <div className="pc-steps">
-                      <div className={`pc-step ${step >= 1 ? "active" : ""}`}>1</div>
-                      <div className={`pc-step ${step >= 2 ? "active" : ""}`}>2</div>
-                      <div className={`pc-step ${step >= 3 ? "active" : ""}`}>3</div>
-                    </div>
+              <div className="form-card">
+                <div className={`step-pane ${currentStep === 0 ? "active" : ""}`}>
+                  <h3 className="step-question">Where should we send <em>your results?</em></h3>
+                  <div className="field-group">
+                    <label htmlFor="email">Email address</label>
+                    <input id="email" type="email" placeholder="you@studio.com" autoComplete="email" className={errors.email ? "error" : ""} value={form.email} onChange={(event) => setField("email", event.target.value)} />
+                    {errors.email ? <div className="field-error">{errors.email}</div> : null}
                   </div>
+                  <button className="btn-primary" type="button" onClick={() => nextStep(0)}>Continue</button>
+                </div>
 
-                  {step === 1 ? (
-                    <>
-                      <div className="pc-form-grid">
-                        <div className="pc-field-full">
-                          <label className="pc-label" htmlFor="pc-email">Email Address</label>
-                          <input
-                            id="pc-email"
-                            className="pc-input"
-                            type="email"
-                            placeholder="you@studio.com"
-                            value={form.email}
-                            onChange={(event) => updateField("email", event.target.value)}
-                          />
-                        </div>
-                        <div className="pc-field-full">
-                          <label className="pc-label" htmlFor="pc-phone">Phone Number</label>
-                          <input
-                            id="pc-phone"
-                            className="pc-input"
-                            type="tel"
-                            placeholder="+44 ..."
-                            value={form.phone}
-                            onChange={(event) => updateField("phone", event.target.value)}
-                          />
-                        </div>
-                      </div>
-                      <p className="pc-hint">We start with your contact details so you can keep your savings breakdown and book a migration call right after.</p>
-                    </>
-                  ) : null}
-
-                  {step === 2 ? (
-                    <>
-                      <div className="pc-form-grid">
-                        <div className="pc-field-full">
-                          <label className="pc-label" htmlFor="pc-software">Current software</label>
-                          <select
-                            id="pc-software"
-                            className="pc-select"
-                            value={form.software}
-                            onChange={(event) => updateField("software", event.target.value)}
-                          >
-                            {SOFTWARE_OPTIONS.map((option) => (
-                              <option key={option.value} value={option.value}>{option.label}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="pc-field">
-                          <label className="pc-label" htmlFor="pc-monthly-cost">Current monthly software cost</label>
-                          <input
-                            id="pc-monthly-cost"
-                            className="pc-input"
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            placeholder="450"
-                            value={form.monthlySoftwareCost}
-                            onChange={(event) => updateField("monthlySoftwareCost", event.target.value)}
-                          />
-                        </div>
-                        <div className="pc-field">
-                          <label className="pc-label" htmlFor="pc-monthly-revenue">Average monthly revenue</label>
-                          <input
-                            id="pc-monthly-revenue"
-                            className="pc-input"
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            placeholder="40000"
-                            value={form.monthlyRevenue}
-                            onChange={(event) => updateField("monthlyRevenue", event.target.value)}
-                          />
-                        </div>
-                      </div>
-                      <p className="pc-hint">
-                        We’re using {percentage(selectedSoftware.feeRate)} for {selectedSoftware.label} transaction fees for now and {percentage(CURRENT_TRANSACTION_RATE)} for CURRENT.
-                      </p>
-                    </>
-                  ) : null}
-
-                  {step === 3 ? (
-                    <>
-                      <div className="pc-form-grid">
-                        <div className="pc-field-full">
-                          <label className="pc-label">You’re currently with</label>
-                          <div className="pc-input">{selectedSoftware.label}</div>
-                        </div>
-                        <div className="pc-field">
-                          <label className="pc-label">Current monthly software</label>
-                          <div className="pc-input">{currency(calculations.monthlySoftwareCost)}</div>
-                        </div>
-                        <div className="pc-field">
-                          <label className="pc-label">Average monthly revenue</label>
-                          <div className="pc-input">{currency(calculations.monthlyRevenue)}</div>
-                        </div>
-                      </div>
-                      <p className="pc-hint">Your full annual breakdown is ready below. You can go back and tweak the inputs whenever you want.</p>
-                    </>
-                  ) : null}
-
-                  {error ? <div className="pc-error">{error}</div> : null}
-
-                  <div className="pc-actions">
-                    {step === 1 ? (
-                      <button type="button" className="pc-btn pc-btn-primary" onClick={handleContactContinue}>Continue</button>
-                    ) : null}
-                    {step === 2 ? (
-                      <>
-                        <button type="button" className="pc-btn pc-btn-secondary" onClick={() => setStep(1)}>Back</button>
-                        <button type="button" className="pc-btn pc-btn-primary" onClick={handleCalculate}>Show My Savings</button>
-                      </>
-                    ) : null}
-                    {step === 3 ? (
-                      <>
-                        <button type="button" className="pc-btn pc-btn-secondary" onClick={() => setStep(2)}>Edit Numbers</button>
-                        <a className="pc-btn pc-btn-primary" href="/book-demo">Book a Call With the Team</a>
-                      </>
-                    ) : null}
+                <div className={`step-pane ${currentStep === 1 ? "active" : ""}`}>
+                  <div className="step-number">Question 1 of 4</div>
+                  <h3 className="step-question">Which platform are you <em>currently using?</em></h3>
+                  <div className="field-group">
+                    <label htmlFor="software">Your current software</label>
+                    <select id="software" className={errors.software ? "error" : ""} value={form.software} onChange={(event) => setField("software", event.target.value as SoftwareKey | "") }>
+                      <option value="" disabled>Select your platform...</option>
+                      <option value="mindbody">Mindbody</option>
+                      <option value="momence">Momence</option>
+                      <option value="glofox">Glofox</option>
+                      <option value="bsport">Bsport</option>
+                      <option value="other">Other</option>
+                    </select>
+                    {errors.software ? <div className="field-error">{errors.software}</div> : null}
                   </div>
+                  <button className="btn-primary" type="button" onClick={() => nextStep(1)}>Continue</button>
+                  <button className="btn-secondary" type="button" onClick={() => prevStep(1)}>← Back</button>
+                </div>
+
+                <div className={`step-pane ${currentStep === 2 ? "active" : ""}`}>
+                  <div className="step-number">Question 2 of 4</div>
+                  <h3 className="step-question">Where is your <em>studio based?</em></h3>
+                  <div className="field-group">
+                    <label htmlFor="country">Your country</label>
+                    <select id="country" className={errors.country ? "error" : ""} value={form.country} onChange={(event) => setField("country", event.target.value as CountryKey | "") }>
+                      <option value="" disabled>Select your country...</option>
+                      <option value="gb">United Kingdom</option>
+                      <option value="ie">Ireland</option>
+                      <option value="us">United States</option>
+                      <option value="ca">Canada</option>
+                      <option value="au">Australia</option>
+                      <option value="nz">New Zealand</option>
+                      <option value="other">Other</option>
+                    </select>
+                    {errors.country ? <div className="field-error">{errors.country}</div> : null}
+                  </div>
+                  <button className="btn-primary" type="button" onClick={() => nextStep(2)}>Continue</button>
+                  <button className="btn-secondary" type="button" onClick={() => prevStep(2)}>← Back</button>
+                </div>
+
+                <div className={`step-pane ${currentStep === 3 ? "active" : ""}`}>
+                  <div className="step-number">Question 3 of 4</div>
+                  <h3 className="step-question">What do you pay in <em>monthly subscription fees?</em></h3>
+                  <div className="field-group">
+                    <label htmlFor="monthly-cost">Monthly software cost</label>
+                    <div className="input-prefix-wrap">
+                      <span className="input-prefix">£</span>
+                      <input id="monthly-cost" type="number" placeholder="0" min="0" className={errors.monthlyCost ? "error" : ""} value={form.monthlyCost} onChange={(event) => setField("monthlyCost", event.target.value)} />
+                    </div>
+                    {errors.monthlyCost ? <div className="field-error">{errors.monthlyCost}</div> : null}
+                  </div>
+                  <button className="btn-primary" type="button" onClick={() => nextStep(3)}>Continue</button>
+                  <button className="btn-secondary" type="button" onClick={() => prevStep(3)}>← Back</button>
+                </div>
+
+                <div className={`step-pane ${currentStep === 4 ? "active" : ""}`}>
+                  <div className="step-number">Question 4 of 4</div>
+                  <h3 className="step-question">What's your average <em>monthly revenue?</em></h3>
+                  <div className="field-group">
+                    <label htmlFor="monthly-rev">Monthly studio revenue</label>
+                    <div className="input-prefix-wrap">
+                      <span className="input-prefix">£</span>
+                      <input id="monthly-rev" type="number" placeholder="0" min="0" className={errors.monthlyRevenue ? "error" : ""} value={form.monthlyRevenue} onChange={(event) => setField("monthlyRevenue", event.target.value)} />
+                    </div>
+                    {errors.monthlyRevenue ? <div className="field-error">{errors.monthlyRevenue}</div> : null}
+                  </div>
+                  <button className="btn-primary" type="button" onClick={calculateSavings}>Show Me The Number</button>
+                  <button className="btn-secondary" type="button" onClick={() => prevStep(4)}>← Back</button>
                 </div>
               </div>
             </div>
           </div>
-        </section>
+        ) : null}
 
-        {step === 3 ? (
-          <section className="pc-results">
-            <div className="pc-container">
-              <div className="pc-results-top">
-                <div>
-                  <div className="pc-tag">Annual Breakdown</div>
-                  <h2 className="pc-results-heading">Here’s what staying costs you.</h2>
-                </div>
-                <p className="pc-results-sub">
-                  This comparison annualises both your platform cost and transaction fees so you can see the real financial gap over a full year.
-                </p>
+        <div id="results-section" className={`results-section ${showResults ? "visible" : ""}`}>
+          <div className="results-header">
+            <div className="section-label">Your Results</div>
+            <div className="saving-amount">{fmt(results.totalSaving)}</div>
+            <div className="saving-label">You&apos;re losing this every year. Here&apos;s the breakdown.</div>
+          </div>
+
+          <div className="comparison-grid">
+            <div className="comparison-col">
+              <div className="comp-col-header">
+                <div className="comp-col-name">What you're paying now</div>
+                <div className="comp-col-label">{results.competitorName}</div>
               </div>
-
-              <div className="pc-results-grid">
-                <div className="pc-result-card">
-                  <div className="pc-result-head">
-                    <div>
-                      <div className="pc-result-title">Your current stack</div>
-                      <div className="pc-result-brand">{selectedSoftware.label}</div>
-                    </div>
-                  </div>
-                  <div className="pc-result-body">
-                    <div className="pc-total">{currency(calculations.competitorTotalYearly)}</div>
-                    <div className="pc-total-caption">Total yearly cost on {selectedSoftware.label}</div>
-                    <div className="pc-line-items">
-                      <div className="pc-line-item">
-                        <span className="pc-line-label">Subscription cost per year</span>
-                        <span className="pc-line-value">{currency(calculations.competitorSubscriptionYearly)}</span>
-                      </div>
-                      <div className="pc-line-item">
-                        <span className="pc-line-label">Transaction fees per year</span>
-                        <span className="pc-line-value">{currency(calculations.competitorTransactionYearly)}</span>
-                      </div>
-                      <div className="pc-line-item">
-                        <span className="pc-line-label">Losing per year by not switching</span>
-                        <span className="pc-line-value">{currency(calculations.savingsYearly)}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pc-result-card current">
-                  <div className="pc-result-head">
-                    <div>
-                      <div className="pc-result-title">With CURRENT</div>
-                      <div className="pc-result-brand">CURRENT</div>
-                    </div>
-                  </div>
-                  <div className="pc-result-body">
-                    <div className="pc-total">{currency(calculations.currentTotalYearly)}</div>
-                    <div className="pc-total-caption">Total yearly cost on CURRENT</div>
-                    <div className="pc-line-items">
-                      <div className="pc-line-item">
-                        <span className="pc-line-label">Subscription cost per year</span>
-                        <span className="pc-line-value">{currency(calculations.currentSubscriptionYearly)}</span>
-                      </div>
-                      <div className="pc-line-item">
-                        <span className="pc-line-label">Transaction fees per year</span>
-                        <span className="pc-line-value">{currency(calculations.currentTransactionYearly)}</span>
-                      </div>
-                      <div className="pc-line-item">
-                        <span className="pc-line-label">Saving every year by switching</span>
-                        <span className="pc-line-value">{currency(calculations.savingsYearly)}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+              <div className="metric-row">
+                <div className="metric-name">Monthly subscription</div>
+                <div className="metric-value loss">{fmt(results.theirMonthly)}</div>
+                <div className="metric-sub">per month</div>
               </div>
-
-              <div className="pc-savings-banner">
-                <div className="pc-savings-card">
-                  <div className="pc-savings-kicker">Annual saving with CURRENT</div>
-                  <div className="pc-savings-value">{currency(calculations.savingsYearly)}</div>
-                  <p className="pc-savings-body">
-                    Same studio. Same revenue. Cleaner subscription pricing and lower transaction fees. That’s what drops straight back into the business every year.
-                  </p>
-                </div>
-                <div className="pc-call-card">
-                  <div>
-                    <div className="pc-call-title">Want us to map your exact switch?</div>
-                    <p className="pc-call-body">
-                      Book a call with the team and we’ll walk through migration, branding, pricing, and what your studio setup would look like inside CURRENT.
-                    </p>
-                  </div>
-                  <a href="/book-demo" className="pc-call-link">Book a Call With the Team</a>
-                </div>
+              <div className="metric-row">
+                <div className="metric-name">Subscription cost (yearly)</div>
+                <div className="metric-value loss">{fmt(results.theirYearlySub)}</div>
+                <div className="metric-sub">per year</div>
               </div>
-
-              <div className="pc-footnote">
-                Comparison is based on the monthly figures you entered, an estimated {percentage(selectedSoftware.feeRate)} competitor transaction fee, CURRENT transaction fees at {percentage(CURRENT_TRANSACTION_RATE)}, and CURRENT subscription pricing at 85% of your current monthly software cost.
+              <div className="metric-row">
+                <div className="metric-name">Transaction fees (yearly)</div>
+                <div className="metric-value loss">{fmt(results.theirYearlyTx)}</div>
+                <div className="metric-sub">at 2.75% of revenue</div>
+              </div>
+              <div className="metric-row">
+                <div className="metric-name">Total annual cost</div>
+                <div className="metric-value loss">{fmt(results.theirTotal)}</div>
               </div>
             </div>
-          </section>
-        ) : null}
+
+            <div className="comparison-col current-col">
+              <div className="comp-col-header">
+                <div className="comp-col-name">What you'd pay with</div>
+                <div className="comp-col-label red">CURRENT</div>
+              </div>
+              <div className="metric-row">
+                <div className="metric-name">Monthly subscription</div>
+                <div className="metric-value gain">{fmt(results.ourMonthly)}</div>
+                <div className="metric-sub">per month</div>
+              </div>
+              <div className="metric-row">
+                <div className="metric-name">Subscription cost (yearly)</div>
+                <div className="metric-value gain">{fmt(results.ourYearlySub)}</div>
+                <div className="metric-sub">per year</div>
+              </div>
+              <div className="metric-row">
+                <div className="metric-name">Transaction fees (yearly)</div>
+                <div className="metric-value gain">{fmt(results.ourYearlyTx)}</div>
+                <div className="metric-sub">at 2.2% of revenue</div>
+              </div>
+              <div className="metric-row">
+                <div className="metric-name">Total annual cost</div>
+                <div className="metric-value gain">{fmt(results.ourTotal)}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="savings-banner">
+            <div className="savings-inner">
+              <div>
+                <div className="savings-text-label">Bottom line</div>
+                <div className="savings-text-title">This money is leaving<br /><em>your account</em> every year.</div>
+              </div>
+              <div className="savings-amount-box">
+                <div className="amount">{fmt(results.totalSaving)}</div>
+                <div className="per-year">Saved per year</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="breakdown-section">
+            <div className="breakdown-title">Line by line — where your money goes.</div>
+            <div className="breakdown-rows">
+              <div className="breakdown-row breakdown-row-header">
+                <div>Cost category</div>
+                <div>{results.competitorName}</div>
+                <div>Current</div>
+              </div>
+              <div className="breakdown-row">
+                <div className="br-label">Monthly subscription</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirMonthly)}</div>
+                <div className="br-ours">{fmt(results.ourMonthly)}</div>
+              </div>
+              <div className="breakdown-row">
+                <div className="br-label">Yearly subscription</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlySub)}</div>
+                <div className="br-ours">{fmt(results.ourYearlySub)}</div>
+              </div>
+              <div className="breakdown-row">
+                <div className="br-label">Transaction fees (yearly)</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirYearlyTx)}</div>
+                <div className="br-ours">{fmt(results.ourYearlyTx)}</div>
+              </div>
+              <div className="breakdown-row">
+                <div className="br-label">Total cost per year</div>
+                <div className="br-theirs" data-label={results.competitorName}>{fmt(results.theirTotal)}</div>
+                <div className="br-ours positive">{fmt(results.ourTotal)}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="cta-section">
+            <div className="cta-eyebrow">Stop overpaying</div>
+            <h2 className="cta-title">Switch in <em>48 hours.</em><br />Keep the difference.</h2>
+            <p className="cta-desc">We handle the full migration. You keep {fmt(results.totalSaving)} more every year. Book a 15-minute call and we&apos;ll show you exactly how.</p>
+            <button type="button" className="cta-btn" onClick={openDemoModal}>Get My Free Demo</button>
+            <p className="cta-note">15 minutes. No obligation. No sales pitch.</p>
+          </div>
+        </div>
+
+        <footer>
+          <div className="footer-logo">Current</div>
+          <div className="footer-copy">© 2026 CURRENT. Built for studios that want more.</div>
+        </footer>
+
       </div>
     </div>
   )

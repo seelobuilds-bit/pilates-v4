@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { Switch } from "@/components/ui/switch"
 import { 
   ArrowLeft, 
   Mail, 
@@ -35,6 +36,12 @@ import {
   ShipWheel,
   Download
 } from "lucide-react"
+import {
+  DEFAULT_STUDIO_FEATURE_VISIBILITY,
+  resolveStudioFeatureVisibilityConfig,
+  type StudioFeatureVisibilityConfig,
+  type StudioFeatureVisibilityField,
+} from "@/lib/studio-feature-visibility"
 
 interface Studio {
   id: string
@@ -78,6 +85,9 @@ interface Studio {
     historicalDataImported: boolean
     cutoverScheduled: boolean
     notes: string | null
+  } | null
+  appConfig?: {
+    featureVisibilityConfig?: unknown
   } | null
 }
 
@@ -123,6 +133,10 @@ export default function StudioDetailPage({
   const [deleting, setDeleting] = useState(false)
   const [suspending, setSuspending] = useState(false)
   const [savingOnboarding, setSavingOnboarding] = useState(false)
+  const [savingFeatureVisibility, setSavingFeatureVisibility] = useState(false)
+  const [featureVisibility, setFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
+    DEFAULT_STUDIO_FEATURE_VISIBILITY
+  )
   
   // Communication configs
   const [emailConfig, setEmailConfig] = useState<EmailConfig>({
@@ -153,6 +167,11 @@ export default function StudioDetailPage({
     fetchStudio()
     fetchCommunicationSettings()
   }, [studioId])
+
+  useEffect(() => {
+    if (!studio) return
+    setFeatureVisibility(resolveStudioFeatureVisibilityConfig(studio.appConfig?.featureVisibilityConfig))
+  }, [studio])
 
   const fetchStudio = async () => {
     try {
@@ -446,6 +465,40 @@ export default function StudioDetailPage({
       alert("Failed to save onboarding settings")
     } finally {
       setSavingOnboarding(false)
+    }
+  }
+
+  const handleFeatureVisibilityChange = (field: StudioFeatureVisibilityField, checked: boolean) => {
+    setFeatureVisibility((prev) => ({
+      ...prev,
+      [field]: checked,
+    }))
+  }
+
+  const handleSaveFeatureVisibility = async () => {
+    setSavingFeatureVisibility(true)
+    try {
+      const res = await fetch(`/api/hq/studios/${studioId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          featureVisibilityConfig: featureVisibility,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Failed to save feature visibility" }))
+        throw new Error(data.error || "Failed to save feature visibility")
+      }
+
+      const updatedStudio = await res.json()
+      setStudio(updatedStudio)
+    } catch (error) {
+      console.error("Error saving feature visibility:", error)
+      alert(error instanceof Error ? error.message : "Failed to save feature visibility")
+    } finally {
+      setSavingFeatureVisibility(false)
     }
   }
 
@@ -1158,6 +1211,90 @@ export default function StudioDetailPage({
                 </div>
                 <Button variant="outline" size="sm">Edit</Button>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardHeader>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle>Feature Visibility</CardTitle>
+                  <CardDescription>
+                    Hide unfinished areas for this studio immediately across studio, teacher, and client-facing dashboards.
+                  </CardDescription>
+                </div>
+                <Button onClick={handleSaveFeatureVisibility} disabled={savingFeatureVisibility}>
+                  {savingFeatureVisibility ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="mr-2 h-4 w-4" />
+                      Save Visibility
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              {[
+                {
+                  key: "classFlowsEnabled",
+                  title: "Class Flows",
+                  description: "Studio and teacher class flow editing surfaces.",
+                },
+                {
+                  key: "formsEnabled",
+                  title: "Forms & Waivers",
+                  description: "Client profile forms, waivers, and send/sign flows.",
+                },
+                {
+                  key: "storeEnabled",
+                  title: "Store & Commerce",
+                  description: "Store links plus client-linked purchase panels.",
+                },
+                {
+                  key: "marketingEnabled",
+                  title: "Marketing",
+                  description: "Marketing, campaigns, and automations surfaces.",
+                },
+                {
+                  key: "communityEnabled",
+                  title: "Community",
+                  description: "Community navigation and related collaboration areas.",
+                },
+                {
+                  key: "socialEnabled",
+                  title: "Social Media",
+                  description: "Teacher social media area and related social workflows.",
+                },
+                {
+                  key: "leaderboardsEnabled",
+                  title: "Leaderboards",
+                  description: "Leaderboard views for studio and teacher portals.",
+                },
+                {
+                  key: "vaultEnabled",
+                  title: "Vault",
+                  description: "Vault navigation and client-facing vault access.",
+                },
+              ].map((feature) => {
+                const key = feature.key as StudioFeatureVisibilityField
+                return (
+                  <div key={feature.key} className="flex items-start justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4">
+                    <div>
+                      <p className="font-medium text-gray-900">{feature.title}</p>
+                      <p className="mt-1 text-sm text-gray-500">{feature.description}</p>
+                    </div>
+                    <Switch
+                      checked={featureVisibility[key]}
+                      onCheckedChange={(checked: boolean) => handleFeatureVisibilityChange(key, checked)}
+                    />
+                  </div>
+                )
+              })}
             </CardContent>
           </Card>
 
