@@ -18,6 +18,9 @@ import {
 } from "@/lib/booking-flow-config"
 import Stripe from "stripe"
 
+const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
+const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo"])
+
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "single" || value === "recurring" || value === "pack") {
     return value
@@ -173,33 +176,39 @@ export async function POST(
       return NextResponse.json({ error: "You have already booked this class" }, { status: 400 })
     }
 
-    const validWaitlistClaimId = await db.$transaction(async (tx) => {
-      await lockClassSession(tx, classSession.id)
-      await expireWaitlistHolds(tx, classSession.id)
+    let validWaitlistClaimId: string | null = null
+    if (DEMO_SUBDOMAINS.has(subdomain)) {
+      // Demo subdomains: skip transaction lock (fails on serverless)
+      validWaitlistClaimId = null
+    } else {
+      validWaitlistClaimId = await db.$transaction(async (tx) => {
+        await lockClassSession(tx, classSession.id)
+        await expireWaitlistHolds(tx, classSession.id)
 
-      const validWaitlistClaim = waitlistClaimId
-        ? await getValidWaitlistClaim(tx, {
-            waitlistId: String(waitlistClaimId),
-            clientId: client.id,
-            studioId: studio.id,
-            classSessionId: classSession.id,
-          })
-        : null
+        const validWaitlistClaim = waitlistClaimId
+          ? await getValidWaitlistClaim(tx, {
+              waitlistId: String(waitlistClaimId),
+              clientId: client.id,
+              studioId: studio.id,
+              classSessionId: classSession.id,
+            })
+          : null
 
-      if (waitlistClaimId && !validWaitlistClaim) {
-        throw new Error("Waitlist claim is no longer available")
-      }
+        if (waitlistClaimId && !validWaitlistClaim) {
+          throw new Error("Waitlist claim is no longer available")
+        }
 
-      const availability = await getClassAvailabilityWithWaitlist(tx, classSession.id, {
-        ignoreWaitlistId: validWaitlistClaim?.id || null,
+        const availability = await getClassAvailabilityWithWaitlist(tx, classSession.id, {
+          ignoreWaitlistId: validWaitlistClaim?.id || null,
+        })
+
+        if (!availability || availability.isFull) {
+          throw new Error("Class is full")
+        }
+
+        return validWaitlistClaim?.id || null
       })
-
-      if (!availability || availability.isFull) {
-        throw new Error("Class is full")
-      }
-
-      return validWaitlistClaim?.id || null
-    })
+    }
 
     const stripe = getStripe()
     const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({

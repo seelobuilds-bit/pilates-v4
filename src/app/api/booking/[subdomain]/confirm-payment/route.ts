@@ -12,6 +12,9 @@ import {
 } from "@/lib/waitlist"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 
+const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
+const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo"])
+
 // POST - Confirm payment succeeded and create booking
 export async function POST(
   request: NextRequest,
@@ -112,119 +115,191 @@ export async function POST(
       return NextResponse.json({ error: "Missing booking information" }, { status: 400 })
     }
 
-    const decision = await db.$transaction(async (tx) => {
-      await lockClassSession(tx, classSessionId)
+    const isDemo = DEMO_SUBDOMAINS.has(subdomain)
 
-      const classSession = await tx.classSession.findFirst({
-        where: { id: classSessionId, studioId: studio.id },
-        include: {
-          classType: true,
-          teacher: { include: { user: true } },
-          location: true,
-        },
-      })
-
-      if (!classSession) {
-        return { kind: "NOT_FOUND" as const }
-      }
-
-      if (new Date(classSession.startTime) < new Date()) {
-        return { kind: "STARTED" as const }
-      }
-
-      await expireWaitlistHolds(tx, classSessionId)
-
-      const validWaitlistClaim = waitlistClaimId
-        ? await getValidWaitlistClaim(tx, {
-            waitlistId: waitlistClaimId,
-            clientId,
-            studioId: studio.id,
-            classSessionId,
+    const decision = isDemo
+      ? await (async () => {
+          // Demo subdomains: skip transaction lock (fails on serverless)
+          const classSession = await db.classSession.findFirst({
+            where: { id: classSessionId, studioId: studio.id },
+            include: {
+              classType: true,
+              teacher: { include: { user: true } },
+              location: true,
+            },
           })
-        : null
 
-      if (waitlistClaimId && !validWaitlistClaim) {
-        return { kind: "CLAIM_INVALID" as const }
-      }
+          if (!classSession) return { kind: "NOT_FOUND" as const }
+          if (new Date(classSession.startTime) < new Date()) return { kind: "STARTED" as const }
 
-      // Duplicate booking check (any payment)
-      const existingActiveBooking = await tx.booking.findFirst({
-        where: {
-          clientId,
-          classSessionId,
-          status: { in: ["CONFIRMED", "PENDING"] },
-        },
-        include: {
-          classSession: {
+          const existingActiveBooking = await db.booking.findFirst({
+            where: {
+              clientId,
+              classSessionId,
+              status: { in: ["CONFIRMED", "PENDING"] },
+            },
+            include: {
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
+              },
+              client: true,
+            },
+          })
+
+          if (existingActiveBooking) {
+            if (existingActiveBooking.paymentId === payment.id) {
+              return { kind: "ALREADY_BOOKED" as const, booking: existingActiveBooking }
+            }
+            return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
+          }
+
+          const booking = await db.booking.create({
+            data: {
+              clientId,
+              classSessionId,
+              studioId: studio.id,
+              status: "CONFIRMED",
+              paymentId: payment.id,
+              paidAmount: unitBookingAmount,
+            },
+            include: {
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
+              },
+              client: true,
+            },
+          })
+
+          if (creditsPurchased > 1) {
+            await db.client.update({
+              where: { id: clientId },
+              data: { credits: { increment: creditsPurchased - 1 } },
+            })
+          }
+
+          return { kind: "BOOKED" as const, booking }
+        })()
+      : await db.$transaction(async (tx) => {
+          await lockClassSession(tx, classSessionId)
+
+          const classSession = await tx.classSession.findFirst({
+            where: { id: classSessionId, studioId: studio.id },
             include: {
               classType: true,
               teacher: { include: { user: true } },
               location: true,
             },
-          },
-          client: true,
-        },
-      })
+          })
 
-      if (existingActiveBooking) {
-        if (existingActiveBooking.paymentId === payment.id) {
-          return { kind: "ALREADY_BOOKED" as const, booking: existingActiveBooking }
-        }
-        return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
-      }
+          if (!classSession) {
+            return { kind: "NOT_FOUND" as const }
+          }
 
-      const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
-        ignoreWaitlistId: validWaitlistClaim?.id || null,
-      })
+          if (new Date(classSession.startTime) < new Date()) {
+            return { kind: "STARTED" as const }
+          }
 
-      if (!availability || availability.isFull) {
-        return { kind: "FULL" as const }
-      }
+          await expireWaitlistHolds(tx, classSessionId)
 
-      const booking = await tx.booking.create({
-        data: {
-          clientId,
-          classSessionId,
-          studioId: studio.id,
-          status: "CONFIRMED",
-          paymentId: payment.id,
-          paidAmount: unitBookingAmount,
-        },
-        include: {
-          classSession: {
+          const validWaitlistClaim = waitlistClaimId
+            ? await getValidWaitlistClaim(tx, {
+                waitlistId: waitlistClaimId,
+                clientId,
+                studioId: studio.id,
+                classSessionId,
+              })
+            : null
+
+          if (waitlistClaimId && !validWaitlistClaim) {
+            return { kind: "CLAIM_INVALID" as const }
+          }
+
+          // Duplicate booking check (any payment)
+          const existingActiveBooking = await tx.booking.findFirst({
+            where: {
+              clientId,
+              classSessionId,
+              status: { in: ["CONFIRMED", "PENDING"] },
+            },
             include: {
-              classType: true,
-              teacher: { include: { user: true } },
-              location: true,
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
+              },
+              client: true,
             },
-          },
-          client: true,
-        },
-      })
+          })
 
-      if (creditsPurchased > 1) {
-        await tx.client.update({
-          where: { id: clientId },
-          data: {
-            credits: {
-              increment: creditsPurchased - 1,
+          if (existingActiveBooking) {
+            if (existingActiveBooking.paymentId === payment.id) {
+              return { kind: "ALREADY_BOOKED" as const, booking: existingActiveBooking }
+            }
+            return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
+          }
+
+          const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
+            ignoreWaitlistId: validWaitlistClaim?.id || null,
+          })
+
+          if (!availability || availability.isFull) {
+            return { kind: "FULL" as const }
+          }
+
+          const booking = await tx.booking.create({
+            data: {
+              clientId,
+              classSessionId,
+              studioId: studio.id,
+              status: "CONFIRMED",
+              paymentId: payment.id,
+              paidAmount: unitBookingAmount,
             },
-          },
-        })
-      }
+            include: {
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
+              },
+              client: true,
+            },
+          })
 
-      if (validWaitlistClaim) {
-        await tx.waitlist.update({
-          where: { id: validWaitlistClaim.id },
-          data: {
-            status: "CLAIMED",
-            expiresAt: null,
-          },
-        })
-      }
+          if (creditsPurchased > 1) {
+            await tx.client.update({
+              where: { id: clientId },
+              data: {
+                credits: {
+                  increment: creditsPurchased - 1,
+                },
+              },
+            })
+          }
 
-      return { kind: "BOOKED" as const, booking }
-    })
+          if (validWaitlistClaim) {
+            await tx.waitlist.update({
+              where: { id: validWaitlistClaim.id },
+              data: {
+                status: "CLAIMED",
+                expiresAt: null,
+              },
+            })
+          }
+
+          return { kind: "BOOKED" as const, booking }
+        })
 
     if (decision.kind === "ALREADY_BOOKED") {
       return NextResponse.json({
