@@ -44,7 +44,17 @@ export const nypTheme: EmbedTheme = {
     }
 
     /* --- Headings: Instrument Serif matching NYP site --- */
-    ${scope} h1,
+    ${scope} h1 {
+      font-family: 'Instrument Serif', sans-serif !important;
+      font-weight: 400 !important;
+      font-size: 2.25rem !important;
+      letter-spacing: normal !important;
+      text-transform: capitalize !important;
+      color: ${navy} !important;
+      -webkit-font-smoothing: antialiased !important;
+      -moz-osx-font-smoothing: grayscale !important;
+      -webkit-text-stroke: 0.3px ${navy} !important;
+    }
     ${scope} h2,
     ${scope} .text-2xl {
       font-family: 'Instrument Serif', sans-serif !important;
@@ -130,9 +140,9 @@ export const nypTheme: EmbedTheme = {
       font-weight: 700 !important;
     }
 
-    /* --- Selection card borders: softer --- */
+    /* --- Selection card borders: NYP navy --- */
     ${scope} .border-gray-200 {
-      border-color: #e0dfe8 !important;
+      border-color: rgba(38, 34, 98, 0.15) !important;
     }
 
     /* --- Tracker bar pills: NYP navy --- */
