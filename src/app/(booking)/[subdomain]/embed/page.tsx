@@ -1040,18 +1040,14 @@ export default function BookingPage() {
     }
 
     createPaymentIntent()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     step,
     client,
-    selectedSlot,
+    selectedSlot?.id,
     studioData?.stripeEnabled,
     subdomain,
     clientSecret,
-    activeTrackingCode,
-    bookingType,
-    selectedBookingOffer?.id,
-    packSize,
-    autoRenew,
     useCredit,
     waitlistIntent,
     waitlistClaim?.id,
@@ -1063,7 +1059,7 @@ export default function BookingPage() {
     setPaymentId(null)
     setConnectedAccountId(null)
     setPaymentError(null)
-  }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id])
+  }, [step, selectedSlot?.id, waitlistIntent, waitlistClaim?.id])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
