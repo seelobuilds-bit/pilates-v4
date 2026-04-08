@@ -39,7 +39,7 @@ export function BookingFlowChrome({
   return (
     <>
       <div
-        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-8 pb-6 text-center"
+        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-4 pb-3 text-center"
         style={{ background: "transparent" }}
       >
         <h1 className="text-2xl font-bold text-gray-900">Book a Class</h1>
@@ -62,7 +62,7 @@ export function BookingFlowChrome({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-center gap-3 pb-6">
+      <div className="flex flex-wrap items-center justify-center gap-3 pb-3">
         {STEPS.map((s, i) => {
           const Icon = stepIcons[s]
           const isCompleted = i < currentStepIndex
@@ -70,7 +70,7 @@ export function BookingFlowChrome({
           return (
             <div
               key={s}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
                 isCompleted
                   ? "bg-violet-600 text-white"
                   : isCurrent
@@ -78,7 +78,7 @@ export function BookingFlowChrome({
                     : "bg-white border-2 border-gray-200 text-gray-400"
               }`}
             >
-              {isCompleted ? <Check className="w-5 h-5" /> : <Icon className="w-5 h-5" />}
+              {isCompleted ? <Check className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
             </div>
           )
         })}
@@ -107,7 +107,7 @@ export function BookingFlowChrome({
       ) : null}
 
       <div
-        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 py-6"
+        className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 py-3"
         style={{ background: "transparent" }}
       >
         {step !== "location" && onBack ? (

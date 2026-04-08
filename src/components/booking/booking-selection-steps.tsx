@@ -92,7 +92,7 @@ export function BookingSelectionSteps({
     return (
       <Card className="border-0 shadow-none bg-transparent">
         <CardContent className="p-3 sm:p-6">
-          <div className="flex items-center gap-2 mb-6">
+          <div className="flex items-center gap-2 mb-4">
             <MapPin className="w-5 h-5 text-violet-600" />
             <h2 className="text-lg font-semibold">Select Location</h2>
           </div>
@@ -104,8 +104,8 @@ export function BookingSelectionSteps({
                 className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
               >
                 <div>
-                  <p className="font-medium text-gray-900">{loc.name}</p>
-                  <p className="text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
+                  <p className="font-medium text-gray-900 text-base">{loc.name}</p>
+                  <p className="text-sm sm:text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
                 </div>
                 <ChevronRight className="w-5 h-5 text-gray-300" />
               </button>
@@ -120,7 +120,7 @@ export function BookingSelectionSteps({
     return (
       <Card className="border-0 shadow-none bg-transparent">
         <CardContent className="p-3 sm:p-6">
-          <div className="flex items-center gap-2 mb-6">
+          <div className="flex items-center gap-2 mb-4">
             <Link2 className="w-5 h-5 text-violet-600" />
             <h2 className="text-lg font-semibold">Select Class Type</h2>
           </div>
@@ -133,8 +133,8 @@ export function BookingSelectionSteps({
               >
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
-                    <p className="font-medium text-gray-900">{ct.name}</p>
-                    <p className="text-sm text-gray-500 mt-1">{ct.description}</p>
+                    <p className="font-medium text-gray-900 text-base">{ct.name}</p>
+                    <p className="text-sm sm:text-sm text-gray-500 mt-1">{ct.description}</p>
                     <div className="flex items-center gap-3 mt-2 text-sm text-gray-500">
                       <span className="flex items-center gap-1">
                         <Clock className="w-4 h-4" />
@@ -157,7 +157,7 @@ export function BookingSelectionSteps({
     return (
       <Card className="border-0 shadow-none bg-transparent">
         <CardContent className="p-3 sm:p-6">
-          <div className="flex items-center gap-2 mb-6">
+          <div className="flex items-center gap-2 mb-4">
             <User className="w-5 h-5 text-violet-600" />
             <h2 className="text-lg font-semibold">Select Teacher</h2>
           </div>
@@ -167,8 +167,8 @@ export function BookingSelectionSteps({
               className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
             >
               <div>
-                <p className="font-medium text-gray-900">Any Available Teacher</p>
-                <p className="text-sm text-gray-500">Show all available time slots</p>
+                <p className="font-medium text-gray-900 text-base">Any Available Teacher</p>
+                <p className="text-sm sm:text-sm text-gray-500">Show all available time slots</p>
               </div>
               <ChevronRight className="w-5 h-5 text-gray-300" />
             </button>
@@ -191,8 +191,8 @@ export function BookingSelectionSteps({
                     </div>
                   )}
                   <div>
-                    <p className="font-medium text-gray-900">{t.user.firstName} {t.user.lastName}</p>
-                    <p className="text-sm text-gray-500">{t.bio || "Certified Pilates instructor."}</p>
+                    <p className="font-medium text-gray-900 text-base">{t.user.firstName} {t.user.lastName}</p>
+                    <p className="text-sm sm:text-sm text-gray-500">{t.bio || "Certified Pilates instructor."}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-5 h-5 text-gray-300" />
@@ -208,13 +208,13 @@ export function BookingSelectionSteps({
     return (
       <Card className="border-0 shadow-none bg-transparent">
         <CardContent className="p-3 sm:p-6">
-          <div className="flex items-center gap-2 mb-6">
+          <div className="flex items-center gap-2 mb-4">
             <Calendar className="w-5 h-5 text-violet-600" />
             <h2 className="text-lg font-semibold">Select Date & Time</h2>
           </div>
 
-          <div className="mb-6">
-            <p className="text-sm font-medium text-gray-700 mb-3">Select Date</p>
+          <div className="mb-4">
+            <p className="text-sm font-medium text-gray-700 mb-2">Select Date</p>
             <div className="flex items-center gap-2">
               <button
                 onClick={onPrevDates}
@@ -236,7 +236,7 @@ export function BookingSelectionSteps({
                       <button
                         key={d.date}
                         onClick={() => onSelectDate(d.date)}
-                        className={`min-h-[64px] flex-1 min-w-0 rounded-xl px-2 py-2 text-center transition-all ${
+                        className={`min-h-[44px] flex-1 min-w-0 rounded-xl px-2 py-1 text-center transition-all ${
                           isSelected
                             ? "bg-violet-600 text-white"
                             : "bg-gray-100 hover:bg-gray-200 text-gray-700"
@@ -281,10 +281,10 @@ export function BookingSelectionSteps({
                         : "border-gray-200 bg-white hover:border-violet-300 hover:bg-violet-50/30"
                     }`}
                   >
-                    <p className="font-bold text-gray-900">
+                    <p className="font-bold text-gray-900 text-base">
                       {new Date(slot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                     </p>
-                    <p className="text-sm text-gray-500">{slot.teacher.user.firstName}</p>
+                    <p className="text-sm sm:text-sm text-gray-500">{slot.teacher.user.firstName}</p>
                     <p className={`text-sm ${slot.isFull ? "text-amber-700 font-medium" : "text-gray-400"}`}>
                       {slot.isFull ? "Class full" : `${slot.spotsLeft} spots`}
                     </p>
