@@ -57,6 +57,7 @@ export async function GET(
         },
         teachers: {
           where: { isActive: true },
+          orderBy: { createdAt: "asc" },
           select: {
             id: true,
             bio: true,

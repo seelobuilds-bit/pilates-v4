@@ -81,6 +81,7 @@ export async function GET(
             ...(locationId ? { locationId } : {}),
             ...(classTypeId ? { classTypeId } : {}),
             ...(teacherId ? { teacherId } : {}),
+            teacher: { isActive: true },
           },
           include: {
             teacher: {
