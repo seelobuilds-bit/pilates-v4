@@ -242,7 +242,7 @@ export async function POST(
     const unitClassPriceCents = Math.round(classSession.classType.price * 100)
     const currency = studio.stripeCurrency || "usd"
 
-    if (bookingType === "recurring") {
+    if (bookingType === "recurring" && !DEMO_SUBDOMAINS.has(subdomain)) {
       const recurringAmountCents = Math.round(
         calculateBookingFlowPrice({
           basePrice: classSession.classType.price,
