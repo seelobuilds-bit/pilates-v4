@@ -166,18 +166,33 @@ export const nypTheme: EmbedTheme = {
       --tw-ring-color: ${navy} !important;
     }
 
-    /* --- Glass-effect cards (inspired by NYP header) --- */
-    ${scope} button.rounded-2xl.bg-white,
-    ${scope} button.rounded-2xl.border-gray-200 {
-      background: rgba(255, 255, 255, 0.55) !important;
-      backdrop-filter: blur(12px) !important;
-      -webkit-backdrop-filter: blur(12px) !important;
-      border-color: rgba(255, 255, 255, 0.35) !important;
+    /* --- Subtle gradient page background so glass cards show --- */
+    ${scope} {
+      background: linear-gradient(
+        165deg,
+        #f5f3ff 0%,
+        #eef0fb 30%,
+        #f8f7ff 60%,
+        #eee9f8 100%
+      ) !important;
     }
-    ${scope} button.rounded-2xl.bg-white:hover,
-    ${scope} button.rounded-2xl.border-gray-200:hover {
-      background: rgba(255, 255, 255, 0.75) !important;
-      border-color: #c7c5e2 !important;
+
+    /* --- Glass-effect cards (NYP header style) --- */
+    ${scope} button.rounded-2xl {
+      background: rgba(255, 255, 255, 0.5) !important;
+      backdrop-filter: blur(16px) saturate(180%) !important;
+      -webkit-backdrop-filter: blur(16px) saturate(180%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.45) !important;
+      box-shadow:
+        0 4px 24px rgba(38, 34, 98, 0.06),
+        inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
+    }
+    ${scope} button.rounded-2xl:hover {
+      background: rgba(255, 255, 255, 0.72) !important;
+      border-color: rgba(199, 197, 226, 0.6) !important;
+      box-shadow:
+        0 8px 32px rgba(38, 34, 98, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
     }
 
     /* --- Center section titles --- */
