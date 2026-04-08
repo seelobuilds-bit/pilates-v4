@@ -567,6 +567,16 @@ export default function BookingPage() {
   }, [])
 
   useEffect(() => {
+    if (typeof window === "undefined" || window === window.parent) return
+    const observer = new ResizeObserver(() => {
+      const h = document.documentElement.scrollHeight
+      window.parent.postMessage({ type: "embed-resize", height: h }, "*")
+    })
+    observer.observe(document.documentElement)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
     if (!embedFontHref || typeof window === "undefined" || typeof document === "undefined") return
     const existing = document.querySelector(`link[data-embed-font="${embedFontKey}"]`)
     if (existing) return

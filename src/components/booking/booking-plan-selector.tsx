@@ -225,14 +225,7 @@ export function BookingPlanSelector({
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-medium text-gray-900">{selectedRecurringOffer.label}</p>
-                        <Badge className="border-0 text-xs" style={accentBadgeStyle}>
-                          {subscriptionOffers.length > 1 ? `Save up to ${maxSubscriptionDiscount}%` : `Save ${selectedRecurringOffer.discountPercent}%`}
-                        </Badge>
-                      </div>
-                    </div>
+                    <p className="font-medium text-gray-900">{selectedRecurringOffer.label}</p>
                     {subscriptionOffers.length > 1 ? (
                       <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose →</p>
                     ) : (
@@ -247,6 +240,9 @@ export function BookingPlanSelector({
                     )}
                   </div>
                   <p className="text-sm text-gray-500 mt-0.5">{selectedRecurringOffer.description}</p>
+                  <Badge className="border-0 text-xs mt-1.5 inline-flex" style={accentBadgeStyle}>
+                    {subscriptionOffers.length > 1 ? `Save up to ${maxSubscriptionDiscount}%` : `Save ${selectedRecurringOffer.discountPercent}%`}
+                  </Badge>
                 </div>
               </div>
             </button>
@@ -320,14 +316,7 @@ export function BookingPlanSelector({
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-medium text-gray-900">{packOffers.length > 1 ? "Class Pack" : selectedPackOffer?.label ?? packOffers[0]?.label}</p>
-                        <Badge className="border-0 text-xs" style={accentBadgeStyle}>
-                          {packOffers.length > 1 ? `Up to ${maxPackDiscount}% off` : `${selectedPackOffer?.discountPercent ?? packOffers[0]?.discountPercent ?? 0}% off`}
-                        </Badge>
-                      </div>
-                    </div>
+                    <p className="font-medium text-gray-900">{packOffers.length > 1 ? "Class Pack" : selectedPackOffer?.label ?? packOffers[0]?.label}</p>
                     {packOffers.length > 1 ? (
                       <p className="text-sm font-medium shrink-0" style={{ color: primaryColor }}>Choose →</p>
                     ) : (
@@ -339,6 +328,9 @@ export function BookingPlanSelector({
                   <p className="text-sm text-gray-500 mt-0.5">
                     {packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
                   </p>
+                  <Badge className="border-0 text-xs mt-1.5 inline-flex" style={accentBadgeStyle}>
+                    {packOffers.length > 1 ? `Up to ${maxPackDiscount}% off` : `${selectedPackOffer?.discountPercent ?? packOffers[0]?.discountPercent ?? 0}% off`}
+                  </Badge>
                 </div>
               </div>
             </button>
