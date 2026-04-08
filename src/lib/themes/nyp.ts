@@ -166,18 +166,22 @@ export const nypTheme: EmbedTheme = {
       --tw-ring-color: ${navy} !important;
     }
 
-    /* --- Glass-effect cards (matches NYP sticky header) --- */
+    /* --- Frosted-glass cards --- */
     ${scope} button.rounded-2xl {
-      background: rgba(255, 255, 255, 0.08) !important;
-      backdrop-filter: blur(12px) !important;
-      -webkit-backdrop-filter: blur(12px) !important;
-      border: 1px solid rgba(0, 0, 0, 0.06) !important;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+      background: rgba(245, 245, 250, 0.6) !important;
+      backdrop-filter: blur(12px) saturate(120%) !important;
+      -webkit-backdrop-filter: blur(12px) saturate(120%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.7) !important;
+      box-shadow:
+        0 1px 2px rgba(38, 34, 98, 0.04),
+        0 0 0 1px rgba(38, 34, 98, 0.03) !important;
     }
     ${scope} button.rounded-2xl:hover {
-      background: rgba(255, 255, 255, 0.18) !important;
-      border-color: rgba(0, 0, 0, 0.1) !important;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06) !important;
+      background: rgba(245, 245, 250, 0.8) !important;
+      border-color: rgba(255, 255, 255, 0.9) !important;
+      box-shadow:
+        0 4px 12px rgba(38, 34, 98, 0.07),
+        0 0 0 1px rgba(38, 34, 98, 0.05) !important;
     }
 
     /* --- Center section titles --- */
