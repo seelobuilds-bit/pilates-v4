@@ -42,7 +42,7 @@ export function BookingFlowChrome({
         className="w-full max-w-none sm:max-w-2xl mx-auto px-2 sm:px-4 pt-4 pb-3 text-center"
         style={{ background: "transparent" }}
       >
-        <h1 className="text-2xl font-bold text-gray-900">Book a Class</h1>
+        <h1 className="text-3xl font-bold text-gray-900">Book a Class</h1>
         <p className="text-gray-500 mt-1">{studioName}</p>
       </div>
 

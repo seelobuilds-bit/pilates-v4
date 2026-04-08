@@ -101,13 +101,11 @@ export function BookingSelectionSteps({
               <button
                 key={loc.id}
                 onClick={() => onSelectLocation(loc)}
-                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center gap-3 text-left"
+                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-center"
               >
-                <div>
-                  <p className="font-medium text-gray-900 text-base">{loc.name}</p>
-                  <p className="text-sm sm:text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
-                </div>
-                              </button>
+                <p className="font-medium text-gray-900 text-base">{loc.name}</p>
+                <p className="text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
+              </button>
             ))}
           </div>
         </CardContent>
@@ -128,21 +126,17 @@ export function BookingSelectionSteps({
               <button
                 key={ct.id}
                 onClick={() => onSelectClass(ct)}
-                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
+                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-center"
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <p className="font-medium text-gray-900 text-base">{ct.name}</p>
-                    <p className="text-sm sm:text-sm text-gray-500 mt-1">{ct.description}</p>
-                    <div className="flex items-center gap-3 mt-2 text-sm text-gray-500">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-4 h-4" />
-                        {ct.duration} min
-                      </span>
-                      <span className="font-medium text-gray-900">{formatPrice(ct.price)}</span>
-                    </div>
-                  </div>
-                                  </div>
+                <p className="font-medium text-gray-900 text-base">{ct.name}</p>
+                <p className="text-sm text-gray-500 mt-1">{ct.description}</p>
+                <div className="flex items-center justify-center gap-3 mt-2 text-sm text-gray-500">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-4 h-4" />
+                    {ct.duration} min
+                  </span>
+                  <span className="font-medium text-gray-900">{formatPrice(ct.price)}</span>
+                </div>
               </button>
             ))}
           </div>
@@ -162,37 +156,31 @@ export function BookingSelectionSteps({
           <div className="space-y-3">
             <button
               onClick={() => onSelectTeacher(null)}
-              className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center gap-3 text-left"
+              className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-center"
             >
-              <div>
-                <p className="font-medium text-gray-900 text-base">Any Available Teacher</p>
-                <p className="text-sm sm:text-sm text-gray-500">Show all available time slots</p>
-              </div>
-                          </button>
+              <p className="font-medium text-gray-900 text-base">Any Available Teacher</p>
+              <p className="text-sm text-gray-500">Show all available time slots</p>
+            </button>
             {teachers.map((t) => (
               <button
                 key={t.id}
                 onClick={() => onSelectTeacher(t)}
-                className="w-full p-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center gap-3 text-left"
+                className="w-full py-5 px-4 border border-gray-200 rounded-2xl bg-white shadow-sm hover:shadow-md hover:border-violet-300 hover:bg-violet-50/30 transition-all text-center"
               >
-                <div className="flex items-center gap-3">
-                  {t.profileImageUrl ? (
-                    <img
-                      src={t.profileImageUrl}
-                      alt={`${t.user.firstName} ${t.user.lastName}`}
-                      className="w-10 h-10 rounded-full object-cover shrink-0"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full bg-violet-600 text-white flex items-center justify-center text-sm font-medium shrink-0">
-                      {t.user.firstName[0]}{t.user.lastName[0]}
-                    </div>
-                  )}
-                  <div>
-                    <p className="font-medium text-gray-900 text-base">{t.user.firstName} {t.user.lastName}</p>
-                    <p className="text-sm sm:text-sm text-gray-500">{t.bio || "Certified Pilates instructor."}</p>
+                <p className="font-medium text-gray-900 text-base mb-3">{t.user.firstName} {t.user.lastName}</p>
+                {t.profileImageUrl ? (
+                  <img
+                    src={t.profileImageUrl}
+                    alt={`${t.user.firstName} ${t.user.lastName}`}
+                    className="w-20 h-20 rounded-full object-cover mx-auto mb-3"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-full bg-violet-600 text-white flex items-center justify-center text-lg font-medium mx-auto mb-3">
+                    {t.user.firstName[0]}{t.user.lastName[0]}
                   </div>
-                </div>
-                              </button>
+                )}
+                <p className="text-sm text-gray-500">{t.bio || "Certified Pilates instructor."}</p>
+              </button>
             ))}
           </div>
         </CardContent>
