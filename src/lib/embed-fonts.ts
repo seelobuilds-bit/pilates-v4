@@ -392,6 +392,12 @@ export const EMBED_FONT_OPTIONS = [
     fontFamily: "'Domine', Georgia, serif",
     googleHref: "https://fonts.googleapis.com/css2?family=Domine:wght@400;500;600;700&display=swap",
   },
+  {
+    key: "jonathan",
+    label: "Jonathan (Script)",
+    fontFamily: "'Jonathan', cursive",
+    googleHref: "https://fonts.cdnfonts.com/css/jonathan",
+  },
 ] as const
 
 export type EmbedFontKey = (typeof EMBED_FONT_OPTIONS)[number]["key"]

@@ -19,6 +19,7 @@ export const joyTheme: EmbedTheme = {
   key: "joy",
   label: "Joy Pilates & Wellness",
   fontKey: "poppins",
+  displayFontKey: "jonathan",
   primaryColor: black,
   css: `
     /* =========================================================
@@ -43,20 +44,20 @@ export const joyTheme: EmbedTheme = {
       font-family: 'Poppins', sans-serif !important;
     }
 
-    /* --- Headings --- */
+    /* --- Headings: Jonathan script display font --- */
     ${scope} h1 {
-      font-family: 'Poppins', sans-serif !important;
-      font-weight: 600 !important;
-      font-size: 2.25rem !important;
-      letter-spacing: -0.01em !important;
+      font-family: 'Jonathan', cursive !important;
+      font-weight: 400 !important;
+      font-size: 2.5rem !important;
+      letter-spacing: normal !important;
       color: ${black} !important;
     }
     ${scope} h2,
     ${scope} .text-2xl {
-      font-family: 'Poppins', sans-serif !important;
-      font-weight: 500 !important;
-      font-size: 1.5rem !important;
-      letter-spacing: -0.01em !important;
+      font-family: 'Jonathan', cursive !important;
+      font-weight: 400 !important;
+      font-size: 1.75rem !important;
+      letter-spacing: normal !important;
       color: ${black} !important;
     }
 

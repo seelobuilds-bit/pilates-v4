@@ -194,16 +194,17 @@ async function main() {
   }
   console.log(`Created ${sessionCount} class sessions`)
 
-  // Create a guest client
+  // Create a demo client with password for testing payments
   await db.client.create({
     data: {
       email: "current@joypilates.com",
       firstName: "Guest",
       lastName: "User",
+      password: hashedPassword,
       studioId: studio.id,
     },
   })
-  console.log("Created guest client: current@joypilates.com")
+  console.log("Created demo client: current@joypilates.com / demo1234")
 
   console.log("\n✅ Joy Pilates & Wellness demo seeded!")
   console.log(`   Studio: ${STUDIO_CONFIG.name}`)
