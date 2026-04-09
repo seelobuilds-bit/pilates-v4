@@ -134,9 +134,25 @@ export const joyTheme: EmbedTheme = {
       font-size: 14px !important;
     }
 
+    /* --- Glass card effect on all selection + plan cards --- */
+    ${scope} button.border.rounded-2xl,
+    ${scope} button.border.rounded-xl {
+      background: rgba(255, 255, 255, 0.55) !important;
+      backdrop-filter: blur(14px) !important;
+      -webkit-backdrop-filter: blur(14px) !important;
+      border: 1px solid rgba(0, 0, 0, 0.18) !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06) !important;
+    }
+    ${scope} button.border.rounded-2xl:hover,
+    ${scope} button.border.rounded-xl:hover {
+      background: rgba(255, 255, 255, 0.7) !important;
+      border-color: rgba(0, 0, 0, 0.28) !important;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1) !important;
+    }
+
     /* --- Selection card borders --- */
     ${scope} .border-gray-200 {
-      border-color: rgba(0, 0, 0, 0.12) !important;
+      border-color: rgba(0, 0, 0, 0.18) !important;
     }
 
     /* --- Tracker bar pills --- */
