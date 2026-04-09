@@ -13,7 +13,7 @@ import {
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
-const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo"])
+const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo", "joy-pilates-demo"])
 
 // POST - Confirm payment succeeded and create booking
 export async function POST(

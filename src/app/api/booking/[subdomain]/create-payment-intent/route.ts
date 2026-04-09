@@ -19,7 +19,7 @@ import {
 import Stripe from "stripe"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
-const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo"])
+const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo", "joy-pilates-demo"])
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "single" || value === "recurring" || value === "pack") {

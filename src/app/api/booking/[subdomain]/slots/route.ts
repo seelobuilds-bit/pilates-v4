@@ -5,7 +5,7 @@ import { lockClassSession } from "@/lib/db-locks"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
-const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo"])
+const DEMO_SUBDOMAINS = new Set([DEMO_SUBDOMAIN, "new-york-pilates-demo", "joy-pilates-demo"])
 
 export const dynamic = "force-dynamic"
 

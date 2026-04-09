@@ -6,6 +6,7 @@
  * ?theme=<key> on the embed URL.
  */
 
+import { joyTheme } from "./joy"
 import { nypTheme } from "./nyp"
 
 export type EmbedTheme = {
@@ -22,6 +23,7 @@ export type EmbedTheme = {
 }
 
 const THEME_REGISTRY: Record<string, EmbedTheme> = {
+  joy: joyTheme,
   nyp: nypTheme,
 }
 
