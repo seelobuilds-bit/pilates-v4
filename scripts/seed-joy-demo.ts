@@ -41,9 +41,9 @@ const CLASS_TYPES = [
 ]
 
 const INSTRUCTORS = [
-  { firstName: "Joy", lastName: "M.", bio: "Founder of Joy Pilates & Wellness. Passionate about empowering movement.", specialties: ["Reformer Pilates", "Barre"] },
-  { firstName: "Sarah", lastName: "L.", bio: "Certified Pilates instructor specializing in reformer techniques.", specialties: ["Reformer Pilates"] },
-  { firstName: "Emily", lastName: "R.", bio: "Barre and Pilates instructor with a background in dance.", specialties: ["Barre", "Reformer Pilates"] },
+  { firstName: "Sarah", lastName: "Robertson", bio: "Certified Pilates instructor specializing in reformer techniques.", specialties: ["Reformer Pilates", "Barre"], profileImage: "/demo-avatars/sarah-robertson.png" },
+  { firstName: "Katie", lastName: "Needles", bio: "Pilates and barre instructor dedicated to helping clients move with joy.", specialties: ["Reformer Pilates", "Barre"], profileImage: "/demo-avatars/katie-needles.png" },
+  { firstName: "Cameron", lastName: "Martin", bio: "Pilates instructor and member of the founding Martin family.", specialties: ["Reformer Pilates", "Barre"], profileImage: "/demo-avatars/cameron-martin.png" },
 ]
 
 async function main() {
@@ -139,7 +139,7 @@ async function main() {
         studioId: studio.id,
         bio: inst.bio,
         specialties: inst.specialties,
-        profileImageUrl: `https://api.dicebear.com/9.x/lorelei/svg?seed=${inst.firstName}${inst.lastName}&backgroundColor=f5f5f5`,
+        profileImageUrl: inst.profileImage,
       },
     })
     teacherRecords.push(teacher)
