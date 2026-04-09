@@ -44,7 +44,7 @@ export const joyTheme: EmbedTheme = {
       font-family: 'Poppins', sans-serif !important;
     }
 
-    /* --- Headings: Jonathan script display font --- */
+    /* --- Headings --- */
     ${scope} h1 {
       font-family: 'Jonathan', cursive !important;
       font-weight: 400 !important;
@@ -54,10 +54,10 @@ export const joyTheme: EmbedTheme = {
     }
     ${scope} h2,
     ${scope} .text-2xl {
-      font-family: 'Jonathan', cursive !important;
-      font-weight: 400 !important;
-      font-size: 1.75rem !important;
-      letter-spacing: normal !important;
+      font-family: 'Poppins', sans-serif !important;
+      font-weight: 500 !important;
+      font-size: 1.5rem !important;
+      letter-spacing: -0.01em !important;
       color: ${black} !important;
     }
 
