@@ -259,6 +259,7 @@ export default function ClientDetailPage({
   const [currency, setCurrency] = useState("usd")
   const [formsEnabled, setFormsEnabled] = useState(true)
   const [storeEnabled, setStoreEnabled] = useState(true)
+  const [showAllBookings, setShowAllBookings] = useState(false)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
@@ -532,6 +533,8 @@ export default function ClientDetailPage({
       minute: "2-digit"
     })
   }
+
+  const visibleBookings = showAllBookings ? bookings : bookings.slice(0, 4)
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -1047,57 +1050,6 @@ export default function ClientDetailPage({
         </TabsContent>
 
         <TabsContent value="commerce" className="space-y-6">
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6">
-                <h3 className="mb-4 font-semibold text-gray-900">Recent Bookings</h3>
-                {bookings.length > 0 ? (
-                  <div className="space-y-3">
-                    {bookings.map((booking) => (
-                      <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
-                          <p className="font-medium text-gray-900">{booking.classSession.classType.name}</p>
-                          <p className="mt-1 flex items-center gap-1 text-sm text-gray-500">
-                            <Clock className="h-3 w-3" />
-                            {new Date(booking.classSession.startTime).toLocaleDateString()} at{" "}
-                            {new Date(booking.classSession.startTime).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </p>
-                          <p className="mt-1 flex items-center gap-2 text-sm text-gray-400">
-                            <span>{booking.classSession.teacher.user.firstName} {booking.classSession.teacher.user.lastName}</span>
-                            <span>•</span>
-                            <span className="flex items-center gap-1">
-                              <MapPin className="h-3 w-3" />
-                              {booking.classSession.location.name}
-                            </span>
-                          </p>
-                        </div>
-                        <Badge
-                          variant={
-                            booking.status === "CONFIRMED"
-                              ? "success"
-                              : booking.status === "CANCELLED"
-                                ? "destructive"
-                                : booking.status === "COMPLETED"
-                                  ? "outline"
-                                  : "secondary"
-                          }
-                        >
-                          {booking.status}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="py-12 text-center">
-                    <Calendar className="mx-auto mb-4 h-12 w-12 text-gray-200" />
-                    <p className="text-gray-500">No bookings yet</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
             {storeEnabled ? (
               <ClientStorePurchasePanel
                 endpointBase={`/api/studio/clients/${resolvedParams.clientId}/store-purchases`}
@@ -1362,6 +1314,68 @@ export default function ClientDetailPage({
               </CardContent>
             </Card>
           </div>
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-6">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h3 className="font-semibold text-gray-900">Recent Bookings</h3>
+                {bookings.length > 4 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowAllBookings((current) => !current)}
+                  >
+                    {showAllBookings ? "Show less" : `Show ${bookings.length - 4} more`}
+                  </Button>
+                ) : null}
+              </div>
+              {bookings.length > 0 ? (
+                <div className="space-y-3">
+                  {visibleBookings.map((booking) => (
+                    <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="font-medium text-gray-900">{booking.classSession.classType.name}</p>
+                        <p className="mt-1 flex items-center gap-1 text-sm text-gray-500">
+                          <Clock className="h-3 w-3" />
+                          {new Date(booking.classSession.startTime).toLocaleDateString()} at{" "}
+                          {new Date(booking.classSession.startTime).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                        <p className="mt-1 flex items-center gap-2 text-sm text-gray-400">
+                          <span>{booking.classSession.teacher.user.firstName} {booking.classSession.teacher.user.lastName}</span>
+                          <span>•</span>
+                          <span className="flex items-center gap-1">
+                            <MapPin className="h-3 w-3" />
+                            {booking.classSession.location.name}
+                          </span>
+                        </p>
+                      </div>
+                      <Badge
+                        variant={
+                          booking.status === "CONFIRMED"
+                            ? "success"
+                            : booking.status === "CANCELLED"
+                              ? "destructive"
+                              : booking.status === "COMPLETED"
+                                ? "outline"
+                                : "secondary"
+                        }
+                      >
+                        {booking.status}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-12 text-center">
+                  <Calendar className="mx-auto mb-4 h-12 w-12 text-gray-200" />
+                  <p className="text-gray-500">No bookings yet</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Activity Tab */}

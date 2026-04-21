@@ -162,6 +162,21 @@ export async function createClientFormRequest(params: {
     ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
     : null
 
+  await db.clientFormRequest.updateMany({
+    where: {
+      studioId: studio.id,
+      clientId: client.id,
+      templateId: template.id,
+      status: {
+        in: ["DRAFT", "SENT", "OPENED"],
+      },
+    },
+    data: {
+      status: "CANCELLED",
+      cancelledAt: new Date(),
+    },
+  })
+
   const created = await db.clientFormRequest.create({
     data: {
       studioId: studio.id,
