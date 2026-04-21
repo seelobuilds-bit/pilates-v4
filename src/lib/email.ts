@@ -84,7 +84,7 @@ export async function getStudioFromAddress(studioId: string): Promise<{
   const config = studio.emailConfig
 
   // If no config or domain not verified, use fallback
-  if (!config || config.domainStatus !== "verified") {
+  if (!config || config.useFallback || config.domainStatus !== "verified" || !config.verifiedAt) {
     // Fallback: zenith@notify.thecurrent.app
     const fallbackEmail = `${studio.subdomain}@${FALLBACK_DOMAIN}`
     return {

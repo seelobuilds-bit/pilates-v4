@@ -102,6 +102,8 @@ interface TeacherRequest {
   createdAt: string
 }
 
+const CATEGORY_EMOJI_OPTIONS = ["📚", "🎥", "🧘", "🏃", "💪", "🎯", "🌀", "🩺", "🧠", "🪑", "🔥", "⭐"]
+
 export default function TeacherClassFlowsPage() {
   const [loading, setLoading] = useState(true)
   const [categories, setCategories] = useState<Category[]>([])
@@ -1195,12 +1197,22 @@ export default function TeacherClassFlowsPage() {
                   </div>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Icon (emoji)</Label>
-                      <Input
+                      <Label>Icon</Label>
+                      <Select
                         value={newCategory.icon}
-                        onChange={(e) => setNewCategory((prev) => ({ ...prev, icon: e.target.value }))}
-                        placeholder="📚"
-                      />
+                        onValueChange={(value) => setNewCategory((prev) => ({ ...prev, icon: value }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Choose an icon" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CATEGORY_EMOJI_OPTIONS.map((emoji) => (
+                            <SelectItem key={emoji} value={emoji}>
+                              {emoji}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                     <div className="space-y-2">
                       <Label>Color</Label>
