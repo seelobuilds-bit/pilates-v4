@@ -207,6 +207,28 @@ export default function V6PreviewPage({ className, styles, mainContent }: V6Prev
     }
   }, [])
 
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    if (window.location.hostname !== "www.thecurrent.app") return
+    if ((window as typeof window & { clarity?: unknown }).clarity) return
+    if (document.querySelector('script[data-current-clarity="true"]')) return
+
+    const script = document.createElement("script")
+    script.async = true
+    script.src = "https://www.clarity.ms/tag/w4af4j7le3"
+    script.setAttribute("data-current-clarity", "true")
+    document.head.appendChild(script)
+
+    ;(window as typeof window & { clarity?: (...args: unknown[]) => void }).clarity =
+      (window as typeof window & { clarity?: (...args: unknown[]) => void }).clarity ||
+      function (...args: unknown[]) {
+        ;(
+          (window as typeof window & { clarity?: ((...args: unknown[]) => void) & { q?: unknown[][] } }).clarity!.q ||
+          ((window as typeof window & { clarity?: ((...args: unknown[]) => void) & { q?: unknown[][] } }).clarity!.q = [])
+        ).push(args)
+      }
+  }, [])
+
   return (
     <div className={className} style={{ position: "relative" }}>
       <style>{styles}</style>
