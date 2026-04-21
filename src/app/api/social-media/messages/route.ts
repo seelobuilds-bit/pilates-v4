@@ -111,6 +111,12 @@ export async function GET(request: NextRequest) {
         if (!msg.isRead && msg.direction === "INBOUND") {
           existing.unreadCount++
         }
+        if (!existing.platformUsername && msg.platformUsername) {
+          existing.platformUsername = msg.platformUsername
+        }
+        if (!existing.profilePicture && msg.profilePicture) {
+          existing.profilePicture = msg.profilePicture
+        }
       }
     })
 
@@ -245,7 +251,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to mark as read" }, { status: 500 })
   }
 }
-
 
 
 

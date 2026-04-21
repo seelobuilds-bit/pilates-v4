@@ -204,12 +204,38 @@ function normalizeInstagramEvents(payload: InstagramWebhookPayload) {
   for (const entry of payload.entry || []) {
     for (const messaging of entry.messaging || []) {
       const event = normalizeMessagingEvent(entry.id, messaging)
-      if (event) events.push(event)
+      if (event) {
+        events.push(event)
+      } else if (messaging.message || messaging.reaction || messaging.referral) {
+        console.info("Unhandled Instagram messaging event shape", {
+          entryId: entry.id || null,
+          senderId: messaging.sender?.id || null,
+          recipientId: messaging.recipient?.id || null,
+          hasText: Boolean(messaging.message?.text),
+          hasReplyTo: Boolean(messaging.message?.reply_to),
+          hasAttachments: Boolean(messaging.message?.attachments?.length),
+          hasReaction: Boolean(messaging.reaction?.emoji),
+          referralSource: messaging.referral?.source || null,
+          referralType: messaging.referral?.type || null,
+        })
+      }
     }
 
     for (const change of entry.changes || []) {
       const field = String(change.field || "").trim().toLowerCase()
-      if (field !== "comments") continue
+      if (field !== "comments") {
+        if (field) {
+          console.info("Unhandled Instagram change field", {
+            entryId: entry.id || null,
+            field,
+            hasText: Boolean(change.value?.text),
+            senderId: change.value?.from?.id || null,
+            senderUsername: change.value?.from?.username || null,
+            mediaId: change.value?.media?.id || null,
+          })
+        }
+        continue
+      }
       const event = normalizeCommentChange(entry.id, change)
       if (event) events.push(event)
     }

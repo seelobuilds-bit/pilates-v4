@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { getFallbackTrendingContent } from "@/lib/social/inspiration-fallback"
 import { getSession } from "@/lib/session"
 
 const COUNTRY_TOKEN_MAP: Record<string, string[]> = {
@@ -209,6 +210,23 @@ export async function GET(request: NextRequest) {
       take: 5
     })
 
+    if (content.length === 0 && featured.length === 0) {
+      const fallback = getFallbackTrendingContent({
+        platform,
+        category,
+        contentStyle,
+        countryTokens,
+        tags,
+        search,
+        sortBy,
+        sortOrder: sortOrder as "asc" | "desc",
+        limit,
+        offset,
+      })
+
+      return NextResponse.json(fallback)
+    }
+
     return NextResponse.json({
       content,
       total,
@@ -223,7 +241,8 @@ export async function GET(request: NextRequest) {
         limit,
         offset,
         hasMore: offset + content.length < total
-      }
+      },
+      source: "trending-content",
     })
   } catch (error) {
     console.error("Failed to fetch trending content:", error)
@@ -326,7 +345,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
 
 
 

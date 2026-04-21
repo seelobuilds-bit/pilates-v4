@@ -1061,7 +1061,7 @@ export default function InboxPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <p className={`font-medium truncate ${conv.unreadCount > 0 ? 'text-gray-900' : 'text-gray-700'}`}>
-                            @{conv.platformUsername || "Unknown"}
+                            {conv.platformUsername ? `@${conv.platformUsername}` : "Instagram user"}
                           </p>
                           <span className="hidden text-xs text-gray-500 flex-shrink-0 sm:inline">
                             {conv.lastMessage?.createdAt && new Date(conv.lastMessage.createdAt).toLocaleDateString()}
@@ -1250,7 +1250,9 @@ export default function InboxPage() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-gray-900">@{selectedSocialConv.platformUsername || "Unknown"}</p>
+                      <p className="truncate font-medium text-gray-900">
+                        {selectedSocialConv.platformUsername ? `@${selectedSocialConv.platformUsername}` : "Instagram user"}
+                      </p>
                       <p className="text-xs text-gray-500">via {selectedSocialConv.account?.platform || "Social"}</p>
                     </div>
                   </div>
@@ -1266,7 +1268,7 @@ export default function InboxPage() {
                   <div key={msg.id} className={`flex ${msg.direction === 'OUTBOUND' ? 'justify-end' : 'justify-start'}`}>
                     <div className={`max-w-[85%] rounded-2xl px-4 py-2 sm:max-w-[70%] ${
                       msg.direction === 'OUTBOUND' 
-                        ? 'bg-gradient-to-r from-violet-500 to-pink-500 text-white rounded-br-md' 
+                        ? 'bg-pink-600 text-white rounded-br-md' 
                         : 'bg-white shadow-sm rounded-bl-md'
                     }`}>
                       <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>

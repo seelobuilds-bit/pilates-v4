@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { getFallbackHooks } from "@/lib/social/inspiration-fallback"
 import { getSession } from "@/lib/session"
 
 const hookAiCache = new Map<string, string>()
@@ -243,6 +244,26 @@ export async function GET(request: NextRequest) {
       ],
       take: 250,
     })
+
+    if (sourceRows.length === 0) {
+      return NextResponse.json({
+        hooks: getFallbackHooks({
+          platform,
+          countryTokens,
+          tags,
+          limit,
+        }),
+        generatedAt: new Date().toISOString(),
+        timeframe,
+        source: "fallback-library",
+        aiEnabled: false,
+        filtersApplied: {
+          platform: platform || null,
+          country: country || null,
+          tags,
+        },
+      })
+    }
 
     const dedupe = new Set<string>()
     const hookRows = await Promise.all(

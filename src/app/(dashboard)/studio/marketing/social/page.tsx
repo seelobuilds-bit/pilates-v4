@@ -143,9 +143,13 @@ interface Flow {
   id: string
   name: string
   description: string | null
+  accountId: string
   triggerType: string
   triggerKeywords: string[]
   responseMessage: string
+  followUpMessages: Array<{ message: string; delayMinutes: number }>
+  includeBookingLink: boolean
+  bookingMessage: string | null
   isActive: boolean
   totalTriggered: number
   totalBooked: number
@@ -264,6 +268,7 @@ export default function SocialMediaPage() {
   const [providerStatus, setProviderStatus] = useState<SocialProviderStatusPayload | null>(null)
   const [showConnectAccount, setShowConnectAccount] = useState(false)
   const [showCreateFlow, setShowCreateFlow] = useState(false)
+  const [editingFlowId, setEditingFlowId] = useState<string | null>(null)
   const [newAccountPlatform, setNewAccountPlatform] = useState<"INSTAGRAM" | "TIKTOK">("INSTAGRAM")
   const [newAccountUsername, setNewAccountUsername] = useState("")
   const [saving, setSaving] = useState(false)
@@ -271,7 +276,7 @@ export default function SocialMediaPage() {
   const [togglingFlowId, setTogglingFlowId] = useState<string | null>(null)
 
   // New flow state
-  const [newFlow, setNewFlow] = useState({
+  const createDefaultFlowState = () => ({
     accountId: "",
     name: "",
     description: "",
@@ -283,6 +288,7 @@ export default function SocialMediaPage() {
     bookingMessage: "Click below to book your spot! 👇",
     linkToActiveHomework: false
   })
+  const [newFlow, setNewFlow] = useState(createDefaultFlowState)
   const socialMode = getPublicSocialMediaMode()
   const isSimulatedSocialMode = socialMode === "SIMULATED_BETA"
 
@@ -564,25 +570,27 @@ export default function SocialMediaPage() {
   async function createFlow() {
     setSaving(true)
     try {
-      const res = await fetch("/api/social-media/flows", {
-        method: "POST",
+      const payload = {
+        ...newFlow,
+        triggerKeywords: newFlow.triggerKeywords.split(",").map(k => k.trim()).filter(Boolean),
+        followUpMessages: newFlow.followUpMessages
+          .map((item) => ({
+            message: item.message.trim(),
+            delayMinutes: Math.max(0, Number(item.delayMinutes) || 0),
+          }))
+          .filter((item) => item.message)
+      }
+      const res = await fetch(editingFlowId ? `/api/social-media/flows/${editingFlowId}` : "/api/social-media/flows", {
+        method: editingFlowId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...newFlow,
-          triggerKeywords: newFlow.triggerKeywords.split(",").map(k => k.trim()).filter(Boolean),
-          followUpMessages: newFlow.followUpMessages
-            .map((item) => ({
-              message: item.message.trim(),
-              delayMinutes: Math.max(0, Number(item.delayMinutes) || 0),
-            }))
-            .filter((item) => item.message)
-        })
+        body: JSON.stringify(payload)
       })
       if (res.ok) {
-        const createdFlow = await res.json()
+        const responseData = await res.json()
+        const createdFlow = responseData.flow || responseData
         
         // If linking to active homework, attach the flow
-        if (newFlow.linkToActiveHomework && activeHomeworkId) {
+        if (!editingFlowId && newFlow.linkToActiveHomework && activeHomeworkId) {
           await fetch("/api/social-media/homework", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -596,24 +604,41 @@ export default function SocialMediaPage() {
         }
         
         setShowCreateFlow(false)
-        setNewFlow({
-          accountId: "",
-          name: "",
-          description: "",
-          triggerType: "COMMENT_KEYWORD",
-          triggerKeywords: "",
-          responseMessage: "",
-          followUpMessages: [{ message: "", delayMinutes: 60 }],
-          includeBookingLink: true,
-          bookingMessage: "Click below to book your spot! 👇",
-          linkToActiveHomework: false
-        })
+        setEditingFlowId(null)
+        setNewFlow(createDefaultFlowState())
         void fetchToolsData()
+      } else {
+        const data = await res.json().catch(() => ({}))
+        alert(data.error || `Failed to ${editingFlowId ? "update" : "create"} flow`)
       }
     } catch (error) {
-      console.error("Failed to create flow:", error)
+      console.error(`Failed to ${editingFlowId ? "update" : "create"} flow:`, error)
     }
     setSaving(false)
+  }
+
+  function openCreateFlowModal() {
+    setEditingFlowId(null)
+    setNewFlow(createDefaultFlowState())
+    setShowCreateFlow(true)
+  }
+
+  function openEditFlowModal(flow: Flow) {
+    setEditingFlowId(flow.id)
+    setNewFlow({
+      accountId: flow.accountId,
+      name: flow.name,
+      description: flow.description || "",
+      triggerType: flow.triggerType,
+      triggerKeywords: flow.triggerKeywords.join(", "),
+      responseMessage: flow.responseMessage,
+      followUpMessages:
+        flow.followUpMessages.length > 0 ? flow.followUpMessages : [{ message: "", delayMinutes: 60 }],
+      includeBookingLink: flow.includeBookingLink,
+      bookingMessage: flow.bookingMessage || "Click below to book your spot! 👇",
+      linkToActiveHomework: false,
+    })
+    setShowCreateFlow(true)
   }
 
   async function disconnectAccount(accountId: string) {
@@ -854,7 +879,7 @@ export default function SocialMediaPage() {
                 <Button
                   onClick={() => {
                     setActiveTab("tools")
-                    setShowCreateFlow(true)
+                    openCreateFlowModal()
                   }}
                   className="bg-violet-600 hover:bg-violet-700"
                 >
@@ -1046,49 +1071,6 @@ export default function SocialMediaPage() {
                   ))}
                 </div>
               )}
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm bg-gradient-to-r from-slate-900 via-violet-900 to-slate-900 text-white">
-            <CardContent className="p-6">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="space-y-2">
-                  <h3 className="font-semibold">Turn inspiration into action</h3>
-                  <p className="max-w-2xl text-sm text-white/80">
-                    The Inspiration tab is live for research and hook discovery. Account connection, flow creation, and tracking are wired into this workspace, but inbound comment/story/DM trigger ingestion is still not provider-complete in this branch.
-                  </p>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {studioOwnedAccounts.length === 0 ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setActiveTab("tools")
-                        setShowConnectAccount(true)
-                      }}
-                    >
-                      Connect studio account
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setActiveTab("tools")
-                        setShowCreateFlow(true)
-                      }}
-                    >
-                      Create auto-DM flow
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    className="border-white/30 bg-transparent text-white hover:bg-white/10 hover:text-white"
-                    onClick={() => setActiveTab("tools")}
-                  >
-                    Open tools
-                  </Button>
-                </div>
-              </div>
             </CardContent>
           </Card>
 
@@ -1378,7 +1360,7 @@ export default function SocialMediaPage() {
                   <h3 className="font-semibold text-gray-900">Automation Flows</h3>
                 </div>
                 <Button 
-                  onClick={() => setShowCreateFlow(true)} 
+                  onClick={openCreateFlowModal} 
                   disabled={accounts.length === 0}
                   className="bg-violet-600 hover:bg-violet-700"
                 >
@@ -1415,7 +1397,7 @@ export default function SocialMediaPage() {
                           <p className="text-sm text-gray-500">{getTriggerTypeLabel(flow.triggerType)}</p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-6">
+                      <div className="flex items-center gap-3">
                         <div className="text-right">
                           <p className="font-medium text-gray-900">{flow.totalTriggered}</p>
                           <p className="text-xs text-gray-500">Triggered</p>
@@ -1424,6 +1406,13 @@ export default function SocialMediaPage() {
                           <p className="font-medium text-emerald-600">{flow.totalBooked}</p>
                           <p className="text-xs text-gray-500">Booked</p>
                         </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditFlowModal(flow)}
+                        >
+                          Edit
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
@@ -1619,7 +1608,7 @@ export default function SocialMediaPage() {
       {/* Create Flow Modal */}
       {showCreateFlow && (
         <>
-          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => setShowCreateFlow(false)} />
+          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => { setShowCreateFlow(false); setEditingFlowId(null) }} />
           <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
             <Card className="border-0 shadow-xl">
               <CardContent className="p-6">
@@ -1629,11 +1618,13 @@ export default function SocialMediaPage() {
                       <Zap className="h-5 w-5 text-amber-600" />
                     </div>
                     <div>
-                      <h3 className="font-semibold text-gray-900">Create Automation Flow</h3>
+                      <h3 className="font-semibold text-gray-900">
+                        {editingFlowId ? "Edit Automation Flow" : "Create Automation Flow"}
+                      </h3>
                       <p className="text-sm text-gray-500">Auto-respond to comments and DMs</p>
                     </div>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => setShowCreateFlow(false)}>
+                  <Button variant="ghost" size="sm" onClick={() => { setShowCreateFlow(false); setEditingFlowId(null) }}>
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
@@ -1845,13 +1836,13 @@ export default function SocialMediaPage() {
                 </div>
 
                 <div className="flex justify-end gap-3 mt-6">
-                  <Button variant="outline" onClick={() => setShowCreateFlow(false)}>Cancel</Button>
+                  <Button variant="outline" onClick={() => { setShowCreateFlow(false); setEditingFlowId(null) }}>Cancel</Button>
                   <Button 
                     onClick={createFlow}
                     disabled={saving || !newFlow.accountId || !newFlow.name || !newFlow.responseMessage}
                     className="bg-violet-600 hover:bg-violet-700"
                   >
-                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Flow"}
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : editingFlowId ? "Save Changes" : "Create Flow"}
                   </Button>
                 </div>
               </CardContent>

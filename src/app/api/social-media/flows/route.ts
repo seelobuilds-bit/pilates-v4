@@ -45,6 +45,23 @@ function serializeAccountOwnerType<T extends { teacherId: string | null }>(item:
   }
 }
 
+function parseFollowUpMessages(value: string | null) {
+  if (!value) return []
+  try {
+    const parsed = JSON.parse(value) as Array<{ message?: string; delayMinutes?: number }>
+    return Array.isArray(parsed)
+      ? parsed
+          .map((item) => ({
+            message: String(item?.message || "").trim(),
+            delayMinutes: Math.max(0, Number(item?.delayMinutes) || 0),
+          }))
+          .filter((item) => item.message)
+      : []
+  } catch {
+    return []
+  }
+}
+
 function withEventCountFallback<
   T extends {
     totalTriggered: number
@@ -104,6 +121,7 @@ export async function GET() {
       flows: flows.map((flow) =>
         withEventCountFallback({
           ...flow,
+          followUpMessages: parseFollowUpMessages(flow.followUpMessages),
           account: serializeAccountOwnerType(flow.account),
         })
       ),
@@ -210,6 +228,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ...flow,
+      followUpMessages: parseFollowUpMessages(flow.followUpMessages),
       account: serializeAccountOwnerType(flow.account),
     })
   } catch (error) {
@@ -217,7 +236,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create flow" }, { status: 500 })
   }
 }
-
 
 
 
