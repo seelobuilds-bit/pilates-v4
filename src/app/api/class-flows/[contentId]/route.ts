@@ -18,7 +18,17 @@ export async function GET(
     const content = await db.classFlowContent.findUnique({
       where: { id: contentId },
       include: {
-        category: true
+        category: true,
+        createdByTeacher: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
       }
     })
 
@@ -50,6 +60,18 @@ export async function GET(
           isActive: true,
         },
       },
+      include: {
+        createdByTeacher: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
+      },
       take: 4
     })
 
@@ -63,7 +85,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch content" }, { status: 500 })
   }
 }
-
 
 
 

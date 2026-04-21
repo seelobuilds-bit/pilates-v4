@@ -323,9 +323,17 @@ export async function loadClientEntityReport(args: {
         orderNumber: true,
         total: true,
         paymentStatus: true,
+        paymentMethod: true,
+        paymentId: true,
         status: true,
         paidAt: true,
         createdAt: true,
+        initiatedByUser: {
+          select: {
+            firstName: true,
+            lastName: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     }),
@@ -344,6 +352,14 @@ export async function loadClientEntityReport(args: {
         refundedAmount: true,
         refundedAt: true,
         createdAt: true,
+        origin: true,
+        collectionMethod: true,
+        initiatedByUser: {
+          select: {
+            firstName: true,
+            lastName: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 30,

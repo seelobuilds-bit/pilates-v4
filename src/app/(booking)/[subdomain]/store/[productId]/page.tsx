@@ -39,6 +39,8 @@ interface Product {
   compareAtPrice: number | null
   category: string
   subcategory: string | null
+  brandName?: string | null
+  isThirdPartyBrand?: boolean
   images: string[]
   hasCustomLogo: boolean
   inStock: boolean
@@ -123,6 +125,7 @@ export default function CustomerProductPage({
       APPAREL: "Apparel",
       EQUIPMENT: "Equipment",
       ACCESSORIES: "Accessories",
+      DRINKS: "Drinks & Matcha",
       NUTRITION: "Nutrition",
       WELLNESS: "Wellness"
     }
@@ -328,6 +331,11 @@ export default function CustomerProductPage({
               <p className="text-sm uppercase tracking-wide mb-2" style={{ color: store.accentColor }}>
                 {getCategoryLabel(product.category)}
               </p>
+              {product.brandName && (
+                <p className="text-sm text-gray-500 mb-2">
+                  {product.isThirdPartyBrand ? "Third-party brand" : "Studio brand"}: {product.brandName}
+                </p>
+              )}
               <h1 className="text-3xl font-bold text-gray-900 mb-4">{product.name}</h1>
               
               {/* Price */}
@@ -522,7 +530,6 @@ export default function CustomerProductPage({
     </div>
   )
 }
-
 
 
 

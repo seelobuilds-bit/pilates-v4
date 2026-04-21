@@ -19,10 +19,11 @@ import {
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
 import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
-import { 
+import {
   Building2, 
   Globe, 
   Palette, 
+  FileSignature,
   CreditCard, 
   ExternalLink, 
   CheckCircle, 
@@ -93,6 +94,7 @@ type StudioSettings = {
     waitlistSmsEnabled: boolean
     waitlistChatEnabled: boolean
     reviewAutoPublishMinRating: number
+    teacherClassFlowContributionEnabled: boolean
   }
   bookingFlow: StudioBookingFlowConfig
   timeOffPolicy: {
@@ -231,6 +233,7 @@ export default function SettingsPage() {
             waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
             waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
             reviewAutoPublishMinRating: Number(data.brandingFoundation?.app?.reviewAutoPublishMinRating ?? 5),
+            teacherClassFlowContributionEnabled: data.appConfig?.teacherClassFlowContributionEnabled === true,
           },
           bookingFlow: parseStudioBookingFlowConfig(
             data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
@@ -435,6 +438,8 @@ export default function SettingsPage() {
           waitlistSmsEnabled: data.brandingFoundation?.app?.waitlistSmsEnabled === true,
           waitlistChatEnabled: data.brandingFoundation?.app?.waitlistChatEnabled === true,
           reviewAutoPublishMinRating: Number(data.brandingFoundation?.app?.reviewAutoPublishMinRating ?? prev.app.reviewAutoPublishMinRating ?? 5),
+          teacherClassFlowContributionEnabled:
+            data.appConfig?.teacherClassFlowContributionEnabled ?? prev.app.teacherClassFlowContributionEnabled,
         },
         bookingFlow: parseStudioBookingFlowConfig(
           data.appConfig?.bookingFlowConfig ?? prev.bookingFlow
@@ -934,6 +939,34 @@ export default function SettingsPage() {
                   checked={studio?.teacherReportsEnabled ?? true}
                   onCheckedChange={(checked) =>
                     setStudio((prev) => (prev ? { ...prev, teacherReportsEnabled: checked } : prev))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="teacher-class-flow-contributions">Allow Teacher Class Flow Contributions</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Let teachers create and edit their own class flow content directly from the teacher class flows workspace.
+                  </p>
+                </div>
+                <Switch
+                  id="teacher-class-flow-contributions"
+                  checked={studio?.app.teacherClassFlowContributionEnabled ?? false}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            app: {
+                              ...prev.app,
+                              teacherClassFlowContributionEnabled: checked,
+                            },
+                          }
+                        : prev
+                    )
                   }
                 />
               </div>
@@ -1687,6 +1720,32 @@ export default function SettingsPage() {
                 <p className="text-2xl font-bold text-violet-700">{activeTemplates}</p>
               </div>
             </div>
+        </CardContent>
+      </Card>
+
+        {/* Forms & Waivers */}
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <FileSignature className="h-5 w-5 text-gray-400" />
+              Forms & Waivers
+            </CardTitle>
+            <CardDescription>
+              Build reusable templates for waivers, onboarding, and compliance forms that attach back to client profiles.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/studio/settings/forms">
+              <div className="flex items-center justify-between rounded-lg bg-gray-50 p-4 transition-colors hover:bg-gray-100 cursor-pointer group">
+                <div>
+                  <p className="font-medium text-gray-900">Manage Forms</p>
+                  <p className="mt-1 text-sm text-gray-500">
+                    Set up editable templates, send them from client profiles, and keep signed responses on file.
+                  </p>
+                </div>
+                <ChevronRight className="h-5 w-5 text-gray-400 transition-colors group-hover:text-gray-600" />
+              </div>
+            </Link>
           </CardContent>
         </Card>
 

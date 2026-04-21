@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { summarizeClassFlowAdminOverview } from "@/lib/class-flows/analytics"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { isTeacherClassFlowContributionEnabled } from "@/lib/class-flows/access"
 
 // GET - Fetch all categories and content for admin management
 export async function GET() {
@@ -18,6 +19,18 @@ export async function GET() {
       },
       include: {
         contents: {
+          include: {
+            createdByTeacher: {
+              include: {
+                user: {
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
+              },
+            },
+          },
           orderBy: { order: "asc" }
         },
         _count: {
@@ -102,20 +115,41 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const session = await getSession()
 
-  if (!session?.user?.studioId || session.user.role !== "OWNER") {
+  if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   try {
+    if (session.user.role !== "OWNER") {
+      const teacherAllowed =
+        session.user.role === "TEACHER" &&
+        Boolean(session.user.teacherId) &&
+        (await isTeacherClassFlowContributionEnabled(session.user.studioId))
+
+      if (!teacherAllowed) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+      }
+    }
+
     const body = await request.json()
     const { name, description, icon, color } = body
+    const normalizedName = typeof name === "string" ? name.trim() : ""
+
+    if (!normalizedName) {
+      return NextResponse.json({ error: "Category name is required" }, { status: 400 })
+    }
+
+    const existingCount = await db.classFlowCategory.count({
+      where: { studioId: session.user.studioId },
+    })
 
     const category = await db.classFlowCategory.create({
       data: {
-        name,
+        name: normalizedName,
         description,
         icon,
         color,
+        order: existingCount,
         studioId: session.user.studioId,
       }
     })
@@ -126,8 +160,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create category" }, { status: 500 })
   }
 }
-
-
 
 
 

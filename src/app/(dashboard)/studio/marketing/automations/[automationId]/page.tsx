@@ -42,6 +42,12 @@ type SegmentOption = {
   clientCount: number
 }
 
+type FormTemplateOption = {
+  id: string
+  title: string
+  type: string
+}
+
 type AutomationResponse = {
   id: string
   name: string
@@ -69,6 +75,11 @@ type AutomationResponse = {
     id: string
     name: string
   }>
+  formTemplate?: {
+    id: string
+    title: string
+    type: string
+  } | null
   stopOnBooking?: boolean
   stopOnReply?: boolean
   channel: "EMAIL" | "SMS"
@@ -126,9 +137,11 @@ export default function AutomationConfigPage({
   const [stopOnReply, setStopOnReply] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
   const [segmentIds, setSegmentIds] = useState<string[]>([])
+  const [formTemplateId, setFormTemplateId] = useState<string>("none")
   const [steps, setSteps] = useState<StepForm[]>([getDefaultStep(0)])
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
+  const [formTemplates, setFormTemplates] = useState<FormTemplateOption[]>([])
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -143,10 +156,11 @@ export default function AutomationConfigPage({
   useEffect(() => {
     async function load() {
       try {
-        const [automationRes, locationsRes, segmentsRes] = await Promise.all([
+        const [automationRes, locationsRes, segmentsRes, formsRes] = await Promise.all([
           fetch(`/api/studio/automations/${automationId}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
+          fetch("/api/studio/forms"),
         ])
 
         if (!automationRes.ok) {
@@ -173,6 +187,7 @@ export default function AutomationConfigPage({
               ? [automation.segmentId]
               : []
         )
+        setFormTemplateId(automation.formTemplate?.id || "none")
 
         const normalizedSteps =
           Array.isArray(automation.steps) && automation.steps.length > 0
@@ -213,6 +228,21 @@ export default function AutomationConfigPage({
         if (segmentsRes.ok) {
           const data = await segmentsRes.json()
           setSegments(data.segments || [])
+        }
+
+        if (formsRes.ok) {
+          const data = await formsRes.json()
+          setFormTemplates(
+            Array.isArray(data.templates)
+              ? data.templates
+                  .filter((template: { status?: string }) => template.status === "PUBLISHED")
+                  .map((template: { id: string; title: string; type: string }) => ({
+                    id: template.id,
+                    title: template.title,
+                    type: template.type,
+                  }))
+              : []
+          )
         }
       } catch (err) {
         console.error("Failed to load automation", err)
@@ -263,8 +293,9 @@ export default function AutomationConfigPage({
     reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
     reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
     locationId: locationId === "all" ? null : locationId,
-    segmentIds,
-    stopOnBooking,
+      segmentIds,
+      formTemplateId: formTemplateId === "none" ? null : formTemplateId,
+      stopOnBooking,
     stopOnReply,
     replaceAllSteps: true,
     steps: steps.map((step, index) => ({
@@ -423,6 +454,26 @@ export default function AutomationConfigPage({
               helperText="Pick multiple saved segments to target the combined audience, or leave them all off to target everyone who matches the trigger."
               variant="compact"
             />
+
+            <div className="space-y-2">
+              <Label>Linked Form / Waiver</Label>
+              <Select value={formTemplateId} onValueChange={setFormTemplateId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="No linked form" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No linked form</SelectItem>
+                  {formTemplates.map((template) => (
+                    <SelectItem key={template.id} value={template.id}>
+                      {template.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-gray-500">
+                When selected, this automation will attach a signing link automatically to the client message.
+              </p>
+            </div>
 
             {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
               <div className="space-y-2">

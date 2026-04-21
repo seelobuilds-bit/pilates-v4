@@ -116,6 +116,7 @@ export async function GET() {
               waitlistSmsEnabled: true,
               waitlistChatEnabled: true,
               reviewAutoPublishMinRating: true,
+              teacherClassFlowContributionEnabled: true,
               bookingFlowConfig: true,
             },
           },
@@ -323,6 +324,10 @@ export async function PATCH(request: NextRequest) {
       appConfig?.reviewAutoPublishMinRating === undefined
         ? undefined
         : Math.min(5, Math.max(1, Math.round(Number(appConfig.reviewAutoPublishMinRating))))
+    const nextTeacherClassFlowContributionEnabled =
+      appConfig?.teacherClassFlowContributionEnabled === undefined
+        ? undefined
+        : Boolean(appConfig.teacherClassFlowContributionEnabled)
     const nextBookingFlowConfig =
       appConfig?.bookingFlowConfig === undefined
         ? undefined
@@ -418,6 +423,7 @@ export async function PATCH(request: NextRequest) {
             waitlistSmsEnabled: true,
             waitlistChatEnabled: true,
             reviewAutoPublishMinRating: true,
+            teacherClassFlowContributionEnabled: true,
             bookingFlowConfig: true,
           },
         },
@@ -481,6 +487,7 @@ export async function PATCH(request: NextRequest) {
       nextWaitlistSmsEnabled !== undefined ||
       nextWaitlistChatEnabled !== undefined ||
       nextReviewAutoPublishMinRating !== undefined ||
+      nextTeacherClassFlowContributionEnabled !== undefined ||
       nextBookingFlowConfig !== undefined
     ) {
       await db.studioAppConfig.upsert({
@@ -503,6 +510,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextReviewAutoPublishMinRating !== undefined && {
             reviewAutoPublishMinRating: nextReviewAutoPublishMinRating,
           }),
+          ...(nextTeacherClassFlowContributionEnabled !== undefined && {
+            teacherClassFlowContributionEnabled: nextTeacherClassFlowContributionEnabled,
+          }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },
         update: {
@@ -521,6 +531,9 @@ export async function PATCH(request: NextRequest) {
           ...(nextWaitlistChatEnabled !== undefined && { waitlistChatEnabled: nextWaitlistChatEnabled }),
           ...(nextReviewAutoPublishMinRating !== undefined && {
             reviewAutoPublishMinRating: nextReviewAutoPublishMinRating,
+          }),
+          ...(nextTeacherClassFlowContributionEnabled !== undefined && {
+            teacherClassFlowContributionEnabled: nextTeacherClassFlowContributionEnabled,
           }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },

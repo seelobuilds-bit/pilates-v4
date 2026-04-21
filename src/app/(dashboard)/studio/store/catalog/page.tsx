@@ -25,6 +25,8 @@ interface Product {
   shortDescription: string | null
   category: string
   subcategory: string | null
+  brandName?: string | null
+  isThirdPartyBrand?: boolean
   baseCost: number
   suggestedRetail: number
   images: string[]
@@ -83,6 +85,7 @@ export default function StoreCatalogPage() {
       APPAREL: "Apparel",
       EQUIPMENT: "Equipment",
       ACCESSORIES: "Accessories",
+      DRINKS: "Drinks & Matcha",
       NUTRITION: "Nutrition",
       WELLNESS: "Wellness"
     }
@@ -208,6 +211,12 @@ export default function StoreCatalogPage() {
                               Custom Logo
                             </Badge>
                           )}
+                          {product.category === "DRINKS" && (
+                            <Badge className="bg-emerald-600 text-xs">Drinks</Badge>
+                          )}
+                          {product.isThirdPartyBrand && product.brandName && (
+                            <Badge className="bg-slate-900 text-xs">{product.brandName}</Badge>
+                          )}
                         </div>
 
                         {isAdded && (
@@ -221,6 +230,11 @@ export default function StoreCatalogPage() {
                         <h3 className="font-medium text-gray-900 text-sm line-clamp-2 mb-1">
                           {product.name}
                         </h3>
+                        {product.brandName && (
+                          <p className="text-xs text-gray-500 mb-1">
+                            {product.isThirdPartyBrand ? "Third-party brand" : "Studio brand"}: {product.brandName}
+                          </p>
+                        )}
                         <p className="text-xs text-gray-500 mb-2">
                           {product.variants.length} variants
                         </p>
@@ -250,7 +264,6 @@ export default function StoreCatalogPage() {
     </div>
   )
 }
-
 
 
 

@@ -8,6 +8,7 @@ export async function GET(
 ) {
   try {
     const { subdomain } = await params
+    const embedMode = request.nextUrl.searchParams.get("embed") === "true"
 
     // Find studio by subdomain
     const studio = await db.studio.findFirst({
@@ -24,7 +25,10 @@ export async function GET(
       where: { studioId: studio.id },
       include: {
         products: {
-          where: { isActive: true },
+          where: {
+            isActive: true,
+            ...(embedMode ? { showOnBookingEmbed: true } : {}),
+          },
           orderBy: { displayOrder: "asc" },
           include: {
             product: {
@@ -36,6 +40,8 @@ export async function GET(
                 shortDescription: true,
                 category: true,
                 subcategory: true,
+                brandName: true,
+                isThirdPartyBrand: true,
                 images: true,
                 canAddLogo: true,
                 inStock: true,
@@ -80,8 +86,11 @@ export async function GET(
       shortDescription: sp.product.shortDescription,
       price: sp.price,
       compareAtPrice: sp.compareAtPrice,
+      bookingEmbedLabel: sp.bookingEmbedLabel,
       category: sp.product.category,
       subcategory: sp.product.subcategory,
+      brandName: sp.product.brandName,
+      isThirdPartyBrand: sp.product.isThirdPartyBrand,
       images: sp.product.images,
       hasCustomLogo: sp.hasCustomLogo,
       inStock: sp.product.inStock,
@@ -109,6 +118,7 @@ export async function GET(
         logoUrl: store.logoUrl,
         bannerUrl: store.bannerUrl,
         accentColor: store.accentColor || "#e3120b",
+        showOnBookingEmbed: store.showOnBookingEmbed,
         freeShippingThreshold: store.freeShippingThreshold,
         flatShippingRate: store.flatShippingRate,
         returnPolicy: store.returnPolicy,
@@ -123,8 +133,6 @@ export async function GET(
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
-
-
 
 
 

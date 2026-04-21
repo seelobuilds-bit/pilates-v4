@@ -2,6 +2,7 @@
 
 import { useState, useEffect, use, useCallback } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -25,8 +26,11 @@ interface Product {
   shortDescription: string | null
   price: number
   compareAtPrice: number | null
+  bookingEmbedLabel?: string | null
   category: string
   subcategory: string | null
+  brandName?: string | null
+  isThirdPartyBrand?: boolean
   images: string[]
   hasCustomLogo: boolean
   inStock: boolean
@@ -47,6 +51,7 @@ interface Store {
   logoUrl: string | null
   bannerUrl: string | null
   accentColor: string
+  showOnBookingEmbed?: boolean
   freeShippingThreshold: number | null
   flatShippingRate: number | null
   returnPolicy: string | null
@@ -55,6 +60,8 @@ interface Store {
 
 export default function CustomerStorePage({ params }: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = use(params)
+  const searchParams = useSearchParams()
+  const embedMode = searchParams.get("embed") === "true"
   const [loading, setLoading] = useState(true)
   const [store, setStore] = useState<Store | null>(null)
   const [products, setProducts] = useState<Product[]>([])
@@ -66,7 +73,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
 
   const fetchStore = useCallback(async () => {
     try {
-      const res = await fetch(`/api/booking/${subdomain}/store`)
+      const res = await fetch(`/api/booking/${subdomain}/store${embedMode ? "?embed=true" : ""}`)
       if (res.ok) {
         const data = await res.json()
         setStore(data.store)
@@ -78,7 +85,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
       console.error("Failed to fetch store:", err)
     }
     setLoading(false)
-  }, [subdomain])
+  }, [embedMode, subdomain])
 
   useEffect(() => {
     void fetchStore()
@@ -103,6 +110,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
       APPAREL: "Apparel",
       EQUIPMENT: "Equipment",
       ACCESSORIES: "Accessories",
+      DRINKS: "Drinks & Matcha",
       NUTRITION: "Nutrition",
       WELLNESS: "Wellness"
     }
@@ -116,6 +124,8 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
     const matchesCategory = categoryFilter === "all" || p.category === categoryFilter
     return matchesSearch && matchesCategory
   })
+
+  const drinkProducts = filteredProducts.filter((product) => product.category === "DRINKS")
 
   if (loading) {
     return (
@@ -140,10 +150,42 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
     )
   }
 
+  if (embedMode && !store.showOnBookingEmbed) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-6 flex items-center justify-center">
+        <Card className="border-0 shadow-sm max-w-lg w-full">
+          <CardContent className="p-8 text-center">
+            <ShoppingBag className="h-12 w-12 text-gray-300 mx-auto mb-4" />
+            <h2 className="text-xl font-semibold text-gray-900 mb-2">Store not shown in booking embed</h2>
+            <p className="text-sm text-gray-500">
+              This studio has products available, but the booking embed toggle is currently off.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (embedMode && products.length === 0) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-6 flex items-center justify-center">
+        <Card className="border-0 shadow-sm max-w-lg w-full">
+          <CardContent className="p-8 text-center">
+            <ShoppingBag className="h-12 w-12 text-gray-300 mx-auto mb-4" />
+            <h2 className="text-xl font-semibold text-gray-900 mb-2">No booking add-ons live yet</h2>
+            <p className="text-sm text-gray-500">
+              This studio has not selected any products to surface during booking yet.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className={`min-h-screen bg-gray-50 ${embedMode ? "py-6" : ""}`}>
       {/* Header Banner */}
-      {store.bannerUrl ? (
+      {!embedMode && store.bannerUrl ? (
         <div 
           className="h-48 bg-cover bg-center relative"
           style={{ backgroundImage: `url(${store.bannerUrl})` }}
@@ -158,7 +200,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
             </div>
           </div>
         </div>
-      ) : (
+      ) : !embedMode ? (
         <div 
           className="py-12 px-8"
           style={{ backgroundColor: store.accentColor }}
@@ -177,6 +219,23 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
             )}
           </div>
         </div>
+      ) : null}
+
+      {embedMode && (
+        <div className="max-w-6xl mx-auto px-4 mb-6">
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Embedded Store</p>
+                <h1 className="text-2xl font-semibold text-gray-900">{store.name}</h1>
+                <p className="text-sm text-gray-500">Products, drinks, and matcha add-ons available during booking.</p>
+              </div>
+              <Badge className="w-fit" style={{ backgroundColor: `${store.accentColor}18`, color: store.accentColor }}>
+                Booking embed enabled
+              </Badge>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* Free Shipping Banner */}
@@ -188,6 +247,25 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
       )}
 
       <div className="max-w-6xl mx-auto px-4 py-8">
+        {drinkProducts.length > 0 && (
+          <Card className="border-0 shadow-sm mb-6 overflow-hidden">
+            <CardContent className="p-6 bg-gradient-to-r from-emerald-50 via-white to-amber-50">
+              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <p className="text-sm font-medium uppercase tracking-[0.2em] text-emerald-700">Drinks</p>
+                  <h2 className="text-2xl font-semibold text-gray-900">Matcha and post-class drinks</h2>
+                  <p className="text-sm text-gray-600 mt-1">
+                    Add drinks and simple extras to your booking before checkout.
+                  </p>
+                </div>
+                <Badge className="w-fit bg-emerald-100 text-emerald-700">
+                  {drinkProducts.length} drink{drinkProducts.length === 1 ? "" : "s"} available
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Search and Filters */}
         <div className="flex flex-col md:flex-row gap-4 mb-8">
           <div className="flex-1 relative">
@@ -254,6 +332,15 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
                         Sale
                       </Badge>
                     )}
+                    {embedMode && product.bookingEmbedLabel ? (
+                      <Badge className="absolute top-3 right-3 bg-emerald-600">
+                        {product.bookingEmbedLabel}
+                      </Badge>
+                    ) : product.category === "DRINKS" ? (
+                      <Badge className="absolute top-3 right-3 bg-emerald-600">
+                        Matcha & Drinks
+                      </Badge>
+                    ) : null}
 
                     {/* Out of Stock Overlay */}
                     {!product.inStock && (
@@ -269,6 +356,11 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
                     <p className="text-xs text-gray-500 uppercase tracking-wide mb-1">
                       {getCategoryLabel(product.category)}
                     </p>
+                    {product.brandName && (
+                      <p className="text-xs text-gray-500 mb-1">
+                        {product.isThirdPartyBrand ? "Third-party brand" : "Studio brand"}: {product.brandName}
+                      </p>
+                    )}
                     <h3 className="font-semibold text-gray-900 mb-2 line-clamp-2 group-hover:text-violet-600 transition-colors">
                       {product.name}
                     </h3>
@@ -342,8 +434,6 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
     </div>
   )
 }
-
-
 
 
 

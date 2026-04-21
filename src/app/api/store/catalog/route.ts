@@ -88,6 +88,8 @@ export async function POST(request: NextRequest) {
       shortDescription,
       category,
       subcategory,
+      brandName,
+      isThirdPartyBrand,
       baseCost,
       suggestedRetail,
       images,
@@ -117,6 +119,8 @@ export async function POST(request: NextRequest) {
         shortDescription,
         category,
         subcategory,
+        brandName,
+        isThirdPartyBrand: isThirdPartyBrand ?? false,
         baseCost,
         suggestedRetail,
         images: images || [],
@@ -148,7 +152,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create product" }, { status: 500 })
   }
 }
-
 
 
 

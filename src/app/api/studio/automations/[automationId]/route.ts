@@ -33,6 +33,19 @@ async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] =
   })
 }
 
+async function resolveFormTemplateForStudio(studioId: string, formTemplateId: unknown) {
+  if (typeof formTemplateId !== "string" || !formTemplateId.trim()) return null
+
+  return db.clientFormTemplate.findFirst({
+    where: {
+      id: formTemplateId.trim(),
+      studioId,
+      status: "PUBLISHED",
+    },
+    select: { id: true },
+  })
+}
+
 // GET - Fetch a specific automation
 export async function GET(
   request: NextRequest,
@@ -63,6 +76,9 @@ export async function GET(
           select: { id: true, name: true },
         },
         template: true,
+        formTemplate: {
+          select: { id: true, title: true, type: true },
+        },
         steps: {
           orderBy: { stepOrder: "asc" },
         },
@@ -101,6 +117,7 @@ export async function GET(
         body: stripAutomationBodyMarkers(automation.body),
         stopOnBooking: hasStopOnBookingMarker(automation.body),
         stopOnReply: hasStopOnReplyMarker(automation.body),
+        formTemplate: automation.formTemplate,
       },
     })
   } catch (error) {
@@ -214,6 +231,10 @@ export async function PATCH(
     if (normalizedSegmentIds.length !== segments.length) {
       return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
     }
+    const resolvedFormTemplate = await resolveFormTemplateForStudio(studioId, body.formTemplateId)
+    if (typeof body.formTemplateId === "string" && body.formTemplateId.trim() && !resolvedFormTemplate) {
+      return NextResponse.json({ error: "Linked form must be a published template from this studio" }, { status: 404 })
+    }
     await db.$transaction([
       db.automation.update({
         where: { id: automationId },
@@ -235,6 +256,7 @@ export async function PATCH(
           locationId: body.locationId,
           segmentId: segments[0]?.id || null,
           templateId: body.templateId,
+          formTemplateId: resolvedFormTemplate?.id || null,
           status: body.status,
         },
       }),
@@ -279,6 +301,9 @@ export async function PATCH(
           select: { id: true, name: true },
         },
         template: true,
+        formTemplate: {
+          select: { id: true, title: true, type: true },
+        },
         steps: {
           orderBy: { stepOrder: "asc" },
         },
@@ -316,6 +341,7 @@ export async function PATCH(
         body: stripAutomationBodyMarkers(automation.body),
         stopOnBooking: hasStopOnBookingMarker(automation.body),
         stopOnReply: hasStopOnReplyMarker(automation.body),
+        formTemplate: automation.formTemplate,
       },
     })
   } catch (error) {

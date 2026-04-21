@@ -29,6 +29,19 @@ async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] =
   })
 }
 
+async function resolveFormTemplateForStudio(studioId: string, formTemplateId: unknown) {
+  if (typeof formTemplateId !== "string" || !formTemplateId.trim()) return null
+
+  return db.clientFormTemplate.findFirst({
+    where: {
+      id: formTemplateId.trim(),
+      studioId,
+      status: "PUBLISHED",
+    },
+    select: { id: true },
+  })
+}
+
 // GET - Fetch all automations for the studio
 export async function GET() {
   try {
@@ -60,6 +73,9 @@ export async function GET() {
         template: {
           select: { id: true, name: true },
         },
+        formTemplate: {
+          select: { id: true, title: true, type: true },
+        },
         steps: {
           orderBy: { stepOrder: "asc" },
           select: { id: true },
@@ -85,6 +101,7 @@ export async function GET() {
           body: stripAutomationBodyMarkers(automation.body),
           stopOnBooking: hasStopOnBookingMarker(automation.body),
           stopOnReply: hasStopOnReplyMarker(automation.body),
+          formTemplate: automation.formTemplate,
         }
       }),
     })
@@ -120,6 +137,7 @@ export async function POST(request: NextRequest) {
       segmentId,
       segmentIds,
       templateId,
+      formTemplateId,
       steps: rawSteps,
       stopOnBooking,
       stopOnReply,
@@ -157,6 +175,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: stepError }, { status: 400 })
     }
 
+    const resolvedFormTemplate = await resolveFormTemplateForStudio(studioId, formTemplateId)
+    if (typeof formTemplateId === "string" && formTemplateId.trim() && !resolvedFormTemplate) {
+      return NextResponse.json({ error: "Linked form must be a published template from this studio" }, { status: 404 })
+    }
+
     const firstStep = steps[0]
     const persistedSteps = toPersistedStepPayload(steps)
 
@@ -180,6 +203,7 @@ export async function POST(request: NextRequest) {
         locationId: locationId || null,
         segmentId: segments[0]?.id || null,
         templateId: templateId || null,
+        formTemplateId: resolvedFormTemplate?.id || null,
         status: "DRAFT",
         targetSegments: {
           create: segments.map((segment) => ({
@@ -211,6 +235,9 @@ export async function POST(request: NextRequest) {
           select: { id: true, name: true },
         },
         template: true,
+        formTemplate: {
+          select: { id: true, title: true, type: true },
+        },
         steps: {
           orderBy: { stepOrder: "asc" },
         },
@@ -238,6 +265,7 @@ export async function POST(request: NextRequest) {
         body: stripAutomationBodyMarkers(created.body),
         stopOnBooking: hasStopOnBookingMarker(created.body),
         stopOnReply: hasStopOnReplyMarker(created.body),
+        formTemplate: created.formTemplate,
       },
       chainCount: persistedSteps.length,
       chainIds: [created.id],

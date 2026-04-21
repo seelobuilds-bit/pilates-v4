@@ -124,6 +124,12 @@ type SegmentOption = {
   clientCount: number
 }
 
+type FormTemplateOption = {
+  id: string
+  title: string
+  type: string
+}
+
 function makeStep(index: number): StepForm {
   const seedDelay = index === 0 ? 1 : index * 24 * 60
   const initialDelay = splitDelayMinutes(seedDelay)
@@ -150,9 +156,11 @@ export default function NewAutomationPage() {
   const [stopOnReply, setStopOnReply] = useState(false)
   const [locationId, setLocationId] = useState<string>("all")
   const [segmentIds, setSegmentIds] = useState<string[]>([])
+  const [formTemplateId, setFormTemplateId] = useState<string>("none")
   const [steps, setSteps] = useState<StepForm[]>([makeStep(0)])
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
+  const [formTemplates, setFormTemplates] = useState<FormTemplateOption[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -179,9 +187,10 @@ export default function NewAutomationPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes] = await Promise.all([
+        const [locationsRes, segmentsRes, formsRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
+          fetch("/api/studio/forms"),
         ])
 
         if (locationsRes.ok) {
@@ -192,6 +201,21 @@ export default function NewAutomationPage() {
         if (segmentsRes.ok) {
           const data = await segmentsRes.json()
           setSegments(data.segments || [])
+        }
+
+        if (formsRes.ok) {
+          const data = await formsRes.json()
+          setFormTemplates(
+            Array.isArray(data.templates)
+              ? data.templates
+                  .filter((template: { status?: string }) => template.status === "PUBLISHED")
+                  .map((template: { id: string; title: string; type: string }) => ({
+                    id: template.id,
+                    title: template.title,
+                    type: template.type,
+                  }))
+              : []
+          )
         }
       } catch (err) {
         console.error("Failed to fetch automation dependencies", err)
@@ -248,6 +272,7 @@ export default function NewAutomationPage() {
         reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
         locationId: locationId === "all" ? null : locationId,
         segmentIds,
+        formTemplateId: formTemplateId === "none" ? null : formTemplateId,
         stopOnBooking,
         stopOnReply,
         steps: steps.map((step, index) => ({
@@ -386,6 +411,26 @@ export default function NewAutomationPage() {
               helperText="Pick multiple saved segments to target the combined audience, or leave them all off to target everyone who matches the trigger."
               variant="compact"
             />
+
+            <div className="space-y-2">
+              <Label>Linked Form / Waiver</Label>
+              <Select value={formTemplateId} onValueChange={setFormTemplateId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="No linked form" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No linked form</SelectItem>
+                  {formTemplates.map((template) => (
+                    <SelectItem key={template.id} value={template.id}>
+                      {template.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-gray-500">
+                If selected, this automation will create or reuse a signing link and include it in the message automatically.
+              </p>
+            </div>
 
             {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
               <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">

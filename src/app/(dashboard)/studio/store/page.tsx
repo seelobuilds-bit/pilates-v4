@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import {
   ShoppingBag,
   Truck,
@@ -27,7 +29,12 @@ import {
   ShoppingCart,
   Box,
   Palette,
-  ExternalLink
+  ExternalLink,
+  Coffee,
+  Link2,
+  Copy,
+  Smartphone,
+  Users
 } from "lucide-react"
 
 interface Product {
@@ -38,6 +45,8 @@ interface Product {
   shortDescription: string | null
   category: string
   subcategory: string | null
+  brandName?: string | null
+  isThirdPartyBrand?: boolean
   baseCost: number
   suggestedRetail: number
   images: string[]
@@ -69,6 +78,8 @@ interface StudioProduct {
   logoPlacement: string | null
   customTitle: string | null
   customDescription: string | null
+  showOnBookingEmbed?: boolean
+  bookingEmbedLabel?: string | null
   isActive: boolean
   displayOrder: number
   product: Product
@@ -83,6 +94,7 @@ interface StudioProduct {
 interface StudioStore {
   id: string
   isEnabled: boolean
+  showOnBookingEmbed?: boolean
   storeName: string | null
   storeDescription: string | null
   logoUrl: string | null
@@ -93,6 +105,33 @@ interface StudioStore {
   returnPolicy: string | null
   shippingInfo: string | null
   products: StudioProduct[]
+  connections?: Array<{
+    id: string
+    platform: string
+    status: string
+    displayName: string | null
+    externalAccountId: string | null
+    metadata?: { shopHandle?: string | null; shopUrl?: string | null } | null
+  }>
+  affiliateLinks?: Array<{
+    id: string
+    title: string | null
+    affiliateCode: string | null
+    destinationUrl: string
+    isActive: boolean
+    teacher?: {
+      user?: {
+        firstName: string
+        lastName: string
+      }
+    }
+    studioProduct?: {
+      customTitle: string | null
+      product: {
+        name: string
+      }
+    } | null
+  }>
   sampleOrders: SampleOrder[]
   orders: MerchOrder[]
 }
@@ -110,6 +149,14 @@ interface MerchOrder {
   status: string
   total: number
   customerName: string
+  clientId: string | null
+  paymentStatus: string
+  paymentMethod: string | null
+  paymentId: string | null
+  initiatedByUser: {
+    firstName: string
+    lastName: string
+  } | null
   createdAt: string
 }
 
@@ -117,25 +164,50 @@ export default function StudioStorePage() {
   const [loading, setLoading] = useState(true)
   const [store, setStore] = useState<StudioStore | null>(null)
   const [subdomain, setSubdomain] = useState<string | null>(null)
+  const [studioPrimaryColor, setStudioPrimaryColor] = useState<string | null>(null)
   const [stats, setStats] = useState({ totalProducts: 0, activeProducts: 0, pendingOrders: 0, totalRevenue: 0 })
   
   // Modals
   const [showSettings, setShowSettings] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
+  const [showCustomProduct, setShowCustomProduct] = useState(false)
+  const [savingCustomProduct, setSavingCustomProduct] = useState(false)
+  const [savingEmbedProductId, setSavingEmbedProductId] = useState<string | null>(null)
   
   // Settings form
   const [storeSettings, setStoreSettings] = useState({
     isEnabled: false,
+    showOnBookingEmbed: false,
     storeName: "",
     storeDescription: "",
     logoUrl: "",
     bannerUrl: "",
-    accentColor: "#e3120b",
+    accentColor: "",
     freeShippingThreshold: 100,
     flatShippingRate: 10,
     returnPolicy: "",
     shippingInfo: ""
   })
+  const [connectionForm, setConnectionForm] = useState({
+    displayName: "",
+    externalAccountId: "",
+    shopHandle: "",
+    shopUrl: "",
+  })
+  const [customProductForm, setCustomProductForm] = useState({
+    name: "",
+    description: "",
+    category: "DRINKS",
+    brandName: "",
+    isThirdPartyBrand: false,
+    imageUrl: "",
+    price: 0,
+    compareAtPrice: "",
+    inStock: true,
+    showOnBookingEmbed: true,
+    bookingEmbedLabel: "Add for after class",
+  })
+  const [savingConnection, setSavingConnection] = useState(false)
 
   // Sample order form
   const [showSampleOrder, setShowSampleOrder] = useState(false)
@@ -164,18 +236,35 @@ export default function StudioStorePage() {
         setStore(data.store)
         setStats(data.stats)
         setSubdomain(data.subdomain)
+        setStudioPrimaryColor(typeof data.studioPrimaryColor === "string" ? data.studioPrimaryColor : null)
         if (data.store) {
           setStoreSettings({
             isEnabled: data.store.isEnabled,
+            showOnBookingEmbed: Boolean(data.store.showOnBookingEmbed),
             storeName: data.store.storeName || "",
             storeDescription: data.store.storeDescription || "",
             logoUrl: data.store.logoUrl || "",
             bannerUrl: data.store.bannerUrl || "",
-            accentColor: data.store.accentColor || "#e3120b",
+            accentColor: data.store.accentColor || "",
             freeShippingThreshold: data.store.freeShippingThreshold || 100,
             flatShippingRate: data.store.flatShippingRate || 10,
             returnPolicy: data.store.returnPolicy || "",
             shippingInfo: data.store.shippingInfo || ""
+          })
+          const tiktokConnection = data.store.connections?.find(
+            (connection: { platform: string }) => connection.platform === "TIKTOK_SHOP"
+          )
+          setConnectionForm({
+            displayName: tiktokConnection?.displayName || "",
+            externalAccountId: tiktokConnection?.externalAccountId || "",
+            shopHandle:
+              typeof tiktokConnection?.metadata === "object" && tiktokConnection?.metadata
+                ? String(tiktokConnection.metadata.shopHandle || "")
+                : "",
+            shopUrl:
+              typeof tiktokConnection?.metadata === "object" && tiktokConnection?.metadata
+                ? String(tiktokConnection.metadata.shopUrl || "")
+                : "",
           })
         }
       }
@@ -191,18 +280,148 @@ export default function StudioStorePage() {
       const res = await fetch("/api/store", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(storeSettings)
+        body: JSON.stringify({
+          ...storeSettings,
+          accentColor: storeSettings.accentColor || null,
+        })
       })
 
       if (res.ok) {
-        const updated = await res.json()
-        setStore(prev => prev ? { ...prev, ...updated } : null)
+        await res.json()
+        await fetchData()
         setShowSettings(false)
       }
     } catch (err) {
       console.error("Failed to save settings:", err)
     }
     setSavingSettings(false)
+  }
+
+  async function saveCustomProduct() {
+    setSavingCustomProduct(true)
+    try {
+      const res = await fetch("/api/store/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          createCustomProduct: true,
+          name: customProductForm.name,
+          description: customProductForm.description,
+          category: customProductForm.category,
+          brandName: customProductForm.brandName || null,
+          isThirdPartyBrand: customProductForm.isThirdPartyBrand,
+          images: customProductForm.imageUrl ? [customProductForm.imageUrl] : [],
+          price: Number(customProductForm.price) || 0,
+          compareAtPrice: customProductForm.compareAtPrice ? Number(customProductForm.compareAtPrice) : null,
+          inStock: customProductForm.inStock,
+          showOnBookingEmbed: customProductForm.showOnBookingEmbed,
+          bookingEmbedLabel: customProductForm.bookingEmbedLabel || null,
+          customTitle: customProductForm.name,
+          customDescription: customProductForm.description,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to create custom product")
+      }
+
+      setShowCustomProduct(false)
+      setCustomProductForm({
+        name: "",
+        description: "",
+        category: "DRINKS",
+        brandName: "",
+        isThirdPartyBrand: false,
+        imageUrl: "",
+        price: 0,
+        compareAtPrice: "",
+        inStock: true,
+        showOnBookingEmbed: true,
+        bookingEmbedLabel: "Add for after class",
+      })
+      await fetchData()
+    } catch (err) {
+      console.error("Failed to create custom product:", err)
+      alert(err instanceof Error ? err.message : "Failed to create custom product")
+    }
+    setSavingCustomProduct(false)
+  }
+
+  async function saveEmbedProduct(studioProductId: string, changes: { showOnBookingEmbed?: boolean; bookingEmbedLabel?: string | null }) {
+    setSavingEmbedProductId(studioProductId)
+    try {
+      const res = await fetch("/api/store/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studioProductId,
+          ...changes,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to update booking add-on")
+      }
+
+      const updated = await res.json()
+      setStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              products: prev.products.map((product) => (product.id === studioProductId ? updated : product)),
+            }
+          : prev
+      )
+    } catch (err) {
+      console.error("Failed to update embed product:", err)
+      alert(err instanceof Error ? err.message : "Failed to update booking add-on")
+    }
+    setSavingEmbedProductId(null)
+  }
+
+  async function saveTiktokConnection() {
+    setSavingConnection(true)
+    try {
+      const res = await fetch("/api/store/connections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: "TIKTOK_SHOP",
+          status: "connected",
+          ...connectionForm,
+        }),
+      })
+
+      if (res.ok) {
+        await fetchData()
+      }
+    } catch (err) {
+      console.error("Failed to save TikTok Shop connection:", err)
+    }
+    setSavingConnection(false)
+  }
+
+  async function disconnectTiktokConnection() {
+    setSavingConnection(true)
+    try {
+      const res = await fetch("/api/store/connections?platform=TIKTOK_SHOP", {
+        method: "DELETE",
+      })
+      if (res.ok) {
+        setConnectionForm({
+          displayName: "",
+          externalAccountId: "",
+          shopHandle: "",
+          shopUrl: "",
+        })
+        await fetchData()
+      }
+    } catch (err) {
+      console.error("Failed to disconnect TikTok Shop:", err)
+    }
+    setSavingConnection(false)
   }
 
   async function removeProduct(studioProductId: string) {
@@ -297,16 +516,36 @@ export default function StudioStorePage() {
       APPAREL: "Apparel",
       EQUIPMENT: "Equipment",
       ACCESSORIES: "Accessories",
+      DRINKS: "Drinks & Matcha",
       NUTRITION: "Nutrition",
       WELLNESS: "Wellness"
     }
     return labels[cat] || cat
   }
 
+  const drinksCount = store?.products.filter((product) => product.product.category === "DRINKS").length || 0
+  const thirdPartyCount =
+    store?.products.filter((product) => product.product.isThirdPartyBrand).length || 0
+  const tiktokConnection = store?.connections?.find((connection) => connection.platform === "TIKTOK_SHOP")
+  const resolvedBrandColor = resolveStudioPrimaryColor(storeSettings.accentColor || store?.accentColor || studioPrimaryColor)
+  const brandShades = buildShades(resolvedBrandColor)
+  const solidBrandStyle = {
+    backgroundColor: brandShades[600],
+    borderColor: brandShades[600],
+    color: "#ffffff",
+  }
+  const softBrandStyle = {
+    backgroundColor: brandShades[100],
+    color: brandShades[700],
+  }
+  const brandLinkStyle = {
+    color: brandShades[700],
+  }
+
   if (loading) {
     return (
       <div className="h-[calc(100vh-4rem)] flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+        <Loader2 className="h-8 w-8 animate-spin" style={brandLinkStyle} />
       </div>
     )
   }
@@ -336,9 +575,13 @@ export default function StudioStorePage() {
             <Settings className="h-4 w-4 mr-2" />
             Store Settings
           </Button>
+          <Button variant="outline" onClick={() => setShowCustomProduct(true)} className="w-full sm:w-auto">
+            <Plus className="h-4 w-4 mr-2" />
+            Add Custom Product
+          </Button>
           <Link href="/studio/store/catalog">
-            <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
-              <Plus className="h-4 w-4 mr-2" />
+            <Button className="w-full hover:opacity-95 sm:w-auto" style={solidBrandStyle}>
+              <ShoppingBag className="h-4 w-4 mr-2" />
               Browse Catalog
             </Button>
           </Link>
@@ -350,8 +593,8 @@ export default function StudioStorePage() {
         <Card className="border-0 shadow-sm">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <div className="w-12 h-12 bg-violet-100 rounded-xl flex items-center justify-center">
-                <ShoppingBag className="h-6 w-6 text-violet-600" />
+              <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={softBrandStyle}>
+                <ShoppingBag className="h-6 w-6" style={brandLinkStyle} />
               </div>
               <div>
                 <p className="text-3xl font-bold text-gray-900">{stats.totalProducts}</p>
@@ -457,6 +700,10 @@ export default function StudioStorePage() {
             <Box className="h-4 w-4 mr-2" />
             Sample Orders
           </TabsTrigger>
+          <TabsTrigger value="commerce" className="shrink-0">
+            <Link2 className="h-4 w-4 mr-2" />
+            Commerce
+          </TabsTrigger>
         </TabsList>
 
         {/* My Products Tab */}
@@ -468,7 +715,7 @@ export default function StudioStorePage() {
                 <h3 className="text-lg font-medium text-gray-900 mb-2">No products in your store</h3>
                 <p className="text-gray-500 mb-4">Browse our catalog and add products to start selling</p>
                 <Link href="/studio/store/catalog">
-                  <Button className="bg-violet-600 hover:bg-violet-700">
+                  <Button className="hover:opacity-95" style={solidBrandStyle}>
                     <Plus className="h-4 w-4 mr-2" />
                     Browse Product Catalog
                   </Button>
@@ -493,9 +740,14 @@ export default function StudioStorePage() {
                         </div>
                       )}
                       {sp.hasCustomLogo && (
-                        <Badge className="absolute top-2 left-2 bg-violet-600">
+                        <Badge className="absolute top-2 left-2" style={solidBrandStyle}>
                           <Palette className="h-3 w-3 mr-1" />
                           Custom Logo
+                        </Badge>
+                      )}
+                      {sp.product.category === "DRINKS" && (
+                        <Badge className="absolute top-2 right-2 bg-emerald-600">
+                          Drinks
                         </Badge>
                       )}
                       {!sp.isActive && (
@@ -507,11 +759,16 @@ export default function StudioStorePage() {
                   </Link>
                   <CardContent className="p-4">
                     <Link href={`/studio/store/catalog/${sp.product.id}`}>
-                      <h3 className="font-semibold text-gray-900 mb-1 hover:text-violet-600 cursor-pointer">
+                      <h3 className="font-semibold text-gray-900 mb-1 cursor-pointer" style={brandLinkStyle}>
                         {sp.customTitle || sp.product.name}
                       </h3>
                     </Link>
                     <p className="text-sm text-gray-500 mb-2">{getCategoryLabel(sp.product.category)}</p>
+                    {sp.product.brandName && (
+                      <p className="text-xs text-gray-500 mb-2">
+                        {sp.product.isThirdPartyBrand ? "Third-party brand" : "Studio brand"}: {sp.product.brandName}
+                      </p>
+                    )}
                     
                     <div className="flex items-center gap-2 mb-3">
                       <span className="text-lg font-bold text-gray-900">${sp.price}</span>
@@ -524,6 +781,48 @@ export default function StudioStorePage() {
                       <span>{sp.variants.length} variants</span>
                       <span>•</span>
                       <span>{sp.product.inStock ? "In Stock" : "Out of Stock"}</span>
+                    </div>
+
+                    <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-slate-900">Booking add-on</p>
+                          <p className="text-xs text-slate-500">
+                            Use this for coffee, matcha, or simple extras clients can add during booking.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={Boolean(sp.showOnBookingEmbed)}
+                          disabled={savingEmbedProductId === sp.id}
+                          onCheckedChange={(checked) =>
+                            void saveEmbedProduct(sp.id, { showOnBookingEmbed: checked })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-xs text-slate-600">Booking text</Label>
+                        <Input
+                          value={sp.bookingEmbedLabel || ""}
+                          placeholder="Add a coffee ready for after class"
+                          onChange={(event) =>
+                            setStore((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    products: prev.products.map((product) =>
+                                      product.id === sp.id
+                                        ? { ...product, bookingEmbedLabel: event.target.value }
+                                        : product
+                                    ),
+                                  }
+                                : prev
+                            )
+                          }
+                          onBlur={(event) =>
+                            void saveEmbedProduct(sp.id, { bookingEmbedLabel: event.target.value || null })
+                          }
+                        />
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -572,6 +871,27 @@ export default function StudioStorePage() {
                       <div>
                         <p className="font-medium text-gray-900">Order #{order.orderNumber}</p>
                         <p className="text-sm text-gray-500">{order.customerName}</p>
+                        <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                          {order.paymentMethod && (
+                            <Badge variant="outline" className="bg-white text-gray-600">
+                              {order.paymentMethod === "CARD_ON_FILE"
+                                ? "Charged on file"
+                                : order.paymentMethod === "TAP_TO_PAY"
+                                  ? "Paid in store"
+                                  : order.paymentMethod}
+                            </Badge>
+                          )}
+                          {order.initiatedByUser && (
+                            <Badge variant="outline" className="bg-white text-gray-600">
+                              Added by {order.initiatedByUser.firstName} {order.initiatedByUser.lastName}
+                            </Badge>
+                          )}
+                          {order.paymentId && (
+                            <Badge variant="outline" className="bg-white text-gray-600">
+                              Linked payment
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                       <div className="text-left sm:text-right">
                         <p className="font-medium">${order.total.toFixed(2)}</p>
@@ -583,6 +903,14 @@ export default function StudioStorePage() {
                         }`}>
                           {order.status}
                         </Badge>
+                        <p className="mt-2 text-xs text-gray-500">
+                          Payment {order.paymentStatus}
+                        </p>
+                        {order.clientId && (
+                          <Link href={`/studio/clients/${order.clientId}`} className="mt-2 inline-block text-xs font-medium" style={brandLinkStyle}>
+                            View client profile
+                          </Link>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -631,6 +959,143 @@ export default function StudioStorePage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        <TabsContent value="commerce">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6 space-y-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-sm uppercase tracking-[0.2em] text-gray-500">TikTok Shop</p>
+                    <h3 className="text-lg font-semibold text-gray-900 mt-2">Module connection</h3>
+                    <p className="text-sm text-gray-500 mt-2">
+                      Connect your TikTok Shop details so the store can track commerce handoffs, affiliate links, and embed availability.
+                    </p>
+                  </div>
+                  <Badge className={tiktokConnection?.status === "connected" ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-700"}>
+                    {tiktokConnection?.status || "disconnected"}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Display name</Label>
+                    <Input
+                      value={connectionForm.displayName}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, displayName: e.target.value })}
+                      placeholder="Current Shop"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>External account ID</Label>
+                    <Input
+                      value={connectionForm.externalAccountId}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, externalAccountId: e.target.value })}
+                      placeholder="ttshop_123"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Shop handle</Label>
+                    <Input
+                      value={connectionForm.shopHandle}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, shopHandle: e.target.value })}
+                      placeholder="@currentshop"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Shop URL</Label>
+                    <Input
+                      value={connectionForm.shopUrl}
+                      onChange={(e) => setConnectionForm({ ...connectionForm, shopUrl: e.target.value })}
+                      placeholder="https://www.tiktok.com/@currentshop"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <Button onClick={saveTiktokConnection} disabled={savingConnection} className="hover:opacity-95" style={solidBrandStyle}>
+                    {savingConnection ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Link2 className="h-4 w-4 mr-2" />}
+                    Save TikTok Shop
+                  </Button>
+                  {tiktokConnection && (
+                    <Button variant="outline" onClick={disconnectTiktokConnection} disabled={savingConnection}>
+                      Disconnect
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-6">
+              <Card className="border-0 shadow-sm">
+                <CardContent className="p-6 space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Affiliate links</p>
+                      <h3 className="text-lg font-semibold text-gray-900 mt-2">Teacher TikTok Shop links</h3>
+                    </div>
+                    <Badge variant="secondary">{store?.affiliateLinks?.length || 0}</Badge>
+                  </div>
+                  {store?.affiliateLinks?.length ? (
+                    <div className="space-y-3">
+                      {store.affiliateLinks.slice(0, 6).map((link) => (
+                        <div key={link.id} className="rounded-xl border p-3 bg-gray-50">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="font-medium text-gray-900">{link.title || link.studioProduct?.customTitle || link.studioProduct?.product.name || "TikTok Shop Link"}</p>
+                              <p className="text-sm text-gray-500">
+                                {link.teacher?.user ? `${link.teacher.user.firstName} ${link.teacher.user.lastName}` : "Teacher affiliate"}
+                              </p>
+                              <p className="text-xs text-gray-500 mt-1 break-all">{link.destinationUrl}</p>
+                            </div>
+                            <Badge className={link.isActive ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-700"}>
+                              {link.isActive ? "Live" : "Paused"}
+                            </Badge>
+                          </div>
+                          {link.affiliateCode && (
+                            <button
+                              type="button"
+                              className="mt-3 inline-flex items-center text-xs font-medium"
+                              style={brandLinkStyle}
+                              onClick={() => navigator.clipboard.writeText(link.affiliateCode || "")}
+                            >
+                              <Copy className="h-3 w-3 mr-1" />
+                              Copy code {link.affiliateCode}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500">
+                      Teacher affiliate links will appear here as teachers connect TikTok Shop links from the store surfaces.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="border-0 shadow-sm">
+                <CardContent className="p-6 space-y-3">
+                  <p className="text-sm uppercase tracking-[0.2em] text-gray-500">Embed availability</p>
+                  <h3 className="text-lg font-semibold text-gray-900">Booking embed store toggle</h3>
+                  <p className="text-sm text-gray-500">
+                    {store?.showOnBookingEmbed
+                      ? "Products and drinks are allowed to show in embed experiences."
+                      : "Keep this off until you want products to surface inside the booking embed."}
+                  </p>
+                  {subdomain && (
+                    <a href={`/${subdomain}/store?embed=true`} target="_blank" rel="noopener noreferrer">
+                      <Button variant="outline" className="w-full sm:w-auto">
+                        <ExternalLink className="h-4 w-4 mr-2" />
+                        Preview embedded store
+                      </Button>
+                    </a>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </TabsContent>
       </Tabs>
 
       {/* Store Settings Modal */}
@@ -649,6 +1114,17 @@ export default function StudioStorePage() {
               <Switch
                 checked={storeSettings.isEnabled}
                 onCheckedChange={(v) => setStoreSettings({ ...storeSettings, isEnabled: v })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-medium">Allow booking add-ons</p>
+                <p className="text-sm text-gray-500">Turn this on before selecting individual products to appear during booking.</p>
+              </div>
+              <Switch
+                checked={storeSettings.showOnBookingEmbed}
+                onCheckedChange={(v) => setStoreSettings({ ...storeSettings, showOnBookingEmbed: v })}
               />
             </div>
 
@@ -699,19 +1175,140 @@ export default function StudioStorePage() {
                 rows={3}
               />
             </div>
+
+            <div className="space-y-2">
+              <Label>Shipping Information</Label>
+              <Textarea
+                value={storeSettings.shippingInfo}
+                onChange={(e) => setStoreSettings({ ...storeSettings, shippingInfo: e.target.value })}
+                placeholder="Shipping timings, local collection details, and drinks fulfilment notes..."
+                rows={3}
+              />
+            </div>
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowSettings(false)}>
               Cancel
             </Button>
-            <Button 
-              onClick={saveSettings} 
-              disabled={savingSettings}
-              className="bg-violet-600 hover:bg-violet-700"
-            >
+            <Button onClick={saveSettings} disabled={savingSettings} className="hover:opacity-95" style={solidBrandStyle}>
               {savingSettings ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Save Settings
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showCustomProduct} onOpenChange={setShowCustomProduct}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add Custom Product</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 py-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Product Name</Label>
+                <Input
+                  value={customProductForm.name}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, name: e.target.value })}
+                  placeholder="Matcha latte"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Category</Label>
+                <Select
+                  value={customProductForm.category}
+                  onValueChange={(value) => setCustomProductForm({ ...customProductForm, category: value })}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DRINKS">Drinks & Matcha</SelectItem>
+                    <SelectItem value="ACCESSORIES">Accessories</SelectItem>
+                    <SelectItem value="WELLNESS">Wellness</SelectItem>
+                    <SelectItem value="NUTRITION">Nutrition</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Brand Name</Label>
+                <Input
+                  value={customProductForm.brandName}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, brandName: e.target.value })}
+                  placeholder="House blend"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Price</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={customProductForm.price}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, price: parseFloat(e.target.value) || 0 })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Compare At Price</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={customProductForm.compareAtPrice}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, compareAtPrice: e.target.value })}
+                  placeholder="Optional"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Description</Label>
+              <Textarea
+                value={customProductForm.description}
+                onChange={(e) => setCustomProductForm({ ...customProductForm, description: e.target.value })}
+                placeholder="What this product is and when clients would add it."
+                rows={3}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Image URL</Label>
+              <Input
+                value={customProductForm.imageUrl}
+                onChange={(e) => setCustomProductForm({ ...customProductForm, imageUrl: e.target.value })}
+                placeholder="https://..."
+              />
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-medium text-slate-900">Show during booking</p>
+                  <p className="text-sm text-slate-500">Perfect for coffee, matcha, towels, or simple add-ons.</p>
+                </div>
+                <Switch
+                  checked={customProductForm.showOnBookingEmbed}
+                  onCheckedChange={(checked) => setCustomProductForm({ ...customProductForm, showOnBookingEmbed: checked })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Booking text</Label>
+                <Input
+                  value={customProductForm.bookingEmbedLabel}
+                  onChange={(e) => setCustomProductForm({ ...customProductForm, bookingEmbedLabel: e.target.value })}
+                  placeholder="Add a coffee ready for after class"
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowCustomProduct(false)}>
+              Cancel
+            </Button>
+            <Button onClick={saveCustomProduct} disabled={savingCustomProduct} className="hover:opacity-95" style={solidBrandStyle}>
+              {savingCustomProduct ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
+              Save Product
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -738,9 +1335,14 @@ export default function StudioStorePage() {
                     key={product.id}
                     className={`p-2 border rounded-lg cursor-pointer text-sm ${
                       sampleItems.some(i => i.productId === product.id)
-                        ? "border-violet-500 bg-violet-50"
+                        ? ""
                         : "hover:bg-gray-50"
                     }`}
+                    style={
+                      sampleItems.some(i => i.productId === product.id)
+                        ? { borderColor: brandShades[600], backgroundColor: brandShades[50] }
+                        : undefined
+                    }
                     onClick={() => {
                       if (sampleItems.some(i => i.productId === product.id)) {
                         setSampleItems(sampleItems.filter(i => i.productId !== product.id))
@@ -813,11 +1415,7 @@ export default function StudioStorePage() {
             <Button variant="outline" onClick={() => setShowSampleOrder(false)}>
               Cancel
             </Button>
-            <Button 
-              onClick={orderSamples} 
-              disabled={sampleItems.length === 0 || orderingSample}
-              className="bg-violet-600 hover:bg-violet-700"
-            >
+            <Button onClick={orderSamples} disabled={sampleItems.length === 0 || orderingSample} className="hover:opacity-95" style={solidBrandStyle}>
               {orderingSample ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Truck className="h-4 w-4 mr-2" />}
               Order Samples
             </Button>
@@ -827,17 +1425,3 @@ export default function StudioStorePage() {
     </div>
   )
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

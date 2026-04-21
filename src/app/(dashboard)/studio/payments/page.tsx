@@ -6,6 +6,8 @@ import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
   ConnectPayments,
   ConnectPayouts,
@@ -23,7 +25,10 @@ import {
   Settings,
   Banknote,
   ArrowRightLeft,
-  Wallet
+  Wallet,
+  Smartphone,
+  UserRound,
+  Search
 } from "lucide-react"
 
 interface StripeStatus {
@@ -45,8 +50,16 @@ export default function PaymentsPage() {
   const [stripeStatus, setStripeStatus] = useState<StripeStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [stripeConnectInstance, setStripeConnectInstance] = useState<StripeConnectInstance | null>(null)
-  const [activeTab, setActiveTab] = useState<"overview" | "payments" | "payouts">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "payments" | "payouts" | "collection">("overview")
   const [connectingStripe, setConnectingStripe] = useState(false)
+  const [clientSearch, setClientSearch] = useState("")
+  const [clients, setClients] = useState<Array<{ id: string; firstName: string; lastName: string; email: string; stripeCustomerId: string | null }>>([])
+  const [selectedClientId, setSelectedClientId] = useState("")
+  const [manualAmount, setManualAmount] = useState("")
+  const [manualDescription, setManualDescription] = useState("")
+  const [collectionMode, setCollectionMode] = useState<"CARD_ON_FILE" | "TAP_TO_PAY">("CARD_ON_FILE")
+  const [submittingCharge, setSubmittingCharge] = useState(false)
+  const [chargeFeedback, setChargeFeedback] = useState<string | null>(null)
 
   const fetchAccountSession = useCallback(async () => {
     const res = await fetch("/api/studio/stripe/account-session", {
@@ -68,6 +81,12 @@ export default function PaymentsPage() {
       initializeStripeConnect()
     }
   }, [stripeStatus])
+
+  useEffect(() => {
+    if (stripeStatus?.connected && stripeStatus?.onboardingComplete) {
+      void fetchClients(clientSearch)
+    }
+  }, [stripeStatus, clientSearch])
 
   const fetchStripeStatus = async () => {
     try {
@@ -101,6 +120,73 @@ export default function PaymentsPage() {
       setStripeConnectInstance(instance)
     } catch (error) {
       console.error("Error initializing Stripe Connect:", error)
+    }
+  }
+
+  const fetchClients = async (search = "") => {
+    try {
+      const params = new URLSearchParams()
+      if (search.trim()) params.set("search", search.trim())
+      const res = await fetch(`/api/studio/stripe/charge?${params.toString()}`)
+      if (res.ok) {
+        const data = await res.json()
+        setClients(data.clients || [])
+        if (!selectedClientId && data.clients?.[0]?.id) {
+          setSelectedClientId(data.clients[0].id)
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching clients:", error)
+    }
+  }
+
+  const handleCreateCharge = async () => {
+    setChargeFeedback(null)
+    if (!selectedClientId) {
+      setChargeFeedback("Select a client first.")
+      return
+    }
+
+    const amount = Number(manualAmount)
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setChargeFeedback("Enter a valid amount.")
+      return
+    }
+
+    setSubmittingCharge(true)
+    try {
+      const res = await fetch("/api/studio/stripe/charge", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          clientId: selectedClientId,
+          amount,
+          description: manualDescription,
+          mode: collectionMode,
+        }),
+      })
+
+      const data = await res.json()
+      if (!res.ok) {
+        setChargeFeedback(data.error || "Failed to create charge.")
+        setSubmittingCharge(false)
+        return
+      }
+
+      if (collectionMode === "TAP_TO_PAY") {
+        setChargeFeedback(`Tap to pay started. Reference: ${data.payment?.mobileTapToPayReference || "pending"}`)
+      } else {
+        setChargeFeedback(`Charge created successfully. Status: ${data.payment?.status || "PROCESSING"}`)
+      }
+      setManualAmount("")
+      setManualDescription("")
+    } catch (error) {
+      console.error("Error creating charge:", error)
+      setChargeFeedback("Failed to create charge.")
+    } finally {
+      setSubmittingCharge(false)
     }
   }
 
@@ -393,6 +479,17 @@ export default function PaymentsPage() {
           <Banknote className="h-4 w-4 inline mr-2" />
           Payouts
         </button>
+        <button
+          onClick={() => setActiveTab("collection")}
+          className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+            activeTab === "collection"
+              ? "bg-violet-600 text-white"
+              : "bg-white text-gray-600 hover:bg-gray-100"
+          }`}
+        >
+          <Smartphone className="h-4 w-4 inline mr-2" />
+          Collection Modes
+        </button>
       </div>
 
       {stripeConnectInstance ? (
@@ -458,6 +555,158 @@ export default function PaymentsPage() {
                 <ConnectPayouts />
               </CardContent>
             </Card>
+          )}
+
+          {activeTab === "collection" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+                <Card className="border-0 shadow-sm">
+                  <CardHeader>
+                    <CardTitle className="text-lg flex items-center gap-2">
+                      <ArrowRightLeft className="h-5 w-5 text-gray-400" />
+                      Charge a client account
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="client-search">Find client</Label>
+                      <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        <Input
+                          id="client-search"
+                          value={clientSearch}
+                          onChange={(event) => setClientSearch(event.target.value)}
+                          placeholder="Search by client name or email"
+                          className="pl-9"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="client-picker">Client</Label>
+                      <select
+                        id="client-picker"
+                        value={selectedClientId}
+                        onChange={(event) => setSelectedClientId(event.target.value)}
+                        className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                      >
+                        <option value="">Select a client</option>
+                        {clients.map((client) => (
+                          <option key={client.id} value={client.id}>
+                            {client.firstName} {client.lastName} • {client.email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="charge-amount">Amount</Label>
+                        <Input
+                          id="charge-amount"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={manualAmount}
+                          onChange={(event) => setManualAmount(event.target.value)}
+                          placeholder="49.00"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="collection-mode">Collection mode</Label>
+                        <select
+                          id="collection-mode"
+                          value={collectionMode}
+                          onChange={(event) => setCollectionMode(event.target.value as "CARD_ON_FILE" | "TAP_TO_PAY")}
+                          className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                        >
+                          <option value="CARD_ON_FILE">Charge by phone / card on file</option>
+                          <option value="TAP_TO_PAY">Tap to pay in person</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="charge-description">Description</Label>
+                      <Input
+                        id="charge-description"
+                        value={manualDescription}
+                        onChange={(event) => setManualDescription(event.target.value)}
+                        placeholder="Matcha order, socks, reformer add-on, or custom sale"
+                      />
+                    </div>
+
+                    {chargeFeedback && (
+                      <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-800">
+                        {chargeFeedback}
+                      </div>
+                    )}
+
+                    <Button
+                      onClick={handleCreateCharge}
+                      disabled={submittingCharge || isDemoSession}
+                      className="bg-violet-600 hover:bg-violet-700"
+                    >
+                      {submittingCharge ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
+                      {collectionMode === "TAP_TO_PAY" ? "Start tap to pay" : "Charge client account"}
+                    </Button>
+                  </CardContent>
+                </Card>
+
+                <div className="space-y-6">
+                  <Card className="border-0 shadow-sm">
+                    <CardHeader>
+                      <CardTitle className="text-lg flex items-center gap-2">
+                        <Wallet className="h-5 w-5 text-gray-400" />
+                        Payment channels
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="rounded-xl border bg-gray-50 p-4">
+                        <p className="font-medium text-gray-900">Customer purchase in app</p>
+                        <p className="text-sm text-gray-500 mt-1">
+                          Clients can already complete purchases online through booking checkout and store surfaces.
+                        </p>
+                      </div>
+                      <div className="rounded-xl border bg-gray-50 p-4">
+                        <p className="font-medium text-gray-900">Instructor charge to client account</p>
+                        <p className="text-sm text-gray-500 mt-1">
+                          Use a saved payment method to charge add-ons, drinks, merchandise, or in-studio sales without leaving the dashboard.
+                        </p>
+                      </div>
+                      <div className="rounded-xl border bg-gray-50 p-4">
+                        <p className="font-medium text-gray-900">Instructor tap-to-pay</p>
+                        <p className="text-sm text-gray-500 mt-1">
+                          Start an in-person payment record and carry the tap-to-pay reference into the mobile collection flow.
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <Card className="border-0 shadow-sm">
+                    <CardHeader>
+                      <CardTitle className="text-lg flex items-center gap-2">
+                        <UserRound className="h-5 w-5 text-gray-400" />
+                        Ready for manual collection
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {clients.slice(0, 5).map((client) => (
+                        <div key={client.id} className="rounded-xl border bg-white p-3">
+                          <p className="font-medium text-gray-900">
+                            {client.firstName} {client.lastName}
+                          </p>
+                          <p className="text-sm text-gray-500">{client.email}</p>
+                          <p className="text-xs text-gray-500 mt-1">
+                            {client.stripeCustomerId ? "Card profile available" : "Will create Stripe customer on first charge"}
+                          </p>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+            </div>
           )}
         </ConnectComponentsProvider>
       ) : (

@@ -1,6 +1,8 @@
 import { PaymentStatus, Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
+import { getStripe, isStripeConfigured } from "@/lib/stripe"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -15,6 +17,10 @@ const ALLOWED_STATUSES = new Set<PaymentStatus>([
 
 function toMajorCurrency(amountInMinorUnits: number) {
   return amountInMinorUnits / 100
+}
+
+function toMinorCurrency(amountInMajorUnits: number) {
+  return Math.round(amountInMajorUnits * 100)
 }
 
 export async function GET(request: NextRequest) {
@@ -32,8 +38,8 @@ export async function GET(request: NextRequest) {
 
     const decoded = auth.decoded
 
-    if (decoded.role !== "OWNER") {
-      return NextResponse.json({ error: "Payments are available for studio owner accounts only" }, { status: 403 })
+    if (!["OWNER", "TEACHER"].includes(decoded.role)) {
+      return NextResponse.json({ error: "Payments are available for studio team accounts only" }, { status: 403 })
     }
 
     const studio = auth.studio
@@ -73,6 +79,16 @@ export async function GET(request: NextRequest) {
         receiptUrl: true,
         failureMessage: true,
         refundedAmount: true,
+        origin: true,
+        collectionMethod: true,
+        cardPresent: true,
+        mobileTapToPayReference: true,
+        initiatedByUser: {
+          select: {
+            firstName: true,
+            lastName: true,
+          },
+        },
         client: {
           select: {
             id: true,
@@ -120,7 +136,7 @@ export async function GET(request: NextRequest) {
     )
 
     return NextResponse.json({
-      role: "OWNER",
+      role: decoded.role,
       studio: studioSummary,
       status,
       stats,
@@ -134,7 +150,14 @@ export async function GET(request: NextRequest) {
         receiptUrl: payment.receiptUrl,
         failureMessage: payment.failureMessage,
         refundedAmount: payment.refundedAmount,
+        origin: payment.origin,
+        collectionMethod: payment.collectionMethod,
+        cardPresent: payment.cardPresent,
+        mobileTapToPayReference: payment.mobileTapToPayReference,
         bookingCount: payment._count.bookings,
+        initiatedBy: payment.initiatedByUser
+          ? `${payment.initiatedByUser.firstName} ${payment.initiatedByUser.lastName}`.trim()
+          : null,
         client: {
           id: payment.client.id,
           firstName: payment.client.firstName,
@@ -146,5 +169,195 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("Mobile payments error:", error)
     return NextResponse.json({ error: "Failed to load payments" }, { status: 500 })
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
+    if (!auth.ok) {
+      if (auth.reason === "missing_token") {
+        return NextResponse.json({ error: "Missing bearer token" }, { status: 401 })
+      }
+      if (auth.reason === "invalid_token") {
+        return NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      }
+      return NextResponse.json({ error: "Studio not found" }, { status: 401 })
+    }
+
+    const decoded = auth.decoded
+    if (!["OWNER", "TEACHER"].includes(decoded.role)) {
+      return NextResponse.json({ error: "Payments are available for studio team accounts only" }, { status: 403 })
+    }
+
+    const body = await request.json()
+    const clientId = String(body?.clientId || "").trim()
+    const mode = String(body?.mode || "CARD_ON_FILE").toUpperCase()
+    const description = String(body?.description || "").trim() || null
+    const amountMajor = Number(body?.amount || 0)
+
+    if (!clientId) {
+      return NextResponse.json({ error: "Client is required" }, { status: 400 })
+    }
+    if (!Number.isFinite(amountMajor) || amountMajor <= 0) {
+      return NextResponse.json({ error: "Amount must be greater than zero" }, { status: 400 })
+    }
+    if (mode !== "CARD_ON_FILE" && mode !== "TAP_TO_PAY") {
+      return NextResponse.json({ error: "Unsupported collection mode" }, { status: 400 })
+    }
+
+    const studio = auth.studio
+    const client = await db.client.findFirst({
+      where: {
+        id: clientId,
+        studioId: studio.id,
+      },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        studioId: true,
+        stripeCustomerId: true,
+      },
+    })
+
+    if (!client) {
+      return NextResponse.json({ error: "Client not found" }, { status: 404 })
+    }
+
+    const amount = toMinorCurrency(amountMajor)
+
+    if (mode === "TAP_TO_PAY") {
+      const payment = await db.payment.create({
+        data: {
+          studioId: studio.id,
+          clientId: client.id,
+          initiatedByUserId: decoded.actorType === "USER" ? decoded.sub : null,
+          amount,
+          currency: "usd",
+          status: "PENDING",
+          description: description || "In-person tap to pay",
+          origin: "TAP_TO_PAY",
+          collectionMethod: "TAP_TO_PAY",
+          cardPresent: true,
+          mobileTapToPayReference: `tap_${Date.now().toString(36)}`,
+        },
+      })
+
+      return NextResponse.json({
+        ok: true,
+        payment: {
+          id: payment.id,
+          status: payment.status,
+          amount: toMajorCurrency(payment.amount),
+          origin: payment.origin,
+          collectionMethod: payment.collectionMethod,
+          cardPresent: payment.cardPresent,
+          mobileTapToPayReference: payment.mobileTapToPayReference,
+        },
+      })
+    }
+
+    if (!isStripeConfigured()) {
+      return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
+    }
+
+    const studioRecord = await db.studio.findUnique({
+      where: { id: studio.id },
+      select: {
+        stripeAccountId: true,
+      },
+    })
+
+    if (!studioRecord?.stripeAccountId) {
+      return NextResponse.json({ error: "Studio is not connected to Stripe" }, { status: 400 })
+    }
+
+    const payment = await db.payment.create({
+      data: {
+        studioId: studio.id,
+        clientId: client.id,
+        initiatedByUserId: decoded.actorType === "USER" ? decoded.sub : null,
+        amount,
+        currency: "usd",
+        status: "PROCESSING",
+        description: description || "Instructor charge",
+        origin: "INSTRUCTOR_CHARGE",
+        collectionMethod: "CARD_ON_FILE",
+        cardPresent: false,
+      },
+    })
+
+    try {
+      const stripe = getStripe()
+      const customerId = await ensureStripeCustomerForConnectedAccount({
+        stripe,
+        stripeAccountId: studioRecord.stripeAccountId,
+        client,
+      })
+
+      const intent = await stripe.paymentIntents.create(
+        {
+          amount,
+          currency: "usd",
+          customer: customerId,
+          description: description || `Studio charge for ${client.firstName} ${client.lastName}`.trim(),
+          confirm: true,
+          off_session: true,
+          automatic_payment_methods: {
+            enabled: true,
+          },
+          metadata: {
+            paymentId: payment.id,
+            studioId: studio.id,
+            clientId: client.id,
+            source: "mobile_manual_charge",
+          },
+          expand: ["latest_charge"],
+        },
+        {
+          stripeAccount: studioRecord.stripeAccountId,
+        }
+      )
+
+      const latestCharge =
+        typeof intent.latest_charge === "object" && intent.latest_charge ? intent.latest_charge : null
+
+      const updated = await db.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: intent.status === "succeeded" ? "SUCCEEDED" : "PROCESSING",
+          stripePaymentIntentId: intent.id,
+          stripeChargeId: latestCharge?.id || null,
+          receiptUrl: latestCharge?.receipt_url || null,
+          failureMessage: intent.last_payment_error?.message || null,
+        },
+      })
+
+      return NextResponse.json({
+        ok: true,
+        payment: {
+          id: updated.id,
+          status: updated.status,
+          amount: toMajorCurrency(updated.amount),
+          origin: updated.origin,
+          collectionMethod: updated.collectionMethod,
+        },
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to charge card on file"
+      await db.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "FAILED",
+          failureMessage: message,
+        },
+      })
+      return NextResponse.json({ error: message }, { status: 400 })
+    }
+  } catch (error) {
+    console.error("Mobile payments create error:", error)
+    return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }

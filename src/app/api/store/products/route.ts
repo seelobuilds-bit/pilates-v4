@@ -1,6 +1,16 @@
+import { ProductCategory } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+
+type ProductWithVariants = {
+  id: string
+  suggestedRetail: number
+  variants: Array<{
+    id: string
+    priceAdjustment: number
+  }>
+}
 
 // POST - Add product to studio store
 export async function POST(request: NextRequest) {
@@ -14,13 +24,23 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const {
       productId,
+      createCustomProduct,
+      name,
+      description,
+      category,
+      brandName,
+      isThirdPartyBrand,
+      images,
+      inStock,
       price,
       compareAtPrice,
       hasCustomLogo,
       logoUrl,
       logoPlacement,
       customTitle,
-      customDescription
+      customDescription,
+      showOnBookingEmbed,
+      bookingEmbedLabel,
     } = body
 
     // Get or create store
@@ -37,14 +57,75 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // Get product to get suggested retail
-    const product = await db.product.findUnique({
-      where: { id: productId },
-      include: { variants: true }
-    })
+    let targetProductId = typeof productId === "string" ? productId : ""
+    let product: ProductWithVariants | null = null
 
-    if (!product) {
-      return NextResponse.json({ error: "Product not found" }, { status: 404 })
+    if (createCustomProduct) {
+      const normalizedName = typeof name === "string" ? name.trim() : ""
+      const normalizedDescription = typeof description === "string" ? description.trim() : ""
+      const normalizedCategory =
+        typeof category === "string" && Object.values(ProductCategory).includes(category as ProductCategory)
+          ? (category as ProductCategory)
+          : null
+      const normalizedInStock = inStock === undefined ? true : Boolean(inStock)
+
+      if (!normalizedName || !normalizedDescription || !normalizedCategory) {
+        return NextResponse.json(
+          { error: "Name, description, and category are required for a custom product" },
+          { status: 400 }
+        )
+      }
+
+      const baseSlug = normalizedName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")
+      let slug = `${session.user.studioId.slice(0, 6)}-${baseSlug}`
+      let counter = 1
+      while (await db.product.findUnique({ where: { slug } })) {
+        slug = `${session.user.studioId.slice(0, 6)}-${baseSlug}-${counter}`
+        counter++
+      }
+
+      product = await db.product.create({
+        data: {
+          name: normalizedName,
+          slug,
+          description: normalizedDescription,
+          shortDescription: null,
+          category: normalizedCategory,
+          brandName: typeof brandName === "string" ? brandName.trim() || null : null,
+          isThirdPartyBrand: Boolean(isThirdPartyBrand),
+          baseCost: typeof price === "number" && price >= 0 ? price : 0,
+          suggestedRetail: typeof price === "number" && price >= 0 ? price : 0,
+          images: Array.isArray(images)
+            ? images.filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
+            : [],
+          canAddLogo: false,
+          logoPlacement: [],
+          inStock: normalizedInStock,
+          createdByStudioId: session.user.studioId,
+          variants: {
+            create: [
+              {
+                sku: `${slug}-default`,
+                name: "Default",
+                priceAdjustment: 0,
+                inStock: normalizedInStock,
+                images: [],
+              },
+            ],
+          },
+        },
+        include: { variants: true },
+      })
+      targetProductId = product.id
+    } else {
+      product = await db.product.findUnique({
+        where: { id: targetProductId },
+        include: { variants: true }
+      }) as ProductWithVariants | null
+
+      if (!product) {
+        return NextResponse.json({ error: "Product not found" }, { status: 404 })
+      }
     }
 
     // Check if already added
@@ -52,7 +133,7 @@ export async function POST(request: NextRequest) {
       where: {
         storeId_productId: {
           storeId: store.id,
-          productId
+          productId: targetProductId
         }
       }
     })
@@ -65,7 +146,7 @@ export async function POST(request: NextRequest) {
     const studioProduct = await db.studioProduct.create({
       data: {
         storeId: store.id,
-        productId,
+        productId: targetProductId,
         price: price || product.suggestedRetail,
         compareAtPrice,
         hasCustomLogo: hasCustomLogo ?? false,
@@ -91,6 +172,18 @@ export async function POST(request: NextRequest) {
         }
       }
     })
+
+    if (showOnBookingEmbed !== undefined || bookingEmbedLabel !== undefined) {
+      await db.studioProduct.update({
+        where: { id: studioProduct.id },
+        data: {
+          ...(showOnBookingEmbed !== undefined && { showOnBookingEmbed: Boolean(showOnBookingEmbed) }),
+          ...(bookingEmbedLabel !== undefined && {
+            bookingEmbedLabel: typeof bookingEmbedLabel === "string" ? bookingEmbedLabel.trim() || null : null,
+          }),
+        },
+      })
+    }
 
     return NextResponse.json(studioProduct)
   } catch (error) {
@@ -118,6 +211,8 @@ export async function PATCH(request: NextRequest) {
       logoPlacement,
       customTitle,
       customDescription,
+      showOnBookingEmbed,
+      bookingEmbedLabel,
       isActive,
       displayOrder
     } = body
@@ -144,6 +239,10 @@ export async function PATCH(request: NextRequest) {
         ...(logoPlacement !== undefined && { logoPlacement }),
         ...(customTitle !== undefined && { customTitle }),
         ...(customDescription !== undefined && { customDescription }),
+        ...(showOnBookingEmbed !== undefined && { showOnBookingEmbed: Boolean(showOnBookingEmbed) }),
+        ...(bookingEmbedLabel !== undefined && {
+          bookingEmbedLabel: typeof bookingEmbedLabel === "string" ? bookingEmbedLabel.trim() || null : null,
+        }),
         ...(isActive !== undefined && { isActive }),
         ...(displayOrder !== undefined && { displayOrder })
       },
@@ -201,11 +300,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })
   }
 }
-
-
-
-
-
 
 
 

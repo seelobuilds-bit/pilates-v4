@@ -42,6 +42,14 @@ export type ModuleAccess = {
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
   teacherReportsEnabled: boolean
+  classFlowsEnabled: boolean
+  marketingEnabled: boolean
+  communityEnabled: boolean
+  storeEnabled: boolean
+  leaderboardsEnabled: boolean
+  vaultEnabled: boolean
+  socialEnabled: boolean
+  formsEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName?: string | null
@@ -64,6 +72,14 @@ const DEFAULT_MODULE_ACCESS: ModuleAccess = {
   timeOffEnabled: true,
   teacherInboxEnabled: true,
   teacherReportsEnabled: true,
+  classFlowsEnabled: true,
+  marketingEnabled: true,
+  communityEnabled: true,
+  storeEnabled: true,
+  leaderboardsEnabled: true,
+  vaultEnabled: true,
+  socialEnabled: true,
+  formsEnabled: true,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
 }
@@ -136,10 +152,30 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
         if (link.href === "/studio/invoices") return moduleAccess.invoicesEnabled
         if (link.href === "/studio/employees") return moduleAccess.employeesEnabled
         if (link.href === "/studio/employees/time-off") return moduleAccess.timeOffEnabled
+        if (link.href === "/studio/class-flows") return moduleAccess.classFlowsEnabled
+        if (link.href === "/studio/marketing") return moduleAccess.marketingEnabled
+        if (link.href === "/studio/community") return moduleAccess.communityEnabled
+        if (link.href === "/studio/store") return moduleAccess.storeEnabled
+        if (link.href === "/studio/leaderboards") return moduleAccess.leaderboardsEnabled
+        if (link.href === "/studio/vault") return moduleAccess.vaultEnabled
         return true
       }),
     }))
     .filter((group) => group.links.length > 0)
+}
+
+function filterTeacherLinksByModules(links: NavLink[], moduleAccess: ModuleAccess): NavLink[] {
+  return links.filter((link) => {
+    if (link.href === "/teacher/invoices") return moduleAccess.canAccessTeacherInvoices
+    if (link.href === "/teacher/time-off") return moduleAccess.timeOffEnabled
+    if (link.href === "/teacher/inbox") return moduleAccess.teacherInboxEnabled
+    if (link.href === "/teacher/class-flows") return moduleAccess.classFlowsEnabled
+    if (link.href === "/teacher/community") return moduleAccess.communityEnabled
+    if (link.href === "/teacher/social") return moduleAccess.socialEnabled
+    if (link.href === "/teacher/leaderboards") return moduleAccess.leaderboardsEnabled
+    if (link.href === "/teacher/vault") return moduleAccess.vaultEnabled
+    return true
+  })
 }
 
 function isRouteMatch(pathname: string, href: string): boolean {
@@ -180,13 +216,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
   const filteredStudioLinks = useMemo(() => filteredStudioGroups.flatMap((group) => group.links), [filteredStudioGroups])
   const filteredStudioHrefList = useMemo(() => filteredStudioLinks.map((link) => link.href), [filteredStudioLinks])
   const filteredTeacherLinks = useMemo(
-    () =>
-      teacherLinks.filter((link) => {
-        if (link.href === "/teacher/invoices") return moduleAccess.canAccessTeacherInvoices
-        if (link.href === "/teacher/time-off") return moduleAccess.timeOffEnabled
-        if (link.href === "/teacher/inbox") return moduleAccess.teacherInboxEnabled
-        return true
-      }),
+    () => filterTeacherLinksByModules(teacherLinks, moduleAccess),
     [moduleAccess]
   )
 
@@ -257,6 +287,14 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
           timeOffEnabled: data?.timeOffEnabled !== false,
           teacherInboxEnabled: data?.teacherInboxEnabled !== false,
           teacherReportsEnabled: data?.teacherReportsEnabled !== false,
+          classFlowsEnabled: data?.classFlowsEnabled !== false,
+          marketingEnabled: data?.marketingEnabled !== false,
+          communityEnabled: data?.communityEnabled !== false,
+          storeEnabled: data?.storeEnabled !== false,
+          leaderboardsEnabled: data?.leaderboardsEnabled !== false,
+          vaultEnabled: data?.vaultEnabled !== false,
+          socialEnabled: data?.socialEnabled !== false,
+          formsEnabled: data?.formsEnabled !== false,
           isTeacherEmployee: data?.isTeacherEmployee === true,
           canAccessTeacherInvoices:
             typeof data?.canAccessTeacherInvoices === "boolean"

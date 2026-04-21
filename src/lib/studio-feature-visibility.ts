@@ -1,0 +1,62 @@
+export type StudioFeatureVisibilityConfig = {
+  classFlowsEnabled: boolean
+  marketingEnabled: boolean
+  communityEnabled: boolean
+  storeEnabled: boolean
+  leaderboardsEnabled: boolean
+  vaultEnabled: boolean
+  socialEnabled: boolean
+  formsEnabled: boolean
+}
+
+export const DEFAULT_STUDIO_FEATURE_VISIBILITY: StudioFeatureVisibilityConfig = {
+  classFlowsEnabled: true,
+  marketingEnabled: true,
+  communityEnabled: true,
+  storeEnabled: true,
+  leaderboardsEnabled: true,
+  vaultEnabled: true,
+  socialEnabled: true,
+  formsEnabled: true,
+}
+
+export const STUDIO_FEATURE_VISIBILITY_FIELDS = [
+  "classFlowsEnabled",
+  "marketingEnabled",
+  "communityEnabled",
+  "storeEnabled",
+  "leaderboardsEnabled",
+  "vaultEnabled",
+  "socialEnabled",
+  "formsEnabled",
+] as const
+
+export type StudioFeatureVisibilityField =
+  (typeof STUDIO_FEATURE_VISIBILITY_FIELDS)[number]
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+export function resolveStudioFeatureVisibilityConfig(
+  value: unknown
+): StudioFeatureVisibilityConfig {
+  if (!isRecord(value)) {
+    return { ...DEFAULT_STUDIO_FEATURE_VISIBILITY }
+  }
+
+  return STUDIO_FEATURE_VISIBILITY_FIELDS.reduce<StudioFeatureVisibilityConfig>((acc, key) => {
+    acc[key] = typeof value[key] === "boolean" ? value[key] : DEFAULT_STUDIO_FEATURE_VISIBILITY[key]
+    return acc
+  }, { ...DEFAULT_STUDIO_FEATURE_VISIBILITY })
+}
+
+export function sanitizeStudioFeatureVisibilityInput(
+  value: unknown
+): StudioFeatureVisibilityConfig | undefined {
+  if (!isRecord(value)) {
+    return undefined
+  }
+
+  return resolveStudioFeatureVisibilityConfig(value)
+}

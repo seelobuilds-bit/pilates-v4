@@ -20,6 +20,14 @@ export type StudioShellContext = {
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
   teacherReportsEnabled: boolean
+  classFlowsEnabled: boolean
+  marketingEnabled: boolean
+  communityEnabled: boolean
+  storeEnabled: boolean
+  leaderboardsEnabled: boolean
+  vaultEnabled: boolean
+  socialEnabled: boolean
+  formsEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -39,6 +47,14 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   timeOffEnabled: true,
   teacherInboxEnabled: true,
   teacherReportsEnabled: true,
+  classFlowsEnabled: true,
+  marketingEnabled: true,
+  communityEnabled: true,
+  storeEnabled: true,
+  leaderboardsEnabled: true,
+  vaultEnabled: true,
+  socialEnabled: true,
+  formsEnabled: true,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -101,6 +117,14 @@ async function getStudioShellSnapshot(
     timeOffEnabled: modules.timeOffEnabled,
     teacherInboxEnabled: modules.teacherInboxEnabled,
     teacherReportsEnabled: modules.teacherReportsEnabled,
+    classFlowsEnabled: modules.classFlowsEnabled,
+    marketingEnabled: modules.marketingEnabled,
+    communityEnabled: modules.communityEnabled,
+    storeEnabled: modules.storeEnabled,
+    leaderboardsEnabled: modules.leaderboardsEnabled,
+    vaultEnabled: modules.vaultEnabled,
+    socialEnabled: modules.socialEnabled,
+    formsEnabled: modules.formsEnabled,
     isTeacherEmployee,
     canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
     studioName: isDemoSession
