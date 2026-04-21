@@ -947,9 +947,9 @@ export default function SettingsPage() {
             <div className="rounded-lg border border-gray-200 bg-white p-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <Label htmlFor="teacher-class-flow-contributions">Allow Teacher Class Flow Contributions</Label>
+                  <Label htmlFor="teacher-class-flow-contributions">Allow Teachers To Edit Class Flows</Label>
                   <p className="mt-1 text-xs text-gray-500">
-                    Let teachers create and edit their own class flow content directly from the teacher class flows workspace.
+                    Give teachers the same category and content editing tools in class flows that studio owners have.
                   </p>
                 </div>
                 <Switch

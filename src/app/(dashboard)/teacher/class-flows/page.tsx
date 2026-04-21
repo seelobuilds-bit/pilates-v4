@@ -94,8 +94,6 @@ interface TeacherRequest {
   createdAt: string
 }
 
-const CLASS_FLOW_REQUEST_TYPE = "class-flow-request"
-
 export default function TeacherClassFlowsPage() {
   const [loading, setLoading] = useState(true)
   const [categories, setCategories] = useState<Category[]>([])
@@ -314,8 +312,7 @@ export default function TeacherClassFlowsPage() {
     }
   }
 
-  const getRequestKindLabel = (trainingType: string) =>
-    trainingType === CLASS_FLOW_REQUEST_TYPE ? "Class Flow Request" : "Training Request"
+  const getRequestKindLabel = (_trainingType: string) => "Training Request"
 
   const getUnifiedRequestKindLabel = (request: TeacherRequest) => {
     if (request.requestKind === "SERVICE") {
@@ -367,7 +364,7 @@ export default function TeacherClassFlowsPage() {
 
       resetContributionForm()
       setEditingContributionId(null)
-      setContributionMessage(editingContributionId ? "Contribution updated." : "Contribution saved.")
+      setContributionMessage(editingContributionId ? "Content updated." : "Content saved.")
       void fetchData()
     } catch (error) {
       console.error("Failed to save contribution:", error)
@@ -453,7 +450,7 @@ export default function TeacherClassFlowsPage() {
         setEditingContributionId(null)
         resetContributionForm()
       }
-      setContributionMessage("Contribution deleted.")
+      setContributionMessage("Content deleted.")
       await fetchData()
     } catch (error) {
       console.error("Failed to delete contribution:", error)
@@ -838,7 +835,7 @@ export default function TeacherClassFlowsPage() {
                       {editingContributionId ? "Edit Content" : "Add Content"}
                     </h3>
                     <p className="text-sm text-gray-500">
-                      Manage class flow categories and content directly here when studio settings allow teacher editing.
+                      Manage categories and content here exactly like the studio content library when teacher editing is enabled.
                     </p>
                   </div>
                   <Button
@@ -1074,7 +1071,7 @@ export default function TeacherClassFlowsPage() {
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">Request Support</h3>
                 <p className="text-sm text-gray-500">
-                  Ask studio admin for new class-flow content, expert training, or service support.
+                  Request training or service support from the studio team.
                 </p>
               </div>
 
