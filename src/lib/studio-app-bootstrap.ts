@@ -1,4 +1,5 @@
 import { buildStudioBrandingFoundation, type StudioBrandingFoundation } from "./studio-branding-foundation"
+import { resolveStudioFeatureVisibilityConfig } from "./studio-feature-visibility"
 
 export type StudioAppBootstrapStudio = {
   id: string
@@ -15,10 +16,14 @@ export type StudioAppBootstrapFeatures = {
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
   teacherReportsEnabled: boolean
+  classFlowsEnabled: boolean
   marketingEnabled: boolean
+  communityEnabled: boolean
   vaultEnabled: boolean
   storeEnabled: boolean
   leaderboardsEnabled: boolean
+  socialEnabled: boolean
+  formsEnabled: boolean
 }
 
 export type StudioAppBootstrapLinks = {
@@ -82,6 +87,7 @@ type StudioAppBootstrapSource = {
     iosBundleIdentifier: string | null
     androidPackageName: string | null
     expoProjectId: string | null
+    featureVisibilityConfig?: unknown
   } | null
   vaultCourses?: Array<{ id: string }> | null
   merchStore?: { id: string } | null
@@ -92,6 +98,7 @@ export function buildStudioAppBootstrap(args: {
   appBaseUrl: string
 }): StudioAppBootstrapPayload {
   const { studio, appBaseUrl } = args
+  const featureVisibility = resolveStudioFeatureVisibilityConfig(studio.appConfig?.featureVisibilityConfig)
   const normalizedBaseUrl = appBaseUrl.trim().replace(/\/+$/, "")
   const bookingBase = `${normalizedBaseUrl}/${studio.subdomain}`
 
@@ -111,10 +118,14 @@ export function buildStudioAppBootstrap(args: {
       timeOffEnabled: studio.timeOffEnabled ?? true,
       teacherInboxEnabled: studio.teacherInboxEnabled ?? true,
       teacherReportsEnabled: studio.teacherReportsEnabled ?? true,
-      marketingEnabled: true,
-      vaultEnabled: Boolean(studio.vaultCourses?.length),
-      storeEnabled: Boolean(studio.merchStore),
-      leaderboardsEnabled: true,
+      classFlowsEnabled: featureVisibility.classFlowsEnabled,
+      marketingEnabled: featureVisibility.marketingEnabled,
+      communityEnabled: featureVisibility.communityEnabled,
+      vaultEnabled: featureVisibility.vaultEnabled && Boolean(studio.vaultCourses?.length),
+      storeEnabled: featureVisibility.storeEnabled && Boolean(studio.merchStore),
+      leaderboardsEnabled: featureVisibility.leaderboardsEnabled,
+      socialEnabled: featureVisibility.socialEnabled,
+      formsEnabled: featureVisibility.formsEnabled,
     },
     links: {
       bookingUrl: bookingBase,

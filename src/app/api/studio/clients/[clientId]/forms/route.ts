@@ -27,6 +27,7 @@ function serializeTemplate(template: {
   createdAt: Date
   updatedAt: Date
   schemaJson: unknown
+  deletedAt: Date | null
   requests: Array<{
     id: string
     status: RequestStatus
@@ -41,6 +42,17 @@ function serializeTemplate(template: {
     expiresAt: Date | null
     createdAt: Date
     updatedAt: Date
+    snapshotTitle: string
+    snapshotDescription: string | null
+    snapshotContent: string | null
+    snapshotContactName: string | null
+    snapshotContactEmail: string | null
+    snapshotContactPhone: string | null
+    snapshotType: FormType
+    snapshotStatus: FormStatus
+    snapshotIsRequired: boolean
+    snapshotProfileVisible: boolean
+    snapshotSchemaJson: unknown
   }>
   submissions: Array<{
     id: string
@@ -54,22 +66,24 @@ function serializeTemplate(template: {
   }>
 }) {
   const submission = template.submissions[0]
+  const latestRequest = template.requests[0]
+  const resolvedSchema = normalizeFormSchema(latestRequest?.snapshotSchemaJson ?? template.schemaJson)
 
   return {
     id: template.id,
-    title: template.title,
-    description: template.description,
-    content: template.content,
-    contactName: template.contactName,
-    contactEmail: template.contactEmail,
-    contactPhone: template.contactPhone,
-    type: template.type,
-    status: template.status,
-    isRequired: template.isRequired,
-    profileVisible: template.profileVisible,
+    title: latestRequest?.snapshotTitle ?? template.title,
+    description: latestRequest?.snapshotDescription ?? template.description,
+    content: latestRequest?.snapshotContent ?? template.content,
+    contactName: latestRequest?.snapshotContactName ?? template.contactName,
+    contactEmail: latestRequest?.snapshotContactEmail ?? template.contactEmail,
+    contactPhone: latestRequest?.snapshotContactPhone ?? template.contactPhone,
+    type: latestRequest?.snapshotType ?? template.type,
+    status: latestRequest?.snapshotStatus ?? template.status,
+    isRequired: latestRequest?.snapshotIsRequired ?? template.isRequired,
+    profileVisible: latestRequest?.snapshotProfileVisible ?? template.profileVisible,
     createdAt: template.createdAt.toISOString(),
     updatedAt: template.updatedAt.toISOString(),
-    schema: normalizeFormSchema(template.schemaJson),
+    schema: resolvedSchema,
     requests: template.requests.map((request) => ({
       id: request.id,
       status: request.status,
@@ -158,6 +172,7 @@ export async function GET(
       where: {
         studioId: access.studioId,
         status: "PUBLISHED",
+        deletedAt: null,
       },
       orderBy: [{ updatedAt: "desc" }],
     })

@@ -71,6 +71,7 @@ export async function GET(request: NextRequest) {
             iosBundleIdentifier: true,
             androidPackageName: true,
             expoProjectId: true,
+            featureVisibilityConfig: true,
           },
         },
         vaultCourses: {

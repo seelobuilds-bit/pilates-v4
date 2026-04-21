@@ -40,6 +40,10 @@ type FormRequestResponse = {
       primaryColor: string | null
       logoUrl: string | null
       timezone?: string | null
+      typographyConfig?: {
+        displayFontFamily: string | null
+        bodyFontFamily: string | null
+      } | null
       appConfig: {
         supportEmail: string | null
       } | null
@@ -128,6 +132,8 @@ export default function PublicFormPage({
 
   const fields = useMemo(() => request?.template.schema.fields || [], [request])
   const documentContent = request?.template.content?.trim() || ""
+  const displayFontFamily = request?.studio.typographyConfig?.displayFontFamily?.trim() || "Instrument Serif, serif"
+  const bodyFontFamily = request?.studio.typographyConfig?.bodyFontFamily?.trim() || "Inter, sans-serif"
   const signatureFieldId = useMemo(
     () => fields.find((field) => field.type === "signature")?.id || null,
     [fields]
@@ -191,10 +197,13 @@ export default function PublicFormPage({
   const completed = request.submission?.status === "COMPLETED"
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(226,17,11,0.08),_transparent_42%),linear-gradient(180deg,#fffaf5_0%,#f8f5f0_100%)] px-4 py-10">
+    <div
+      className="min-h-screen bg-[#f7f4ef] px-4 py-10 text-slate-900"
+      style={{ fontFamily: bodyFontFamily }}
+    >
       <div className="mx-auto max-w-3xl">
-        <Card className="overflow-hidden border-slate-200 bg-white shadow-[0_30px_80px_rgba(15,23,42,0.10)]">
-          <div className="border-b border-slate-100 bg-slate-50 px-6 py-5">
+        <Card className="overflow-hidden border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.08)]">
+          <div className="border-b border-slate-100 bg-white px-6 py-6">
             <div className="flex items-center gap-3">
               <div
                 className="flex h-11 w-11 items-center justify-center rounded-2xl"
@@ -204,7 +213,7 @@ export default function PublicFormPage({
               </div>
               <div>
                 <p className="text-sm font-medium uppercase tracking-[0.18em] text-slate-400">{request.studio.name}</p>
-                <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
+                <h1 className="text-2xl text-slate-900" style={{ fontFamily: displayFontFamily }}>{title}</h1>
               </div>
             </div>
             <p className="mt-3 max-w-2xl text-sm text-slate-600">{subtitle}</p>

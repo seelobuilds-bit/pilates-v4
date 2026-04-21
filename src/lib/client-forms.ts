@@ -1,7 +1,8 @@
 import { randomUUID } from "crypto"
 import { sendSMS } from "@/lib/communications"
-import { sendPlatformEmail, sendStudioEmail } from "@/lib/email"
+import { getStudioFromAddress, sendPlatformEmail, sendStudioEmail } from "@/lib/email"
 import { db } from "@/lib/db"
+import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 
 export type FormDeliveryChannel = "EMAIL" | "SMS" | "MANUAL"
 
@@ -9,10 +10,15 @@ export type FormTemplateDeliveryRecord = {
   id: string
   title: string
   description: string | null
+  content?: string | null
   type: string
   contactName: string | null
   contactEmail: string | null
   contactPhone: string | null
+  status?: string | null
+  isRequired?: boolean
+  profileVisible?: boolean
+  schemaJson?: unknown
 }
 
 export type FormClientDeliveryRecord = {
@@ -79,12 +85,13 @@ function buildFormRequestHtml(params: {
 }) {
   const { template, publicUrl, studio, customMessage } = params
   const opener = customMessage?.trim() || `Please complete ${template.title}.`
+  const brandColor = resolveStudioPrimaryColor(studio.primaryColor)
   return `
     <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a">
       <h2 style="margin:0 0 12px">${template.title}</h2>
       <p style="margin:0 0 16px">${opener}</p>
       <p style="margin:0 0 20px">
-        <a href="${publicUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:#e3120b;color:#fff;text-decoration:none;font-weight:600">Open and sign form</a>
+        <a href="${publicUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:${brandColor};color:#fff;text-decoration:none;font-weight:600">Open and sign form</a>
       </p>
       <p style="margin:0;color:#475569">${studio.name}</p>
     </div>
@@ -112,12 +119,13 @@ function buildSignedCopyHtml(params: {
   studio: FormStudioDeliveryRecord
 }) {
   const { template, copyUrl, studio } = params
+  const brandColor = resolveStudioPrimaryColor(studio.primaryColor)
   return `
     <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a">
       <h2 style="margin:0 0 12px">Signed copy ready</h2>
       <p style="margin:0 0 16px">A signed copy of ${template.title} is now available.</p>
       <p style="margin:0 0 20px">
-        <a href="${copyUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:#e3120b;color:#fff;text-decoration:none;font-weight:600">Open signed copy</a>
+        <a href="${copyUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:${brandColor};color:#fff;text-decoration:none;font-weight:600">Open signed copy</a>
       </p>
       <p style="margin:0;color:#475569">${studio.name}</p>
     </div>
@@ -137,6 +145,10 @@ export async function createClientFormRequest(params: {
 }) {
   const { studio, client, template, initiatedByUserId, deliveryChannel, subject, message, expiresInDays, baseUrl } = params
 
+  if (template.type === "WAIVER" && deliveryChannel !== "EMAIL") {
+    throw new Error("Waivers must be sent by email so the delivery trail is recorded.")
+  }
+
   if (deliveryChannel === "EMAIL" && !client.email) {
     throw new Error("Client does not have an email address")
   }
@@ -145,6 +157,7 @@ export async function createClientFormRequest(params: {
   }
 
   const token = randomUUID()
+  const fromAddress = await getStudioFromAddress(studio.id)
   const expiresAt = typeof expiresInDays === "number" && Number.isFinite(expiresInDays) && expiresInDays > 0
     ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
     : null
@@ -158,6 +171,20 @@ export async function createClientFormRequest(params: {
       status: "SENT",
       deliveryChannel,
       token,
+      snapshotTitle: template.title,
+      snapshotDescription: template.description,
+      snapshotContent: template.content || null,
+      snapshotContactName: template.contactName,
+      snapshotContactEmail: template.contactEmail,
+      snapshotContactPhone: template.contactPhone,
+      snapshotType: template.type as "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "CUSTOM",
+      snapshotStatus: (template.status as "DRAFT" | "PUBLISHED" | "ARCHIVED" | null) || "PUBLISHED",
+      snapshotIsRequired: template.isRequired === true,
+      snapshotProfileVisible: template.profileVisible !== false,
+      snapshotSchemaJson: (template.schemaJson ?? { version: 1, fields: [] }) as never,
+      recipientEmail: client.email || null,
+      recipientPhone: client.phone || null,
+      sentFromEmail: fromAddress.from,
       subject: subject?.trim() || buildFormRequestSubject(template),
       message: message?.trim() || null,
       sentAt: new Date(),
@@ -170,21 +197,29 @@ export async function createClientFormRequest(params: {
   const html = buildFormRequestHtml({ client, template, publicUrl, studio, customMessage: created.message })
 
   if (deliveryChannel === "EMAIL" && client.email) {
-    await sendStudioEmail(studio.id, {
+    const emailResult = await sendStudioEmail(studio.id, {
       to: client.email,
       subject: created.subject || buildFormRequestSubject(template),
       html,
       text: body,
     })
+    if (!emailResult.success) {
+      await db.clientFormRequest.delete({ where: { id: created.id } }).catch(() => null)
+      throw new Error(emailResult.error || "Failed to send form email")
+    }
   }
 
   if (deliveryChannel === "SMS" && client.phone) {
-    await sendSMS(studio.id, {
+    const smsResult = await sendSMS(studio.id, {
       to: client.phone,
       toName: `${client.firstName} ${client.lastName}`.trim(),
       body,
       clientId: client.id,
     })
+    if (!smsResult.success) {
+      await db.clientFormRequest.delete({ where: { id: created.id } }).catch(() => null)
+      throw new Error(smsResult.error || "Failed to send form SMS")
+    }
   }
 
   return { created, publicUrl }

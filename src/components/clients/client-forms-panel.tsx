@@ -223,6 +223,7 @@ export function ClientFormsPanel({
       null,
     [activeRequestTemplateId, availableTemplates, templates]
   )
+  const requestRequiresEmail = activeRequestTemplate?.type === "WAIVER"
 
   const loadTemplates = useCallback(async () => {
     setLoading(true)
@@ -293,7 +294,7 @@ export function ClientFormsPanel({
     const fallbackTemplate = template || templates[0] || availableTemplates[0] || null
     setActiveRequestTemplateId(fallbackTemplate?.id || null)
     setRequestDraft({
-      deliveryChannel: "MANUAL",
+      deliveryChannel: fallbackTemplate?.type === "WAIVER" ? "EMAIL" : "MANUAL",
       subject: `Complete ${fallbackTemplate?.title || "form"}`,
       message: `Please complete ${fallbackTemplate?.title || "this form"} for this client.`,
       expiresInDays: "7",
@@ -464,7 +465,7 @@ export function ClientFormsPanel({
   }
 
   async function handleDeleteTemplate(templateId: string) {
-    const confirmed = window.confirm("Delete this form template? Templates that have already been sent or signed can no longer be deleted.")
+    const confirmed = window.confirm("Delete this form template? Sent and signed copies will stay on client profiles, but this template will disappear from studio settings.")
     if (!confirmed) return
 
     setError(null)
@@ -1255,6 +1256,7 @@ export function ClientFormsPanel({
                       if (template) {
                         setRequestDraft((current) => ({
                           ...current,
+                          deliveryChannel: template.type === "WAIVER" ? "EMAIL" : current.deliveryChannel,
                           subject: `Complete ${template.title}`,
                           message: `Please complete ${template.title} for this client.`,
                         }))
@@ -1279,23 +1281,29 @@ export function ClientFormsPanel({
                 <div className="space-y-2">
                   <Label>Delivery channel</Label>
                   <Select
-                    value={requestDraft.deliveryChannel}
+                    value={requestRequiresEmail ? "EMAIL" : requestDraft.deliveryChannel}
                     onValueChange={(value) =>
                       setRequestDraft((current) => ({
                         ...current,
                         deliveryChannel: value as ClientFormRequestRecord["deliveryChannel"],
                       }))
                     }
+                    disabled={requestRequiresEmail}
                   >
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="MANUAL">{formatClientFormDeliveryChannelLabel("MANUAL")}</SelectItem>
                       <SelectItem value="EMAIL">{formatClientFormDeliveryChannelLabel("EMAIL")}</SelectItem>
+                      {!requestRequiresEmail ? (
+                        <SelectItem value="MANUAL">{formatClientFormDeliveryChannelLabel("MANUAL")}</SelectItem>
+                      ) : null}
                       <SelectItem value="SMS">{formatClientFormDeliveryChannelLabel("SMS")}</SelectItem>
                     </SelectContent>
                   </Select>
+                  {requestRequiresEmail ? (
+                    <p className="text-xs text-slate-500">Waivers are sent by email only so the delivery trail can be recorded.</p>
+                  ) : null}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="request-expiry">Expires in (days)</Label>
@@ -1334,7 +1342,7 @@ export function ClientFormsPanel({
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-                A public form link will be created and marked against the client profile once they submit it.
+                The version sent to the client is snapshotted at send time, so signed records stay unchanged even if the live template is later edited or deleted.
               </div>
             </div>
           ) : null}

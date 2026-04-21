@@ -135,14 +135,6 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
     }
 
-    if (
-      session.user.role === "TEACHER" &&
-      session.user.teacherId &&
-      existing.createdByTeacherId !== session.user.teacherId
-    ) {
-      return NextResponse.json({ error: "Teachers can only edit their own contributions" }, { status: 403 })
-    }
-
     if (typeof updateData.categoryId === "string" && updateData.categoryId !== existing.categoryId) {
       const targetCategory = await db.classFlowCategory.findFirst({
         where: {
@@ -223,14 +215,6 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Content not found" }, { status: 404 })
     }
 
-    if (
-      session.user.role === "TEACHER" &&
-      session.user.teacherId &&
-      existing.createdByTeacherId !== session.user.teacherId
-    ) {
-      return NextResponse.json({ error: "Teachers can only delete their own contributions" }, { status: 403 })
-    }
-
     await db.classFlowContent.delete({
       where: { id }
     })
@@ -241,7 +225,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete content" }, { status: 500 })
   }
 }
-
 
 
 

@@ -25,6 +25,13 @@ function getSignedDateValue(date: Date, timezone?: string | null) {
   }
 }
 
+function getRequestMeta(request: Request) {
+  const forwardedFor = request.headers.get("x-forwarded-for") || request.headers.get("cf-connecting-ip") || ""
+  const ipAddress = forwardedFor.split(",")[0]?.trim() || null
+  const userAgent = request.headers.get("user-agent")?.trim() || null
+  return { ipAddress, userAgent }
+}
+
 function serializeRequest(request: {
   id: string
   status: RequestStatus
@@ -39,19 +46,19 @@ function serializeRequest(request: {
   expiresAt: Date | null
   createdAt: Date
   updatedAt: Date
+  snapshotTitle: string
+  snapshotDescription: string | null
+  snapshotContent: string | null
+  snapshotContactName: string | null
+  snapshotContactEmail: string | null
+  snapshotContactPhone: string | null
+  snapshotType: FormType
+  snapshotStatus: FormStatus
+  snapshotIsRequired: boolean
+  snapshotProfileVisible: boolean
+  snapshotSchemaJson: unknown
   template: {
     id: string
-    title: string
-    description: string | null
-    content: string | null
-    contactName: string | null
-    contactEmail: string | null
-    contactPhone: string | null
-    type: FormType
-    status: FormStatus
-    isRequired: boolean
-    profileVisible: boolean
-    schemaJson: unknown
   }
   client: {
     id: string
@@ -77,6 +84,10 @@ function serializeRequest(request: {
     emailConfig: {
       replyToEmail: string | null
     } | null
+    typographyConfig: {
+      displayFontFamily: string | null
+      bodyFontFamily: string | null
+    } | null
   }
   submission: {
     id: string
@@ -89,7 +100,7 @@ function serializeRequest(request: {
     updatedAt: Date
   } | null
 }) {
-  const schema = normalizeFormSchema(request.template.schemaJson)
+  const schema = normalizeFormSchema(request.snapshotSchemaJson)
   const answers =
     request.submission && typeof request.submission.answersJson === "object" && request.submission.answersJson !== null
       ? (request.submission.answersJson as Record<string, unknown>)
@@ -113,16 +124,16 @@ function serializeRequest(request: {
     studio: request.studio,
     template: {
       id: request.template.id,
-      title: request.template.title,
-      description: request.template.description,
-      content: request.template.content,
-      contactName: request.template.contactName,
-      contactEmail: request.template.contactEmail,
-      contactPhone: request.template.contactPhone,
-      type: request.template.type,
-      status: request.template.status,
-      isRequired: request.template.isRequired,
-      profileVisible: request.template.profileVisible,
+      title: request.snapshotTitle,
+      description: request.snapshotDescription,
+      content: request.snapshotContent,
+      contactName: request.snapshotContactName,
+      contactEmail: request.snapshotContactEmail,
+      contactPhone: request.snapshotContactPhone,
+      type: request.snapshotType,
+      status: request.snapshotStatus,
+      isRequired: request.snapshotIsRequired,
+      profileVisible: request.snapshotProfileVisible,
       schema,
     },
     submission: request.submission
@@ -140,46 +151,68 @@ function serializeRequest(request: {
   }
 }
 
+async function loadRequestByToken(token: string) {
+  return db.clientFormRequest.findUnique({
+    where: { token },
+    include: {
+      template: {
+        select: {
+          id: true,
+        },
+      },
+      client: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+        },
+      },
+      studio: {
+        select: {
+          id: true,
+          name: true,
+          subdomain: true,
+          primaryColor: true,
+          logoUrl: true,
+          timezone: true,
+          owner: {
+            select: {
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          appConfig: {
+            select: {
+              supportEmail: true,
+            },
+          },
+          emailConfig: {
+            select: {
+              replyToEmail: true,
+            },
+          },
+          typographyConfig: {
+            select: {
+              displayFontFamily: true,
+              bodyFontFamily: true,
+            },
+          },
+        },
+      },
+    },
+  })
+}
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
     const { token } = await params
-    const formRequest = await db.clientFormRequest.findUnique({
-      where: { token },
-      include: {
-        template: true,
-        client: true,
-        studio: {
-          select: {
-            id: true,
-            name: true,
-            subdomain: true,
-            primaryColor: true,
-            logoUrl: true,
-            timezone: true,
-            owner: {
-              select: {
-                email: true,
-                firstName: true,
-                lastName: true,
-              },
-            },
-            appConfig: {
-              select: {
-                supportEmail: true,
-              },
-            },
-            emailConfig: {
-              select: {
-                replyToEmail: true,
-              },
-            },
-          },
-        },
-      },
-    })
+    const formRequest = await loadRequestByToken(token)
 
     if (!formRequest) {
       return NextResponse.json({ error: "Form request not found" }, { status: 404 })
@@ -218,40 +251,7 @@ export async function POST(
 ) {
   try {
     const { token } = await params
-    const formRequest = await db.clientFormRequest.findUnique({
-      where: { token },
-      include: {
-        template: true,
-        client: true,
-        studio: {
-          select: {
-            id: true,
-            name: true,
-            subdomain: true,
-            primaryColor: true,
-            logoUrl: true,
-            timezone: true,
-            owner: {
-              select: {
-                email: true,
-                firstName: true,
-                lastName: true,
-              },
-            },
-            appConfig: {
-              select: {
-                supportEmail: true,
-              },
-            },
-            emailConfig: {
-              select: {
-                replyToEmail: true,
-              },
-            },
-          },
-        },
-      },
-    })
+    const formRequest = await loadRequestByToken(token)
 
     if (!formRequest) {
       return NextResponse.json({ error: "Form request not found" }, { status: 404 })
@@ -276,7 +276,7 @@ export async function POST(
     }
 
     const body = await request.json().catch(() => ({}))
-    const normalizedSchema = normalizeFormSchema(formRequest.template.schemaJson)
+    const normalizedSchema = normalizeFormSchema(formRequest.snapshotSchemaJson)
     const rawAnswers = typeof body.answers === "object" && body.answers !== null ? (body.answers as Record<string, unknown>) : {}
     const rawSignatureName = typeof body.signatureName === "string" ? body.signatureName.trim() || null : null
     const signatureField = normalizedSchema.fields.find((field) => field.type === "signature")
@@ -341,12 +341,15 @@ export async function POST(
       },
     })
 
-    await db.clientFormRequest.update({
+    const { ipAddress, userAgent } = getRequestMeta(request)
+    const updatedRequest = await db.clientFormRequest.update({
       where: { id: formRequest.id },
       data: {
         status: "COMPLETED",
         openedAt: formRequest.openedAt || submittedAt,
         completedAt: submittedAt,
+        signedIpAddress: ipAddress,
+        signedUserAgent: userAgent,
       },
     })
 
@@ -361,12 +364,13 @@ export async function POST(
       },
       template: {
         id: formRequest.template.id,
-        title: formRequest.template.title,
-        description: formRequest.template.description,
-        type: formRequest.template.type,
-        contactName: formRequest.template.contactName,
-        contactEmail: formRequest.template.contactEmail,
-        contactPhone: formRequest.template.contactPhone,
+        title: formRequest.snapshotTitle,
+        description: formRequest.snapshotDescription,
+        content: formRequest.snapshotContent,
+        type: formRequest.snapshotType,
+        contactName: formRequest.snapshotContactName,
+        contactEmail: formRequest.snapshotContactEmail,
+        contactPhone: formRequest.snapshotContactPhone,
       },
       token: formRequest.token,
       baseUrl: request.url,
@@ -376,9 +380,7 @@ export async function POST(
       ok: true,
       request: serializeRequest({
         ...formRequest,
-        status: "COMPLETED",
-        openedAt: formRequest.openedAt || submittedAt,
-        completedAt: submittedAt,
+        ...updatedRequest,
         submission,
       }),
     })

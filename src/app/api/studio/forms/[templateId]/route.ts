@@ -25,6 +25,7 @@ function serializeTemplate(template: {
   createdAt: Date
   updatedAt: Date
   schemaJson: unknown
+  deletedAt: Date | null
 }) {
   return {
     id: template.id,
@@ -55,6 +56,7 @@ async function requireOwnerAndTemplate(templateId: string) {
     where: {
       id: templateId,
       studioId: session.user.studioId,
+      deletedAt: null,
     },
   })
 
@@ -122,23 +124,13 @@ export async function DELETE(
     const access = await requireOwnerAndTemplate(templateId)
     if ("error" in access) return access.error
 
-    const [requestCount, submissionCount] = await Promise.all([
-      db.clientFormRequest.count({
-        where: { templateId },
-      }),
-      db.clientFormSubmission.count({
-        where: { templateId },
-      }),
-    ])
-
-    if (requestCount > 0 || submissionCount > 0) {
-      return NextResponse.json(
-        { error: "This template has already been sent or signed. Archive it instead of deleting it." },
-        { status: 400 }
-      )
-    }
-
-    await db.clientFormTemplate.delete({ where: { id: templateId } })
+    await db.clientFormTemplate.update({
+      where: { id: templateId },
+      data: {
+        deletedAt: new Date(),
+        status: "ARCHIVED",
+      },
+    })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error("Failed to delete studio form:", error)

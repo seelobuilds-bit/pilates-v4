@@ -20,6 +20,7 @@ async function requireOwnerAccess(clientId: string, templateId: string) {
         id: true,
         title: true,
         description: true,
+        content: true,
         type: true,
         contactName: true,
         contactEmail: true,
@@ -79,7 +80,16 @@ export async function POST(
     const result = await sendSignedCopy({
       studio: access.studio,
       client: access.client,
-      template: access.template,
+      template: {
+        ...access.template,
+        title: latestRequest.snapshotTitle || access.template.title,
+        description: latestRequest.snapshotDescription ?? access.template.description,
+        content: latestRequest.snapshotContent ?? null,
+        type: latestRequest.snapshotType || access.template.type,
+        contactName: latestRequest.snapshotContactName ?? access.template.contactName,
+        contactEmail: latestRequest.snapshotContactEmail ?? access.template.contactEmail,
+        contactPhone: latestRequest.snapshotContactPhone ?? access.template.contactPhone,
+      },
       token: latestRequest.token,
       baseUrl: request.url,
     })

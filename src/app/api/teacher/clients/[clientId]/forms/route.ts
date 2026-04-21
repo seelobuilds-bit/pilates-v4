@@ -22,6 +22,22 @@ function serializeTemplate(template: {
   createdAt: Date
   updatedAt: Date
   schemaJson: unknown
+  deletedAt: Date | null
+  requests: Array<{
+    id: string
+    snapshotTitle: string
+    snapshotDescription: string | null
+    snapshotContent: string | null
+    snapshotContactName: string | null
+    snapshotContactEmail: string | null
+    snapshotContactPhone: string | null
+    snapshotType: FormType
+    snapshotStatus: FormStatus
+    snapshotIsRequired: boolean
+    snapshotProfileVisible: boolean
+    snapshotSchemaJson: unknown
+    createdAt: Date
+  }>
   submissions: Array<{
     id: string
     status: SubmissionStatus
@@ -34,22 +50,24 @@ function serializeTemplate(template: {
   }>
 }) {
   const submission = template.submissions[0]
+  const latestRequest = template.requests[0]
+  const resolvedSchema = normalizeFormSchema(latestRequest?.snapshotSchemaJson ?? template.schemaJson)
 
   return {
     id: template.id,
-    title: template.title,
-    description: template.description,
-    content: template.content,
-    contactName: template.contactName,
-    contactEmail: template.contactEmail,
-    contactPhone: template.contactPhone,
-    type: template.type,
-    status: template.status,
-    isRequired: template.isRequired,
-    profileVisible: template.profileVisible,
+    title: latestRequest?.snapshotTitle ?? template.title,
+    description: latestRequest?.snapshotDescription ?? template.description,
+    content: latestRequest?.snapshotContent ?? template.content,
+    contactName: latestRequest?.snapshotContactName ?? template.contactName,
+    contactEmail: latestRequest?.snapshotContactEmail ?? template.contactEmail,
+    contactPhone: latestRequest?.snapshotContactPhone ?? template.contactPhone,
+    type: latestRequest?.snapshotType ?? template.type,
+    status: latestRequest?.snapshotStatus ?? template.status,
+    isRequired: latestRequest?.snapshotIsRequired ?? template.isRequired,
+    profileVisible: latestRequest?.snapshotProfileVisible ?? template.profileVisible,
     createdAt: template.createdAt.toISOString(),
     updatedAt: template.updatedAt.toISOString(),
-    schema: normalizeFormSchema(template.schemaJson),
+    schema: resolvedSchema,
     submission: submission
       ? {
           id: submission.id,
@@ -104,14 +122,17 @@ export async function GET(
     const templates = await db.clientFormTemplate.findMany({
       where: {
         studioId: client.studioId,
-        profileVisible: true,
-        status: "PUBLISHED",
         OR: [
           { requests: { some: { clientId } } },
           { submissions: { some: { clientId } } },
         ],
       },
       include: {
+        requests: {
+          where: { clientId },
+          take: 1,
+          orderBy: { createdAt: "desc" },
+        },
         submissions: {
           where: { clientId },
           take: 1,
@@ -122,7 +143,9 @@ export async function GET(
     })
 
     return NextResponse.json({
-      templates: templates.map(serializeTemplate),
+      templates: templates
+        .map(serializeTemplate)
+        .filter((template) => template.profileVisible),
     })
   } catch (error) {
     console.error("Failed to load teacher client forms:", error)

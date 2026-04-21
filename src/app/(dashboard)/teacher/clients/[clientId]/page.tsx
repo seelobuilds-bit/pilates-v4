@@ -71,6 +71,8 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   const [notes, setNotes] = useState<ClientNoteRecord[]>([])
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [teacherInboxEnabled, setTeacherInboxEnabled] = useState(true)
+  const [formsEnabled, setFormsEnabled] = useState(true)
+  const [storeEnabled, setStoreEnabled] = useState(true)
   const [loading, setLoading] = useState(true)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
@@ -85,7 +87,11 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
 
   const fetchClient = useCallback(async () => {
     try {
-      const res = await fetch(`/api/teacher/clients/${clientId}`)
+      const [res, moduleRes] = await Promise.all([
+        fetch(`/api/teacher/clients/${clientId}`),
+        fetch("/api/studio/module-access"),
+      ])
+
       if (res.ok) {
         const data = await res.json()
         setClient(data.client)
@@ -93,6 +99,11 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
         setNotes(data.notes || [])
         setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
         setTeacherInboxEnabled(data.teacherInboxEnabled !== false)
+      }
+      if (moduleRes.ok) {
+        const moduleData = await moduleRes.json()
+        setFormsEnabled(moduleData?.formsEnabled !== false)
+        setStoreEnabled(moduleData?.storeEnabled !== false)
       }
     } catch (error) {
       console.error("Failed to fetch client:", error)
@@ -600,13 +611,17 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               onSave={saveHealthNotes}
             />
 
-            <ClientStorePurchasePanel
-              endpointBase={`/api/studio/clients/${clientId}/store-purchases`}
-              clientName={`${client.firstName} ${client.lastName}`.trim()}
-              mode="teacher"
-            />
+            {storeEnabled ? (
+              <ClientStorePurchasePanel
+                endpointBase={`/api/studio/clients/${clientId}/store-purchases`}
+                clientName={`${client.firstName} ${client.lastName}`.trim()}
+                mode="teacher"
+              />
+            ) : null}
 
-            <ClientFormsPanel endpointBase={`/api/teacher/clients/${clientId}`} mode="teacher" />
+            {formsEnabled ? (
+              <ClientFormsPanel endpointBase={`/api/teacher/clients/${clientId}`} mode="teacher" />
+            ) : null}
 
             <div className={teacherInboxEnabled ? "" : "lg:col-span-2 xl:col-span-3"}>
               <ClientNotesPanel
