@@ -22,6 +22,22 @@ const FALLBACK_DOMAIN = process.env.FALLBACK_EMAIL_DOMAIN || "notify.thecurrent.
 // Reply domain for inbound processing (fallback for unverified studios)
 const REPLY_DOMAIN = process.env.REPLY_EMAIL_DOMAIN || "notify.thecurrent.app"
 
+function sanitizeEmailDisplayName(name: string | null | undefined): string {
+  if (!name) return ""
+  return name
+    .replace(/[\r\n]/g, " ")
+    .replace(/[<>"]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function formatFromAddress(name: string | null | undefined, email: string): string {
+  const cleanedEmail = email.trim()
+  const cleanedName = sanitizeEmailDisplayName(name)
+  if (!cleanedName) return cleanedEmail
+  return `${cleanedName} <${cleanedEmail}>`
+}
+
 /**
  * Generate a trackable reply-to address
  * Uses studio's verified domain if available, otherwise falls back to platform domain
@@ -62,7 +78,7 @@ export async function getStudioFromAddress(studioId: string): Promise<{
   })
 
   if (!studio) {
-    return { from: `${PLATFORM_FROM_NAME} <${PLATFORM_FROM_EMAIL}>` }
+    return { from: formatFromAddress(PLATFORM_FROM_NAME, PLATFORM_FROM_EMAIL) }
   }
 
   const config = studio.emailConfig
@@ -72,19 +88,21 @@ export async function getStudioFromAddress(studioId: string): Promise<{
     // Fallback: zenith@notify.thecurrent.app
     const fallbackEmail = `${studio.subdomain}@${FALLBACK_DOMAIN}`
     return {
-      from: `${config?.fromName || studio.name} <${fallbackEmail}>`,
+      from: formatFromAddress(config?.fromName || studio.name, fallbackEmail),
       replyDomain: FALLBACK_DOMAIN,  // Replies go through our domain
       staticReplyTo: config?.replyToEmail || undefined
     }
   }
 
   // Use verified domain - replies also go through their domain
-  const fromEmail = config.fromEmail 
-    ? `${config.fromEmail}@${config.domain}` 
+  const fromEmail = config.fromEmail
+    ? config.fromEmail.includes("@")
+      ? config.fromEmail
+      : `${config.fromEmail}@${config.domain}`
     : `hello@${config.domain}`
     
   return {
-    from: `${config.fromName} <${fromEmail}>`,
+    from: formatFromAddress(config.fromName || studio.name, fromEmail),
     replyDomain: config.domain!,  // Replies go through their domain
     staticReplyTo: config.replyToEmail || undefined
   }
@@ -118,7 +136,7 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
       finalReplyTo = replyTo || studioFrom.staticReplyTo
     } else {
       // Platform email
-      fromAddress = `${PLATFORM_FROM_NAME} <${PLATFORM_FROM_EMAIL}>`
+      fromAddress = formatFromAddress(PLATFORM_FROM_NAME, PLATFORM_FROM_EMAIL)
       finalReplyTo = replyTo || PLATFORM_REPLY_TO
     }
 

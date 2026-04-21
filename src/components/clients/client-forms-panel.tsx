@@ -564,17 +564,18 @@ export function ClientFormsPanel({
                       <Badge variant="secondary" className="bg-slate-100 text-slate-700">
                         {formatClientFormTypeLabel(template.type)}
                       </Badge>
-                      <Badge variant="secondary" style={brandSoftStyle}>
-                        {formatClientFormStatusLabel(template.status)}
-                      </Badge>
-                      {!isStudioScope ? (
+                      {isStudioScope ? (
+                        <Badge variant="secondary" style={brandSoftStyle}>
+                          {formatClientFormStatusLabel(template.status)}
+                        </Badge>
+                      ) : (
                         <Badge
                           variant="secondary"
                           className={getSubmissionBadgeClass(template.submission?.status || "PENDING")}
                         >
                           {formatClientFormSubmissionStatusLabel(template.submission?.status || "PENDING")}
                         </Badge>
-                      ) : null}
+                      )}
                     </div>
                     {template.description ? (
                       <p className="mt-2 text-sm text-gray-600">{template.description}</p>

@@ -785,8 +785,21 @@ export default function TeacherClassFlowsPage() {
               <Card className="border-0 shadow-sm lg:col-span-1">
                 <CardContent className="p-4">
                   <div className="mb-4 flex items-center justify-between">
-                    <h3 className="font-semibold">Categories</h3>
-                    <Badge variant="secondary">{categories.length}</Badge>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold">Categories</h3>
+                      <Badge variant="secondary">{categories.length}</Badge>
+                    </div>
+                    {canContribute ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowCategoryCreator(true)}
+                      >
+                        <Plus className="mr-2 h-4 w-4" />
+                        Create Category
+                      </Button>
+                    ) : null}
                   </div>
                   <div className="space-y-2">
                     {categories.map((category) => (
@@ -841,15 +854,6 @@ export default function TeacherClassFlowsPage() {
                       </div>
                       {canContribute ? (
                         <div className="flex flex-col gap-2 sm:flex-row">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setShowCategoryCreator(true)}
-                            className="w-full sm:w-auto"
-                          >
-                            <Plus className="mr-2 h-4 w-4" />
-                            Create Category
-                          </Button>
                           <Button
                             type="button"
                             onClick={() => {

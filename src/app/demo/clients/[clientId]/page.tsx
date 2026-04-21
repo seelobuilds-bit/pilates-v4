@@ -262,6 +262,8 @@ export default function ClientDetailPage({
   const [formsEnabled, setFormsEnabled] = useState(true)
   const [storeEnabled, setStoreEnabled] = useState(true)
   const [showAllBookings, setShowAllBookings] = useState(false)
+  const [showAllSubscriptions, setShowAllSubscriptions] = useState(false)
+  const [showAllPayments, setShowAllPayments] = useState(false)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
@@ -537,6 +539,30 @@ export default function ClientDetailPage({
   }
 
   const visibleBookings = showAllBookings ? bookings : bookings.slice(0, 4)
+  const subscriptionItems = [
+    ...(commerce?.bookingPlans.map((plan) => ({ kind: "bookingPlan" as const, id: `booking-plan-${plan.id}`, plan })) || []),
+    ...(commerce?.vaultSubscriptions.map((subscription) => ({
+      kind: "vaultSubscription" as const,
+      id: `vault-subscription-${subscription.id}`,
+      subscription,
+    })) || []),
+    ...(commerce?.vaultBundleSubscriptions.map((subscription) => ({
+      kind: "vaultBundleSubscription" as const,
+      id: `vault-bundle-${subscription.id}`,
+      subscription,
+    })) || []),
+  ]
+  const visibleSubscriptionItems = showAllSubscriptions ? subscriptionItems : subscriptionItems.slice(0, 4)
+  const paymentItems = [
+    ...(commerce?.vaultEnrollments.map((enrollment) => ({
+      kind: "vaultEnrollment" as const,
+      id: `vault-enrollment-${enrollment.id}`,
+      enrollment,
+    })) || []),
+    ...(commerce?.merchOrders.map((order) => ({ kind: "merchOrder" as const, id: `merch-order-${order.id}`, order })) || []),
+    ...(commerce?.payments.map((payment) => ({ kind: "payment" as const, id: `payment-${payment.id}`, payment })) || []),
+  ]
+  const visiblePaymentItems = showAllPayments ? paymentItems : paymentItems.slice(0, 4)
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -1064,11 +1090,24 @@ export default function ClientDetailPage({
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
               <Card className="border-0 shadow-sm">
                 <CardContent className="p-6">
-                  <h3 className="font-semibold text-gray-900 mb-4">Subscriptions & Rebilling</h3>
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <h3 className="font-semibold text-gray-900">Subscriptions & Rebilling</h3>
+                    {subscriptionItems.length > 4 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowAllSubscriptions((current) => !current)}
+                      >
+                        {showAllSubscriptions ? "Show less" : `Show ${subscriptionItems.length - 4} more`}
+                      </Button>
+                    ) : null}
+                  </div>
                 <div className="space-y-3">
-                  {commerce && (
-                    <>
-                      {commerce.bookingPlans.map((plan) => (
+                  {visibleSubscriptionItems.map((item) => {
+                    if (item.kind === "bookingPlan") {
+                      const { plan } = item
+                      return (
                         <div key={plan.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div>
@@ -1101,9 +1140,12 @@ export default function ClientDetailPage({
                             </div>
                           </div>
                         </div>
-                      ))}
+                      )
+                    }
 
-                      {commerce.vaultSubscriptions.map((subscription) => (
+                    if (item.kind === "vaultSubscription") {
+                      const { subscription } = item
+                      return (
                         <div key={subscription.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div>
@@ -1140,9 +1182,11 @@ export default function ClientDetailPage({
                             </div>
                           </div>
                         </div>
-                      ))}
+                      )
+                    }
 
-                      {commerce.vaultBundleSubscriptions.map((subscription) => (
+                    const { subscription } = item
+                    return (
                         <div key={subscription.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div>
@@ -1170,15 +1214,10 @@ export default function ClientDetailPage({
                             </div>
                           </div>
                         </div>
-                      ))}
-                    </>
-                  )}
+                    )
+                  })}
 
-                  {!commerce || (
-                    commerce.bookingPlans.length === 0 &&
-                    commerce.vaultSubscriptions.length === 0 &&
-                    commerce.vaultBundleSubscriptions.length === 0
-                  ) ? (
+                  {subscriptionItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
                       No active or historical subscriptions yet.
                     </div>
@@ -1189,11 +1228,24 @@ export default function ClientDetailPage({
 
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Purchases & Payment History</h3>
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h3 className="font-semibold text-gray-900">Purchases & Payment History</h3>
+                  {paymentItems.length > 4 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowAllPayments((current) => !current)}
+                    >
+                      {showAllPayments ? "Show less" : `Show ${paymentItems.length - 4} more`}
+                    </Button>
+                  ) : null}
+                </div>
                 <div className="space-y-3">
-                  {commerce && (
-                    <>
-                      {commerce.vaultEnrollments.map((enrollment) => (
+                  {visiblePaymentItems.map((item) => {
+                    if (item.kind === "vaultEnrollment") {
+                      const { enrollment } = item
+                      return (
                         <div key={enrollment.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div>
@@ -1221,9 +1273,12 @@ export default function ClientDetailPage({
                             </div>
                           </div>
                         </div>
-                      ))}
+                      )
+                    }
 
-                      {commerce.merchOrders.map((order) => (
+                    if (item.kind === "merchOrder") {
+                      const { order } = item
+                      return (
                         <div key={order.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div>
@@ -1263,9 +1318,11 @@ export default function ClientDetailPage({
                             <p className="mt-2 text-xs text-gray-500">Linked payment record attached.</p>
                           )}
                         </div>
-                      ))}
+                      )
+                    }
 
-                      {commerce.payments.map((payment) => (
+                    const { payment } = item
+                    return (
                         <div key={payment.id} className="rounded-xl border border-gray-100 bg-white p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div>
@@ -1299,15 +1356,10 @@ export default function ClientDetailPage({
                             </p>
                           ) : null}
                         </div>
-                      ))}
-                    </>
-                  )}
+                    )
+                  })}
 
-                  {!commerce || (
-                    commerce.vaultEnrollments.length === 0 &&
-                    commerce.merchOrders.length === 0 &&
-                    commerce.payments.length === 0
-                  ) ? (
+                  {paymentItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
                       No purchase history recorded yet.
                     </div>

@@ -191,7 +191,7 @@ export function formatClientFormSubmissionStatusLabel(value: ClientFormSubmissio
       return "Revoked"
     case "PENDING":
     default:
-      return "Pending"
+      return "Awaiting signature"
   }
 }
 
