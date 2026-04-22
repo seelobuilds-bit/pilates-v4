@@ -1,6 +1,11 @@
 import twilio from "twilio"
 import { Resend } from "resend"
 import { db } from "@/lib/db"
+import {
+  FALLBACK_EMAIL_DOMAIN,
+  formatFromAddress,
+  getStudioEmailRouting,
+} from "@/lib/studio-email-routing"
 
 /**
  * Communications Service
@@ -21,9 +26,6 @@ const twilioClient = process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_T
 const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null
-
-// Fallback email domain for studios without verified domain
-const FALLBACK_DOMAIN = process.env.FALLBACK_EMAIL_DOMAIN || "notify.thecurrent.app"
 
 export interface SendSMSParams {
   to: string
@@ -155,32 +157,13 @@ export async function sendEmail(
 
   try {
     let fromAddress: string
-    let replyDomain = FALLBACK_DOMAIN
+    let replyDomain = FALLBACK_EMAIL_DOMAIN
     let replyTo: string
 
     if (studioId) {
-      // Studio email - get studio config
-      const studio = await db.studio.findUnique({
-        where: { id: studioId },
-        include: { emailConfig: true }
-      })
-
-      if (!studio) {
-        return { success: false, error: "Studio not found" }
-      }
-
-      // Build from address - use studio's verified domain or fallback
-      if (studio.emailConfig?.domainStatus === "verified" && studio.emailConfig.domain) {
-        // Use studio's verified domain
-        const fromEmail = studio.emailConfig.fromEmail 
-          ? `${studio.emailConfig.fromEmail}@${studio.emailConfig.domain}` 
-          : `hello@${studio.emailConfig.domain}`
-        fromAddress = `${studio.emailConfig.fromName || studio.name} <${fromEmail}>`
-        replyDomain = studio.emailConfig.domain
-      } else {
-        // Fallback: subdomain@notify.thecurrent.app
-        fromAddress = `${studio.name} <${studio.subdomain}@${FALLBACK_DOMAIN}>`
-      }
+      const routing = await getStudioEmailRouting(studioId)
+      fromAddress = routing.from
+      replyDomain = routing.replyDomain || FALLBACK_EMAIL_DOMAIN
 
       // Generate thread ID for tracking replies
       const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(7)}`
@@ -192,7 +175,7 @@ export async function sendEmail(
       replyTo = emailParams.replyTo || `reply+${threadId}@${replyDomain}`
     } else {
       // HQ/Sales email - use platform from address
-      fromAddress = emailParams.from || `${PLATFORM_FROM_NAME} <${PLATFORM_FROM_EMAIL}>`
+      fromAddress = emailParams.from || formatFromAddress(PLATFORM_FROM_NAME, PLATFORM_FROM_EMAIL)
       replyTo = emailParams.replyTo || PLATFORM_FROM_EMAIL
     }
 

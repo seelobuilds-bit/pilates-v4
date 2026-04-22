@@ -5,6 +5,11 @@ import { sendSMS } from "@/lib/communications"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily } from "@/lib/embed-fonts"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
+import {
+  REPLY_EMAIL_DOMAIN,
+  formatFromAddress,
+  getStudioEmailRouting,
+} from "@/lib/studio-email-routing"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -16,34 +21,12 @@ const PLATFORM_FROM_EMAIL = process.env.PLATFORM_FROM_EMAIL || "hello@notify.the
 const PLATFORM_FROM_NAME = process.env.PLATFORM_FROM_NAME || "Current"
 const PLATFORM_REPLY_TO = process.env.PLATFORM_REPLY_TO || "support@notify.thecurrent.app"
 
-// Fallback domain for studios without verified domain
-const FALLBACK_DOMAIN = process.env.FALLBACK_EMAIL_DOMAIN || "notify.thecurrent.app"
-
-// Reply domain for inbound processing (fallback for unverified studios)
-const REPLY_DOMAIN = process.env.REPLY_EMAIL_DOMAIN || "notify.thecurrent.app"
-
-function sanitizeEmailDisplayName(name: string | null | undefined): string {
-  if (!name) return ""
-  return name
-    .replace(/[\r\n]/g, " ")
-    .replace(/[<>"]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-}
-
-function formatFromAddress(name: string | null | undefined, email: string): string {
-  const cleanedEmail = email.trim()
-  const cleanedName = sanitizeEmailDisplayName(name)
-  if (!cleanedName) return cleanedEmail
-  return `${cleanedName} <${cleanedEmail}>`
-}
-
 /**
  * Generate a trackable reply-to address
  * Uses studio's verified domain if available, otherwise falls back to platform domain
  */
 export function generateReplyAddress(threadId: string, customDomain?: string): string {
-  const domain = customDomain || REPLY_DOMAIN
+  const domain = customDomain || REPLY_EMAIL_DOMAIN
   return `reply+${threadId}@${domain}`
 }
 
@@ -72,39 +55,11 @@ export async function getStudioFromAddress(studioId: string): Promise<{
   replyDomain?: string  // Domain to use for trackable reply-to
   staticReplyTo?: string  // Static reply-to (fallback if no inbound configured)
 }> {
-  const studio = await db.studio.findUnique({
-    where: { id: studioId },
-    include: { emailConfig: true }
-  })
-
-  if (!studio) {
-    return { from: formatFromAddress(PLATFORM_FROM_NAME, PLATFORM_FROM_EMAIL) }
-  }
-
-  const config = studio.emailConfig
-
-  // If no config or domain not verified, use fallback
-  if (!config || config.useFallback || config.domainStatus !== "verified" || !config.verifiedAt) {
-    // Fallback: zenith@notify.thecurrent.app
-    const fallbackEmail = `${studio.subdomain}@${FALLBACK_DOMAIN}`
-    return {
-      from: formatFromAddress(config?.fromName || studio.name, fallbackEmail),
-      replyDomain: FALLBACK_DOMAIN,  // Replies go through our domain
-      staticReplyTo: config?.replyToEmail || undefined
-    }
-  }
-
-  // Use verified domain - replies also go through their domain
-  const fromEmail = config.fromEmail
-    ? config.fromEmail.includes("@")
-      ? config.fromEmail
-      : `${config.fromEmail}@${config.domain}`
-    : `hello@${config.domain}`
-    
+  const routing = await getStudioEmailRouting(studioId)
   return {
-    from: formatFromAddress(config.fromName || studio.name, fromEmail),
-    replyDomain: config.domain!,  // Replies go through their domain
-    staticReplyTo: config.replyToEmail || undefined
+    from: routing.from,
+    replyDomain: routing.replyDomain,
+    staticReplyTo: routing.staticReplyTo,
   }
 }
 
