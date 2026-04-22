@@ -207,7 +207,7 @@ function normalizeInstagramEvents(payload: InstagramWebhookPayload) {
       if (event) {
         events.push(event)
       } else if (messaging.message || messaging.reaction || messaging.referral) {
-        console.info("Unhandled Instagram messaging event shape", {
+        console.warn("[Instagram webhook] Unhandled messaging event shape", {
           entryId: entry.id || null,
           senderId: messaging.sender?.id || null,
           recipientId: messaging.recipient?.id || null,
@@ -225,7 +225,7 @@ function normalizeInstagramEvents(payload: InstagramWebhookPayload) {
       const field = String(change.field || "").trim().toLowerCase()
       if (field !== "comments") {
         if (field) {
-          console.info("Unhandled Instagram change field", {
+          console.warn("[Instagram webhook] Unhandled change field", {
             entryId: entry.id || null,
             field,
             hasText: Boolean(change.value?.text),
