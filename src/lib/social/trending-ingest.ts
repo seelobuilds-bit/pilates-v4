@@ -326,7 +326,8 @@ async function fetchFromApifyInstagram(limit: number) {
   const token = process.env.SOCIAL_TRENDING_APIFY_TOKEN
   const hashtagActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID
   const searchActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_ACTOR_ID
-  if (!token || (!hashtagActorId && !searchActorId)) return []
+  const keywordActorId = hashtagActorId || searchActorId
+  if (!token || (!hashtagActorId && !keywordActorId)) return []
 
   const hashtags = getInstagramHashtagSeeds()
   const searchTerms = getInstagramSearchSeeds()
@@ -334,22 +335,24 @@ async function fetchFromApifyInstagram(limit: number) {
   const requests: Array<Promise<RawSourceItem[]>> = []
 
   if (hashtagActorId && hashtags.length > 0) {
-    const postsPerHashtags = Math.max(5, Math.ceil(limit / Math.max(1, hashtags.length)))
+    const resultsLimit = Math.max(5, Math.ceil(limit / Math.max(1, hashtags.length)))
     requests.push(
       runApifyActor(hashtagActorId, token, {
         hashtags,
-        postsPerHashtags,
+        resultsType: "reels",
+        resultsLimit,
       })
     )
   }
 
-  if (searchActorId && searchTerms.length > 0) {
-    const searchLimit = Math.max(5, Math.ceil(limit / Math.max(1, searchTerms.length)))
+  if (keywordActorId && searchTerms.length > 0) {
+    const resultsLimit = Math.max(5, Math.ceil(limit / Math.max(1, searchTerms.length)))
     requests.push(
-      runApifyActor(searchActorId, token, {
-        search: searchTerms.join(", "),
-        searchType: "hashtag",
-        searchLimit,
+      runApifyActor(keywordActorId, token, {
+        hashtags: searchTerms,
+        keywordSearch: true,
+        resultsType: "reels",
+        resultsLimit,
       })
     )
   }
@@ -376,7 +379,7 @@ async function fetchFromApifyTikTok(limit: number) {
   const resultsPerPage = Math.max(5, Math.ceil(limit / seedCount))
   const payload = await runApifyActor(actorId, token, {
     hashtags,
-    search,
+    searchQueries: search,
     resultsPerPage,
     shouldDownloadCovers: false,
     shouldDownloadSubtitles: false,
