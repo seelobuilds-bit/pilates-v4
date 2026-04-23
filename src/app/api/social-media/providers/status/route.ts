@@ -52,13 +52,17 @@ export async function GET() {
       apifyConfigured: Boolean(
         process.env.SOCIAL_TRENDING_APIFY_TOKEN &&
         (
-          (process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID && process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID) ||
+          (
+            (process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID || process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_ACTOR_ID) &&
+            process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID
+          ) ||
           process.env.SOCIAL_TRENDING_APIFY_ACTOR_ID
         )
       ),
       apify: {
         tokenConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_TOKEN),
         instagramActorConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID),
+        instagramSearchActorConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_ACTOR_ID),
         tiktokActorConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID),
         legacyActorConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_ACTOR_ID),
       },

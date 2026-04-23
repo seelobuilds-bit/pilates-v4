@@ -47,6 +47,10 @@ function normalizeHashtagKeyword(value: string) {
   return value.trim().replace(/^#/, "").replace(/\s+/g, "").toLowerCase()
 }
 
+function normalizeSearchTerm(value: string) {
+  return value.trim().replace(/\s+/g, " ")
+}
+
 function toRecord(value: unknown) {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null
 }
@@ -300,25 +304,60 @@ function getInstagramHashtagSeeds() {
   return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
 }
 
+function getInstagramSearchSeeds() {
+  const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_TERMS)
+  const defaults = ["pilates", "reformer pilates", "mat pilates", "pilates workout", "pilates studio"]
+  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeSearchTerm).filter(Boolean))]
+}
+
 function getTikTokHashtagSeeds() {
   const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_TIKTOK_HASHTAGS)
   const defaults = ["pilates", "reformerpilates", "matpilates", "pilatesstudio", "pilatesworkout"]
   return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
 }
 
+function getTikTokSearchSeeds() {
+  const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_TIKTOK_SEARCH_TERMS)
+  const defaults = ["pilates", "reformer pilates", "mat pilates", "pilates workout", "pilates studio"]
+  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeSearchTerm).filter(Boolean))]
+}
+
 async function fetchFromApifyInstagram(limit: number) {
   const token = process.env.SOCIAL_TRENDING_APIFY_TOKEN
-  const actorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID
-  if (!token || !actorId) return []
+  const hashtagActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID
+  const searchActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_ACTOR_ID
+  if (!token || (!hashtagActorId && !searchActorId)) return []
 
   const hashtags = getInstagramHashtagSeeds()
-  if (hashtags.length === 0) return []
+  const searchTerms = getInstagramSearchSeeds()
 
-  const postsPerHashtags = Math.max(5, Math.ceil(limit / hashtags.length))
-  const payload = await runApifyActor(actorId, token, {
-    hashtags,
-    postsPerHashtags,
-  })
+  const requests: Array<Promise<RawSourceItem[]>> = []
+
+  if (hashtagActorId && hashtags.length > 0) {
+    const postsPerHashtags = Math.max(5, Math.ceil(limit / Math.max(1, hashtags.length)))
+    requests.push(
+      runApifyActor(hashtagActorId, token, {
+        hashtags,
+        postsPerHashtags,
+      })
+    )
+  }
+
+  if (searchActorId && searchTerms.length > 0) {
+    const searchLimit = Math.max(5, Math.ceil(limit / Math.max(1, searchTerms.length)))
+    requests.push(
+      runApifyActor(searchActorId, token, {
+        search: searchTerms.join(", "),
+        searchType: "hashtag",
+        searchLimit,
+      })
+    )
+  }
+
+  if (requests.length === 0) return []
+
+  const payloads = await Promise.all(requests)
+  const payload = payloads.flat()
 
   return payload.slice(0, limit).map((item) => ({ ...item, platform: "INSTAGRAM" }))
 }
@@ -329,11 +368,15 @@ async function fetchFromApifyTikTok(limit: number) {
   if (!token || !actorId) return []
 
   const hashtags = getTikTokHashtagSeeds()
-  if (hashtags.length === 0) return []
+  const search = getTikTokSearchSeeds()
 
-  const resultsPerPage = Math.max(5, Math.ceil(limit / hashtags.length))
+  if (hashtags.length === 0 && search.length === 0) return []
+
+  const seedCount = Math.max(1, hashtags.length + search.length)
+  const resultsPerPage = Math.max(5, Math.ceil(limit / seedCount))
   const payload = await runApifyActor(actorId, token, {
     hashtags,
+    search,
     resultsPerPage,
     shouldDownloadCovers: false,
     shouldDownloadSubtitles: false,
@@ -357,9 +400,10 @@ async function fetchFromLegacyApify(limit: number) {
 
 async function fetchFromApify(limit: number) {
   const instagramActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID
+  const instagramSearchActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_ACTOR_ID
   const tiktokActorId = process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID
 
-  if (!instagramActorId && !tiktokActorId) {
+  if (!instagramActorId && !instagramSearchActorId && !tiktokActorId) {
     return fetchFromLegacyApify(limit)
   }
 
