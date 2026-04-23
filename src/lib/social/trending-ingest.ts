@@ -36,12 +36,32 @@ function normalizePlatform(value: unknown): SocialPlatform | null {
   return null
 }
 
+function splitListEnv(value: string | undefined) {
+  return String(value || "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
+function normalizeHashtagKeyword(value: string) {
+  return value.trim().replace(/^#/, "").replace(/\s+/g, "").toLowerCase()
+}
+
+function toRecord(value: unknown) {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null
+}
+
 function normalizeContentType(value: unknown): SocialContentType {
   const raw = String(value || "").trim().toUpperCase()
   if (raw === "IMAGE") return SocialContentType.IMAGE
   if (raw === "CAROUSEL") return SocialContentType.CAROUSEL
   if (raw === "REEL") return SocialContentType.REEL
   if (raw === "STORY") return SocialContentType.STORY
+  if (raw === "PHOTO") return SocialContentType.IMAGE
+  if (raw === "SIDECAR") return SocialContentType.CAROUSEL
+  if (raw === "VIDEO") return SocialContentType.VIDEO
+  if (raw === "POST") return SocialContentType.IMAGE
+  if (raw === "CLIP" || raw === "CLIPS" || raw === "SHORT_VIDEO") return SocialContentType.REEL
   return SocialContentType.VIDEO
 }
 
@@ -99,34 +119,126 @@ function calculateTrendingScore(item: {
 }
 
 function normalizeSourceItem(item: RawSourceItem): NormalizedTrendingItem | null {
-  const platform = normalizePlatform(item.platform || item.source || item.network)
-  const platformPostId = toStringOrNull(item.platformPostId || item.postId || item.id || item.video_id || item.media_id)
-  const postUrl = toStringOrNull(item.postUrl || item.url || item.permalink || item.link)
-  const creatorUsername = toStringOrNull(item.creatorUsername || item.username || item.author || item.authorUsername)
+  const authorMeta = toRecord(item.authorMeta)
+  const videoMeta = toRecord(item.videoMeta)
+  const musicMeta = toRecord(item.musicMeta)
+
+  const platform = normalizePlatform(
+    item.platform ||
+    item.source ||
+    item.network ||
+    (item.webVideoUrl || item.playCount || item.diggCount ? "TIKTOK" : null) ||
+    (item.shortCode || item.shortcode || item.ownerUsername || item.ownerFullName ? "INSTAGRAM" : null)
+  )
+  const platformPostId = toStringOrNull(
+    item.platformPostId ||
+    item.postId ||
+    item.id ||
+    item.video_id ||
+    item.media_id ||
+    item.shortCode ||
+    item.shortcode ||
+    item["id"] ||
+    item["inputUrl"]
+  )
+  const postUrl = toStringOrNull(
+    item.postUrl ||
+    item.url ||
+    item.permalink ||
+    item.link ||
+    item.webVideoUrl ||
+    item["webVideoUrl"]
+  )
+  const creatorUsername = toStringOrNull(
+    item.creatorUsername ||
+    item.username ||
+    item.author ||
+    item.authorUsername ||
+    item.ownerUsername ||
+    item["authorMeta.name"] ||
+    authorMeta?.name ||
+    authorMeta?.nickName
+  )
   if (!platform || !platformPostId || !postUrl || !creatorUsername) return null
 
-  const postedAt = toPostedAt(item.postedAt || item.createdAt || item.publishedAt || item.create_time)
+  const caption = toStringOrNull(
+    item.caption ||
+    item.description ||
+    item.text ||
+    item["text"]
+  )
+  const displayName = toStringOrNull(
+    item.creatorDisplayName ||
+    item.displayName ||
+    item.authorName ||
+    item.ownerFullName ||
+    item["authorMeta.nickName"] ||
+    authorMeta?.nickName
+  )
+  const profilePic = toStringOrNull(
+    item.creatorProfilePic ||
+    item.avatar ||
+    item.profilePicture ||
+    item.profilePicUrl ||
+    item.displayUrl ||
+    item["authorMeta.avatar"] ||
+    authorMeta?.avatar
+  )
+  const thumbnailUrl = toStringOrNull(
+    item.thumbnailUrl ||
+    item.thumbnail ||
+    item.cover ||
+    item.covers ||
+    item.imageUrl ||
+    item.displayUrl ||
+    item["videoMeta.coverUrl"] ||
+    videoMeta?.coverUrl
+  )
+  const videoUrl = toStringOrNull(
+    item.videoUrl ||
+    item.video ||
+    item.video_play_url ||
+    item["videoMeta.downloadAddr"] ||
+    item.downloadAddr ||
+    videoMeta?.downloadAddr
+  )
+  const postedAt = toPostedAt(
+    item.postedAt ||
+    item.createdAt ||
+    item.publishedAt ||
+    item.create_time ||
+    item.createTimeISO ||
+    item.timestamp ||
+    item.takenAtTimestamp
+  )
+
   return {
     platform,
     platformPostId,
     postUrl,
     creatorUsername,
-    creatorDisplayName: toStringOrNull(item.creatorDisplayName || item.displayName || item.authorName),
-    creatorProfilePic: toStringOrNull(item.creatorProfilePic || item.avatar || item.profilePicture),
-    creatorFollowers: toInt(item.creatorFollowers || item.followers || item.follower_count),
-    isVerified: Boolean(item.isVerified ?? item.verified),
-    contentType: normalizeContentType(item.contentType || item.type),
-    thumbnailUrl: toStringOrNull(item.thumbnailUrl || item.thumbnail || item.cover),
-    videoUrl: toStringOrNull(item.videoUrl || item.video || item.video_play_url),
-    caption: toStringOrNull(item.caption || item.description || item.text),
+    creatorDisplayName: displayName,
+    creatorProfilePic: profilePic,
+    creatorFollowers: toInt(
+      item.creatorFollowers ||
+      item.followers ||
+      item.follower_count ||
+      item["authorMeta.fans"] ||
+      authorMeta?.fans
+    ),
+    isVerified: Boolean(item.isVerified ?? item.verified ?? item["authorMeta.verified"] ?? authorMeta?.verified),
+    contentType: normalizeContentType(item.contentType || item.type || item.productType || item.product_type),
+    thumbnailUrl,
+    videoUrl,
+    caption,
     hashtags: normalizeHashtags(item.hashtags || item.tags),
-    viewCount: toInt(item.viewCount || item.views || item.play_count),
-    likeCount: toInt(item.likeCount || item.likes || item.like_count),
-    commentCount: toInt(item.commentCount || item.comments || item.comment_count),
+    viewCount: toInt(item.viewCount || item.views || item.play_count || item.playCount || item.videoPlayCount || item.videoViewCount),
+    likeCount: toInt(item.likeCount || item.likes || item.like_count || item.likesCount || item.diggCount),
+    commentCount: toInt(item.commentCount || item.comments || item.comment_count || item.commentsCount),
     shareCount: toInt(item.shareCount || item.shares || item.share_count),
     saveCount: toInt(item.saveCount || item.saves || item.bookmark_count),
     category: toStringOrNull(item.category),
-    contentStyle: toStringOrNull(item.contentStyle || item.style),
+    contentStyle: toStringOrNull(item.contentStyle || item.style || musicMeta?.musicName),
     difficulty: toStringOrNull(item.difficulty),
     postedAt,
     isFeatured: Boolean(item.isFeatured || item.featured),
@@ -159,20 +271,11 @@ async function fetchFromCustomSource(limit: number) {
   return []
 }
 
-async function fetchFromApify(limit: number) {
-  const token = process.env.SOCIAL_TRENDING_APIFY_TOKEN
-  const actorId = process.env.SOCIAL_TRENDING_APIFY_ACTOR_ID
-  if (!token || !actorId) return []
-
+async function runApifyActor(actorId: string, token: string, input: Record<string, unknown>) {
   const runUrl = new URL(`https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items`)
   runUrl.searchParams.set("token", token)
   runUrl.searchParams.set("format", "json")
   runUrl.searchParams.set("clean", "true")
-
-  const body = {
-    searchTerms: ["pilates", "reformer pilates", "pilates studio", "pilates workout"],
-    maxItems: limit,
-  }
 
   const response = await fetch(runUrl.toString(), {
     method: "POST",
@@ -180,15 +283,92 @@ async function fetchFromApify(limit: number) {
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify(input),
   })
 
   if (!response.ok) {
-    throw new Error(`Apify trending ingest failed (${response.status})`)
+    throw new Error(`Apify actor ${actorId} failed (${response.status})`)
   }
 
   const payload = (await response.json()) as unknown
   return Array.isArray(payload) ? (payload as RawSourceItem[]) : []
+}
+
+function getInstagramHashtagSeeds() {
+  const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_HASHTAGS)
+  const defaults = ["pilates", "reformerpilates", "matpilates", "pilatesstudio", "pilatesworkout"]
+  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
+}
+
+function getTikTokHashtagSeeds() {
+  const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_TIKTOK_HASHTAGS)
+  const defaults = ["pilates", "reformerpilates", "matpilates", "pilatesstudio", "pilatesworkout"]
+  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
+}
+
+async function fetchFromApifyInstagram(limit: number) {
+  const token = process.env.SOCIAL_TRENDING_APIFY_TOKEN
+  const actorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID
+  if (!token || !actorId) return []
+
+  const hashtags = getInstagramHashtagSeeds()
+  if (hashtags.length === 0) return []
+
+  const postsPerHashtags = Math.max(5, Math.ceil(limit / hashtags.length))
+  const payload = await runApifyActor(actorId, token, {
+    hashtags,
+    postsPerHashtags,
+  })
+
+  return payload.slice(0, limit).map((item) => ({ ...item, platform: "INSTAGRAM" }))
+}
+
+async function fetchFromApifyTikTok(limit: number) {
+  const token = process.env.SOCIAL_TRENDING_APIFY_TOKEN
+  const actorId = process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID
+  if (!token || !actorId) return []
+
+  const hashtags = getTikTokHashtagSeeds()
+  if (hashtags.length === 0) return []
+
+  const resultsPerPage = Math.max(5, Math.ceil(limit / hashtags.length))
+  const payload = await runApifyActor(actorId, token, {
+    hashtags,
+    resultsPerPage,
+    shouldDownloadCovers: false,
+    shouldDownloadSubtitles: false,
+    shouldDownloadVideos: false,
+    shouldDownloadSlideshowImages: false,
+  })
+
+  return payload.slice(0, limit).map((item) => ({ ...item, platform: "TIKTOK" }))
+}
+
+async function fetchFromLegacyApify(limit: number) {
+  const token = process.env.SOCIAL_TRENDING_APIFY_TOKEN
+  const actorId = process.env.SOCIAL_TRENDING_APIFY_ACTOR_ID
+  if (!token || !actorId) return []
+
+  return runApifyActor(actorId, token, {
+    searchTerms: ["pilates", "reformer pilates", "pilates studio", "pilates workout"],
+    maxItems: limit,
+  })
+}
+
+async function fetchFromApify(limit: number) {
+  const instagramActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID
+  const tiktokActorId = process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID
+
+  if (!instagramActorId && !tiktokActorId) {
+    return fetchFromLegacyApify(limit)
+  }
+
+  const [instagramItems, tiktokItems] = await Promise.all([
+    fetchFromApifyInstagram(limit),
+    fetchFromApifyTikTok(limit),
+  ])
+
+  return [...instagramItems, ...tiktokItems]
 }
 
 export async function ingestTrendingContent(options?: { limit?: number }) {
@@ -274,4 +454,3 @@ export async function ingestTrendingContent(options?: { limit?: number }) {
     upserted,
   }
 }
-
