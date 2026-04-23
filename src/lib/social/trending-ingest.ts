@@ -29,6 +29,19 @@ type NormalizedTrendingItem = {
   isFeatured: boolean
 }
 
+type IngestSourceStats = {
+  received: number
+  normalized: number
+  upserted: number
+  error?: string
+}
+
+type IngestSourceResult = {
+  key: "instagram" | "tiktok" | "legacy" | "custom"
+  items: RawSourceItem[]
+  error?: string
+}
+
 function normalizePlatform(value: unknown): SocialPlatform | null {
   const raw = String(value || "").trim().toUpperCase()
   if (raw === "INSTAGRAM" || raw === "IG") return SocialPlatform.INSTAGRAM
@@ -401,103 +414,136 @@ async function fetchFromLegacyApify(limit: number) {
   })
 }
 
-async function fetchFromApify(limit: number) {
+async function fetchFromApify(limit: number): Promise<IngestSourceResult[]> {
   const instagramActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_ACTOR_ID
   const instagramSearchActorId = process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_ACTOR_ID
   const tiktokActorId = process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID
 
   if (!instagramActorId && !instagramSearchActorId && !tiktokActorId) {
-    return fetchFromLegacyApify(limit)
+    try {
+      const items = await fetchFromLegacyApify(limit)
+      return [{ key: "legacy", items }]
+    } catch (error) {
+      return [{ key: "legacy", items: [], error: error instanceof Error ? error.message : "Legacy Apify ingest failed" }]
+    }
   }
 
-  const [instagramItems, tiktokItems] = await Promise.all([
-    fetchFromApifyInstagram(limit),
-    fetchFromApifyTikTok(limit),
+  const [instagramResult, tiktokResult] = await Promise.all([
+    fetchFromApifyInstagram(limit)
+      .then((items) => ({ key: "instagram" as const, items }))
+      .catch((error) => ({ key: "instagram" as const, items: [], error: error instanceof Error ? error.message : "Instagram Apify ingest failed" })),
+    fetchFromApifyTikTok(limit)
+      .then((items) => ({ key: "tiktok" as const, items }))
+      .catch((error) => ({ key: "tiktok" as const, items: [], error: error instanceof Error ? error.message : "TikTok Apify ingest failed" })),
   ])
 
-  return [...instagramItems, ...tiktokItems]
+  return [instagramResult, tiktokResult]
 }
 
 export async function ingestTrendingContent(options?: { limit?: number }) {
   const provider = (process.env.SOCIAL_TRENDING_PROVIDER || "NONE").trim().toUpperCase()
   const limit = Math.min(200, Math.max(20, options?.limit ?? 80))
 
-  const rawItems = provider === "APIFY"
+  const sourceResults: IngestSourceResult[] = provider === "APIFY"
     ? await fetchFromApify(limit)
-    : await fetchFromCustomSource(limit)
+    : [
+        await fetchFromCustomSource(limit)
+          .then((items) => ({ key: "custom" as const, items }))
+          .catch((error) => ({ key: "custom" as const, items: [], error: error instanceof Error ? error.message : "Custom source ingest failed" })),
+      ]
 
-  const normalized = rawItems
-    .map(normalizeSourceItem)
-    .filter((item): item is NormalizedTrendingItem => Boolean(item))
-    .slice(0, limit)
+  const sourceStats = {} as Record<string, IngestSourceStats>
+  let totalReceived = 0
+  let totalNormalized = 0
+  let totalUpserted = 0
 
-  let upserted = 0
-  for (const item of normalized) {
-    const metrics = calculateTrendingScore(item)
-    await db.trendingContent.upsert({
-      where: { platformPostId: item.platformPostId },
-      update: {
-        postUrl: item.postUrl,
-        creatorUsername: item.creatorUsername,
-        creatorDisplayName: item.creatorDisplayName,
-        creatorProfilePic: item.creatorProfilePic,
-        creatorFollowers: item.creatorFollowers,
-        isVerified: item.isVerified,
-        contentType: item.contentType,
-        thumbnailUrl: item.thumbnailUrl,
-        videoUrl: item.videoUrl,
-        caption: item.caption,
-        hashtags: item.hashtags,
-        viewCount: item.viewCount,
-        likeCount: item.likeCount,
-        commentCount: item.commentCount,
-        shareCount: item.shareCount,
-        saveCount: item.saveCount,
-        engagementRate: metrics.engagementRate,
-        category: item.category,
-        contentStyle: item.contentStyle,
-        difficulty: item.difficulty,
-        postedAt: item.postedAt,
-        trendingScore: metrics.trendingScore,
-        isFeatured: item.isFeatured,
-        isHidden: false,
-        lastUpdatedAt: new Date(),
-      },
-      create: {
-        platform: item.platform,
-        platformPostId: item.platformPostId,
-        postUrl: item.postUrl,
-        creatorUsername: item.creatorUsername,
-        creatorDisplayName: item.creatorDisplayName,
-        creatorProfilePic: item.creatorProfilePic,
-        creatorFollowers: item.creatorFollowers,
-        isVerified: item.isVerified,
-        contentType: item.contentType,
-        thumbnailUrl: item.thumbnailUrl,
-        videoUrl: item.videoUrl,
-        caption: item.caption,
-        hashtags: item.hashtags,
-        viewCount: item.viewCount,
-        likeCount: item.likeCount,
-        commentCount: item.commentCount,
-        shareCount: item.shareCount,
-        saveCount: item.saveCount,
-        engagementRate: metrics.engagementRate,
-        category: item.category,
-        contentStyle: item.contentStyle,
-        difficulty: item.difficulty,
-        postedAt: item.postedAt,
-        trendingScore: metrics.trendingScore,
-        isFeatured: item.isFeatured,
-      },
-    })
-    upserted += 1
+  for (const sourceResult of sourceResults) {
+    totalReceived += sourceResult.items.length
+
+    const normalized = sourceResult.items
+      .map(normalizeSourceItem)
+      .filter((item): item is NormalizedTrendingItem => Boolean(item))
+      .slice(0, limit)
+
+    let sourceUpserted = 0
+    for (const item of normalized) {
+      const metrics = calculateTrendingScore(item)
+      await db.trendingContent.upsert({
+        where: { platformPostId: item.platformPostId },
+        update: {
+          postUrl: item.postUrl,
+          creatorUsername: item.creatorUsername,
+          creatorDisplayName: item.creatorDisplayName,
+          creatorProfilePic: item.creatorProfilePic,
+          creatorFollowers: item.creatorFollowers,
+          isVerified: item.isVerified,
+          contentType: item.contentType,
+          thumbnailUrl: item.thumbnailUrl,
+          videoUrl: item.videoUrl,
+          caption: item.caption,
+          hashtags: item.hashtags,
+          viewCount: item.viewCount,
+          likeCount: item.likeCount,
+          commentCount: item.commentCount,
+          shareCount: item.shareCount,
+          saveCount: item.saveCount,
+          engagementRate: metrics.engagementRate,
+          category: item.category,
+          contentStyle: item.contentStyle,
+          difficulty: item.difficulty,
+          postedAt: item.postedAt,
+          trendingScore: metrics.trendingScore,
+          isFeatured: item.isFeatured,
+          isHidden: false,
+          lastUpdatedAt: new Date(),
+        },
+        create: {
+          platform: item.platform,
+          platformPostId: item.platformPostId,
+          postUrl: item.postUrl,
+          creatorUsername: item.creatorUsername,
+          creatorDisplayName: item.creatorDisplayName,
+          creatorProfilePic: item.creatorProfilePic,
+          creatorFollowers: item.creatorFollowers,
+          isVerified: item.isVerified,
+          contentType: item.contentType,
+          thumbnailUrl: item.thumbnailUrl,
+          videoUrl: item.videoUrl,
+          caption: item.caption,
+          hashtags: item.hashtags,
+          viewCount: item.viewCount,
+          likeCount: item.likeCount,
+          commentCount: item.commentCount,
+          shareCount: item.shareCount,
+          saveCount: item.saveCount,
+          engagementRate: metrics.engagementRate,
+          category: item.category,
+          contentStyle: item.contentStyle,
+          difficulty: item.difficulty,
+          postedAt: item.postedAt,
+          trendingScore: metrics.trendingScore,
+          isFeatured: item.isFeatured,
+        },
+      })
+      sourceUpserted += 1
+    }
+
+    sourceStats[sourceResult.key] = {
+      received: sourceResult.items.length,
+      normalized: normalized.length,
+      upserted: sourceUpserted,
+      ...(sourceResult.error ? { error: sourceResult.error } : {}),
+    }
+
+    totalNormalized += normalized.length
+    totalUpserted += sourceUpserted
   }
 
   return {
     provider,
-    received: rawItems.length,
-    normalized: normalized.length,
-    upserted,
+    received: totalReceived,
+    normalized: totalNormalized,
+    upserted: totalUpserted,
+    sources: sourceStats,
   }
 }

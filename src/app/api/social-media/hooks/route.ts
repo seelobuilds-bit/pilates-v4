@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getFallbackHooks } from "@/lib/social/inspiration-fallback"
+import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 
 const hookAiCache = new Map<string, string>()
@@ -178,6 +179,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const socialMode = getSocialMediaMode()
     const searchParams = request.nextUrl.searchParams
     const timeframe = searchParams.get("timeframe") || "24h"
     const platform = searchParams.get("platform")
@@ -245,7 +247,7 @@ export async function GET(request: NextRequest) {
       take: 250,
     })
 
-    if (sourceRows.length === 0) {
+    if (sourceRows.length === 0 && socialMode !== "LIVE") {
       return NextResponse.json({
         hooks: getFallbackHooks({
           platform,

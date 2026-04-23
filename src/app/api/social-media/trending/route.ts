@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getFallbackTrendingContent } from "@/lib/social/inspiration-fallback"
+import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 
 const COUNTRY_TOKEN_MAP: Record<string, string[]> = {
@@ -99,6 +100,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const socialMode = getSocialMediaMode()
     const { searchParams } = new URL(request.url)
     
     // Filters
@@ -210,7 +212,7 @@ export async function GET(request: NextRequest) {
       take: 5
     })
 
-    if (content.length === 0 && featured.length === 0) {
+    if (content.length === 0 && featured.length === 0 && socialMode !== "LIVE") {
       const fallback = getFallbackTrendingContent({
         platform,
         category,
@@ -345,7 +347,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
 
 
 
