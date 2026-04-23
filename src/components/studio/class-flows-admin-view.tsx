@@ -135,6 +135,7 @@ type ClassFlowsAdminViewProps = {
 const CLASS_FLOW_REQUEST_TYPE = "class-flow-request"
 const DEFAULT_INTERNAL_START_TIME = "10:00"
 const DEFAULT_INTERNAL_END_TIME = "12:00"
+const CATEGORY_EMOJI_OPTIONS = ["📚", "🎥", "🧘", "🏃", "💪", "🎯", "🌀", "🩺", "🧠", "🪑", "🔥", "⭐"]
 
 function getRequestKind(trainingType: string): "CLASS_FLOW" | "TRAINING" {
   return trainingType === CLASS_FLOW_REQUEST_TYPE ? "CLASS_FLOW" : "TRAINING"
@@ -1816,12 +1817,22 @@ export default function ClassFlowsAdminView({
                   </div>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Icon (emoji)</Label>
-                      <Input
+                      <Label>Icon</Label>
+                      <Select
                         value={newCategory.icon}
-                        onChange={(e) => setNewCategory({ ...newCategory, icon: e.target.value })}
-                        placeholder="📚"
-                      />
+                        onValueChange={(value) => setNewCategory({ ...newCategory, icon: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Choose an icon" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CATEGORY_EMOJI_OPTIONS.map((emoji) => (
+                            <SelectItem key={emoji} value={emoji}>
+                              {emoji}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                     <div className="space-y-2">
                       <Label>Color</Label>

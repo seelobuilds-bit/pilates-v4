@@ -132,6 +132,7 @@ export async function POST(
     })
   } catch (error) {
     console.error("Failed to create form request:", error)
-    return NextResponse.json({ error: "Failed to send form request" }, { status: 500 })
+    const errorMessage = error instanceof Error ? error.message : "Failed to send form request"
+    return NextResponse.json({ error: errorMessage }, { status: 500 })
   }
 }

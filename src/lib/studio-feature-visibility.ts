@@ -34,6 +34,8 @@ export const STUDIO_FEATURE_VISIBILITY_FIELDS = [
 export type StudioFeatureVisibilityField =
   (typeof STUDIO_FEATURE_VISIBILITY_FIELDS)[number]
 
+export type GlobalFeatureVisibilityConfig = StudioFeatureVisibilityConfig
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -59,4 +61,27 @@ export function sanitizeStudioFeatureVisibilityInput(
   }
 
   return resolveStudioFeatureVisibilityConfig(value)
+}
+
+export function resolveGlobalFeatureVisibilityConfig(value: unknown): GlobalFeatureVisibilityConfig {
+  return resolveStudioFeatureVisibilityConfig(value)
+}
+
+export function sanitizeGlobalFeatureVisibilityInput(
+  value: unknown
+): GlobalFeatureVisibilityConfig | undefined {
+  return sanitizeStudioFeatureVisibilityInput(value)
+}
+
+export function applyGlobalFeatureVisibility(
+  studioValue: unknown,
+  globalValue: unknown
+): StudioFeatureVisibilityConfig {
+  const studioConfig = resolveStudioFeatureVisibilityConfig(studioValue)
+  const globalConfig = resolveGlobalFeatureVisibilityConfig(globalValue)
+
+  return STUDIO_FEATURE_VISIBILITY_FIELDS.reduce<StudioFeatureVisibilityConfig>((acc, key) => {
+    acc[key] = studioConfig[key] && globalConfig[key]
+    return acc
+  }, { ...DEFAULT_STUDIO_FEATURE_VISIBILITY })
 }

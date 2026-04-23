@@ -581,6 +581,13 @@ export async function PATCH(request: NextRequest) {
       },
     })
 
+    const mergedAppConfig = {
+      ...studio.appConfig,
+      teacherClassFlowContributionEnabled:
+        nextTeacherClassFlowContributionEnabled ?? studio.appConfig?.teacherClassFlowContributionEnabled ?? false,
+      bookingFlowConfig: nextBookingFlowConfig ?? studio.appConfig?.bookingFlowConfig ?? null,
+    }
+
     revalidatePath("/studio")
     revalidatePath("/teacher")
     revalidatePath("/studio/settings")
@@ -588,6 +595,7 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({
       ...studio,
+      appConfig: mergedAppConfig,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
       timeOffPolicy: {

@@ -198,12 +198,21 @@ export default function PublicFormPage({
 
   return (
     <div
-      className="min-h-screen bg-[#f7f4ef] px-4 py-10 text-slate-900"
-      style={{ fontFamily: bodyFontFamily }}
+      className="min-h-screen px-4 py-10 text-slate-900"
+      style={{
+        fontFamily: bodyFontFamily,
+        background: `linear-gradient(180deg, ${brandShades[50]} 0%, #ffffff 18%, #ffffff 100%)`,
+      }}
     >
       <div className="mx-auto max-w-3xl">
         <Card className="overflow-hidden border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.08)]">
-          <div className="border-b border-slate-100 bg-white px-6 py-6">
+          <div
+            className="border-b px-6 py-6"
+            style={{
+              borderColor: brandShades[100],
+              background: `linear-gradient(180deg, ${brandShades[50]} 0%, #ffffff 100%)`,
+            }}
+          >
             <div className="flex items-center gap-3">
               <div
                 className="flex h-11 w-11 items-center justify-center rounded-2xl"
@@ -230,14 +239,17 @@ export default function PublicFormPage({
               </div>
             ) : null}
 
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+            <div
+              className="rounded-2xl border px-4 py-4"
+              style={{ borderColor: brandShades[100], backgroundColor: brandShades[50] }}
+            >
               <p className="text-sm font-medium text-slate-900">
                 {request.client.firstName} {request.client.lastName}
               </p>
               {request.client.email ? <p className="text-sm text-slate-500">{request.client.email}</p> : null}
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white px-4 py-4">
+            <div className="rounded-2xl border bg-white px-4 py-4" style={{ borderColor: brandShades[100] }}>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Form contact</p>
               <div className="mt-2 space-y-1 text-sm text-slate-600">
                 <p className="font-medium text-slate-900">{contactName}</p>
@@ -247,7 +259,7 @@ export default function PublicFormPage({
             </div>
 
             {documentContent ? (
-              <div className="rounded-2xl border border-slate-200 bg-white px-5 py-5">
+              <div className="rounded-2xl border bg-white px-5 py-5" style={{ borderColor: brandShades[100] }}>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Document</p>
                 <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-700">{documentContent}</div>
               </div>
@@ -315,7 +327,12 @@ export default function PublicFormPage({
                         setSignatureName(next)
                         setAnswers((current) => ({ ...current, [field.id]: next }))
                       }}
-                      placeholder="Type your full name"
+                      placeholder="Type your full name as your signature"
+                      className="h-14 rounded-none border-x-0 border-t-0 border-b-2 px-0 text-2xl italic shadow-none focus-visible:ring-0"
+                      style={{
+                        borderColor: brandShades[300],
+                        fontFamily: `"Snell Roundhand", "Brush Script MT", "Apple Chancery", cursive`,
+                      }}
                       disabled={completed}
                     />
                   ) : (
@@ -339,7 +356,12 @@ export default function PublicFormPage({
                   id="signature-name"
                   value={signatureName}
                   onChange={(event) => setSignatureName(event.target.value)}
-                  placeholder="Type your full name"
+                  placeholder="Type your full name as your signature"
+                  className="h-14 rounded-none border-x-0 border-t-0 border-b-2 px-0 text-2xl italic shadow-none focus-visible:ring-0"
+                  style={{
+                    borderColor: brandShades[300],
+                    fontFamily: `"Snell Roundhand", "Brush Script MT", "Apple Chancery", cursive`,
+                  }}
                   disabled={completed}
                 />
                 <p className="text-xs text-slate-500">

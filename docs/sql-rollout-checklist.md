@@ -16,9 +16,14 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_waves5_6_7_foundation.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_store_custom_products_and_embed_offers.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave6_7_forms_and_client_purchases.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_forms_contact_and_automation_links.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_forms_template_content.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave7_form_snapshots_and_soft_delete.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_feature_visibility_config.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_platform_feature_visibility_config.sql`
 
 ## Prepared on `codex/waves5-7-core`
-- No unapplied Wave 6/7 SQL remains after the staging rollout on 2026-03-30.
+- No unapplied Wave 6/7 SQL remains after the staging rollouts through 2026-04-23.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
@@ -36,6 +41,8 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_waves5_6_7_foundation.sql` is the shared schema foundation for Wave 5 core, Wave 6 commerce/payments, and Wave 7 forms.
 - `add_store_custom_products_and_embed_offers.sql` adds studio-owned product support plus per-product booking add-on fields.
 - `add_wave6_7_forms_and_client_purchases.sql` adds client-signable form requests plus initiated-by attribution and fulfillment metadata for studio merch orders.
-
-- `prisma/sql/add_forms_contact_and_automation_links.sql`
-- `prisma/sql/add_forms_template_content.sql`
+- `add_forms_contact_and_automation_links.sql` adds form contact metadata plus automation-linked form sending.
+- `add_forms_template_content.sql` adds full template document content for waivers/contracts.
+- `add_wave7_form_snapshots_and_soft_delete.sql` adds request snapshots plus soft delete support for templates.
+- `add_studio_feature_visibility_config.sql` adds per-studio HQ-controlled feature visibility.
+- `add_platform_feature_visibility_config.sql` adds the HQ-wide feature visibility override layer.

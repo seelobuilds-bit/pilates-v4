@@ -7,6 +7,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Settings, Shield, Bell, Database } from "lucide-react"
+import {
+  DEFAULT_STUDIO_FEATURE_VISIBILITY,
+  STUDIO_FEATURE_VISIBILITY_FIELDS,
+  type StudioFeatureVisibilityConfig,
+  type StudioFeatureVisibilityField,
+} from "@/lib/studio-feature-visibility"
 
 const STORAGE_KEY = "hq-platform-settings-v1"
 
@@ -20,6 +26,9 @@ export default function HQSettingsPage() {
   const [require2fa, setRequire2fa] = useState(false)
   const [sessionTimeoutEnabled, setSessionTimeoutEnabled] = useState(true)
   const [weeklyReports, setWeeklyReports] = useState(true)
+  const [featureVisibility, setFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
+    DEFAULT_STUDIO_FEATURE_VISIBILITY
+  )
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
 
   useEffect(() => {
@@ -55,11 +64,13 @@ export default function HQSettingsPage() {
         return response.json() as Promise<{
           siteLockEnabled?: boolean
           hasSiteLockPassword?: boolean
+          featureVisibilityConfig?: StudioFeatureVisibilityConfig
         }>
       })
       .then((data) => {
         if (typeof data.siteLockEnabled === "boolean") setMaintenanceMode(data.siteLockEnabled)
         if (typeof data.hasSiteLockPassword === "boolean") setHasSiteLockPassword(data.hasSiteLockPassword)
+        if (data.featureVisibilityConfig) setFeatureVisibility(data.featureVisibilityConfig)
       })
       .catch((error) => {
         console.error("Failed to load HQ settings:", error)
@@ -89,6 +100,7 @@ export default function HQSettingsPage() {
         body: JSON.stringify({
           siteLockEnabled: maintenanceMode,
           siteLockPassword: siteLockPassword.trim() || undefined,
+          featureVisibilityConfig: featureVisibility,
         }),
       })
 
@@ -107,6 +119,25 @@ export default function HQSettingsPage() {
     } catch {
       setSaveMessage("Could not save settings right now.")
     }
+  }
+
+  const allFeaturesEnabled = STUDIO_FEATURE_VISIBILITY_FIELDS.every((field) => featureVisibility[field])
+
+  function handleFeatureToggle(key: StudioFeatureVisibilityField, checked: boolean) {
+    setFeatureVisibility((current) => ({ ...current, [key]: checked }))
+  }
+
+  function handleToggleAllFeatures(checked: boolean) {
+    setFeatureVisibility({
+      classFlowsEnabled: checked,
+      marketingEnabled: checked,
+      communityEnabled: checked,
+      storeEnabled: checked,
+      leaderboardsEnabled: checked,
+      vaultEnabled: checked,
+      socialEnabled: checked,
+      formsEnabled: checked,
+    })
   }
 
   return (
@@ -146,6 +177,45 @@ export default function HQSettingsPage() {
                 placeholder="support@example.com"
               />
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Shield className="h-5 w-5 text-gray-400" />
+              Global Feature Visibility
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-start justify-between rounded-xl border border-gray-100 bg-gray-50 p-4">
+              <div>
+                <p className="font-medium text-gray-900">Enable all studio features</p>
+                <p className="text-sm text-gray-500">Quickly turn every studio-facing feature on or off across the platform.</p>
+              </div>
+              <Switch checked={allFeaturesEnabled} onCheckedChange={handleToggleAllFeatures} />
+            </div>
+            {[
+              { key: "classFlowsEnabled", title: "Class Flows" },
+              { key: "formsEnabled", title: "Forms & Waivers" },
+              { key: "storeEnabled", title: "Store & Commerce" },
+              { key: "marketingEnabled", title: "Marketing" },
+              { key: "communityEnabled", title: "Community" },
+              { key: "socialEnabled", title: "Social Media" },
+              { key: "leaderboardsEnabled", title: "Leaderboards" },
+              { key: "vaultEnabled", title: "Vault" },
+            ].map((feature) => {
+              const key = feature.key as StudioFeatureVisibilityField
+              return (
+                <div key={feature.key} className="flex items-start justify-between rounded-xl border border-gray-100 bg-white p-4">
+                  <div>
+                    <p className="font-medium text-gray-900">{feature.title}</p>
+                    <p className="text-sm text-gray-500">If disabled here, it disappears across all studios, teachers, and client-facing surfaces.</p>
+                  </div>
+                  <Switch checked={featureVisibility[key]} onCheckedChange={(checked) => handleFeatureToggle(key, checked)} />
+                </div>
+              )
+            })}
           </CardContent>
         </Card>
 

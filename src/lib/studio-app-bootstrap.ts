@@ -1,5 +1,5 @@
 import { buildStudioBrandingFoundation, type StudioBrandingFoundation } from "./studio-branding-foundation"
-import { resolveStudioFeatureVisibilityConfig } from "./studio-feature-visibility"
+import { applyGlobalFeatureVisibility } from "./studio-feature-visibility"
 
 export type StudioAppBootstrapStudio = {
   id: string
@@ -89,6 +89,7 @@ type StudioAppBootstrapSource = {
     expoProjectId: string | null
     featureVisibilityConfig?: unknown
   } | null
+  globalFeatureVisibilityConfig?: unknown
   vaultCourses?: Array<{ id: string }> | null
   merchStore?: { id: string } | null
 }
@@ -98,7 +99,10 @@ export function buildStudioAppBootstrap(args: {
   appBaseUrl: string
 }): StudioAppBootstrapPayload {
   const { studio, appBaseUrl } = args
-  const featureVisibility = resolveStudioFeatureVisibilityConfig(studio.appConfig?.featureVisibilityConfig)
+  const featureVisibility = applyGlobalFeatureVisibility(
+    studio.appConfig?.featureVisibilityConfig,
+    studio.globalFeatureVisibilityConfig
+  )
   const normalizedBaseUrl = appBaseUrl.trim().replace(/\/+$/, "")
   const bookingBase = `${normalizedBaseUrl}/${studio.subdomain}`
 

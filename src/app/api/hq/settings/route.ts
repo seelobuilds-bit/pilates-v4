@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { getPlatformSettings, updatePlatformSettings } from "@/lib/platform-settings"
+import { DEFAULT_STUDIO_FEATURE_VISIBILITY } from "@/lib/studio-feature-visibility"
 
 export async function GET() {
   const session = await getServerSession(authOptions)
@@ -14,6 +15,7 @@ export async function GET() {
   return NextResponse.json({
     siteLockEnabled: settings.siteLockEnabled,
     hasSiteLockPassword: Boolean(settings.siteLockPasswordHash),
+    featureVisibilityConfig: settings.featureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY,
   })
 }
 
@@ -26,6 +28,7 @@ export async function PATCH(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     siteLockEnabled?: boolean
     siteLockPassword?: string
+    featureVisibilityConfig?: unknown
   } | null
 
   if (typeof body?.siteLockEnabled !== "boolean") {
@@ -35,10 +38,12 @@ export async function PATCH(request: Request) {
   const nextSettings = await updatePlatformSettings({
     siteLockEnabled: body.siteLockEnabled,
     siteLockPassword: body.siteLockPassword,
+    featureVisibilityConfig: body.featureVisibilityConfig,
   })
 
   return NextResponse.json({
     siteLockEnabled: nextSettings.siteLockEnabled,
     hasSiteLockPassword: Boolean(nextSettings.siteLockPasswordHash),
+    featureVisibilityConfig: nextSettings.featureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY,
   })
 }

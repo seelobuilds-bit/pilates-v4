@@ -38,6 +38,7 @@ import {
 } from "lucide-react"
 import {
   DEFAULT_STUDIO_FEATURE_VISIBILITY,
+  STUDIO_FEATURE_VISIBILITY_FIELDS,
   resolveStudioFeatureVisibilityConfig,
   type StudioFeatureVisibilityConfig,
   type StudioFeatureVisibilityField,
@@ -474,6 +475,8 @@ export default function StudioDetailPage({
       [field]: checked,
     }))
   }
+
+  const allStudioFeaturesEnabled = STUDIO_FEATURE_VISIBILITY_FIELDS.every((field) => featureVisibility[field])
 
   const handleSaveFeatureVisibility = async () => {
     setSavingFeatureVisibility(true)
@@ -1238,7 +1241,29 @@ export default function StudioDetailPage({
                 </Button>
               </div>
             </CardHeader>
-            <CardContent className="grid gap-4 md:grid-cols-2">
+            <CardContent className="space-y-4">
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <div>
+                  <p className="font-medium text-gray-900">Enable all features for this studio</p>
+                  <p className="mt-1 text-sm text-gray-500">Quickly show or hide every unfinished feature for this studio only.</p>
+                </div>
+                <Switch
+                  checked={allStudioFeaturesEnabled}
+                  onCheckedChange={(checked: boolean) =>
+                    setFeatureVisibility({
+                      classFlowsEnabled: checked,
+                      formsEnabled: checked,
+                      storeEnabled: checked,
+                      marketingEnabled: checked,
+                      communityEnabled: checked,
+                      socialEnabled: checked,
+                      leaderboardsEnabled: checked,
+                      vaultEnabled: checked,
+                    })
+                  }
+                />
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
               {[
                 {
                   key: "classFlowsEnabled",
@@ -1295,6 +1320,7 @@ export default function StudioDetailPage({
                   </div>
                 )
               })}
+              </div>
             </CardContent>
           </Card>
 

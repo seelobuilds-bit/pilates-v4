@@ -134,6 +134,14 @@ export async function POST(
     const access = await requireOwnerAndTemplate(clientId, templateId)
     if ("error" in access) return access.error
 
+    const existingSubmission = access.template.submissions[0]
+    if (existingSubmission?.status === "COMPLETED" && existingSubmission.signedAt) {
+      return NextResponse.json(
+        { error: "This form has already been signed by the client and can no longer be changed from the admin side." },
+        { status: 400 }
+      )
+    }
+
     const body = await request.json()
     const normalizedSchema = normalizeFormSchema(access.template.schemaJson)
     const existingAnswers =

@@ -1,11 +1,12 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -25,6 +26,11 @@ import {
   ChevronRight,
   Plus,
   Trash2,
+  X,
+  Upload,
+  Link as LinkIcon,
+  File,
+  Image as ImageIcon,
 } from "lucide-react"
 
 interface Category {
@@ -49,6 +55,8 @@ interface Content {
   articleContent: string | null
   duration: number | null
   tags: string[]
+  isPublished?: boolean
+  isFeatured?: boolean
   inspirationTimestampSeconds?: number | null
   createdByTeacherId?: string | null
   createdByTeacher?: {
@@ -94,7 +102,7 @@ interface TeacherRequest {
   createdAt: string
 }
 
-const CLASS_FLOW_REQUEST_TYPE = "class-flow-request"
+const CATEGORY_EMOJI_OPTIONS = ["📚", "🎥", "🧘", "🏃", "💪", "🎯", "🌀", "🩺", "🧠", "🪑", "🔥", "⭐"]
 
 export default function TeacherClassFlowsPage() {
   const [loading, setLoading] = useState(true)
@@ -125,6 +133,7 @@ export default function TeacherClassFlowsPage() {
   const [contributionMessage, setContributionMessage] = useState<string | null>(null)
   const [editingContributionId, setEditingContributionId] = useState<string | null>(null)
   const [showCategoryCreator, setShowCategoryCreator] = useState(false)
+  const [showContentEditor, setShowContentEditor] = useState(false)
   const [creatingCategory, setCreatingCategory] = useState(false)
   const [newCategory, setNewCategory] = useState({
     name: "",
@@ -141,10 +150,20 @@ export default function TeacherClassFlowsPage() {
     videoUrl: "",
     pdfUrl: "",
     articleContent: "",
+    thumbnailUrl: "",
     duration: 0,
     tags: "",
     inspirationTimestampSeconds: "",
+    isPublished: true,
+    isFeatured: false,
   })
+  const [uploadingVideo, setUploadingVideo] = useState(false)
+  const [uploadingPdf, setUploadingPdf] = useState(false)
+  const [uploadingThumbnail, setUploadingThumbnail] = useState(false)
+  const [uploadMode, setUploadMode] = useState<"upload" | "link">("upload")
+  const videoInputRef = useRef<HTMLInputElement>(null)
+  const pdfInputRef = useRef<HTMLInputElement>(null)
+  const thumbnailInputRef = useRef<HTMLInputElement>(null)
 
   const fetchData = useCallback(async () => {
     try {
@@ -194,6 +213,7 @@ export default function TeacherClassFlowsPage() {
   useEffect(() => {
     if (!canContribute) {
       setShowCategoryCreator(false)
+      setShowContentEditor(false)
       setEditingContributionId(null)
     }
   }, [canContribute])
@@ -208,10 +228,81 @@ export default function TeacherClassFlowsPage() {
       videoUrl: "",
       pdfUrl: "",
       articleContent: "",
+      thumbnailUrl: "",
       duration: 0,
       tags: "",
       inspirationTimestampSeconds: "",
+      isPublished: true,
+      isFeatured: false,
     })
+    setUploadMode("upload")
+  }
+
+  function isUploadedAsset(url: string | null | undefined): boolean {
+    if (!url) return false
+    return url.startsWith("/uploads") || url.startsWith("/api/media") || url.startsWith("http://") || url.startsWith("https://")
+  }
+
+  async function handleFileUpload(file: File, type: "video" | "pdf" | "thumbnail") {
+    const formData = new FormData()
+    formData.append("file", file)
+    formData.append("type", type)
+    formData.append("visibility", "private")
+
+    try {
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Upload failed")
+      }
+
+      const data = await res.json()
+      return data.url as string
+    } catch (error) {
+      console.error("Upload error:", error)
+      setContributionMessage(error instanceof Error ? error.message : "Upload failed")
+      return null
+    }
+  }
+
+  async function onVideoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setUploadingVideo(true)
+    const url = await handleFileUpload(file, "video")
+    if (url) {
+      setContributionForm((prev) => ({ ...prev, videoUrl: url }))
+    }
+    setUploadingVideo(false)
+  }
+
+  async function onPdfFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setUploadingPdf(true)
+    const url = await handleFileUpload(file, "pdf")
+    if (url) {
+      setContributionForm((prev) => ({ ...prev, pdfUrl: url }))
+    }
+    setUploadingPdf(false)
+  }
+
+  async function onThumbnailFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setUploadingThumbnail(true)
+    const url = await handleFileUpload(file, "thumbnail")
+    if (url) {
+      setContributionForm((prev) => ({ ...prev, thumbnailUrl: url }))
+    }
+    setUploadingThumbnail(false)
   }
 
   async function markComplete(contentId: string) {
@@ -314,8 +405,7 @@ export default function TeacherClassFlowsPage() {
     }
   }
 
-  const getRequestKindLabel = (trainingType: string) =>
-    trainingType === CLASS_FLOW_REQUEST_TYPE ? "Class Flow Request" : "Training Request"
+  const getRequestKindLabel = (_trainingType: string) => "Training Request"
 
   const getUnifiedRequestKindLabel = (request: TeacherRequest) => {
     if (request.requestKind === "SERVICE") {
@@ -348,6 +438,7 @@ export default function TeacherClassFlowsPage() {
           difficulty: contributionForm.difficulty,
           videoUrl: contributionForm.type === "VIDEO" ? contributionForm.videoUrl.trim() || null : null,
           pdfUrl: contributionForm.type === "PDF" ? contributionForm.pdfUrl.trim() || null : null,
+          thumbnailUrl: contributionForm.thumbnailUrl.trim() || null,
           articleContent: contributionForm.type === "ARTICLE" ? contributionForm.articleContent.trim() || null : null,
           duration: contributionForm.type === "VIDEO" ? Number(contributionForm.duration || 0) : null,
           tags: contributionForm.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
@@ -355,8 +446,8 @@ export default function TeacherClassFlowsPage() {
             contributionForm.inspirationTimestampSeconds.trim() === ""
               ? null
               : Number(contributionForm.inspirationTimestampSeconds),
-          isPublished: true,
-          isFeatured: false,
+          isPublished: contributionForm.isPublished,
+          isFeatured: contributionForm.isFeatured,
         }),
       })
 
@@ -367,7 +458,8 @@ export default function TeacherClassFlowsPage() {
 
       resetContributionForm()
       setEditingContributionId(null)
-      setContributionMessage(editingContributionId ? "Contribution updated." : "Contribution saved.")
+      setShowContentEditor(false)
+      setContributionMessage(editingContributionId ? "Content updated." : "Content saved.")
       void fetchData()
     } catch (error) {
       console.error("Failed to save contribution:", error)
@@ -428,11 +520,16 @@ export default function TeacherClassFlowsPage() {
       videoUrl: content.videoUrl || "",
       pdfUrl: content.pdfUrl || "",
       articleContent: content.articleContent || "",
+      thumbnailUrl: content.thumbnailUrl || "",
       duration: content.duration || 0,
       tags: content.tags.join(", "),
       inspirationTimestampSeconds:
         typeof content.inspirationTimestampSeconds === "number" ? String(content.inspirationTimestampSeconds) : "",
+      isPublished: content.isPublished ?? true,
+      isFeatured: content.isFeatured ?? false,
     })
+    setUploadMode("upload")
+    setShowContentEditor(true)
   }
 
   async function deleteContribution(contentId: string) {
@@ -453,7 +550,7 @@ export default function TeacherClassFlowsPage() {
         setEditingContributionId(null)
         resetContributionForm()
       }
-      setContributionMessage("Contribution deleted.")
+      setContributionMessage("Content deleted.")
       await fetchData()
     } catch (error) {
       console.error("Failed to delete contribution:", error)
@@ -690,8 +787,21 @@ export default function TeacherClassFlowsPage() {
               <Card className="border-0 shadow-sm lg:col-span-1">
                 <CardContent className="p-4">
                   <div className="mb-4 flex items-center justify-between">
-                    <h3 className="font-semibold">Categories</h3>
-                    <Badge variant="secondary">{categories.length}</Badge>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold">Categories</h3>
+                      <Badge variant="secondary">{categories.length}</Badge>
+                    </div>
+                    {canContribute ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowCategoryCreator(true)}
+                      >
+                        <Plus className="mr-2 h-4 w-4" />
+                        Create Category
+                      </Button>
+                    ) : null}
                   </div>
                   <div className="space-y-2">
                     {categories.map((category) => (
@@ -729,19 +839,38 @@ export default function TeacherClassFlowsPage() {
                         <p className="text-sm text-gray-500">{activeCategory.description}</p>
                       ) : null}
                     </div>
-                    <div className="w-full sm:w-[210px]">
-                      <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
-                        <SelectTrigger className="bg-white">
-                          <SelectValue placeholder="All Levels" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="all">All Levels</SelectItem>
-                          <SelectItem value="BEGINNER">Beginner</SelectItem>
-                          <SelectItem value="INTERMEDIATE">Intermediate</SelectItem>
-                          <SelectItem value="ADVANCED">Advanced</SelectItem>
-                          <SelectItem value="EXPERT">Expert</SelectItem>
-                        </SelectContent>
-                      </Select>
+                    <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                      <div className="w-full sm:w-[210px]">
+                        <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
+                          <SelectTrigger className="bg-white">
+                            <SelectValue placeholder="All Levels" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all">All Levels</SelectItem>
+                            <SelectItem value="BEGINNER">Beginner</SelectItem>
+                            <SelectItem value="INTERMEDIATE">Intermediate</SelectItem>
+                            <SelectItem value="ADVANCED">Advanced</SelectItem>
+                            <SelectItem value="EXPERT">Expert</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {canContribute ? (
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <Button
+                            type="button"
+                            onClick={() => {
+                              setEditingContributionId(null)
+                              setContributionMessage(null)
+                              resetContributionForm(activeCategory?.id || categories[0]?.id || "")
+                              setShowContentEditor(true)
+                            }}
+                            className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+                          >
+                            <Plus className="mr-2 h-4 w-4" />
+                            Add Content
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
 
@@ -829,243 +958,6 @@ export default function TeacherClassFlowsPage() {
             </div>
           )}
 
-          {canContribute ? (
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6 space-y-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <h3 className="text-lg font-semibold text-gray-900">
-                      {editingContributionId ? "Edit Content" : "Add Content"}
-                    </h3>
-                    <p className="text-sm text-gray-500">
-                      Manage class flow categories and content directly here when studio settings allow teacher editing.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowCategoryCreator((current) => !current)}
-                    className="w-full sm:w-auto"
-                  >
-                    <Plus className="mr-2 h-4 w-4" />
-                    {showCategoryCreator ? "Close Category Form" : "Create Category"}
-                  </Button>
-                </div>
-
-                {showCategoryCreator ? (
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label>Category Name</Label>
-                        <Input
-                          value={newCategory.name}
-                          onChange={(e) => setNewCategory((prev) => ({ ...prev, name: e.target.value }))}
-                          placeholder="e.g. Chair Flows"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Icon</Label>
-                        <Input
-                          value={newCategory.icon}
-                          onChange={(e) => setNewCategory((prev) => ({ ...prev, icon: e.target.value }))}
-                          placeholder="📚"
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Description</Label>
-                      <Textarea
-                        value={newCategory.description}
-                        onChange={(e) => setNewCategory((prev) => ({ ...prev, description: e.target.value }))}
-                        placeholder="Short description of what belongs in this category."
-                        rows={2}
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <Button type="button" onClick={createCategory} disabled={creatingCategory} className="bg-violet-600 hover:bg-violet-700">
-                        {creatingCategory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-                        Save Category
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Category</Label>
-                    <Select
-                      value={contributionForm.categoryId}
-                      onValueChange={(value) => setContributionForm((prev) => ({ ...prev, categoryId: value }))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select category" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {categories.map((category) => (
-                          <SelectItem key={category.id} value={category.id}>
-                            {category.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Content Type</Label>
-                    <Select
-                      value={contributionForm.type}
-                      onValueChange={(value) =>
-                        setContributionForm((prev) => ({
-                          ...prev,
-                          type: value as "VIDEO" | "PDF" | "ARTICLE" | "QUIZ",
-                        }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="VIDEO">Video</SelectItem>
-                        <SelectItem value="PDF">PDF</SelectItem>
-                        <SelectItem value="ARTICLE">Article</SelectItem>
-                        <SelectItem value="QUIZ">Quiz</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Title</Label>
-                  <Input
-                    value={contributionForm.title}
-                    onChange={(e) => setContributionForm((prev) => ({ ...prev, title: e.target.value }))}
-                    placeholder="e.g., Intermediate Jumpboard Layering"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Description</Label>
-                  <Textarea
-                    value={contributionForm.description}
-                    onChange={(e) => setContributionForm((prev) => ({ ...prev, description: e.target.value }))}
-                    placeholder="Explain what this module covers and why it matters."
-                    rows={3}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="space-y-2">
-                    <Label>Difficulty</Label>
-                    <Select
-                      value={contributionForm.difficulty}
-                      onValueChange={(value) =>
-                        setContributionForm((prev) => ({
-                          ...prev,
-                          difficulty: value as "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT",
-                        }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="BEGINNER">Beginner</SelectItem>
-                        <SelectItem value="INTERMEDIATE">Intermediate</SelectItem>
-                        <SelectItem value="ADVANCED">Advanced</SelectItem>
-                        <SelectItem value="EXPERT">Expert</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Duration (minutes)</Label>
-                    <Input
-                      type="number"
-                      value={contributionForm.duration}
-                      onChange={(e) => setContributionForm((prev) => ({ ...prev, duration: Number(e.target.value || 0) }))}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Inspiration Timestamp (seconds)</Label>
-                    <Input
-                      value={contributionForm.inspirationTimestampSeconds}
-                      onChange={(e) =>
-                        setContributionForm((prev) => ({
-                          ...prev,
-                          inspirationTimestampSeconds: e.target.value,
-                        }))
-                      }
-                      placeholder="Optional"
-                    />
-                  </div>
-                </div>
-
-                {contributionForm.type === "VIDEO" ? (
-                  <div className="space-y-2">
-                    <Label>Video URL</Label>
-                    <Input
-                      value={contributionForm.videoUrl}
-                      onChange={(e) => setContributionForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
-                      placeholder="https://..."
-                    />
-                  </div>
-                ) : null}
-                {contributionForm.type === "PDF" ? (
-                  <div className="space-y-2">
-                    <Label>PDF URL</Label>
-                    <Input
-                      value={contributionForm.pdfUrl}
-                      onChange={(e) => setContributionForm((prev) => ({ ...prev, pdfUrl: e.target.value }))}
-                      placeholder="https://..."
-                    />
-                  </div>
-                ) : null}
-                {contributionForm.type === "ARTICLE" ? (
-                  <div className="space-y-2">
-                    <Label>Article Content</Label>
-                    <Textarea
-                      value={contributionForm.articleContent}
-                      onChange={(e) => setContributionForm((prev) => ({ ...prev, articleContent: e.target.value }))}
-                      rows={5}
-                    />
-                  </div>
-                ) : null}
-
-                <div className="space-y-2">
-                  <Label>Tags</Label>
-                  <Input
-                    value={contributionForm.tags}
-                    onChange={(e) => setContributionForm((prev) => ({ ...prev, tags: e.target.value }))}
-                    placeholder="cueing, reformer, progressions"
-                  />
-                </div>
-
-                {contributionMessage ? <p className="text-sm text-gray-600">{contributionMessage}</p> : null}
-
-                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-                  {editingContributionId ? (
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        setEditingContributionId(null)
-                        setContributionMessage(null)
-                        resetContributionForm()
-                      }}
-                    >
-                      Cancel Edit
-                    </Button>
-                  ) : null}
-                  <Button
-                    onClick={submitContribution}
-                    disabled={savingContribution}
-                    className="bg-violet-600 hover:bg-violet-700"
-                  >
-                    {savingContribution ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {editingContributionId ? "Save Changes" : "Add Content"}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ) : null}
-
         </TabsContent>
 
         <TabsContent value="requests" className="space-y-6">
@@ -1074,7 +966,7 @@ export default function TeacherClassFlowsPage() {
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">Request Support</h3>
                 <p className="text-sm text-gray-500">
-                  Ask studio admin for new class-flow content, expert training, or service support.
+                  Request training or service support from the studio team.
                 </p>
               </div>
 
@@ -1273,6 +1165,518 @@ export default function TeacherClassFlowsPage() {
         </TabsContent>
 
       </Tabs>
+
+      {showCategoryCreator ? (
+        <>
+          <div className="fixed inset-0 z-50 bg-black/50" onClick={() => setShowCategoryCreator(false)} />
+          <div className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 px-4">
+            <Card className="border-0 shadow-xl">
+              <CardContent className="p-6">
+                <div className="mb-6 flex items-center justify-between">
+                  <h3 className="font-semibold text-gray-900">New Category</h3>
+                  <Button variant="ghost" size="sm" onClick={() => setShowCategoryCreator(false)}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label>Name</Label>
+                    <Input
+                      value={newCategory.name}
+                      onChange={(e) => setNewCategory((prev) => ({ ...prev, name: e.target.value }))}
+                      placeholder="e.g., Reformer Basics"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Description</Label>
+                    <Textarea
+                      value={newCategory.description}
+                      onChange={(e) => setNewCategory((prev) => ({ ...prev, description: e.target.value }))}
+                      placeholder="Brief description of this category..."
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Icon</Label>
+                      <Select
+                        value={newCategory.icon}
+                        onValueChange={(value) => setNewCategory((prev) => ({ ...prev, icon: value }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Choose an icon" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CATEGORY_EMOJI_OPTIONS.map((emoji) => (
+                            <SelectItem key={emoji} value={emoji}>
+                              {emoji}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Color</Label>
+                      <Input
+                        type="color"
+                        value={newCategory.color}
+                        onChange={(e) => setNewCategory((prev) => ({ ...prev, color: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <Button variant="outline" onClick={() => setShowCategoryCreator(false)} className="w-full sm:w-auto">
+                    Cancel
+                  </Button>
+                  <Button onClick={() => void createCategory()} disabled={creatingCategory || !newCategory.name} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+                    {creatingCategory ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Category"}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      ) : null}
+
+      {showContentEditor ? (
+        <>
+          <div
+            className="fixed inset-0 z-50 bg-black/50"
+            onClick={() => {
+              setShowContentEditor(false)
+              setEditingContributionId(null)
+              setContributionMessage(null)
+              resetContributionForm(activeCategory?.id || categories[0]?.id || "")
+            }}
+          />
+          <div className="fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-full max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-4">
+            <Card className="border-0 shadow-xl">
+              <CardContent className="p-6">
+                <div className="mb-6 flex items-center justify-between">
+                  <h3 className="font-semibold text-gray-900">{editingContributionId ? "Edit Content" : "Add Content"}</h3>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setShowContentEditor(false)
+                      setEditingContributionId(null)
+                      setContributionMessage(null)
+                      resetContributionForm(activeCategory?.id || categories[0]?.id || "")
+                    }}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Category</Label>
+                      <Select
+                        value={contributionForm.categoryId}
+                        onValueChange={(value) => setContributionForm((prev) => ({ ...prev, categoryId: value }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {categories.map((category) => (
+                            <SelectItem key={category.id} value={category.id}>
+                              {category.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Content Type</Label>
+                      <Select
+                        value={contributionForm.type}
+                        onValueChange={(value) =>
+                          setContributionForm((prev) => ({
+                            ...prev,
+                            type: value as "VIDEO" | "PDF" | "ARTICLE" | "QUIZ",
+                          }))
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="VIDEO">Video</SelectItem>
+                          <SelectItem value="PDF">PDF Document</SelectItem>
+                          <SelectItem value="ARTICLE">Article</SelectItem>
+                          <SelectItem value="QUIZ">Quiz</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Title</Label>
+                    <Input
+                      value={contributionForm.title}
+                      onChange={(e) => setContributionForm((prev) => ({ ...prev, title: e.target.value }))}
+                      placeholder="e.g., Intermediate Jumpboard Layering"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Description</Label>
+                    <Textarea
+                      value={contributionForm.description}
+                      onChange={(e) => setContributionForm((prev) => ({ ...prev, description: e.target.value }))}
+                      placeholder="Explain what this module covers and why it matters."
+                      rows={3}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Difficulty</Label>
+                      <Select
+                        value={contributionForm.difficulty}
+                        onValueChange={(value) =>
+                          setContributionForm((prev) => ({
+                            ...prev,
+                            difficulty: value as "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT",
+                          }))
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="BEGINNER">Beginner</SelectItem>
+                          <SelectItem value="INTERMEDIATE">Intermediate</SelectItem>
+                          <SelectItem value="ADVANCED">Advanced</SelectItem>
+                          <SelectItem value="EXPERT">Expert</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {contributionForm.type === "VIDEO" ? (
+                      <div className="space-y-2">
+                        <Label>Duration (minutes)</Label>
+                        <Input
+                          type="number"
+                          value={contributionForm.duration}
+                          onChange={(e) =>
+                            setContributionForm((prev) => ({ ...prev, duration: parseInt(e.target.value, 10) || 0 }))
+                          }
+                          placeholder="30"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {contributionForm.type === "VIDEO" ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <Label>Video</Label>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={uploadMode === "upload" ? "default" : "outline"}
+                            onClick={() => setUploadMode("upload")}
+                            className={uploadMode === "upload" ? "bg-violet-600" : ""}
+                          >
+                            <Upload className="mr-1 h-3 w-3" />
+                            Upload
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={uploadMode === "link" ? "default" : "outline"}
+                            onClick={() => setUploadMode("link")}
+                            className={uploadMode === "link" ? "bg-violet-600" : ""}
+                          >
+                            <LinkIcon className="mr-1 h-3 w-3" />
+                            Link
+                          </Button>
+                        </div>
+                      </div>
+
+                      {uploadMode === "upload" ? (
+                        <div>
+                          <input
+                            ref={videoInputRef}
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime"
+                            onChange={onVideoFileChange}
+                            className="hidden"
+                          />
+                          {isUploadedAsset(contributionForm.videoUrl) ? (
+                            <div className="flex items-center gap-3 rounded-lg bg-emerald-50 p-3">
+                              <Video className="h-5 w-5 text-emerald-600" />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-emerald-700">Video uploaded</p>
+                                <p className="truncate text-xs text-emerald-600">{contributionForm.videoUrl}</p>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setContributionForm((prev) => ({ ...prev, videoUrl: "" }))}
+                              >
+                                <X className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-24 w-full border-dashed"
+                              onClick={() => videoInputRef.current?.click()}
+                              disabled={uploadingVideo}
+                            >
+                              {uploadingVideo ? (
+                                <div className="flex flex-col items-center">
+                                  <Loader2 className="mb-2 h-6 w-6 animate-spin" />
+                                  <span>Uploading...</span>
+                                </div>
+                              ) : (
+                                <div className="flex flex-col items-center">
+                                  <Upload className="mb-2 h-6 w-6" />
+                                  <span>Click to upload video</span>
+                                  <span className="text-xs text-gray-400">MP4, WebM, MOV</span>
+                                </div>
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
+                        <Input
+                          value={contributionForm.videoUrl}
+                          onChange={(e) => setContributionForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
+                          placeholder="https://youtube.com/watch?v=... or Vimeo URL"
+                        />
+                      )}
+                    </div>
+                  ) : null}
+
+                  {contributionForm.type === "PDF" ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <Label>PDF Document</Label>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={uploadMode === "upload" ? "default" : "outline"}
+                            onClick={() => setUploadMode("upload")}
+                            className={uploadMode === "upload" ? "bg-violet-600" : ""}
+                          >
+                            <Upload className="mr-1 h-3 w-3" />
+                            Upload
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={uploadMode === "link" ? "default" : "outline"}
+                            onClick={() => setUploadMode("link")}
+                            className={uploadMode === "link" ? "bg-violet-600" : ""}
+                          >
+                            <LinkIcon className="mr-1 h-3 w-3" />
+                            Link
+                          </Button>
+                        </div>
+                      </div>
+
+                      {uploadMode === "upload" ? (
+                        <div>
+                          <input
+                            ref={pdfInputRef}
+                            type="file"
+                            accept="application/pdf"
+                            onChange={onPdfFileChange}
+                            className="hidden"
+                          />
+                          {isUploadedAsset(contributionForm.pdfUrl) ? (
+                            <div className="flex items-center gap-3 rounded-lg bg-red-50 p-3">
+                              <FileText className="h-5 w-5 text-red-600" />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-red-700">PDF uploaded</p>
+                                <p className="truncate text-xs text-red-600">{contributionForm.pdfUrl}</p>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setContributionForm((prev) => ({ ...prev, pdfUrl: "" }))}
+                              >
+                                <X className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-24 w-full border-dashed"
+                              onClick={() => pdfInputRef.current?.click()}
+                              disabled={uploadingPdf}
+                            >
+                              {uploadingPdf ? (
+                                <div className="flex flex-col items-center">
+                                  <Loader2 className="mb-2 h-6 w-6 animate-spin" />
+                                  <span>Uploading...</span>
+                                </div>
+                              ) : (
+                                <div className="flex flex-col items-center">
+                                  <File className="mb-2 h-6 w-6" />
+                                  <span>Click to upload PDF</span>
+                                  <span className="text-xs text-gray-400">PDF files</span>
+                                </div>
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
+                        <Input
+                          value={contributionForm.pdfUrl}
+                          onChange={(e) => setContributionForm((prev) => ({ ...prev, pdfUrl: e.target.value }))}
+                          placeholder="https://... (link to PDF file)"
+                        />
+                      )}
+                    </div>
+                  ) : null}
+
+                  {contributionForm.type === "ARTICLE" ? (
+                    <div className="space-y-2">
+                      <Label>Article Content</Label>
+                      <Textarea
+                        value={contributionForm.articleContent}
+                        onChange={(e) => setContributionForm((prev) => ({ ...prev, articleContent: e.target.value }))}
+                        rows={5}
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-3">
+                    <Label>Thumbnail (optional)</Label>
+                    <div>
+                      <input
+                        ref={thumbnailInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={onThumbnailFileChange}
+                        className="hidden"
+                      />
+                      {contributionForm.thumbnailUrl ? (
+                        <div className="flex items-center gap-3 rounded-lg bg-blue-50 p-3">
+                          {isUploadedAsset(contributionForm.thumbnailUrl) ? (
+                            <img
+                              src={contributionForm.thumbnailUrl}
+                              alt="Thumbnail"
+                              className="h-10 w-16 rounded object-cover"
+                            />
+                          ) : (
+                            <ImageIcon className="h-5 w-5 text-blue-600" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-blue-700">
+                              {isUploadedAsset(contributionForm.thumbnailUrl) ? "Thumbnail uploaded" : "Thumbnail URL set"}
+                            </p>
+                            <p className="truncate text-xs text-blue-600">{contributionForm.thumbnailUrl}</p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setContributionForm((prev) => ({ ...prev, thumbnailUrl: "" }))}
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="flex-1"
+                            onClick={() => thumbnailInputRef.current?.click()}
+                            disabled={uploadingThumbnail}
+                          >
+                            {uploadingThumbnail ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                            Upload Image
+                          </Button>
+                          <Input
+                            className="flex-1"
+                            value={contributionForm.thumbnailUrl}
+                            onChange={(e) => setContributionForm((prev) => ({ ...prev, thumbnailUrl: e.target.value }))}
+                            placeholder="Or paste URL..."
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Tags (comma separated)</Label>
+                      <Input
+                        value={contributionForm.tags}
+                        onChange={(e) => setContributionForm((prev) => ({ ...prev, tags: e.target.value }))}
+                        placeholder="reformer, beginner, core"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Inspiration Timestamp (seconds)</Label>
+                      <Input
+                        value={contributionForm.inspirationTimestampSeconds}
+                        onChange={(e) =>
+                          setContributionForm((prev) => ({
+                            ...prev,
+                            inspirationTimestampSeconds: e.target.value,
+                          }))
+                        }
+                        placeholder="Optional"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:gap-6">
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={contributionForm.isPublished}
+                        onCheckedChange={(checked) => setContributionForm((prev) => ({ ...prev, isPublished: checked }))}
+                      />
+                      <Label>Published</Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={contributionForm.isFeatured}
+                        onCheckedChange={(checked) => setContributionForm((prev) => ({ ...prev, isFeatured: checked }))}
+                      />
+                      <Label>Featured</Label>
+                    </div>
+                  </div>
+
+                  {contributionMessage ? <p className="text-sm text-gray-600">{contributionMessage}</p> : null}
+                </div>
+
+                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setShowContentEditor(false)
+                      setEditingContributionId(null)
+                      setContributionMessage(null)
+                      resetContributionForm(activeCategory?.id || categories[0]?.id || "")
+                    }}
+                    className="w-full sm:w-auto"
+                  >
+                    Cancel
+                  </Button>
+                  <Button onClick={() => void submitContribution()} disabled={savingContribution} className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+                    {savingContribution ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                    {editingContributionId ? "Save Changes" : "Add Content"}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      ) : null}
     </div>
   )
 }

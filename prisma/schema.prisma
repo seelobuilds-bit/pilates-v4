@@ -225,6 +225,7 @@ model PlatformSetting {
   singletonKey         String   @unique @default("default")
   siteLockEnabled      Boolean  @default(true)
   siteLockPasswordHash String?
+  featureVisibilityConfig Json?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }
