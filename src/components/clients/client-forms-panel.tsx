@@ -635,9 +635,14 @@ export function ClientFormsPanel({
                           className="hover:opacity-95"
                           style={brandSolidStyle}
                           onClick={() => openSubmissionDialog(template)}
+                          disabled={template.submission?.status === "COMPLETED" && Boolean(template.submission?.signedAt)}
                         >
                           <FileSignature className="mr-2 h-4 w-4" />
-                          {template.submission ? "Update Response" : "Record Response"}
+                          {template.submission?.status === "COMPLETED" && template.submission?.signedAt
+                            ? "Signed Response Locked"
+                            : template.submission
+                              ? "Update Response"
+                              : "Record Response"}
                         </Button>
                       ) : null}
                     </div>
@@ -678,6 +683,11 @@ export function ClientFormsPanel({
                               Signed by {template.submission.signatureName}
                               {template.submission.signedAt ? ` • ${formatDateTime(template.submission.signedAt)}` : ""}
                             </div>
+                          ) : null}
+                          {template.submission.status === "COMPLETED" && template.submission.signedAt ? (
+                            <p className="text-xs text-slate-500">
+                              This signed response is locked and will stay exactly as the client completed it.
+                            </p>
                           ) : null}
                         </div>
                       ) : (
@@ -1079,7 +1089,7 @@ export function ClientFormsPanel({
               ) : (
                 <ClipboardList className="mr-2 h-4 w-4" />
               )}
-              {editingTemplateId ? "Save Changes" : "Create Template"}
+              {editingTemplateId ? "Save Live Template" : "Create Template"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1096,6 +1106,11 @@ export function ClientFormsPanel({
 
           {activeSubmissionTemplate ? (
             <div className="space-y-5">
+              {activeSubmissionTemplate.submission?.status === "COMPLETED" && activeSubmissionTemplate.submission?.signedAt ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  This client has already signed the form. Their signed response is locked and cannot be changed from the admin side.
+                </div>
+              ) : null}
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Submission status</Label>
@@ -1221,7 +1236,7 @@ export function ClientFormsPanel({
               type="button"
               className="hover:opacity-95"
               style={brandSolidStyle}
-              disabled={savingSubmission}
+              disabled={savingSubmission || (activeSubmissionTemplate?.submission?.status === "COMPLETED" && Boolean(activeSubmissionTemplate?.submission?.signedAt))}
               onClick={() => void handleSaveSubmission()}
             >
               {savingSubmission ? (

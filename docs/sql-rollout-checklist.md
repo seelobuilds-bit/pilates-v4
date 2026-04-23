@@ -39,3 +39,5 @@ Keep this as the source of truth when rolling recent wave work to production.
 
 - `prisma/sql/add_forms_contact_and_automation_links.sql`
 - `prisma/sql/add_forms_template_content.sql`
+
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_platform_feature_visibility_config.sql`

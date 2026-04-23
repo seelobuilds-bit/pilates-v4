@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
+import { getPlatformSettings } from "@/lib/platform-settings"
 
 type RouteContext = {
   params: Promise<{
@@ -12,9 +13,10 @@ export async function GET(_request: Request, context: RouteContext) {
   try {
     const { subdomain } = await context.params
 
-    const studio = await db.studio.findUnique({
-      where: { subdomain },
-      select: {
+    const [studio, platformSettings] = await Promise.all([
+      db.studio.findUnique({
+        where: { subdomain },
+        select: {
         id: true,
         name: true,
         subdomain: true,
@@ -75,8 +77,10 @@ export async function GET(_request: Request, context: RouteContext) {
         merchStore: {
           select: { id: true },
         },
-      },
-    })
+        },
+      }),
+      getPlatformSettings(),
+    ])
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
@@ -86,7 +90,10 @@ export async function GET(_request: Request, context: RouteContext) {
     const normalizedBaseUrl = appBaseUrl.replace(/\/+$/, "")
     return NextResponse.json(
       buildStudioAppBootstrap({
-        studio,
+        studio: {
+          ...studio,
+          globalFeatureVisibilityConfig: platformSettings.featureVisibilityConfig,
+        },
         appBaseUrl: normalizedBaseUrl,
       })
     )

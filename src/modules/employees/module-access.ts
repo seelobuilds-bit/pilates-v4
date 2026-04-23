@@ -1,6 +1,7 @@
 import { db } from "@/lib/db"
 import { isDemoStudioId } from "@/lib/demo-studio"
-import { resolveStudioFeatureVisibilityConfig } from "@/lib/studio-feature-visibility"
+import { applyGlobalFeatureVisibility } from "@/lib/studio-feature-visibility"
+import { getPlatformSettings } from "@/lib/platform-settings"
 
 export type StudioModuleAccess = {
   invoicesEnabled: boolean
@@ -19,7 +20,7 @@ export type StudioModuleAccess = {
 }
 
 export async function getStudioModuleAccess(studioId: string): Promise<StudioModuleAccess> {
-  const [studio, isDemoStudio] = await Promise.all([
+  const [studio, isDemoStudio, platformSettings] = await Promise.all([
     db.studio.findUnique({
       where: { id: studioId },
       select: {
@@ -36,9 +37,13 @@ export async function getStudioModuleAccess(studioId: string): Promise<StudioMod
       },
     }),
     isDemoStudioId(studioId),
+    getPlatformSettings(),
   ])
 
-  const featureVisibility = resolveStudioFeatureVisibilityConfig(studio?.appConfig?.featureVisibilityConfig)
+  const featureVisibility = applyGlobalFeatureVisibility(
+    studio?.appConfig?.featureVisibilityConfig,
+    platformSettings.featureVisibilityConfig
+  )
 
   return {
     invoicesEnabled: studio?.invoicesEnabled !== false,

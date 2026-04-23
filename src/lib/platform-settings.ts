@@ -2,6 +2,12 @@ import { createHmac, timingSafeEqual } from "crypto"
 import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { db } from "@/lib/db"
+import {
+  DEFAULT_STUDIO_FEATURE_VISIBILITY,
+  resolveGlobalFeatureVisibilityConfig,
+  sanitizeGlobalFeatureVisibilityInput,
+  type GlobalFeatureVisibilityConfig,
+} from "@/lib/studio-feature-visibility"
 
 const PLATFORM_SETTINGS_KEY = "default"
 const SITE_LOCK_COOKIE = "current-site-access"
@@ -31,6 +37,7 @@ async function createDefaultSettings() {
       singletonKey: PLATFORM_SETTINGS_KEY,
       siteLockEnabled: true,
       siteLockPasswordHash,
+      featureVisibilityConfig: DEFAULT_STUDIO_FEATURE_VISIBILITY,
     },
   })
 }
@@ -58,11 +65,13 @@ export async function getPlatformSettings() {
 export async function updatePlatformSettings(input: {
   siteLockEnabled: boolean
   siteLockPassword?: string
+  featureVisibilityConfig?: unknown
 }) {
   const current = await getPlatformSettings()
   const data: {
     siteLockEnabled: boolean
     siteLockPasswordHash?: string
+    featureVisibilityConfig?: GlobalFeatureVisibilityConfig
   } = {
     siteLockEnabled: input.siteLockEnabled,
   }
@@ -71,10 +80,20 @@ export async function updatePlatformSettings(input: {
     data.siteLockPasswordHash = await bcrypt.hash(input.siteLockPassword.trim(), 10)
   }
 
+  const nextFeatureVisibility = sanitizeGlobalFeatureVisibilityInput(input.featureVisibilityConfig)
+  if (nextFeatureVisibility) {
+    data.featureVisibilityConfig = nextFeatureVisibility
+  }
+
   return db.platformSetting.update({
     where: { id: current.id },
     data,
   })
+}
+
+export async function getGlobalFeatureVisibilityConfig() {
+  const settings = await getPlatformSettings()
+  return resolveGlobalFeatureVisibilityConfig(settings.featureVisibilityConfig)
 }
 
 export async function verifySiteLockPassword(password: string) {
@@ -127,4 +146,3 @@ export function getSiteLockCookieConfig(value: string) {
     },
   }
 }
-

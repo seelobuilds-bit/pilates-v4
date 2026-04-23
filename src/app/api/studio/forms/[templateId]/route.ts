@@ -76,19 +76,6 @@ export async function PATCH(
     const access = await requireOwnerAndTemplate(templateId)
     if ("error" in access) return access.error
 
-    const usageCount = await db.clientFormRequest.count({
-      where: {
-        templateId,
-      },
-    })
-
-    if (usageCount > 0) {
-      return NextResponse.json(
-        { error: "This template has already been sent to a client and can no longer be edited." },
-        { status: 400 }
-      )
-    }
-
     const body = await request.json()
     const title = typeof body.title === "string" ? body.title.trim() : access.template.title
     const type = FORM_TYPES.has(body.type) ? body.type : access.template.type
