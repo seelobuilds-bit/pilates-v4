@@ -103,6 +103,19 @@ function toStringOrNull(value: unknown) {
   return trimmed.length > 0 ? trimmed : null
 }
 
+function firstStringOrNull(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (Array.isArray(value)) {
+      const fromArray: string | null = firstStringOrNull(...value)
+      if (fromArray) return fromArray
+      continue
+    }
+    const normalized = toStringOrNull(value)
+    if (normalized) return normalized
+  }
+  return null
+}
+
 function toPostedAt(value: unknown) {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value
   if (typeof value === "string" || typeof value === "number") {
@@ -253,9 +266,24 @@ function normalizeSourceItem(item: RawSourceItem): NormalizedTrendingItem | null
     item.videoUrl ||
     item.video ||
     item.video_play_url ||
+    item.videoUrlNoWatermark ||
+    item.videoUrlNoWaterMark ||
+    item.downloadedVideoUrl ||
+    item.videoFileUrl ||
+    item.playAddr ||
+    item.playUrl ||
+    item.downloadUrl ||
+    item.mediaUrl ||
+    item["videoMeta.playAddr"] ||
     item["videoMeta.downloadAddr"] ||
+    item["videoMeta.videoUrl"] ||
+    item["videoMeta.url"] ||
     item.downloadAddr ||
-    videoMeta?.downloadAddr
+    videoMeta?.downloadAddr ||
+    videoMeta?.playAddr ||
+    videoMeta?.videoUrl ||
+    videoMeta?.url ||
+    firstStringOrNull(item.mediaUrls, item.videoUrls, videoMeta?.mediaUrls, videoMeta?.videoUrls)
   )
   const postedAt = toPostedAt(
     item.postedAt ||
@@ -373,7 +401,7 @@ function getInstagramHashtagSeeds() {
     "lagree",
     "barrepilates",
   ]
-  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
+  return [...new Set([...defaults, ...configured].map(normalizeHashtagKeyword).filter(Boolean))]
 }
 
 function getInstagramSearchSeeds() {
@@ -392,7 +420,7 @@ function getInstagramSearchSeeds() {
     "lagree pilates",
     "barre pilates",
   ]
-  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeSearchTerm).filter(Boolean))]
+  return [...new Set([...defaults, ...configured].map(normalizeSearchTerm).filter(Boolean))]
 }
 
 function getTikTokHashtagSeeds() {
@@ -414,7 +442,7 @@ function getTikTokHashtagSeeds() {
     "lagree",
     "barrepilates",
   ]
-  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
+  return [...new Set([...defaults, ...configured].map(normalizeHashtagKeyword).filter(Boolean))]
 }
 
 function getTikTokSearchSeeds() {
@@ -433,7 +461,7 @@ function getTikTokSearchSeeds() {
     "lagree pilates",
     "barre pilates",
   ]
-  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeSearchTerm).filter(Boolean))]
+  return [...new Set([...defaults, ...configured].map(normalizeSearchTerm).filter(Boolean))]
 }
 
 async function fetchFromApifyInstagram(limit: number) {
@@ -550,8 +578,8 @@ async function fetchFromApify(limit: number): Promise<IngestSourceResult[]> {
 
 export async function ingestTrendingContent(options?: { limit?: number }) {
   const provider = (process.env.SOCIAL_TRENDING_PROVIDER || "NONE").trim().toUpperCase()
-  const configuredLimit = readPositiveIntEnv("SOCIAL_TRENDING_APIFY_LIMIT", 500)
-  const limit = Math.min(1000, Math.max(20, options?.limit ?? configuredLimit))
+  const configuredLimit = readPositiveIntEnv("SOCIAL_TRENDING_APIFY_LIMIT", 1500)
+  const limit = Math.min(5000, Math.max(20, options?.limit ?? configuredLimit))
 
   const sourceResults: IngestSourceResult[] = provider === "APIFY"
     ? await fetchFromApify(limit)

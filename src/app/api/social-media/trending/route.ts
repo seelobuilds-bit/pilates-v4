@@ -13,6 +13,17 @@ const COUNTRY_TOKEN_MAP: Record<string, string[]> = {
   "New Zealand": ["newzealand", "nz", "auckland", "wellington"],
 }
 
+const CURATED_CONTENT_STYLES = ["Tutorial", "Tips", "Routine", "Transformation", "Trend", "Behind the Scenes"]
+
+const LANGUAGE_TOKEN_MAP: Record<string, string[]> = {
+  English: ["the", "and", "with", "for", "this", "your", "you", "how", "why", "try"],
+  Spanish: ["para", "con", "que", "una", "este", "esta", "como", "por"],
+  French: ["pour", "avec", "que", "une", "vous", "comment", "dans"],
+  Portuguese: ["para", "com", "que", "uma", "voce", "como", "por"],
+  German: ["und", "mit", "fuer", "für", "eine", "dich", "wie", "warum"],
+  Italian: ["per", "con", "che", "una", "come", "questo", "questa"],
+}
+
 function normalizeToken(value: string) {
   return value.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "")
 }
@@ -29,6 +40,14 @@ function mapCountryTokens(country: string | null) {
   if (!country) return []
   const normalized = normalizeToken(country)
   const matchingEntry = Object.entries(COUNTRY_TOKEN_MAP).find(([label]) => normalizeToken(label) === normalized)
+  if (matchingEntry) return matchingEntry[1]
+  return [normalized]
+}
+
+function mapLanguageTokens(language: string | null) {
+  if (!language) return []
+  const normalized = normalizeToken(language)
+  const matchingEntry = Object.entries(LANGUAGE_TOKEN_MAP).find(([label]) => normalizeToken(label) === normalized)
   if (matchingEntry) return matchingEntry[1]
   return [normalized]
 }
@@ -91,6 +110,27 @@ function inferCountriesFromContent(items: Array<{ hashtags: string[]; caption: s
   return [...found].sort()
 }
 
+function inferLanguagesFromContent(items: Array<{ caption: string | null }>) {
+  const found = new Set<string>()
+
+  for (const item of items) {
+    const captionTokens = (item.caption || "")
+      .toLowerCase()
+      .replace(/[^a-zÀ-ÿ0-9#\s]/g, " ")
+      .split(/\s+/)
+      .map(normalizeToken)
+      .filter(Boolean)
+
+    for (const [language, tokens] of Object.entries(LANGUAGE_TOKEN_MAP)) {
+      if (tokens.some((token) => captionTokens.includes(normalizeToken(token)))) {
+        found.add(language)
+      }
+    }
+  }
+
+  return [...found].sort()
+}
+
 // GET - Fetch trending content with filters
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -109,6 +149,7 @@ export async function GET(request: NextRequest) {
     const contentStyle = searchParams.get("contentStyle") // Tutorial, Tips, etc.
     const timeframe = searchParams.get("timeframe") // 24h, 7d, 30d, all
     const country = searchParams.get("country")
+    const language = searchParams.get("language")
     const tags = splitTokenInput(searchParams.get("tags"))
     const sortBy = searchParams.get("sortBy") || "trendingScore" // trendingScore, viewCount, likeCount, engagementRate, postedAt
     const sortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc"
@@ -158,6 +199,15 @@ export async function GET(request: NextRequest) {
       if (filter) andClauses.push(filter)
     }
 
+    const languageTokens = mapLanguageTokens(language)
+    if (languageTokens.length > 0) {
+      andClauses.push({
+        OR: languageTokens.map((token) => ({
+          caption: { contains: token, mode: "insensitive" as const },
+        })),
+      })
+    }
+
     // Generic tag filter
     if (tags.length > 0) {
       const filter = buildTokenFilter(tags)
@@ -201,9 +251,11 @@ export async function GET(request: NextRequest) {
     })
 
     const categories = [...new Set(allContent.map(c => c.category).filter(Boolean))].sort()
-    const contentStyles = [...new Set(allContent.map(c => c.contentStyle).filter(Boolean))].sort()
+    const discoveredStyles = new Set(allContent.map(c => c.contentStyle).filter(Boolean))
+    const contentStyles = CURATED_CONTENT_STYLES.filter((style) => discoveredStyles.has(style))
     const availableTags = [...new Set(allContent.flatMap((item) => item.hashtags.map(normalizeToken)).filter(Boolean))].sort().slice(0, 100)
     const countries = inferCountriesFromContent(allContent)
+    const languages = inferLanguagesFromContent(allContent)
 
     // Get featured content
     const featured = await db.trendingContent.findMany({
@@ -237,6 +289,7 @@ export async function GET(request: NextRequest) {
         categories,
         contentStyles,
         countries,
+        languages,
         tags: availableTags,
       },
       pagination: {
@@ -347,7 +400,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
 
 
 

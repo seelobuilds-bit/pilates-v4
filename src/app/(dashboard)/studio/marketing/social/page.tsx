@@ -266,10 +266,12 @@ export default function SocialMediaPage() {
     timeframe: "30d",
     sortBy: "trendingScore",
     country: "",
+    language: "",
     tags: "",
     search: ""
   })
   const [trendingPage, setTrendingPage] = useState(0)
+  const [failedVideoIds, setFailedVideoIds] = useState<Set<string>>(new Set())
   const [trendingPagination, setTrendingPagination] = useState<TrendingPagination>({
     total: 0,
     limit: TRENDING_PAGE_SIZE,
@@ -279,6 +281,7 @@ export default function SocialMediaPage() {
   const [availableCategories, setAvailableCategories] = useState<string[]>([])
   const [availableStyles, setAvailableStyles] = useState<string[]>([])
   const [availableCountries, setAvailableCountries] = useState<string[]>([])
+  const [availableLanguages, setAvailableLanguages] = useState<string[]>([])
   const [availableTags, setAvailableTags] = useState<string[]>([])
   const [hookList, setHookList] = useState<TrendingHook[]>([])
   const [loadingHooks, setLoadingHooks] = useState(false)
@@ -318,8 +321,14 @@ export default function SocialMediaPage() {
     setTrendingFilters((current) => ({ ...current, ...patch }))
   }
 
-  function getPlayableVideoUrl(videoUrl: string | null) {
-    return videoUrl ? `/api/social-media/trending/video?url=${encodeURIComponent(videoUrl)}` : null
+  function getPlayableVideoUrl(content: TrendingContent) {
+    return content.videoUrl && !failedVideoIds.has(content.id)
+      ? `/api/social-media/trending/video?url=${encodeURIComponent(content.videoUrl)}`
+      : null
+  }
+
+  function markVideoPreviewFailed(contentId: string) {
+    setFailedVideoIds((current) => new Set(current).add(contentId))
   }
 
   const fetchMyHomework = useCallback(async () => {
@@ -456,6 +465,7 @@ export default function SocialMediaPage() {
       if (trendingFilters.timeframe) params.set("timeframe", trendingFilters.timeframe)
       if (trendingFilters.sortBy) params.set("sortBy", trendingFilters.sortBy)
       if (trendingFilters.country) params.set("country", trendingFilters.country)
+      if (trendingFilters.language) params.set("language", trendingFilters.language)
       if (trendingFilters.tags) params.set("tags", trendingFilters.tags)
       if (trendingFilters.search) params.set("search", trendingFilters.search)
       params.set("limit", String(TRENDING_PAGE_SIZE))
@@ -469,6 +479,7 @@ export default function SocialMediaPage() {
         setAvailableCategories(data.filters?.categories || [])
         setAvailableStyles(data.filters?.contentStyles || [])
         setAvailableCountries(data.filters?.countries || [])
+        setAvailableLanguages(data.filters?.languages || [])
         setAvailableTags(data.filters?.tags || [])
         setTrendingPagination({
           total: data.total || 0,
@@ -1193,6 +1204,24 @@ export default function SocialMediaPage() {
                   </SelectContent>
                 </Select>
 
+                {/* Language Filter */}
+                <Select
+                  value={trendingFilters.language || "all"}
+                  onValueChange={(value) => updateTrendingFilters({ language: value === "all" ? "" : value })}
+                >
+                  <SelectTrigger className="w-full sm:w-[150px]">
+                    <SelectValue placeholder="Language" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Languages</SelectItem>
+                    {availableLanguages.map((language) => (
+                      <SelectItem key={language} value={language}>
+                        {language}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
                 {/* Timeframe Filter */}
                 <Select
                   value={trendingFilters.timeframe}
@@ -1264,14 +1293,15 @@ export default function SocialMediaPage() {
                 <Card key={content.id} className="border-0 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
                   {/* Playable media */}
                   <div className="relative aspect-[9/16] bg-gray-100">
-                    {getPlayableVideoUrl(content.videoUrl) ? (
+                    {getPlayableVideoUrl(content) ? (
                       <video
-                        src={getPlayableVideoUrl(content.videoUrl) || undefined}
+                        src={getPlayableVideoUrl(content) || undefined}
                         poster={content.thumbnailUrl || undefined}
                         controls
                         playsInline
                         preload="metadata"
                         className="h-full w-full object-cover"
+                        onError={() => markVideoPreviewFailed(content.id)}
                       />
                     ) : content.thumbnailUrl ? (
                       <img src={content.thumbnailUrl} alt="" className="w-full h-full object-cover" />
@@ -1298,15 +1328,17 @@ export default function SocialMediaPage() {
                       </div>
                     )}
                     {/* Stats overlay */}
-                    <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3 pointer-events-none">
-                      <div className="flex items-center justify-between text-white text-xs">
-                        <div className="flex items-center gap-3">
-                          <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount >= 1000000 ? `${(content.viewCount / 1000000).toFixed(1)}M` : `${(content.viewCount / 1000).toFixed(0)}K`}</span>
-                          <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount >= 1000000 ? `${(content.likeCount / 1000000).toFixed(1)}M` : `${(content.likeCount / 1000).toFixed(0)}K`}</span>
+                    {!getPlayableVideoUrl(content) && (
+                      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3 pointer-events-none">
+                        <div className="flex items-center justify-between text-white text-xs">
+                          <div className="flex items-center gap-3">
+                            <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount >= 1000000 ? `${(content.viewCount / 1000000).toFixed(1)}M` : `${(content.viewCount / 1000).toFixed(0)}K`}</span>
+                            <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount >= 1000000 ? `${(content.likeCount / 1000000).toFixed(1)}M` : `${(content.likeCount / 1000).toFixed(0)}K`}</span>
+                          </div>
+                          <span className="text-emerald-400 font-medium">{content.engagementRate.toFixed(1)}% ER</span>
                         </div>
-                        <span className="text-emerald-400 font-medium">{content.engagementRate.toFixed(1)}% ER</span>
                       </div>
-                    </div>
+                    )}
                   </div>
                   {/* Content info */}
                   <CardContent className="p-3">
@@ -1330,6 +1362,11 @@ export default function SocialMediaPage() {
                       <p className="text-sm text-gray-700 line-clamp-2 mb-2">{content.caption}</p>
                     )}
                     {/* More stats */}
+                    <div className="mb-2 flex items-center gap-3 text-xs text-gray-500">
+                      <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount.toLocaleString()}</span>
+                      <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount.toLocaleString()}</span>
+                      <span className="font-medium text-emerald-600">{content.engagementRate.toFixed(1)}% ER</span>
+                    </div>
                     <div className="flex items-center justify-between gap-3 text-xs text-gray-500">
                       <div className="flex items-center gap-3">
                         <span className="flex items-center gap-1"><MessageSquare className="h-3 w-3" />{content.commentCount.toLocaleString()}</span>
