@@ -289,7 +289,8 @@ async function fetchFromCustomSource(limit: number) {
 }
 
 async function runApifyActor(actorId: string, token: string, input: Record<string, unknown>) {
-  const runUrl = new URL(`https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items`)
+  const apiActorId = actorId.trim().replace("/", "~")
+  const runUrl = new URL(`https://api.apify.com/v2/acts/${apiActorId}/run-sync-get-dataset-items`)
   runUrl.searchParams.set("token", token)
   runUrl.searchParams.set("format", "json")
   runUrl.searchParams.set("clean", "true")
@@ -304,7 +305,9 @@ async function runApifyActor(actorId: string, token: string, input: Record<strin
   })
 
   if (!response.ok) {
-    throw new Error(`Apify actor ${actorId} failed (${response.status})`)
+    const errorText = await response.text().catch(() => "")
+    const detail = errorText ? `: ${errorText.slice(0, 500)}` : ""
+    throw new Error(`Apify actor ${actorId} failed (${response.status})${detail}`)
   }
 
   const payload = (await response.json()) as unknown
@@ -320,7 +323,7 @@ function getInstagramHashtagSeeds() {
 function getInstagramSearchSeeds() {
   const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_TERMS)
   const defaults = ["pilates", "reformer pilates", "mat pilates", "pilates workout", "pilates studio"]
-  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeSearchTerm).filter(Boolean))]
+  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
 }
 
 function getTikTokHashtagSeeds() {
@@ -372,8 +375,15 @@ async function fetchFromApifyInstagram(limit: number) {
 
   if (requests.length === 0) return []
 
-  const payloads = await Promise.all(requests)
-  const payload = payloads.flat()
+  const settled = await Promise.allSettled(requests)
+  const payload = settled.flatMap((result) => result.status === "fulfilled" ? result.value : [])
+
+  if (payload.length === 0) {
+    const firstError = settled.find((result) => result.status === "rejected")
+    if (firstError?.status === "rejected") {
+      throw firstError.reason
+    }
+  }
 
   return payload.slice(0, limit).map((item) => ({ ...item, platform: "INSTAGRAM" }))
 }
