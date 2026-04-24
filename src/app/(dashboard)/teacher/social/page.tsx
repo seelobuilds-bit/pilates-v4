@@ -1260,12 +1260,14 @@ export default function TeacherSocialPage() {
                   {/* Playable media */}
                   <div className="relative aspect-[9/16] bg-gray-100">
                     <TrendingVideoPreview
+                      platform={content.platform}
+                      postUrl={content.postUrl}
                       videoUrl={getPlayableVideoUrl(content)}
                       thumbnailUrl={content.thumbnailUrl}
                       title={content.caption || `@${content.creatorUsername}`}
                       onError={() => markVideoPreviewFailed(content.id)}
                     />
-                    {!getPlayableVideoUrl(content) && (
+                    {!getPlayableVideoUrl(content) && content.platform !== "TIKTOK" && (
                       <div className="absolute left-1/2 top-1/2 rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm -translate-x-1/2 -translate-y-1/2">
                         Preview unavailable
                       </div>

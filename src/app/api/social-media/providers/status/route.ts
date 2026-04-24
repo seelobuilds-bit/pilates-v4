@@ -3,6 +3,7 @@ import { getInstagramFollowUpDispatchStatus } from "@/lib/social/follow-ups"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 import { missingProviderEnv } from "@/lib/social/oauth"
+import { db } from "@/lib/db"
 
 export async function GET() {
   const session = await getSession()
@@ -14,6 +15,29 @@ export async function GET() {
   const instagramMissing = missingProviderEnv("INSTAGRAM")
   const tiktokMissing = missingProviderEnv("TIKTOK")
   const followUpDispatch = getInstagramFollowUpDispatchStatus()
+  const [
+    trendingTotal,
+    trendingByPlatform,
+    trendingPlayableByPlatform,
+    latestTrendingUpdate,
+  ] = await Promise.all([
+    db.trendingContent.count({ where: { isHidden: false } }),
+    db.trendingContent.groupBy({
+      by: ["platform"],
+      where: { isHidden: false },
+      _count: true,
+    }),
+    db.trendingContent.groupBy({
+      by: ["platform"],
+      where: { isHidden: false, videoUrl: { not: null } },
+      _count: true,
+    }),
+    db.trendingContent.findFirst({
+      where: { isHidden: false },
+      orderBy: { lastUpdatedAt: "desc" },
+      select: { lastUpdatedAt: true, postedAt: true },
+    }),
+  ])
 
   return NextResponse.json({
     mode,
@@ -65,6 +89,13 @@ export async function GET() {
         instagramSearchActorConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_ACTOR_ID),
         tiktokActorConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_TIKTOK_ACTOR_ID),
         legacyActorConfigured: Boolean(process.env.SOCIAL_TRENDING_APIFY_ACTOR_ID),
+      },
+      library: {
+        total: trendingTotal,
+        byPlatform: Object.fromEntries(trendingByPlatform.map((row) => [row.platform, row._count])),
+        playableByPlatform: Object.fromEntries(trendingPlayableByPlatform.map((row) => [row.platform, row._count])),
+        latestUpdatedAt: latestTrendingUpdate?.lastUpdatedAt?.toISOString() || null,
+        newestPostAt: latestTrendingUpdate?.postedAt?.toISOString() || null,
       },
     },
   })

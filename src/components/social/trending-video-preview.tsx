@@ -4,18 +4,31 @@ import { useRef, useState } from "react"
 import { Pause, Play, Video } from "lucide-react"
 
 type TrendingVideoPreviewProps = {
+  platform: "INSTAGRAM" | "TIKTOK"
+  postUrl: string
   videoUrl: string | null
   thumbnailUrl: string | null
   title?: string
   onError?: () => void
 }
 
-export function TrendingVideoPreview({ videoUrl, thumbnailUrl, title, onError }: TrendingVideoPreviewProps) {
+function getTikTokEmbedUrl(postUrl: string) {
+  try {
+    const url = new URL(postUrl)
+    const match = url.pathname.match(/\/video\/(\d+)/)
+    return match?.[1] ? `https://www.tiktok.com/embed/v2/${match[1]}` : null
+  } catch {
+    return null
+  }
+}
+
+export function TrendingVideoPreview({ platform, postUrl, videoUrl, thumbnailUrl, title, onError }: TrendingVideoPreviewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [progress, setProgress] = useState(0)
   const [failed, setFailed] = useState(false)
 
+  const tiktokEmbedUrl = platform === "TIKTOK" ? getTikTokEmbedUrl(postUrl) : null
   const hasPlayableVideo = Boolean(videoUrl && !failed)
 
   async function togglePlayback() {
@@ -49,6 +62,19 @@ export function TrendingVideoPreview({ videoUrl, thumbnailUrl, title, onError }:
   }
 
   if (!hasPlayableVideo) {
+    if (tiktokEmbedUrl) {
+      return (
+        <iframe
+          src={tiktokEmbedUrl}
+          title={title || "TikTok video preview"}
+          className="h-full w-full border-0 bg-black"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowFullScreen
+          loading="lazy"
+        />
+      )
+    }
+
     return thumbnailUrl ? (
       <img src={thumbnailUrl} alt={title || ""} className="h-full w-full object-cover" />
     ) : (
