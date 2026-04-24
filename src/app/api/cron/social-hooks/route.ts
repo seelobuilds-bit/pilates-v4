@@ -9,17 +9,48 @@ function isAuthorizedCronRequest(request: NextRequest) {
   return request.headers.get("authorization") === `Bearer ${cronSecret}`
 }
 
-function extractHook(caption: string | null) {
-  if (!caption) return "Pilates result transformation story"
-  const cleaned = caption
+function cleanupVideoText(value: string | null) {
+  if (!value) return null
+  const cleaned = value
     .replace(/https?:\/\/\S+/gi, " ")
     .replace(/#[\p{L}\p{N}_]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
-  if (!cleaned) return "Pilates result transformation story"
-  const sentence = cleaned.split(/[.!?]\s+/).find((segment) => segment.trim().length >= 12) || cleaned
-  if (sentence.length <= 130) return sentence.trim()
-  return `${sentence.slice(0, 127).trimEnd()}...`
+  return cleaned || null
+}
+
+function extractOpeningHook(value: string | null) {
+  const cleaned = cleanupVideoText(value)
+  if (!cleaned) return null
+  const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 18)
+  if (words.length < 4) return null
+  return words.join(" ")
+}
+
+async function fetchTranscriptForVideo(videoUrl: string | null) {
+  const apiUrl = process.env.SOCIAL_TRANSCRIBE_API_URL
+  if (!apiUrl || !videoUrl) return null
+
+  try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    }
+    if (process.env.SOCIAL_TRANSCRIBE_API_TOKEN) {
+      headers.Authorization = `Bearer ${process.env.SOCIAL_TRANSCRIBE_API_TOKEN}`
+    }
+    const response = await fetch(apiUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ url: videoUrl }),
+    })
+    if (!response.ok) return null
+    const payload = await response.json() as { transcript?: string; text?: string }
+    const transcript = (payload.transcript || payload.text || "").trim()
+    return transcript || null
+  } catch {
+    return null
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -33,7 +64,7 @@ export async function GET(request: NextRequest) {
   try {
     if (process.env.SOCIAL_HOOKS_INGEST_FIRST === "1") {
       try {
-        await ingestTrendingContent({ limit: 120 })
+        await ingestTrendingContent()
       } catch (ingestError) {
         console.error("Social hook cron ingest-before step failed:", ingestError)
       }
@@ -55,28 +86,35 @@ export async function GET(request: NextRequest) {
         platform: true,
         creatorUsername: true,
         postUrl: true,
-        caption: true,
+        videoUrl: true,
         trendingScore: true,
       },
       orderBy: { trendingScore: "desc" },
       take: 20,
     })
 
-    const hooks = rows.map((row) => ({
-      sourceId: row.id,
-      platform: row.platform,
-      creatorUsername: row.creatorUsername,
-      postUrl: row.postUrl,
-      hook: extractHook(row.caption),
-      trendingScore: row.trendingScore,
-    }))
+    const hooks = (await Promise.all(rows.map(async (row) => {
+      const transcript = await fetchTranscriptForVideo(row.videoUrl)
+      const hook = extractOpeningHook(transcript)
+      if (!hook) return null
+      return {
+        sourceId: row.id,
+        platform: row.platform,
+        creatorUsername: row.creatorUsername,
+        postUrl: row.postUrl,
+        hook,
+        hookSource: "video_transcript",
+        trendingScore: row.trendingScore,
+      }
+    }))).filter(Boolean)
 
     return NextResponse.json({
       ok: true,
       count: hooks.length,
       hooks,
       ranAt: new Date().toISOString(),
-      note: "This cron generates the daily top hook list from the latest trending content.",
+      note: "This cron generates transcript-based daily top hooks. Captions are intentionally not used as hooks.",
+      transcriptProviderConfigured: Boolean(process.env.SOCIAL_TRANSCRIBE_API_URL),
     })
   } catch (error) {
     console.error("Social hook cron failed:", error)

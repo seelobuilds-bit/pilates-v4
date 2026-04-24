@@ -84,11 +84,20 @@ function extractHook(caption: string | null) {
   const cleaned = cleanupCaption(caption)
   if (!cleaned) return null
 
-  const sentence = cleaned.split(/[.!?]\s+/).find((segment) => segment.trim().length >= 12) || cleaned
+  const sentence = cleaned.split(/[.!?]\s+/).find((segment) => segment.trim().length >= 8) || cleaned
   const trimmed = sentence.trim()
   if (!trimmed) return null
   if (trimmed.length <= 130) return trimmed
   return `${trimmed.slice(0, 127).trimEnd()}...`
+}
+
+function extractOpeningHook(videoText: string | null) {
+  if (!videoText) return null
+  const cleaned = cleanupCaption(videoText)
+  if (!cleaned) return null
+  const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 18)
+  if (words.length < 4) return null
+  return words.join(" ")
 }
 
 function buildFallbackHook(caption: string | null) {
@@ -149,7 +158,7 @@ async function extractHookWithAi(input: string, cacheKey: string) {
           {
             role: "system",
             content:
-              "Extract one short marketing hook line from this Pilates content. Return plain text only, max 18 words, no quotes.",
+              "Extract the opening spoken or on-screen video hook from this Pilates video transcript. Return plain text only, max 18 words, no quotes. Do not summarize the caption.",
           },
           {
             role: "user",
@@ -186,6 +195,7 @@ export async function GET(request: NextRequest) {
     const country = searchParams.get("country")
     const tags = splitTokenInput(searchParams.get("tags"))
     const aiMode = searchParams.get("ai") === "1" || process.env.SOCIAL_HOOK_AI_ENABLED === "1"
+    const allowCaptionFallback = searchParams.get("captionFallback") === "1" || process.env.SOCIAL_HOOKS_ALLOW_CAPTION_FALLBACK === "1"
     const limit = Math.min(50, Math.max(1, Number.parseInt(searchParams.get("limit") || "20", 10)))
 
     const where: Record<string, unknown> = { isHidden: false }
@@ -274,15 +284,17 @@ export async function GET(request: NextRequest) {
     const dedupe = new Set<string>()
     const hookRows = await Promise.all(
       sourceRows.map(async (row, index) => {
-        const transcript = row.caption ? null : await fetchTranscriptForVideo(row.videoUrl)
-        const textForHook = row.caption || transcript
-        const fallbackHook = extractHook(textForHook) || buildFallbackHook(textForHook)
-        const aiHook = aiMode ? await extractHookWithAi(textForHook || fallbackHook, `${row.id}:${row.caption || ""}`) : null
-        const hook = aiHook || fallbackHook
+        const transcript = await fetchTranscriptForVideo(row.videoUrl)
+        const transcriptHook = extractOpeningHook(transcript)
+        const aiHook = transcript && aiMode ? await extractHookWithAi(transcript, `${row.id}:${transcript.slice(0, 200)}`) : null
+        const captionHook = allowCaptionFallback ? extractHook(row.caption) || buildFallbackHook(row.caption) : null
+        const hook = aiHook || transcriptHook || captionHook
+        if (!hook) return null
         return {
           id: `${row.id}:${index}`,
           sourceId: row.id,
           hook,
+          hookSource: aiHook || transcriptHook ? "video_transcript" : "caption_fallback",
           platform: row.platform,
           creatorUsername: row.creatorUsername,
           postUrl: row.postUrl,
@@ -300,6 +312,7 @@ export async function GET(request: NextRequest) {
     )
 
     const hooks = hookRows
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
       .filter((entry) => {
         const key = normalizeToken(entry.hook)
         if (!key || dedupe.has(key)) return false
@@ -314,6 +327,8 @@ export async function GET(request: NextRequest) {
       timeframe,
       source: "trending-content",
       aiEnabled: aiMode && Boolean(process.env.OPENAI_API_KEY),
+      requiresVideoText: !allowCaptionFallback,
+      transcriptProviderConfigured: Boolean(process.env.SOCIAL_TRANSCRIBE_API_URL),
       filtersApplied: {
         platform: platform || null,
         country: country || null,

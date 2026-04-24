@@ -56,6 +56,11 @@ function splitListEnv(value: string | undefined) {
     .filter(Boolean)
 }
 
+function readPositiveIntEnv(name: string, fallback: number) {
+  const parsed = Number.parseInt(process.env[name] || "", 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
 function normalizeHashtagKeyword(value: string) {
   return value.trim().replace(/^#/, "").replace(/\s+/g, "").toLowerCase()
 }
@@ -351,25 +356,83 @@ async function runApifyActor(actorId: string, token: string, input: Record<strin
 
 function getInstagramHashtagSeeds() {
   const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_HASHTAGS)
-  const defaults = ["pilates", "reformerpilates", "matpilates", "pilatesstudio", "pilatesworkout"]
+  const defaults = [
+    "pilates",
+    "reformerpilates",
+    "matpilates",
+    "wallpilates",
+    "hotpilates",
+    "pilatesstudio",
+    "pilatesworkout",
+    "pilatesinstructor",
+    "pilatestutorial",
+    "pilatesroutine",
+    "pilatesabs",
+    "pilatescore",
+    "pilatesbody",
+    "lagree",
+    "barrepilates",
+  ]
   return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
 }
 
 function getInstagramSearchSeeds() {
   const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_TERMS)
-  const defaults = ["pilates", "reformer pilates", "mat pilates", "pilates workout", "pilates studio"]
-  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
+  const defaults = [
+    "pilates",
+    "reformer pilates",
+    "mat pilates",
+    "wall pilates",
+    "hot pilates",
+    "pilates workout",
+    "pilates routine",
+    "pilates for beginners",
+    "pilates instructor",
+    "pilates studio",
+    "lagree pilates",
+    "barre pilates",
+  ]
+  return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeSearchTerm).filter(Boolean))]
 }
 
 function getTikTokHashtagSeeds() {
   const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_TIKTOK_HASHTAGS)
-  const defaults = ["pilates", "reformerpilates", "matpilates", "pilatesstudio", "pilatesworkout"]
+  const defaults = [
+    "pilates",
+    "reformerpilates",
+    "matpilates",
+    "wallpilates",
+    "hotpilates",
+    "pilatesstudio",
+    "pilatesworkout",
+    "pilatesinstructor",
+    "pilatestutorial",
+    "pilatesroutine",
+    "pilatesabs",
+    "pilatescore",
+    "pilatesbody",
+    "lagree",
+    "barrepilates",
+  ]
   return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeHashtagKeyword).filter(Boolean))]
 }
 
 function getTikTokSearchSeeds() {
   const configured = splitListEnv(process.env.SOCIAL_TRENDING_APIFY_TIKTOK_SEARCH_TERMS)
-  const defaults = ["pilates", "reformer pilates", "mat pilates", "pilates workout", "pilates studio"]
+  const defaults = [
+    "pilates",
+    "reformer pilates",
+    "mat pilates",
+    "wall pilates",
+    "hot pilates",
+    "pilates workout",
+    "pilates routine",
+    "pilates for beginners",
+    "pilates instructor",
+    "pilates studio",
+    "lagree pilates",
+    "barre pilates",
+  ]
   return [...new Set((configured.length > 0 ? configured : defaults).map(normalizeSearchTerm).filter(Boolean))]
 }
 
@@ -386,7 +449,7 @@ async function fetchFromApifyInstagram(limit: number) {
   const requests: Array<Promise<RawSourceItem[]>> = []
 
   if (hashtagActorId && hashtags.length > 0) {
-    const resultsLimit = Math.max(5, Math.ceil(limit / Math.max(1, hashtags.length)))
+    const resultsLimit = readPositiveIntEnv("SOCIAL_TRENDING_APIFY_INSTAGRAM_RESULTS_PER_SEED", Math.max(10, Math.ceil(limit / Math.max(1, hashtags.length))))
     requests.push(
       runApifyActor(hashtagActorId, token, {
         hashtags,
@@ -397,7 +460,7 @@ async function fetchFromApifyInstagram(limit: number) {
   }
 
   if (keywordActorId && searchTerms.length > 0) {
-    const resultsLimit = Math.max(5, Math.ceil(limit / Math.max(1, searchTerms.length)))
+    const resultsLimit = readPositiveIntEnv("SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_RESULTS_PER_SEED", Math.max(10, Math.ceil(limit / Math.max(1, searchTerms.length))))
     requests.push(
       runApifyActor(keywordActorId, token, {
         hashtags: searchTerms,
@@ -434,7 +497,7 @@ async function fetchFromApifyTikTok(limit: number) {
   if (hashtags.length === 0 && search.length === 0) return []
 
   const seedCount = Math.max(1, hashtags.length + search.length)
-  const resultsPerPage = Math.max(5, Math.ceil(limit / seedCount))
+  const resultsPerPage = readPositiveIntEnv("SOCIAL_TRENDING_APIFY_TIKTOK_RESULTS_PER_SEED", Math.max(10, Math.ceil(limit / seedCount)))
   const payload = await runApifyActor(actorId, token, {
     hashtags,
     searchQueries: search,
@@ -487,7 +550,8 @@ async function fetchFromApify(limit: number): Promise<IngestSourceResult[]> {
 
 export async function ingestTrendingContent(options?: { limit?: number }) {
   const provider = (process.env.SOCIAL_TRENDING_PROVIDER || "NONE").trim().toUpperCase()
-  const limit = Math.min(200, Math.max(20, options?.limit ?? 80))
+  const configuredLimit = readPositiveIntEnv("SOCIAL_TRENDING_APIFY_LIMIT", 500)
+  const limit = Math.min(1000, Math.max(20, options?.limit ?? configuredLimit))
 
   const sourceResults: IngestSourceResult[] = provider === "APIFY"
     ? await fetchFromApify(limit)

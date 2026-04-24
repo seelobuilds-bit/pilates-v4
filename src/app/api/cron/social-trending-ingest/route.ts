@@ -17,7 +17,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await ingestTrendingContent({ limit: 120 })
+    const configuredLimit = Number.parseInt(process.env.SOCIAL_TRENDING_APIFY_LIMIT || "", 10)
+    const result = await ingestTrendingContent({
+      limit: Number.isFinite(configuredLimit) && configuredLimit > 0 ? configuredLimit : undefined,
+    })
     return NextResponse.json({
       ok: true,
       ...result,
@@ -28,4 +31,3 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to ingest social trending content" }, { status: 500 })
   }
 }
-

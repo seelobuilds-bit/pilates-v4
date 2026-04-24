@@ -198,6 +198,7 @@ interface TrendingContent {
 interface TrendingHook {
   id: string
   hook: string
+  hookSource?: "video_transcript" | "caption_fallback"
   platform: "INSTAGRAM" | "TIKTOK"
   creatorUsername: string
   postUrl: string
@@ -315,6 +316,10 @@ export default function SocialMediaPage() {
   function updateTrendingFilters(patch: Partial<typeof trendingFilters>) {
     setTrendingPage(0)
     setTrendingFilters((current) => ({ ...current, ...patch }))
+  }
+
+  function getPlayableVideoUrl(videoUrl: string | null) {
+    return videoUrl ? `/api/social-media/trending/video?url=${encodeURIComponent(videoUrl)}` : null
   }
 
   const fetchMyHomework = useCallback(async () => {
@@ -1058,7 +1063,7 @@ export default function SocialMediaPage() {
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
                   <h3 className="font-semibold text-gray-900">Daily Top Hooks</h3>
-                  <p className="text-sm text-gray-500">The best-performing Pilates hooks from videos found in the last 24 hours</p>
+                  <p className="text-sm text-gray-500">Opening spoken or on-screen hooks from the best-performing Pilates videos found in the last 24 hours</p>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => void fetchHookList()} disabled={loadingHooks}>
                   {loadingHooks ? <Loader2 className="h-4 w-4 animate-spin" /> : "Refresh hooks"}
@@ -1070,7 +1075,7 @@ export default function SocialMediaPage() {
                 </div>
               ) : hookList.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-4 text-sm text-gray-500">
-                  No hook data for this filter range yet.
+                  No transcript-based hook data yet. Captions are intentionally not used for this section.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -1084,6 +1089,9 @@ export default function SocialMediaPage() {
                         </div>
                       </div>
                       <p className="text-sm text-gray-900 mb-2">&ldquo;{item.hook}&rdquo;</p>
+                      {item.hookSource === "caption_fallback" && (
+                        <p className="mb-2 text-xs text-amber-700">Caption fallback</p>
+                      )}
                       <div className="flex items-center gap-2">
                         <Button size="sm" variant="ghost" onClick={() => copyToClipboard(item.hook)}>
                           <Copy className="h-4 w-4 mr-1" />
@@ -1256,9 +1264,9 @@ export default function SocialMediaPage() {
                 <Card key={content.id} className="border-0 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
                   {/* Playable media */}
                   <div className="relative aspect-[9/16] bg-gray-100">
-                    {content.videoUrl ? (
+                    {getPlayableVideoUrl(content.videoUrl) ? (
                       <video
-                        src={content.videoUrl}
+                        src={getPlayableVideoUrl(content.videoUrl) || undefined}
                         poster={content.thumbnailUrl || undefined}
                         controls
                         playsInline
