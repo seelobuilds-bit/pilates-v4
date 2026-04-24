@@ -25,7 +25,21 @@ const LANGUAGE_TOKEN_MAP: Record<string, string[]> = {
 }
 
 function normalizeToken(value: string) {
-  return value.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "")
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^#/, "")
+    .replace(/\s+/g, "")
+    .replace(/[^\p{L}\p{N}_-]+/gu, "")
+}
+
+function isDisplayableTag(value: string) {
+  const normalized = normalizeToken(value)
+  return Boolean(normalized && normalized !== "objectobject")
+}
+
+function cleanHashtags(hashtags: string[]) {
+  return [...new Set(hashtags.map(normalizeToken).filter(isDisplayableTag))]
 }
 
 function splitTokenInput(value: string | null) {
@@ -234,7 +248,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get content
-    const [content, total] = await Promise.all([
+    const [contentRows, total] = await Promise.all([
       db.trendingContent.findMany({
         where,
         orderBy,
@@ -243,6 +257,10 @@ export async function GET(request: NextRequest) {
       }),
       db.trendingContent.count({ where })
     ])
+    const content = contentRows.map((item) => ({
+      ...item,
+      hashtags: cleanHashtags(item.hashtags),
+    }))
 
     // Get unique categories and content styles for filters
     const allContent = await db.trendingContent.findMany({
@@ -253,7 +271,7 @@ export async function GET(request: NextRequest) {
     const categories = [...new Set(allContent.map(c => c.category).filter(Boolean))].sort()
     const discoveredStyles = new Set(allContent.map(c => c.contentStyle).filter(Boolean))
     const contentStyles = CURATED_CONTENT_STYLES.filter((style) => discoveredStyles.has(style))
-    const availableTags = [...new Set(allContent.flatMap((item) => item.hashtags.map(normalizeToken)).filter(Boolean))].sort().slice(0, 100)
+    const availableTags = [...new Set(allContent.flatMap((item) => cleanHashtags(item.hashtags)))].sort().slice(0, 100)
     const countries = inferCountriesFromContent(allContent)
     const languages = inferLanguagesFromContent(allContent)
 
@@ -400,7 +418,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
 
 
 

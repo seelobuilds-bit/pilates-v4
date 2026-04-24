@@ -127,14 +127,31 @@ function toPostedAt(value: unknown) {
   return new Date()
 }
 
-function normalizeHashtags(value: unknown) {
-  if (Array.isArray(value)) {
-    return [...new Set(value.map((tag) => String(tag).trim().toLowerCase().replace(/^#/, "")).filter(Boolean))]
-  }
-  if (typeof value === "string") {
-    return [...new Set(value.split(/[,\s]+/).map((tag) => tag.trim().toLowerCase().replace(/^#/, "")).filter(Boolean))]
-  }
-  return []
+function normalizeHashtagValue(value: unknown): string | null {
+  const record = toRecord(value)
+  const raw = record
+    ? firstStringOrNull(record.name, record.tag, record.hashtag, record.title, record.value, record.text)
+    : toStringOrNull(value)
+  if (!raw) return null
+
+  const normalized = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^#/, "")
+    .replace(/[^\p{L}\p{N}_-]+/gu, "")
+
+  if (!normalized || normalized === "objectobject" || normalized === "[objectobject]") return null
+  return normalized
+}
+
+function normalizeHashtags(...values: unknown[]) {
+  const tags = values.flatMap((value) => {
+    if (Array.isArray(value)) return value.map(normalizeHashtagValue)
+    if (typeof value === "string") return value.split(/[,\s]+/).map(normalizeHashtagValue)
+    return [normalizeHashtagValue(value)]
+  })
+
+  return [...new Set(tags.filter((tag): tag is string => Boolean(tag)))]
 }
 
 function includesAny(text: string, tokens: string[]) {
@@ -296,7 +313,7 @@ function normalizeSourceItem(item: RawSourceItem): NormalizedTrendingItem | null
     item.timestamp ||
     item.takenAtTimestamp
   )
-  const hashtags = normalizeHashtags(item.hashtags || item.tags)
+  const hashtags = normalizeHashtags(item.hashtags, item.tags, item.hashtag, item.tag)
   const inferredTaxonomy = inferContentTaxonomy(caption, hashtags)
 
   return {
