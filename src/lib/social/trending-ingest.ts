@@ -117,6 +117,40 @@ function normalizeHashtags(value: unknown) {
   return []
 }
 
+function includesAny(text: string, tokens: string[]) {
+  return tokens.some((token) => text.includes(token))
+}
+
+function inferContentTaxonomy(caption: string | null, hashtags: string[]) {
+  const text = `${caption || ""} ${hashtags.join(" ")}`.toLowerCase()
+
+  const categoryRules: Array<{ label: string; tokens: string[] }> = [
+    { label: "Reformer", tokens: ["reformer", "reformerpilates", "megaformer"] },
+    { label: "Mat Pilates", tokens: ["mat pilates", "matpilates", "matwork"] },
+    { label: "Barre", tokens: ["barre"] },
+    { label: "Studio Marketing", tokens: ["studio owner", "pilates studio", "booking", "lead", "marketing", "client acquisition"] },
+    { label: "Teacher Education", tokens: ["teacher", "instructor", "cue", "cueing", "certification", "training"] },
+    { label: "Mobility", tokens: ["mobility", "stretch", "flexibility", "release"] },
+    { label: "Strength", tokens: ["strength", "core", "abs", "glutes", "burn"] },
+    { label: "Pilates", tokens: ["pilates"] },
+  ]
+
+  const styleRules: Array<{ label: string; tokens: string[] }> = [
+    { label: "Tutorial", tokens: ["how to", "tutorial", "learn", "try this", "step by step", "cue"] },
+    { label: "Tips", tokens: ["tip", "tips", "mistake", "avoid", "instead", "hack"] },
+    { label: "Routine", tokens: ["routine", "flow", "workout", "sequence", "class"] },
+    { label: "Transformation", tokens: ["before", "after", "transformation", "result", "progress"] },
+    { label: "Trend", tokens: ["trend", "viral", "pov", "challenge"] },
+    { label: "Behind the Scenes", tokens: ["behind the scenes", "bts", "day in the life", "studio tour"] },
+    { label: "Inspiration", tokens: ["inspo", "inspiration", "motivation"] },
+  ]
+
+  const category = categoryRules.find((rule) => includesAny(text, rule.tokens))?.label || "Pilates"
+  const contentStyle = styleRules.find((rule) => includesAny(text, rule.tokens))?.label || "Inspiration"
+
+  return { category, contentStyle }
+}
+
 function calculateTrendingScore(item: {
   postedAt: Date
   viewCount: number
@@ -138,7 +172,6 @@ function calculateTrendingScore(item: {
 function normalizeSourceItem(item: RawSourceItem): NormalizedTrendingItem | null {
   const authorMeta = toRecord(item.authorMeta)
   const videoMeta = toRecord(item.videoMeta)
-  const musicMeta = toRecord(item.musicMeta)
 
   const platform = normalizePlatform(
     item.platform ||
@@ -228,6 +261,8 @@ function normalizeSourceItem(item: RawSourceItem): NormalizedTrendingItem | null
     item.timestamp ||
     item.takenAtTimestamp
   )
+  const hashtags = normalizeHashtags(item.hashtags || item.tags)
+  const inferredTaxonomy = inferContentTaxonomy(caption, hashtags)
 
   return {
     platform,
@@ -248,14 +283,14 @@ function normalizeSourceItem(item: RawSourceItem): NormalizedTrendingItem | null
     thumbnailUrl,
     videoUrl,
     caption,
-    hashtags: normalizeHashtags(item.hashtags || item.tags),
+    hashtags,
     viewCount: toInt(item.viewCount || item.views || item.play_count || item.playCount || item.videoPlayCount || item.videoViewCount),
     likeCount: toInt(item.likeCount || item.likes || item.like_count || item.likesCount || item.diggCount),
     commentCount: toInt(item.commentCount || item.comments || item.comment_count || item.commentsCount),
     shareCount: toInt(item.shareCount || item.shares || item.share_count),
     saveCount: toInt(item.saveCount || item.saves || item.bookmark_count),
-    category: toStringOrNull(item.category),
-    contentStyle: toStringOrNull(item.contentStyle || item.style || musicMeta?.musicName),
+    category: toStringOrNull(item.category) || inferredTaxonomy.category,
+    contentStyle: toStringOrNull(item.contentStyle || item.style) || inferredTaxonomy.contentStyle,
     difficulty: toStringOrNull(item.difficulty),
     postedAt,
     isFeatured: Boolean(item.isFeatured || item.featured),
@@ -406,7 +441,7 @@ async function fetchFromApifyTikTok(limit: number) {
     resultsPerPage,
     shouldDownloadCovers: false,
     shouldDownloadSubtitles: false,
-    shouldDownloadVideos: false,
+    shouldDownloadVideos: true,
     shouldDownloadSlideshowImages: false,
   })
 

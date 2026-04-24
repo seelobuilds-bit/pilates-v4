@@ -239,10 +239,14 @@ export async function GET(request: NextRequest) {
         viewCount: true,
         likeCount: true,
         commentCount: true,
+        shareCount: true,
       },
       orderBy: [
-        { trendingScore: "desc" },
         { viewCount: "desc" },
+        { likeCount: "desc" },
+        { commentCount: "desc" },
+        { shareCount: "desc" },
+        { trendingScore: "desc" },
       ],
       take: 250,
     })
@@ -289,6 +293,7 @@ export async function GET(request: NextRequest) {
             views: row.viewCount,
             likes: row.likeCount,
             comments: row.commentCount,
+            shares: row.shareCount,
           },
         }
       })

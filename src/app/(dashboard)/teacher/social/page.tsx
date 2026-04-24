@@ -142,6 +142,7 @@ interface TrendingContent {
   isVerified: boolean
   contentType: string
   thumbnailUrl: string | null
+  videoUrl: string | null
   caption: string | null
   hashtags: string[]
   viewCount: number
@@ -166,6 +167,15 @@ interface TrendingHook {
   postUrl: string
   postedAt: string
   trendingScore: number
+}
+
+const TRENDING_PAGE_SIZE = 24
+
+type TrendingPagination = {
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
 }
 
 interface SocialProviderStatusPayload {
@@ -251,11 +261,18 @@ export default function TeacherSocialPage() {
     platform: "",
     category: "",
     contentStyle: "",
-    timeframe: "7d",
+    timeframe: "30d",
     sortBy: "trendingScore",
     country: "",
     tags: "",
     search: ""
+  })
+  const [trendingPage, setTrendingPage] = useState(0)
+  const [trendingPagination, setTrendingPagination] = useState<TrendingPagination>({
+    total: 0,
+    limit: TRENDING_PAGE_SIZE,
+    offset: 0,
+    hasMore: false,
   })
   const [availableCategories, setAvailableCategories] = useState<string[]>([])
   const [availableStyles, setAvailableStyles] = useState<string[]>([])
@@ -287,6 +304,14 @@ export default function TeacherSocialPage() {
   const [newFlow, setNewFlow] = useState(createDefaultFlowState)
   const socialMode = getPublicSocialMediaMode()
   const isSimulatedSocialMode = socialMode === "SIMULATED_BETA"
+  const totalTrendingPages = Math.max(1, Math.ceil(trendingPagination.total / trendingPagination.limit))
+  const visibleTrendingStart = trendingPagination.total === 0 ? 0 : trendingPagination.offset + 1
+  const visibleTrendingEnd = Math.min(trendingPagination.offset + trendingContent.length, trendingPagination.total)
+
+  function updateTrendingFilters(patch: Partial<typeof trendingFilters>) {
+    setTrendingPage(0)
+    setTrendingFilters((current) => ({ ...current, ...patch }))
+  }
 
   const fetchTrainingData = useCallback(async () => {
     try {
@@ -314,6 +339,8 @@ export default function TeacherSocialPage() {
       if (trendingFilters.country) params.set("country", trendingFilters.country)
       if (trendingFilters.tags) params.set("tags", trendingFilters.tags)
       if (trendingFilters.search) params.set("search", trendingFilters.search)
+      params.set("limit", String(TRENDING_PAGE_SIZE))
+      params.set("offset", String(trendingPage * TRENDING_PAGE_SIZE))
       
       const res = await fetch(`/api/social-media/trending?${params.toString()}`)
       if (res.ok) {
@@ -324,23 +351,27 @@ export default function TeacherSocialPage() {
         setAvailableStyles(data.filters?.contentStyles || [])
         setAvailableCountries(data.filters?.countries || [])
         setAvailableTags(data.filters?.tags || [])
+        setTrendingPagination({
+          total: data.total || 0,
+          limit: data.pagination?.limit || TRENDING_PAGE_SIZE,
+          offset: data.pagination?.offset || 0,
+          hasMore: Boolean(data.pagination?.hasMore),
+        })
       }
     } catch (error) {
       console.error("Failed to fetch trending content:", error)
     }
     setLoadingTrending(false)
-  }, [trendingFilters])
+  }, [trendingFilters, trendingPage])
 
   const fetchHookList = useCallback(async () => {
     setLoadingHooks(true)
     try {
       const params = new URLSearchParams({
-        timeframe: trendingFilters.timeframe || "24h",
+        timeframe: "24h",
         limit: "20",
       })
       if (trendingFilters.platform) params.set("platform", trendingFilters.platform)
-      if (trendingFilters.country) params.set("country", trendingFilters.country)
-      if (trendingFilters.tags) params.set("tags", trendingFilters.tags)
 
       const res = await fetch(`/api/social-media/hooks?${params.toString()}`)
       if (res.ok) {
@@ -354,7 +385,7 @@ export default function TeacherSocialPage() {
       setHookList([])
     }
     setLoadingHooks(false)
-  }, [trendingFilters.country, trendingFilters.platform, trendingFilters.tags, trendingFilters.timeframe])
+  }, [trendingFilters.platform])
 
   const fetchMyHomework = useCallback(async () => {
     try {
@@ -992,7 +1023,7 @@ export default function TeacherSocialPage() {
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
                   <h3 className="font-semibold text-gray-900">Daily Top Hooks</h3>
-                  <p className="text-sm text-gray-500">Top-performing Pilates hook lines from recent trending content</p>
+                  <p className="text-sm text-gray-500">The best-performing Pilates hooks from videos found in the last 24 hours</p>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => void fetchHookList()} disabled={loadingHooks}>
                   {loadingHooks ? <Loader2 className="h-4 w-4 animate-spin" /> : "Refresh hooks"}
@@ -1049,7 +1080,7 @@ export default function TeacherSocialPage() {
                   <Input
                     placeholder="Search hashtags, creators..."
                     value={trendingFilters.search}
-                    onChange={(e) => setTrendingFilters({ ...trendingFilters, search: e.target.value })}
+                    onChange={(e) => updateTrendingFilters({ search: e.target.value })}
                     className="pl-10"
                   />
                 </div>
@@ -1057,7 +1088,7 @@ export default function TeacherSocialPage() {
                 {/* Platform Filter */}
                 <Select
                   value={trendingFilters.platform || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, platform: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ platform: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[140px]">
                     <SelectValue placeholder="Platform" />
@@ -1072,7 +1103,7 @@ export default function TeacherSocialPage() {
                 {/* Category Filter */}
                 <Select
                   value={trendingFilters.category || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, category: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ category: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[150px]">
                     <SelectValue placeholder="Category" />
@@ -1088,7 +1119,7 @@ export default function TeacherSocialPage() {
                 {/* Content Style Filter */}
                 <Select
                   value={trendingFilters.contentStyle || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, contentStyle: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ contentStyle: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[150px]">
                     <SelectValue placeholder="Style" />
@@ -1104,7 +1135,7 @@ export default function TeacherSocialPage() {
                 {/* Country Filter */}
                 <Select
                   value={trendingFilters.country || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, country: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ country: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[160px]">
                     <SelectValue placeholder="Country" />
@@ -1122,7 +1153,7 @@ export default function TeacherSocialPage() {
                 {/* Timeframe Filter */}
                 <Select
                   value={trendingFilters.timeframe}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, timeframe: value })}
+                  onValueChange={(value) => updateTrendingFilters({ timeframe: value })}
                 >
                   <SelectTrigger className="w-full sm:w-[130px]">
                     <SelectValue placeholder="Timeframe" />
@@ -1140,7 +1171,7 @@ export default function TeacherSocialPage() {
                   <Input
                     placeholder="Tags (pilates, reformer)"
                     value={trendingFilters.tags}
-                    onChange={(e) => setTrendingFilters({ ...trendingFilters, tags: e.target.value })}
+                    onChange={(e) => updateTrendingFilters({ tags: e.target.value })}
                     list="teacher-social-trending-tags"
                   />
                   <datalist id="teacher-social-trending-tags">
@@ -1153,7 +1184,7 @@ export default function TeacherSocialPage() {
                 {/* Sort By */}
                 <Select
                   value={trendingFilters.sortBy}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, sortBy: value })}
+                  onValueChange={(value) => updateTrendingFilters({ sortBy: value })}
                 >
                   <SelectTrigger className="w-full sm:w-[160px]">
                     <SelectValue placeholder="Sort by" />
@@ -1188,50 +1219,52 @@ export default function TeacherSocialPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {trendingContent.map(content => (
                 <Card key={content.id} className="border-0 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
-                  <a
-                    href={content.postUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block"
-                  >
-                    {/* Thumbnail */}
-                    <div className="relative aspect-[9/16] bg-gray-100">
-                      {content.thumbnailUrl ? (
-                        <img src={content.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-pink-100 to-violet-100">
-                          <Video className="h-12 w-12 text-violet-300" />
-                        </div>
-                      )}
-                      {/* Platform badge */}
-                      <div className="absolute top-2 left-2">
-                        <Badge className={content.platform === "INSTAGRAM" ? "bg-gradient-to-r from-purple-500 to-pink-500" : "bg-black"}>
-                          {content.platform === "INSTAGRAM" ? (
-                            <Instagram className="h-3 w-3 mr-1" />
-                          ) : (
-                            <span className="mr-1">TT</span>
-                          )}
-                          {content.contentType}
-                        </Badge>
+                  {/* Playable media */}
+                  <div className="relative aspect-[9/16] bg-gray-100">
+                    {content.videoUrl ? (
+                      <video
+                        src={content.videoUrl}
+                        poster={content.thumbnailUrl || undefined}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : content.thumbnailUrl ? (
+                      <img src={content.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-pink-100 to-violet-100">
+                        <Video className="h-12 w-12 text-violet-300" />
                       </div>
-                      {/* Category badge */}
-                      {content.category && (
-                        <div className="absolute top-2 right-2">
-                          <Badge variant="secondary" className="bg-white/90">{content.category}</Badge>
+                    )}
+                    {/* Platform badge */}
+                    <div className="absolute top-2 left-2 pointer-events-none">
+                      <Badge className={content.platform === "INSTAGRAM" ? "bg-gradient-to-r from-purple-500 to-pink-500" : "bg-black"}>
+                        {content.platform === "INSTAGRAM" ? (
+                          <Instagram className="h-3 w-3 mr-1" />
+                        ) : (
+                          <span className="mr-1">TT</span>
+                        )}
+                        {content.contentType}
+                      </Badge>
+                    </div>
+                    {/* Category badge */}
+                    {content.category && (
+                      <div className="absolute top-2 right-2 pointer-events-none">
+                        <Badge variant="secondary" className="bg-white/90">{content.category}</Badge>
+                      </div>
+                    )}
+                    {/* Stats overlay */}
+                    <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3 pointer-events-none">
+                      <div className="flex items-center justify-between text-white text-xs">
+                        <div className="flex items-center gap-3">
+                          <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount >= 1000000 ? `${(content.viewCount / 1000000).toFixed(1)}M` : `${(content.viewCount / 1000).toFixed(0)}K`}</span>
+                          <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount >= 1000000 ? `${(content.likeCount / 1000000).toFixed(1)}M` : `${(content.likeCount / 1000).toFixed(0)}K`}</span>
                         </div>
-                      )}
-                      {/* Stats overlay */}
-                      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3">
-                        <div className="flex items-center justify-between text-white text-xs">
-                          <div className="flex items-center gap-3">
-                            <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount >= 1000000 ? `${(content.viewCount / 1000000).toFixed(1)}M` : `${(content.viewCount / 1000).toFixed(0)}K`}</span>
-                            <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount >= 1000000 ? `${(content.likeCount / 1000000).toFixed(1)}M` : `${(content.likeCount / 1000).toFixed(0)}K`}</span>
-                          </div>
-                          <span className="text-emerald-400 font-medium">{content.engagementRate.toFixed(1)}% ER</span>
-                        </div>
+                        <span className="text-emerald-400 font-medium">{content.engagementRate.toFixed(1)}% ER</span>
                       </div>
                     </div>
-                  </a>
+                  </div>
                   {/* Content info */}
                   <CardContent className="p-3">
                     {/* Creator */}
@@ -1254,10 +1287,20 @@ export default function TeacherSocialPage() {
                       <p className="text-sm text-gray-700 line-clamp-2 mb-2">{content.caption}</p>
                     )}
                     {/* More stats */}
-                    <div className="flex items-center gap-3 text-xs text-gray-500">
-                      <span className="flex items-center gap-1"><MessageSquare className="h-3 w-3" />{content.commentCount.toLocaleString()}</span>
-                      <span className="flex items-center gap-1"><Share2 className="h-3 w-3" />{content.shareCount.toLocaleString()}</span>
-                      <span className="flex items-center gap-1"><Bookmark className="h-3 w-3" />{content.saveCount.toLocaleString()}</span>
+                    <div className="flex items-center justify-between gap-3 text-xs text-gray-500">
+                      <div className="flex items-center gap-3">
+                        <span className="flex items-center gap-1"><MessageSquare className="h-3 w-3" />{content.commentCount.toLocaleString()}</span>
+                        <span className="flex items-center gap-1"><Share2 className="h-3 w-3" />{content.shareCount.toLocaleString()}</span>
+                        <span className="flex items-center gap-1"><Bookmark className="h-3 w-3" />{content.saveCount.toLocaleString()}</span>
+                      </div>
+                      <a
+                        href={content.postUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-violet-700 hover:underline"
+                      >
+                        Open <ExternalLink className="h-3 w-3" />
+                      </a>
                     </div>
                     {/* Tags */}
                     {content.hashtags.length > 0 && (
@@ -1276,6 +1319,39 @@ export default function TeacherSocialPage() {
             </div>
           )}
 
+          {!loadingTrending && trendingPagination.total > 0 && (
+            <Card className="border-0 shadow-sm">
+              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-gray-600">
+                  Showing {visibleTrendingStart}-{visibleTrendingEnd} of {trendingPagination.total.toLocaleString()} videos
+                </p>
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTrendingPage((page) => Math.max(0, page - 1))}
+                    disabled={trendingPage === 0}
+                  >
+                    Previous
+                  </Button>
+                  <span className="text-sm font-medium text-gray-700">
+                    Page {trendingPage + 1} of {totalTrendingPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTrendingPage((page) => page + 1)}
+                    disabled={!trendingPagination.hasMore}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Info Card */}
           <Card className="border-0 shadow-sm bg-blue-50">
             <CardContent className="p-4">
@@ -1285,7 +1361,7 @@ export default function TeacherSocialPage() {
                   <h4 className="font-medium text-blue-900 mb-1">How to use Inspiration</h4>
                   <p className="text-sm text-blue-700">
                     Browse top-performing Pilates content from Instagram and TikTok. Study what&apos;s working - the hooks, 
-                    formats, and topics - then create your own version. Click any post to view it on the platform.
+                    formats, and topics - then create your own version. Play videos inline when available, or open the source post.
                   </p>
                 </div>
               </div>

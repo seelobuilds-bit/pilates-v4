@@ -200,9 +200,9 @@ export async function GET(request: NextRequest) {
       select: { category: true, contentStyle: true, hashtags: true, caption: true }
     })
 
-    const categories = [...new Set(allContent.map(c => c.category).filter(Boolean))]
-    const contentStyles = [...new Set(allContent.map(c => c.contentStyle).filter(Boolean))]
-    const availableTags = [...new Set(allContent.flatMap((item) => item.hashtags.map(normalizeToken)).filter(Boolean))].slice(0, 100)
+    const categories = [...new Set(allContent.map(c => c.category).filter(Boolean))].sort()
+    const contentStyles = [...new Set(allContent.map(c => c.contentStyle).filter(Boolean))].sort()
+    const availableTags = [...new Set(allContent.flatMap((item) => item.hashtags.map(normalizeToken)).filter(Boolean))].sort().slice(0, 100)
     const countries = inferCountriesFromContent(allContent)
 
     // Get featured content
@@ -347,7 +347,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
 
 
 
