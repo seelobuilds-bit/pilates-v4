@@ -17,6 +17,7 @@ import { SocialConnectionOverview } from "@/components/social/social-connection-
 import { GrowthAcademySupportPanel } from "@/components/social/growth-academy-support-panel"
 import { TrainingModuleComments } from "@/components/social/training-module-comments"
 import { TrainingModuleRegistration } from "@/components/social/training-module-registration"
+import { TrendingVideoPreview } from "@/components/social/trending-video-preview"
 import { getPublicSocialMediaMode } from "@/lib/social-media-mode"
 import { 
   Video, 
@@ -1258,21 +1259,15 @@ export default function TeacherSocialPage() {
                 <Card key={content.id} className="border-0 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
                   {/* Playable media */}
                   <div className="relative aspect-[9/16] bg-gray-100">
-                    {getPlayableVideoUrl(content) ? (
-                      <video
-                        src={getPlayableVideoUrl(content) || undefined}
-                        poster={content.thumbnailUrl || undefined}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="h-full w-full object-cover"
-                        onError={() => markVideoPreviewFailed(content.id)}
-                      />
-                    ) : content.thumbnailUrl ? (
-                      <img src={content.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-pink-100 to-violet-100">
-                        <Video className="h-12 w-12 text-violet-300" />
+                    <TrendingVideoPreview
+                      videoUrl={getPlayableVideoUrl(content)}
+                      thumbnailUrl={content.thumbnailUrl}
+                      title={content.caption || `@${content.creatorUsername}`}
+                      onError={() => markVideoPreviewFailed(content.id)}
+                    />
+                    {!getPlayableVideoUrl(content) && (
+                      <div className="absolute left-1/2 top-1/2 rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm -translate-x-1/2 -translate-y-1/2">
+                        Preview unavailable
                       </div>
                     )}
                     {/* Platform badge */}

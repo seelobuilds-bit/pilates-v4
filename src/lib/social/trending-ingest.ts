@@ -33,6 +33,8 @@ type IngestSourceStats = {
   received: number
   normalized: number
   upserted: number
+  withVideoUrl: number
+  withoutVideoUrl: number
   error?: string
 }
 
@@ -580,6 +582,10 @@ export async function ingestTrendingContent(options?: { limit?: number }) {
   const provider = (process.env.SOCIAL_TRENDING_PROVIDER || "NONE").trim().toUpperCase()
   const configuredLimit = readPositiveIntEnv("SOCIAL_TRENDING_APIFY_LIMIT", 1500)
   const limit = Math.min(5000, Math.max(20, options?.limit ?? configuredLimit))
+  const instagramHashtags = getInstagramHashtagSeeds()
+  const instagramSearchTerms = getInstagramSearchSeeds()
+  const tiktokHashtags = getTikTokHashtagSeeds()
+  const tiktokSearchTerms = getTikTokSearchSeeds()
 
   const sourceResults: IngestSourceResult[] = provider === "APIFY"
     ? await fetchFromApify(limit)
@@ -601,6 +607,7 @@ export async function ingestTrendingContent(options?: { limit?: number }) {
       .map(normalizeSourceItem)
       .filter((item): item is NormalizedTrendingItem => Boolean(item))
       .slice(0, limit)
+    const normalizedWithVideoUrl = normalized.filter((item) => Boolean(item.videoUrl)).length
 
     let sourceUpserted = 0
     for (const item of normalized) {
@@ -669,6 +676,8 @@ export async function ingestTrendingContent(options?: { limit?: number }) {
       received: sourceResult.items.length,
       normalized: normalized.length,
       upserted: sourceUpserted,
+      withVideoUrl: normalizedWithVideoUrl,
+      withoutVideoUrl: normalized.length - normalizedWithVideoUrl,
       ...(sourceResult.error ? { error: sourceResult.error } : {}),
     }
 
@@ -681,6 +690,25 @@ export async function ingestTrendingContent(options?: { limit?: number }) {
     received: totalReceived,
     normalized: totalNormalized,
     upserted: totalUpserted,
+    requestedLimit: limit,
+    ingestConfig: {
+      instagramHashtagSeeds: instagramHashtags.length,
+      instagramSearchSeeds: instagramSearchTerms.length,
+      tiktokHashtagSeeds: tiktokHashtags.length,
+      tiktokSearchSeeds: tiktokSearchTerms.length,
+      instagramResultsPerSeed: readPositiveIntEnv(
+        "SOCIAL_TRENDING_APIFY_INSTAGRAM_RESULTS_PER_SEED",
+        Math.max(10, Math.ceil(limit / Math.max(1, instagramHashtags.length)))
+      ),
+      instagramSearchResultsPerSeed: readPositiveIntEnv(
+        "SOCIAL_TRENDING_APIFY_INSTAGRAM_SEARCH_RESULTS_PER_SEED",
+        Math.max(10, Math.ceil(limit / Math.max(1, instagramSearchTerms.length)))
+      ),
+      tiktokResultsPerSeed: readPositiveIntEnv(
+        "SOCIAL_TRENDING_APIFY_TIKTOK_RESULTS_PER_SEED",
+        Math.max(10, Math.ceil(limit / Math.max(1, tiktokHashtags.length + tiktokSearchTerms.length)))
+      ),
+    },
     sources: sourceStats,
   }
 }
