@@ -1317,18 +1317,6 @@ export default function SocialMediaPage() {
                         <Badge variant="secondary" className="bg-white/90">{content.category}</Badge>
                       </div>
                     )}
-                    {/* Stats overlay */}
-                    {!getPlayableVideoUrl(content) && (
-                      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3 pointer-events-none">
-                        <div className="flex items-center justify-between text-white text-xs">
-                          <div className="flex items-center gap-3">
-                            <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount >= 1000000 ? `${(content.viewCount / 1000000).toFixed(1)}M` : `${(content.viewCount / 1000).toFixed(0)}K`}</span>
-                            <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount >= 1000000 ? `${(content.likeCount / 1000000).toFixed(1)}M` : `${(content.likeCount / 1000).toFixed(0)}K`}</span>
-                          </div>
-                          <span className="text-emerald-400 font-medium">{content.engagementRate.toFixed(1)}% ER</span>
-                        </div>
-                      </div>
-                    )}
                   </div>
                   {/* Content info */}
                   <CardContent className="p-3">

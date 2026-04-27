@@ -87,6 +87,12 @@ function resolveTimeframeStart(timeframe: string | null) {
   }
 }
 
+function resolveMediaFreshnessStart() {
+  const configuredHours = Number.parseInt(process.env.SOCIAL_TRENDING_MEDIA_FRESH_HOURS || "72", 10)
+  if (!Number.isFinite(configuredHours) || configuredHours <= 0) return null
+  return new Date(Date.now() - configuredHours * 60 * 60 * 1000)
+}
+
 function buildTokenFilter(tokens: string[]) {
   if (tokens.length === 0) return null
 
@@ -172,7 +178,14 @@ export async function GET(request: NextRequest) {
     const offset = Math.max(0, Number.parseInt(searchParams.get("offset") || "0", 10))
 
     // Build where clause
-    const where: Record<string, unknown> = { isHidden: false }
+    const where: Record<string, unknown> = {
+      isHidden: false,
+      videoUrl: { not: null },
+    }
+    const mediaFreshnessStart = resolveMediaFreshnessStart()
+    if (mediaFreshnessStart) {
+      where.lastUpdatedAt = { gte: mediaFreshnessStart }
+    }
     const andClauses: Record<string, unknown>[] = []
 
     if (platform) {
@@ -264,7 +277,11 @@ export async function GET(request: NextRequest) {
 
     // Get unique categories and content styles for filters
     const allContent = await db.trendingContent.findMany({
-      where: { isHidden: false },
+      where: {
+        isHidden: false,
+        videoUrl: { not: null },
+        ...(mediaFreshnessStart ? { lastUpdatedAt: { gte: mediaFreshnessStart } } : {}),
+      },
       select: { category: true, contentStyle: true, hashtags: true, caption: true }
     })
 
@@ -277,7 +294,12 @@ export async function GET(request: NextRequest) {
 
     // Get featured content
     const featured = await db.trendingContent.findMany({
-      where: { isFeatured: true, isHidden: false },
+      where: {
+        isFeatured: true,
+        isHidden: false,
+        videoUrl: { not: null },
+        ...(mediaFreshnessStart ? { lastUpdatedAt: { gte: mediaFreshnessStart } } : {}),
+      },
       orderBy: { trendingScore: "desc" },
       take: 5
     })
@@ -418,8 +440,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
-
 
 
 

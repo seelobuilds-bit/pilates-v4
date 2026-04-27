@@ -10,11 +10,17 @@ type TrendingVideoPreviewProps = {
   onError?: () => void
 }
 
-export function TrendingVideoPreview({ videoUrl, thumbnailUrl, title, onError }: TrendingVideoPreviewProps) {
+export function TrendingVideoPreview({
+  videoUrl,
+  thumbnailUrl,
+  title,
+  onError,
+}: TrendingVideoPreviewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [progress, setProgress] = useState(0)
   const [failed, setFailed] = useState(false)
+  const [thumbnailFailed, setThumbnailFailed] = useState(false)
 
   const hasPlayableVideo = Boolean(videoUrl && !failed)
 
@@ -49,11 +55,16 @@ export function TrendingVideoPreview({ videoUrl, thumbnailUrl, title, onError }:
   }
 
   if (!hasPlayableVideo) {
-    return thumbnailUrl ? (
-      <img src={thumbnailUrl} alt={title || ""} className="h-full w-full object-cover" />
+    return thumbnailUrl && !thumbnailFailed ? (
+      <img
+        src={thumbnailUrl}
+        alt={title || ""}
+        className="h-full w-full object-cover"
+        onError={() => setThumbnailFailed(true)}
+      />
     ) : (
-      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-pink-100 to-violet-100">
-        <Video className="h-12 w-12 text-violet-300" />
+      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-stone-100 to-amber-100">
+        <Video className="h-12 w-12 text-stone-300" />
       </div>
     )
   }
