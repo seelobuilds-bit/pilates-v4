@@ -8,8 +8,6 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave4_growth_reviews.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_automation_jobs.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_location_session_timezones.sql`
-
-## Applied to staging only
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_owner_social_event_registrations.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_automation_segment_targeting.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_segment_targets.sql`
@@ -23,13 +21,16 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_platform_feature_visibility_config.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_social_flow_event_platform_event_id.sql`
 
+## Applied to staging only
+- None.
+
 ## Prepared on `codex/waves5-7-core`
 - No unapplied Wave 6/7 SQL remains after the staging rollouts through 2026-04-23.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
 2. Apply any SQL files listed under `Applied to staging only`.
-3. Re-check homepage demo embed, Growth Academy event registration, review flow, booking timezone rendering, and marketing segment targeting.
+3. Re-check homepage demo embed, Growth Academy event registration, review flow, booking timezone rendering, marketing segment targeting, Wave 5 class flows/training, Wave 6 store/commerce, Wave 7 forms/waivers, and social inspiration flows.
 4. Merge `staging` into `main`.
 5. Verify production endpoints that depend on schema updates.
 
@@ -48,3 +49,4 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_studio_feature_visibility_config.sql` adds per-studio HQ-controlled feature visibility.
 - `add_platform_feature_visibility_config.sql` adds the HQ-wide feature visibility override layer.
 - `add_social_flow_event_platform_event_id.sql` adds deduplication for Instagram/social flow webhook events.
+- Production was brought up to date with the full staging SQL list on 2026-04-27 before merging `staging` into `main`.
