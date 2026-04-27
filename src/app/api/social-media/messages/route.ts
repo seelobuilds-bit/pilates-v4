@@ -1,26 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialAccountScope } from "@/lib/social/access"
 import { sendLiveSocialMessage } from "@/lib/social/live-messaging"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
-
-function buildAccountScope(user: { studioId: string; teacherId?: string | null }) {
-  if (user.teacherId) {
-    return {
-      OR: [
-        { studioId: user.studioId },
-        { teacherId: user.teacherId },
-      ],
-    }
-  }
-
-  return {
-    OR: [
-      { studioId: user.studioId },
-      { teacher: { studioId: user.studioId } },
-    ],
-  }
-}
 
 const publicAccountSelect = {
   id: true,
@@ -65,7 +48,7 @@ export async function GET(request: NextRequest) {
     // Get accounts for this studio/teacher
     const accounts = await db.socialMediaAccount.findMany({
       where: {
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -102,6 +85,7 @@ export async function GET(request: NextRequest) {
 
     // Group by platformUserId to get conversations
     const conversationsMap = new Map<string, {
+      conversationKey: string
       platformUserId: string
       platformUsername: string | null
       profilePicture: string | null
@@ -111,9 +95,11 @@ export async function GET(request: NextRequest) {
     }>()
 
     messages.forEach(msg => {
-      const existing = conversationsMap.get(msg.platformUserId)
+      const conversationKey = `${msg.accountId}:${msg.platformUserId}`
+      const existing = conversationsMap.get(conversationKey)
       if (!existing) {
-        conversationsMap.set(msg.platformUserId, {
+        conversationsMap.set(conversationKey, {
+          conversationKey,
           platformUserId: msg.platformUserId,
           platformUsername: msg.platformUsername,
           profilePicture: msg.profilePicture,
@@ -124,6 +110,12 @@ export async function GET(request: NextRequest) {
       } else {
         if (!msg.isRead && msg.direction === "INBOUND") {
           existing.unreadCount++
+        }
+        if (!existing.platformUsername && msg.platformUsername) {
+          existing.platformUsername = msg.platformUsername
+        }
+        if (!existing.profilePicture && msg.profilePicture) {
+          existing.profilePicture = msg.profilePicture
         }
       }
     })
@@ -157,7 +149,7 @@ export async function POST(request: NextRequest) {
     const account = await db.socialMediaAccount.findFirst({
       where: {
         id: accountId,
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -230,7 +222,7 @@ export async function PATCH(request: NextRequest) {
     const account = await db.socialMediaAccount.findFirst({
       where: {
         id: accountId,
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -259,9 +251,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to mark as read" }, { status: 500 })
   }
 }
-
-
-
 
 
 

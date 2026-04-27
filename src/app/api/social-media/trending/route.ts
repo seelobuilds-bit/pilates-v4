@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { getFallbackTrendingContent } from "@/lib/social/inspiration-fallback"
+import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 
 const COUNTRY_TOKEN_MAP: Record<string, string[]> = {
@@ -11,8 +13,33 @@ const COUNTRY_TOKEN_MAP: Record<string, string[]> = {
   "New Zealand": ["newzealand", "nz", "auckland", "wellington"],
 }
 
+const CURATED_CONTENT_STYLES = ["Tutorial", "Tips", "Routine", "Transformation", "Trend", "Behind the Scenes"]
+
+const LANGUAGE_TOKEN_MAP: Record<string, string[]> = {
+  English: ["the", "and", "with", "for", "this", "your", "you", "how", "why", "try"],
+  Spanish: ["para", "con", "que", "una", "este", "esta", "como", "por"],
+  French: ["pour", "avec", "que", "une", "vous", "comment", "dans"],
+  Portuguese: ["para", "com", "que", "uma", "voce", "como", "por"],
+  German: ["und", "mit", "fuer", "für", "eine", "dich", "wie", "warum"],
+  Italian: ["per", "con", "che", "una", "come", "questo", "questa"],
+}
+
 function normalizeToken(value: string) {
-  return value.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "")
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^#/, "")
+    .replace(/\s+/g, "")
+    .replace(/[^\p{L}\p{N}_-]+/gu, "")
+}
+
+function isDisplayableTag(value: string) {
+  const normalized = normalizeToken(value)
+  return Boolean(normalized && normalized !== "objectobject")
+}
+
+function cleanHashtags(hashtags: string[]) {
+  return [...new Set(hashtags.map(normalizeToken).filter(isDisplayableTag))]
 }
 
 function splitTokenInput(value: string | null) {
@@ -27,6 +54,14 @@ function mapCountryTokens(country: string | null) {
   if (!country) return []
   const normalized = normalizeToken(country)
   const matchingEntry = Object.entries(COUNTRY_TOKEN_MAP).find(([label]) => normalizeToken(label) === normalized)
+  if (matchingEntry) return matchingEntry[1]
+  return [normalized]
+}
+
+function mapLanguageTokens(language: string | null) {
+  if (!language) return []
+  const normalized = normalizeToken(language)
+  const matchingEntry = Object.entries(LANGUAGE_TOKEN_MAP).find(([label]) => normalizeToken(label) === normalized)
   if (matchingEntry) return matchingEntry[1]
   return [normalized]
 }
@@ -50,6 +85,12 @@ function resolveTimeframeStart(timeframe: string | null) {
     default:
       return null
   }
+}
+
+function resolveMediaFreshnessStart() {
+  const configuredHours = Number.parseInt(process.env.SOCIAL_TRENDING_MEDIA_FRESH_HOURS || "72", 10)
+  if (!Number.isFinite(configuredHours) || configuredHours <= 0) return null
+  return new Date(Date.now() - configuredHours * 60 * 60 * 1000)
 }
 
 function buildTokenFilter(tokens: string[]) {
@@ -89,6 +130,27 @@ function inferCountriesFromContent(items: Array<{ hashtags: string[]; caption: s
   return [...found].sort()
 }
 
+function inferLanguagesFromContent(items: Array<{ caption: string | null }>) {
+  const found = new Set<string>()
+
+  for (const item of items) {
+    const captionTokens = (item.caption || "")
+      .toLowerCase()
+      .replace(/[^a-zÀ-ÿ0-9#\s]/g, " ")
+      .split(/\s+/)
+      .map(normalizeToken)
+      .filter(Boolean)
+
+    for (const [language, tokens] of Object.entries(LANGUAGE_TOKEN_MAP)) {
+      if (tokens.some((token) => captionTokens.includes(normalizeToken(token)))) {
+        found.add(language)
+      }
+    }
+  }
+
+  return [...found].sort()
+}
+
 // GET - Fetch trending content with filters
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -98,6 +160,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const socialMode = getSocialMediaMode()
     const { searchParams } = new URL(request.url)
     
     // Filters
@@ -106,6 +169,7 @@ export async function GET(request: NextRequest) {
     const contentStyle = searchParams.get("contentStyle") // Tutorial, Tips, etc.
     const timeframe = searchParams.get("timeframe") // 24h, 7d, 30d, all
     const country = searchParams.get("country")
+    const language = searchParams.get("language")
     const tags = splitTokenInput(searchParams.get("tags"))
     const sortBy = searchParams.get("sortBy") || "trendingScore" // trendingScore, viewCount, likeCount, engagementRate, postedAt
     const sortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc"
@@ -114,7 +178,14 @@ export async function GET(request: NextRequest) {
     const offset = Math.max(0, Number.parseInt(searchParams.get("offset") || "0", 10))
 
     // Build where clause
-    const where: Record<string, unknown> = { isHidden: false }
+    const where: Record<string, unknown> = {
+      isHidden: false,
+      videoUrl: { not: null },
+    }
+    const mediaFreshnessStart = resolveMediaFreshnessStart()
+    if (mediaFreshnessStart) {
+      where.lastUpdatedAt = { gte: mediaFreshnessStart }
+    }
     const andClauses: Record<string, unknown>[] = []
 
     if (platform) {
@@ -155,6 +226,15 @@ export async function GET(request: NextRequest) {
       if (filter) andClauses.push(filter)
     }
 
+    const languageTokens = mapLanguageTokens(language)
+    if (languageTokens.length > 0) {
+      andClauses.push({
+        OR: languageTokens.map((token) => ({
+          caption: { contains: token, mode: "insensitive" as const },
+        })),
+      })
+    }
+
     // Generic tag filter
     if (tags.length > 0) {
       const filter = buildTokenFilter(tags)
@@ -181,7 +261,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get content
-    const [content, total] = await Promise.all([
+    const [contentRows, total] = await Promise.all([
       db.trendingContent.findMany({
         where,
         orderBy,
@@ -190,24 +270,56 @@ export async function GET(request: NextRequest) {
       }),
       db.trendingContent.count({ where })
     ])
+    const content = contentRows.map((item) => ({
+      ...item,
+      hashtags: cleanHashtags(item.hashtags),
+    }))
 
     // Get unique categories and content styles for filters
     const allContent = await db.trendingContent.findMany({
-      where: { isHidden: false },
+      where: {
+        isHidden: false,
+        videoUrl: { not: null },
+        ...(mediaFreshnessStart ? { lastUpdatedAt: { gte: mediaFreshnessStart } } : {}),
+      },
       select: { category: true, contentStyle: true, hashtags: true, caption: true }
     })
 
-    const categories = [...new Set(allContent.map(c => c.category).filter(Boolean))]
-    const contentStyles = [...new Set(allContent.map(c => c.contentStyle).filter(Boolean))]
-    const availableTags = [...new Set(allContent.flatMap((item) => item.hashtags.map(normalizeToken)).filter(Boolean))].slice(0, 100)
+    const categories = [...new Set(allContent.map(c => c.category).filter(Boolean))].sort()
+    const discoveredStyles = new Set(allContent.map(c => c.contentStyle).filter(Boolean))
+    const contentStyles = CURATED_CONTENT_STYLES.filter((style) => discoveredStyles.has(style))
+    const availableTags = [...new Set(allContent.flatMap((item) => cleanHashtags(item.hashtags)))].sort().slice(0, 100)
     const countries = inferCountriesFromContent(allContent)
+    const languages = inferLanguagesFromContent(allContent)
 
     // Get featured content
     const featured = await db.trendingContent.findMany({
-      where: { isFeatured: true, isHidden: false },
+      where: {
+        isFeatured: true,
+        isHidden: false,
+        videoUrl: { not: null },
+        ...(mediaFreshnessStart ? { lastUpdatedAt: { gte: mediaFreshnessStart } } : {}),
+      },
       orderBy: { trendingScore: "desc" },
       take: 5
     })
+
+    if (content.length === 0 && featured.length === 0 && socialMode !== "LIVE") {
+      const fallback = getFallbackTrendingContent({
+        platform,
+        category,
+        contentStyle,
+        countryTokens,
+        tags,
+        search,
+        sortBy,
+        sortOrder: sortOrder as "asc" | "desc",
+        limit,
+        offset,
+      })
+
+      return NextResponse.json(fallback)
+    }
 
     return NextResponse.json({
       content,
@@ -217,13 +329,15 @@ export async function GET(request: NextRequest) {
         categories,
         contentStyles,
         countries,
+        languages,
         tags: availableTags,
       },
       pagination: {
         limit,
         offset,
         hasMore: offset + content.length < total
-      }
+      },
+      source: "trending-content",
     })
   } catch (error) {
     console.error("Failed to fetch trending content:", error)
@@ -326,13 +440,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
-
-
-
-
-
-
 
 
 

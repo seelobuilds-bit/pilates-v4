@@ -1,24 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialAccountScope } from "@/lib/social/access"
 import { getSession } from "@/lib/session"
-
-function buildAccountScope(user: { studioId: string; teacherId?: string | null }) {
-  if (user.teacherId) {
-    return {
-      OR: [
-        { studioId: user.studioId },
-        { teacherId: user.teacherId },
-      ],
-    }
-  }
-
-  return {
-    OR: [
-      { studioId: user.studioId },
-      { teacher: { studioId: user.studioId } },
-    ],
-  }
-}
 
 const publicAccountSelect = {
   id: true,
@@ -62,6 +45,38 @@ function serializeAccountOwnerType<T extends { teacherId: string | null }>(item:
   }
 }
 
+function parseFollowUpMessages(value: string | null) {
+  if (!value) return []
+  try {
+    const parsed = JSON.parse(value) as Array<{ message?: string; delayMinutes?: number }>
+    return Array.isArray(parsed)
+      ? parsed
+          .map((item) => ({
+            message: String(item?.message || "").trim(),
+            delayMinutes: Math.max(0, Number(item?.delayMinutes) || 0),
+          }))
+          .filter((item) => item.message)
+      : []
+  } catch {
+    return []
+  }
+}
+
+function withEventCountFallback<
+  T extends {
+    totalTriggered: number
+    _count?: { events?: number }
+  }
+>(flow: T) {
+  return {
+    ...flow,
+    _count: {
+      ...flow._count,
+      events: Math.max(flow._count?.events || 0, flow.totalTriggered || 0),
+    },
+  }
+}
+
 // GET - Fetch social media flows
 export async function GET() {
   const session = await getSession()
@@ -74,7 +89,7 @@ export async function GET() {
     // Get accounts for this studio/teacher
     const accounts = await db.socialMediaAccount.findMany({
       where: {
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -103,10 +118,13 @@ export async function GET() {
 
     return NextResponse.json({
       accounts: accounts.map(serializeAccountOwnerType),
-      flows: flows.map((flow) => ({
-        ...flow,
-        account: serializeAccountOwnerType(flow.account),
-      })),
+      flows: flows.map((flow) =>
+        withEventCountFallback({
+          ...flow,
+          followUpMessages: parseFollowUpMessages(flow.followUpMessages),
+          account: serializeAccountOwnerType(flow.account),
+        })
+      ),
     })
   } catch (error) {
     console.error("Failed to fetch flows:", error)
@@ -142,7 +160,7 @@ export async function POST(request: NextRequest) {
     const account = await db.socialMediaAccount.findFirst({
       where: {
         id: accountId,
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -210,6 +228,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ...flow,
+      followUpMessages: parseFollowUpMessages(flow.followUpMessages),
       account: serializeAccountOwnerType(flow.account),
     })
   } catch (error) {
@@ -217,9 +236,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create flow" }, { status: 500 })
   }
 }
-
-
-
 
 
 

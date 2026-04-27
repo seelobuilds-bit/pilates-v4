@@ -1,24 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialTrackingScope } from "@/lib/social/access"
 import { getSession } from "@/lib/session"
-
-function buildTrackingScope(user: { studioId: string; teacherId?: string | null }) {
-  if (user.teacherId) {
-    return {
-      OR: [
-        { studioId: user.studioId },
-        { teacherId: user.teacherId },
-      ],
-    }
-  }
-
-  return {
-    OR: [
-      { studioId: user.studioId },
-      { teacher: { studioId: user.studioId } },
-    ],
-  }
-}
 
 const publicAccountSelect = {
   id: true,
@@ -74,7 +57,7 @@ export async function GET(request: NextRequest) {
 
     const links = await db.socialMediaTrackingLink.findMany({
       where: {
-        ...buildTrackingScope({
+        ...buildSocialTrackingScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -162,7 +145,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create tracking link" }, { status: 500 })
   }
 }
-
 
 
 

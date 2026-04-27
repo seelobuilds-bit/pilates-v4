@@ -20,12 +20,22 @@ function isConfigured(value: string | undefined) {
   return typeof value === "string" && value.trim().length > 0
 }
 
+function resolveInstagramGraphBaseUrl() {
+  const configuredBase = process.env.SOCIAL_INSTAGRAM_GRAPH_API_BASE_URL || "https://graph.instagram.com"
+  const normalizedBase = configuredBase.replace(/\/+$/, "")
+  const graphVersion = process.env.SOCIAL_INSTAGRAM_GRAPH_VERSION || "v23.0"
+  if (/\/v\d+\.\d+$/.test(normalizedBase)) {
+    return normalizedBase
+  }
+  return `${normalizedBase}/${graphVersion}`
+}
+
 async function sendInstagramMessage(input: SendInput): Promise<SendResult> {
   if (process.env.SOCIAL_INSTAGRAM_MESSAGES_ENABLED !== "1") {
     return { ok: false, error: "Instagram live messaging is disabled (SOCIAL_INSTAGRAM_MESSAGES_ENABLED != 1)" }
   }
 
-  const graphBase = process.env.SOCIAL_INSTAGRAM_GRAPH_API_BASE_URL || "https://graph.facebook.com/v21.0"
+  const graphBase = resolveInstagramGraphBaseUrl()
   const endpoint = new URL(`${graphBase.replace(/\/+$/, "")}/${input.account.platformUserId}/messages`)
   endpoint.searchParams.set("access_token", input.account.accessToken)
 
@@ -106,4 +116,3 @@ export async function sendLiveSocialMessage(input: SendInput): Promise<SendResul
   }
   return { ok: false, error: `Unsupported platform ${input.account.platform}` }
 }
-

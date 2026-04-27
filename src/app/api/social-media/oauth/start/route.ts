@@ -7,6 +7,7 @@ import {
   missingProviderEnv,
   parseSocialOwnerType,
   parseSocialPlatform,
+  resolveCallbackUrl,
   resolveOauthReturnPath,
 } from "@/lib/social/oauth"
 
@@ -51,6 +52,7 @@ export async function GET(request: NextRequest) {
   }
 
   const returnPath = resolveOauthReturnPath(ownerType, request.nextUrl.searchParams.get("returnPath"))
+  const redirectUri = resolveCallbackUrl(request, platform)
   const state = createSignedSocialOauthState({
     userId: session.user.id,
     studioId: session.user.studioId,
@@ -58,6 +60,7 @@ export async function GET(request: NextRequest) {
     ownerType,
     platform,
     returnPath,
+    authorizeRedirectUri: redirectUri,
   })
 
   const authorizeUrl = buildAuthorizeUrl({
@@ -70,6 +73,6 @@ export async function GET(request: NextRequest) {
     platform,
     ownerType,
     authorizeUrl,
+    redirectUri,
   })
 }
-

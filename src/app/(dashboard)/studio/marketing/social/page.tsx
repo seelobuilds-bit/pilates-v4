@@ -12,9 +12,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { GrowthAcademyBookingPanel } from "@/components/social/growth-academy-booking-panel"
+import { SocialOauthFeedback } from "@/components/social/social-oauth-feedback"
+import { SocialConnectionOverview } from "@/components/social/social-connection-overview"
 import { GrowthAcademySupportPanel } from "@/components/social/growth-academy-support-panel"
 import { TrainingModuleComments } from "@/components/social/training-module-comments"
 import { TrainingModuleRegistration } from "@/components/social/training-module-registration"
+import { TrendingVideoPreview } from "@/components/social/trending-video-preview"
 import { getPublicSocialMediaMode } from "@/lib/social-media-mode"
 import { 
   Video, 
@@ -31,7 +34,6 @@ import {
   Copy,
   ExternalLink,
   Award,
-  Settings,
   Lightbulb,
   ClipboardList,
   Radio,
@@ -142,9 +144,13 @@ interface Flow {
   id: string
   name: string
   description: string | null
+  accountId: string
   triggerType: string
   triggerKeywords: string[]
   responseMessage: string
+  followUpMessages: Array<{ message: string; delayMinutes: number }>
+  includeBookingLink: boolean
+  bookingMessage: string | null
   isActive: boolean
   totalTriggered: number
   totalBooked: number
@@ -173,6 +179,7 @@ interface TrendingContent {
   isVerified: boolean
   contentType: string
   thumbnailUrl: string | null
+  videoUrl: string | null
   caption: string | null
   hashtags: string[]
   viewCount: number
@@ -192,11 +199,21 @@ interface TrendingContent {
 interface TrendingHook {
   id: string
   hook: string
+  hookSource?: "video_transcript" | "caption_fallback"
   platform: "INSTAGRAM" | "TIKTOK"
   creatorUsername: string
   postUrl: string
   postedAt: string
   trendingScore: number
+}
+
+const TRENDING_PAGE_SIZE = 24
+
+type TrendingPagination = {
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
 }
 
 interface SocialProviderStatusPayload {
@@ -213,6 +230,7 @@ export default function SocialMediaPage() {
   const tabFromUrl = searchParams.get("tab")
   const oauthState = searchParams.get("oauth")
   const oauthMessage = searchParams.get("oauthMessage")
+  const oauthDebug = searchParams.get("oauthDebug")
   
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState(tabFromUrl || "training")
@@ -246,15 +264,25 @@ export default function SocialMediaPage() {
     platform: "",
     category: "",
     contentStyle: "",
-    timeframe: "7d",
+    timeframe: "all",
     sortBy: "trendingScore",
     country: "",
+    language: "",
     tags: "",
     search: ""
+  })
+  const [trendingPage, setTrendingPage] = useState(0)
+  const [failedVideoIds, setFailedVideoIds] = useState<Set<string>>(new Set())
+  const [trendingPagination, setTrendingPagination] = useState<TrendingPagination>({
+    total: 0,
+    limit: TRENDING_PAGE_SIZE,
+    offset: 0,
+    hasMore: false,
   })
   const [availableCategories, setAvailableCategories] = useState<string[]>([])
   const [availableStyles, setAvailableStyles] = useState<string[]>([])
   const [availableCountries, setAvailableCountries] = useState<string[]>([])
+  const [availableLanguages, setAvailableLanguages] = useState<string[]>([])
   const [availableTags, setAvailableTags] = useState<string[]>([])
   const [hookList, setHookList] = useState<TrendingHook[]>([])
   const [loadingHooks, setLoadingHooks] = useState(false)
@@ -262,24 +290,47 @@ export default function SocialMediaPage() {
   const [providerStatus, setProviderStatus] = useState<SocialProviderStatusPayload | null>(null)
   const [showConnectAccount, setShowConnectAccount] = useState(false)
   const [showCreateFlow, setShowCreateFlow] = useState(false)
+  const [editingFlowId, setEditingFlowId] = useState<string | null>(null)
   const [newAccountPlatform, setNewAccountPlatform] = useState<"INSTAGRAM" | "TIKTOK">("INSTAGRAM")
   const [newAccountUsername, setNewAccountUsername] = useState("")
   const [saving, setSaving] = useState(false)
+  const [disconnectingAccountId, setDisconnectingAccountId] = useState<string | null>(null)
+  const [togglingFlowId, setTogglingFlowId] = useState<string | null>(null)
 
   // New flow state
-  const [newFlow, setNewFlow] = useState({
+  const createDefaultFlowState = () => ({
     accountId: "",
     name: "",
     description: "",
     triggerType: "COMMENT_KEYWORD",
     triggerKeywords: "",
     responseMessage: "",
+    followUpMessages: [{ message: "", delayMinutes: 60 }],
     includeBookingLink: true,
     bookingMessage: "Click below to book your spot! 👇",
     linkToActiveHomework: false
   })
+  const [newFlow, setNewFlow] = useState(createDefaultFlowState)
   const socialMode = getPublicSocialMediaMode()
   const isSimulatedSocialMode = socialMode === "SIMULATED_BETA"
+  const totalTrendingPages = Math.max(1, Math.ceil(trendingPagination.total / trendingPagination.limit))
+  const visibleTrendingStart = trendingPagination.total === 0 ? 0 : trendingPagination.offset + 1
+  const visibleTrendingEnd = Math.min(trendingPagination.offset + trendingContent.length, trendingPagination.total)
+
+  function updateTrendingFilters(patch: Partial<typeof trendingFilters>) {
+    setTrendingPage(0)
+    setTrendingFilters((current) => ({ ...current, ...patch }))
+  }
+
+  function getPlayableVideoUrl(content: TrendingContent) {
+    return content.videoUrl && !failedVideoIds.has(content.id)
+      ? `/api/social-media/trending/video?url=${encodeURIComponent(content.videoUrl)}`
+      : null
+  }
+
+  function markVideoPreviewFailed(contentId: string) {
+    setFailedVideoIds((current) => new Set(current).add(contentId))
+  }
 
   const fetchMyHomework = useCallback(async () => {
     try {
@@ -415,8 +466,11 @@ export default function SocialMediaPage() {
       if (trendingFilters.timeframe) params.set("timeframe", trendingFilters.timeframe)
       if (trendingFilters.sortBy) params.set("sortBy", trendingFilters.sortBy)
       if (trendingFilters.country) params.set("country", trendingFilters.country)
+      if (trendingFilters.language) params.set("language", trendingFilters.language)
       if (trendingFilters.tags) params.set("tags", trendingFilters.tags)
       if (trendingFilters.search) params.set("search", trendingFilters.search)
+      params.set("limit", String(TRENDING_PAGE_SIZE))
+      params.set("offset", String(trendingPage * TRENDING_PAGE_SIZE))
       
       const res = await fetch(`/api/social-media/trending?${params.toString()}`)
       if (res.ok) {
@@ -426,24 +480,29 @@ export default function SocialMediaPage() {
         setAvailableCategories(data.filters?.categories || [])
         setAvailableStyles(data.filters?.contentStyles || [])
         setAvailableCountries(data.filters?.countries || [])
+        setAvailableLanguages(data.filters?.languages || [])
         setAvailableTags(data.filters?.tags || [])
+        setTrendingPagination({
+          total: data.total || 0,
+          limit: data.pagination?.limit || TRENDING_PAGE_SIZE,
+          offset: data.pagination?.offset || 0,
+          hasMore: Boolean(data.pagination?.hasMore),
+        })
       }
     } catch (error) {
       console.error("Failed to fetch trending content:", error)
     }
     setLoadingTrending(false)
-  }, [trendingFilters])
+  }, [trendingFilters, trendingPage])
 
   const fetchHookList = useCallback(async () => {
     setLoadingHooks(true)
     try {
       const params = new URLSearchParams({
-        timeframe: trendingFilters.timeframe || "24h",
+        timeframe: "24h",
         limit: "20",
       })
       if (trendingFilters.platform) params.set("platform", trendingFilters.platform)
-      if (trendingFilters.country) params.set("country", trendingFilters.country)
-      if (trendingFilters.tags) params.set("tags", trendingFilters.tags)
 
       const res = await fetch(`/api/social-media/hooks?${params.toString()}`)
       if (res.ok) {
@@ -457,7 +516,7 @@ export default function SocialMediaPage() {
       setHookList([])
     }
     setLoadingHooks(false)
-  }, [trendingFilters.country, trendingFilters.platform, trendingFilters.tags, trendingFilters.timeframe])
+  }, [trendingFilters.platform])
 
   const fetchToolsData = useCallback(async () => {
     try {
@@ -559,19 +618,27 @@ export default function SocialMediaPage() {
   async function createFlow() {
     setSaving(true)
     try {
-      const res = await fetch("/api/social-media/flows", {
-        method: "POST",
+      const payload = {
+        ...newFlow,
+        triggerKeywords: newFlow.triggerKeywords.split(",").map(k => k.trim()).filter(Boolean),
+        followUpMessages: newFlow.followUpMessages
+          .map((item) => ({
+            message: item.message.trim(),
+            delayMinutes: Math.max(0, Number(item.delayMinutes) || 0),
+          }))
+          .filter((item) => item.message)
+      }
+      const res = await fetch(editingFlowId ? `/api/social-media/flows/${editingFlowId}` : "/api/social-media/flows", {
+        method: editingFlowId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...newFlow,
-          triggerKeywords: newFlow.triggerKeywords.split(",").map(k => k.trim()).filter(Boolean)
-        })
+        body: JSON.stringify(payload)
       })
       if (res.ok) {
-        const createdFlow = await res.json()
+        const responseData = await res.json()
+        const createdFlow = responseData.flow || responseData
         
         // If linking to active homework, attach the flow
-        if (newFlow.linkToActiveHomework && activeHomeworkId) {
+        if (!editingFlowId && newFlow.linkToActiveHomework && activeHomeworkId) {
           await fetch("/api/social-media/homework", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -585,23 +652,93 @@ export default function SocialMediaPage() {
         }
         
         setShowCreateFlow(false)
-        setNewFlow({
-          accountId: "",
-          name: "",
-          description: "",
-          triggerType: "COMMENT_KEYWORD",
-          triggerKeywords: "",
-          responseMessage: "",
-          includeBookingLink: true,
-          bookingMessage: "Click below to book your spot! 👇",
-          linkToActiveHomework: false
-        })
+        setEditingFlowId(null)
+        setNewFlow(createDefaultFlowState())
         void fetchToolsData()
+      } else {
+        const data = await res.json().catch(() => ({}))
+        alert(data.error || `Failed to ${editingFlowId ? "update" : "create"} flow`)
       }
     } catch (error) {
-      console.error("Failed to create flow:", error)
+      console.error(`Failed to ${editingFlowId ? "update" : "create"} flow:`, error)
     }
     setSaving(false)
+  }
+
+  function openCreateFlowModal() {
+    setEditingFlowId(null)
+    setNewFlow(createDefaultFlowState())
+    setShowCreateFlow(true)
+  }
+
+  function openEditFlowModal(flow: Flow) {
+    setEditingFlowId(flow.id)
+    setNewFlow({
+      accountId: flow.accountId,
+      name: flow.name,
+      description: flow.description || "",
+      triggerType: flow.triggerType,
+      triggerKeywords: flow.triggerKeywords.join(", "),
+      responseMessage: flow.responseMessage,
+      followUpMessages:
+        flow.followUpMessages.length > 0 ? flow.followUpMessages : [{ message: "", delayMinutes: 60 }],
+      includeBookingLink: flow.includeBookingLink,
+      bookingMessage: flow.bookingMessage || "Click below to book your spot! 👇",
+      linkToActiveHomework: false,
+    })
+    setShowCreateFlow(true)
+  }
+
+  async function disconnectAccount(accountId: string) {
+    setDisconnectingAccountId(accountId)
+    try {
+      const params = new URLSearchParams({ id: accountId })
+      const res = await fetch(`/api/social-media/accounts?${params.toString()}`, {
+        method: "DELETE",
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        alert(data.error || "Failed to disconnect account")
+        return
+      }
+
+      if (newFlow.accountId === accountId) {
+        setNewFlow((current) => ({ ...current, accountId: "" }))
+      }
+      void fetchToolsData()
+    } catch (error) {
+      console.error("Failed to disconnect social account:", error)
+      alert("Failed to disconnect account")
+    } finally {
+      setDisconnectingAccountId(null)
+    }
+  }
+
+  async function toggleFlowStatus(flowId: string, isActive: boolean) {
+    setTogglingFlowId(flowId)
+    try {
+      const res = await fetch(`/api/social-media/flows/${flowId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        alert(data.error || "Failed to update flow")
+        return
+      }
+
+      setFlows((current) =>
+        current.map((flow) => (flow.id === flowId ? { ...flow, isActive } : flow))
+      )
+    } catch (error) {
+      console.error("Failed to update flow:", error)
+      alert("Failed to update flow")
+    } finally {
+      setTogglingFlowId(null)
+    }
   }
 
   function copyToClipboard(text: string) {
@@ -618,6 +755,9 @@ export default function SocialMediaPage() {
       default: return type
     }
   }
+
+  const studioOwnedAccounts = accounts.filter((account) => account.ownerType === "STUDIO")
+  const studioOwnedFlows = flows.filter((flow) => flow.account.ownerType === "STUDIO")
 
   if (loading) {
     return (
@@ -646,16 +786,11 @@ export default function SocialMediaPage() {
         </div>
       )}
 
-      {oauthState === "connected" && (
-        <div className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-          Social account connected successfully.
-        </div>
-      )}
-      {oauthState === "error" && (
-        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          Social connection failed{oauthMessage ? `: ${oauthMessage}` : "."}
-        </div>
-      )}
+      <SocialOauthFeedback
+        state={oauthState}
+        message={oauthMessage}
+        debug={oauthDebug}
+      />
 
       {/* Main Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
@@ -759,6 +894,48 @@ export default function SocialMediaPage() {
             <GrowthAcademySupportPanel />
             <GrowthAcademyBookingPanel role="OWNER" />
           </div>
+
+          {studioOwnedAccounts.length === 0 ? (
+            <Card className="border-0 shadow-sm bg-amber-50">
+              <CardContent className="flex flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h3 className="font-semibold text-amber-900">Connect your studio account before you build homework around it</h3>
+                  <p className="mt-1 text-sm text-amber-800">
+                    Growth Academy homework, link tracking, and auto-DM setup work best once your studio Instagram or TikTok account is connected in this workspace.
+                  </p>
+                </div>
+                <Button
+                  onClick={() => {
+                    setActiveTab("tools")
+                    setShowConnectAccount(true)
+                  }}
+                  className="bg-violet-600 hover:bg-violet-700"
+                >
+                  Connect studio account
+                </Button>
+              </CardContent>
+            </Card>
+          ) : studioOwnedFlows.length === 0 ? (
+            <Card className="border-0 shadow-sm bg-violet-50">
+              <CardContent className="flex flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h3 className="font-semibold text-violet-900">Your studio account is connected. Next step: build the first flow.</h3>
+                  <p className="mt-1 text-sm text-violet-800">
+                    You can now tie homework and tracking links to a studio-owned flow so Growth Academy work connects to measurable results.
+                  </p>
+                </div>
+                <Button
+                  onClick={() => {
+                    setActiveTab("tools")
+                    openCreateFlowModal()
+                  }}
+                  className="bg-violet-600 hover:bg-violet-700"
+                >
+                  Create flow
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Training Categories */}
           {categories.length === 0 ? (
@@ -898,7 +1075,7 @@ export default function SocialMediaPage() {
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
                   <h3 className="font-semibold text-gray-900">Daily Top Hooks</h3>
-                  <p className="text-sm text-gray-500">Top-performing Pilates hook lines from recent trending content</p>
+                  <p className="text-sm text-gray-500">Opening spoken or on-screen hooks from the best-performing Pilates videos found in the last 24 hours</p>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => void fetchHookList()} disabled={loadingHooks}>
                   {loadingHooks ? <Loader2 className="h-4 w-4 animate-spin" /> : "Refresh hooks"}
@@ -910,7 +1087,7 @@ export default function SocialMediaPage() {
                 </div>
               ) : hookList.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-4 text-sm text-gray-500">
-                  No hook data for this filter range yet.
+                  No transcript-based hook data yet. Captions are intentionally not used for this section.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -924,6 +1101,9 @@ export default function SocialMediaPage() {
                         </div>
                       </div>
                       <p className="text-sm text-gray-900 mb-2">&ldquo;{item.hook}&rdquo;</p>
+                      {item.hookSource === "caption_fallback" && (
+                        <p className="mb-2 text-xs text-amber-700">Caption fallback</p>
+                      )}
                       <div className="flex items-center gap-2">
                         <Button size="sm" variant="ghost" onClick={() => copyToClipboard(item.hook)}>
                           <Copy className="h-4 w-4 mr-1" />
@@ -955,7 +1135,7 @@ export default function SocialMediaPage() {
                   <Input
                     placeholder="Search hashtags, creators..."
                     value={trendingFilters.search}
-                    onChange={(e) => setTrendingFilters({ ...trendingFilters, search: e.target.value })}
+                    onChange={(e) => updateTrendingFilters({ search: e.target.value })}
                     className="pl-10"
                   />
                 </div>
@@ -963,7 +1143,7 @@ export default function SocialMediaPage() {
                 {/* Platform Filter */}
                 <Select
                   value={trendingFilters.platform || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, platform: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ platform: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[140px]">
                     <SelectValue placeholder="Platform" />
@@ -978,7 +1158,7 @@ export default function SocialMediaPage() {
                 {/* Category Filter */}
                 <Select
                   value={trendingFilters.category || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, category: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ category: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[150px]">
                     <SelectValue placeholder="Category" />
@@ -994,7 +1174,7 @@ export default function SocialMediaPage() {
                 {/* Content Style Filter */}
                 <Select
                   value={trendingFilters.contentStyle || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, contentStyle: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ contentStyle: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[150px]">
                     <SelectValue placeholder="Style" />
@@ -1010,7 +1190,7 @@ export default function SocialMediaPage() {
                 {/* Country Filter */}
                 <Select
                   value={trendingFilters.country || "all"}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, country: value === "all" ? "" : value })}
+                  onValueChange={(value) => updateTrendingFilters({ country: value === "all" ? "" : value })}
                 >
                   <SelectTrigger className="w-full sm:w-[160px]">
                     <SelectValue placeholder="Country" />
@@ -1025,10 +1205,28 @@ export default function SocialMediaPage() {
                   </SelectContent>
                 </Select>
 
+                {/* Language Filter */}
+                <Select
+                  value={trendingFilters.language || "all"}
+                  onValueChange={(value) => updateTrendingFilters({ language: value === "all" ? "" : value })}
+                >
+                  <SelectTrigger className="w-full sm:w-[150px]">
+                    <SelectValue placeholder="Language" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Languages</SelectItem>
+                    {availableLanguages.map((language) => (
+                      <SelectItem key={language} value={language}>
+                        {language}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
                 {/* Timeframe Filter */}
                 <Select
                   value={trendingFilters.timeframe}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, timeframe: value })}
+                  onValueChange={(value) => updateTrendingFilters({ timeframe: value })}
                 >
                   <SelectTrigger className="w-full sm:w-[130px]">
                     <SelectValue placeholder="Timeframe" />
@@ -1046,7 +1244,7 @@ export default function SocialMediaPage() {
                   <Input
                     placeholder="Tags (pilates, reformer)"
                     value={trendingFilters.tags}
-                    onChange={(e) => setTrendingFilters({ ...trendingFilters, tags: e.target.value })}
+                    onChange={(e) => updateTrendingFilters({ tags: e.target.value })}
                     list="studio-social-trending-tags"
                   />
                   <datalist id="studio-social-trending-tags">
@@ -1059,7 +1257,7 @@ export default function SocialMediaPage() {
                 {/* Sort By */}
                 <Select
                   value={trendingFilters.sortBy}
-                  onValueChange={(value) => setTrendingFilters({ ...trendingFilters, sortBy: value })}
+                  onValueChange={(value) => updateTrendingFilters({ sortBy: value })}
                 >
                   <SelectTrigger className="w-full sm:w-[160px]">
                     <SelectValue placeholder="Sort by" />
@@ -1094,50 +1292,32 @@ export default function SocialMediaPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {trendingContent.map(content => (
                 <Card key={content.id} className="border-0 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
-                  <a
-                    href={content.postUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block"
-                  >
-                    {/* Thumbnail */}
-                    <div className="relative aspect-[9/16] bg-gray-100">
-                      {content.thumbnailUrl ? (
-                        <img src={content.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-pink-100 to-violet-100">
-                          <Video className="h-12 w-12 text-violet-300" />
-                        </div>
-                      )}
-                      {/* Platform badge */}
-                      <div className="absolute top-2 left-2">
-                        <Badge className={content.platform === "INSTAGRAM" ? "bg-gradient-to-r from-purple-500 to-pink-500" : "bg-black"}>
-                          {content.platform === "INSTAGRAM" ? (
-                            <Instagram className="h-3 w-3 mr-1" />
-                          ) : (
-                            <span className="mr-1">TT</span>
-                          )}
-                          {content.contentType}
-                        </Badge>
-                      </div>
-                      {/* Category badge */}
-                      {content.category && (
-                        <div className="absolute top-2 right-2">
-                          <Badge variant="secondary" className="bg-white/90">{content.category}</Badge>
-                        </div>
-                      )}
-                      {/* Stats overlay */}
-                      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3">
-                        <div className="flex items-center justify-between text-white text-xs">
-                          <div className="flex items-center gap-3">
-                            <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount >= 1000000 ? `${(content.viewCount / 1000000).toFixed(1)}M` : `${(content.viewCount / 1000).toFixed(0)}K`}</span>
-                            <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount >= 1000000 ? `${(content.likeCount / 1000000).toFixed(1)}M` : `${(content.likeCount / 1000).toFixed(0)}K`}</span>
-                          </div>
-                          <span className="text-emerald-400 font-medium">{content.engagementRate.toFixed(1)}% ER</span>
-                        </div>
-                      </div>
+                  {/* Playable media */}
+                  <div className="relative aspect-[9/16] bg-gray-100">
+                    <TrendingVideoPreview
+                      videoUrl={getPlayableVideoUrl(content)}
+                      thumbnailUrl={content.thumbnailUrl}
+                      title={content.caption || `@${content.creatorUsername}`}
+                      onError={() => markVideoPreviewFailed(content.id)}
+                    />
+                    {/* Platform badge */}
+                    <div className="absolute top-2 left-2 pointer-events-none">
+                      <Badge className={content.platform === "INSTAGRAM" ? "bg-gradient-to-r from-purple-500 to-pink-500" : "bg-black"}>
+                        {content.platform === "INSTAGRAM" ? (
+                          <Instagram className="h-3 w-3 mr-1" />
+                        ) : (
+                          <span className="mr-1">TT</span>
+                        )}
+                        {content.contentType}
+                      </Badge>
                     </div>
-                  </a>
+                    {/* Category badge */}
+                    {content.category && (
+                      <div className="absolute top-2 right-2 pointer-events-none">
+                        <Badge variant="secondary" className="bg-white/90">{content.category}</Badge>
+                      </div>
+                    )}
+                  </div>
                   {/* Content info */}
                   <CardContent className="p-3">
                     {/* Creator */}
@@ -1160,10 +1340,25 @@ export default function SocialMediaPage() {
                       <p className="text-sm text-gray-700 line-clamp-2 mb-2">{content.caption}</p>
                     )}
                     {/* More stats */}
-                    <div className="flex items-center gap-3 text-xs text-gray-500">
-                      <span className="flex items-center gap-1"><MessageSquare className="h-3 w-3" />{content.commentCount.toLocaleString()}</span>
-                      <span className="flex items-center gap-1"><Share2 className="h-3 w-3" />{content.shareCount.toLocaleString()}</span>
-                      <span className="flex items-center gap-1"><Bookmark className="h-3 w-3" />{content.saveCount.toLocaleString()}</span>
+                    <div className="mb-2 flex items-center gap-3 text-xs text-gray-500">
+                      <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{content.viewCount.toLocaleString()}</span>
+                      <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{content.likeCount.toLocaleString()}</span>
+                      <span className="font-medium text-emerald-600">{content.engagementRate.toFixed(1)}% ER</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 text-xs text-gray-500">
+                      <div className="flex items-center gap-3">
+                        <span className="flex items-center gap-1"><MessageSquare className="h-3 w-3" />{content.commentCount.toLocaleString()}</span>
+                        <span className="flex items-center gap-1"><Share2 className="h-3 w-3" />{content.shareCount.toLocaleString()}</span>
+                        <span className="flex items-center gap-1"><Bookmark className="h-3 w-3" />{content.saveCount.toLocaleString()}</span>
+                      </div>
+                      <a
+                        href={content.postUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-violet-700 hover:underline"
+                      >
+                        Open <ExternalLink className="h-3 w-3" />
+                      </a>
                     </div>
                     {/* Tags */}
                     {content.hashtags.length > 0 && (
@@ -1182,6 +1377,39 @@ export default function SocialMediaPage() {
             </div>
           )}
 
+          {!loadingTrending && trendingPagination.total > 0 && (
+            <Card className="border-0 shadow-sm">
+              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-gray-600">
+                  Showing {visibleTrendingStart}-{visibleTrendingEnd} of {trendingPagination.total.toLocaleString()} videos
+                </p>
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTrendingPage((page) => Math.max(0, page - 1))}
+                    disabled={trendingPage === 0}
+                  >
+                    Previous
+                  </Button>
+                  <span className="text-sm font-medium text-gray-700">
+                    Page {trendingPage + 1} of {totalTrendingPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTrendingPage((page) => page + 1)}
+                    disabled={!trendingPagination.hasMore}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Info Card */}
           <Card className="border-0 shadow-sm bg-blue-50">
             <CardContent className="p-4">
@@ -1191,7 +1419,7 @@ export default function SocialMediaPage() {
                   <h4 className="font-medium text-blue-900 mb-1">How to use Inspiration</h4>
                   <p className="text-sm text-blue-700">
                     Browse top-performing Pilates content from Instagram and TikTok. Study what&apos;s working - the hooks, 
-                    formats, and topics - then create your own version. Click any post to view it on the platform.
+                    formats, and topics - then create your own version. Play videos inline when available, or open the source post.
                   </p>
                 </div>
               </div>
@@ -1201,57 +1429,24 @@ export default function SocialMediaPage() {
 
         {/* ==================== TOOLS TAB ==================== */}
         <TabsContent value="tools" className="space-y-6">
-          {/* Connected Accounts */}
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <Settings className="h-5 w-5 text-gray-400" />
-                  <h3 className="font-semibold text-gray-900">Connected Accounts</h3>
-                </div>
-                <Button onClick={() => setShowConnectAccount(true)} className="bg-violet-600 hover:bg-violet-700">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Connect Account
-                </Button>
-              </div>
+          <SocialConnectionOverview
+            title="Connected Accounts"
+            description="Studio-owned Instagram and TikTok connections power the studio social workspace. Teacher-owned accounts stay private to each teacher and are not accessible from the studio side."
+            ownerFocus="STUDIO"
+            accounts={accounts}
+            isSimulatedSocialMode={isSimulatedSocialMode}
+            providerStatus={providerStatus}
+            disconnectingAccountId={disconnectingAccountId}
+            onConnectAccount={() => setShowConnectAccount(true)}
+            onDisconnectAccount={disconnectAccount}
+          />
 
-              {accounts.length === 0 ? (
-                <div className="text-center py-8 bg-gray-50 rounded-lg">
-                  <Instagram className="h-12 w-12 text-gray-300 mx-auto mb-3" />
-                  <p className="text-gray-500 mb-4">Connect your Instagram or TikTok account to get started</p>
-                  <Button onClick={() => setShowConnectAccount(true)} variant="outline">
-                    Connect Account
-                  </Button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {accounts.map(account => (
-                    <div key={account.id} className="flex items-center gap-4 p-4 bg-gray-50 rounded-lg">
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center ${
-                        account.platform === "INSTAGRAM" ? "bg-gradient-to-br from-purple-500 to-pink-500" : "bg-black"
-                      }`}>
-                        {account.platform === "INSTAGRAM" ? (
-                          <Instagram className="h-6 w-6 text-white" />
-                        ) : (
-                          <span className="text-white font-bold">TT</span>
-                        )}
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="font-medium text-gray-900">@{account.username}</p>
-                          {account.isActive && <Badge className="bg-emerald-100 text-emerald-700">Active</Badge>}
-                          <Badge variant="secondary" className="text-xs">
-                            {account.ownerType === "TEACHER" ? "Teacher" : "Studio"}
-                          </Badge>
-                        </div>
-                        <p className="text-sm text-gray-500">
-                          {account._count.flows} flows • {account.followerCount.toLocaleString()} followers
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+          <Card className="border-0 shadow-sm bg-amber-50">
+            <CardContent className="p-4">
+              <p className="text-sm font-medium text-amber-900">Auto-DM readiness in this branch</p>
+              <p className="mt-1 text-sm text-amber-800">
+                Instagram account connection and outbound replies can be live here. Inbound Instagram comment and DM automation now depends on the Meta webhook being configured to call <code>/api/webhooks/social/instagram</code>. TikTok inbound automation and brand-new outbound DM compose by username still need additional provider-specific work.
+              </p>
             </CardContent>
           </Card>
 
@@ -1264,7 +1459,7 @@ export default function SocialMediaPage() {
                   <h3 className="font-semibold text-gray-900">Automation Flows</h3>
                 </div>
                 <Button 
-                  onClick={() => setShowCreateFlow(true)} 
+                  onClick={openCreateFlowModal} 
                   disabled={accounts.length === 0}
                   className="bg-violet-600 hover:bg-violet-700"
                 >
@@ -1301,7 +1496,7 @@ export default function SocialMediaPage() {
                           <p className="text-sm text-gray-500">{getTriggerTypeLabel(flow.triggerType)}</p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-6">
+                      <div className="flex items-center gap-3">
                         <div className="text-right">
                           <p className="font-medium text-gray-900">{flow.totalTriggered}</p>
                           <p className="text-xs text-gray-500">Triggered</p>
@@ -1310,8 +1505,26 @@ export default function SocialMediaPage() {
                           <p className="font-medium text-emerald-600">{flow.totalBooked}</p>
                           <p className="text-xs text-gray-500">Booked</p>
                         </div>
-                        <Button size="sm" variant="ghost">
-                          <Settings className="h-4 w-4" />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditFlowModal(flow)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={togglingFlowId === flow.id}
+                          onClick={() => void toggleFlowStatus(flow.id, !flow.isActive)}
+                        >
+                          {togglingFlowId === flow.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : flow.isActive ? (
+                            "Pause"
+                          ) : (
+                            "Activate"
+                          )}
                         </Button>
                       </div>
                     </div>
@@ -1494,7 +1707,7 @@ export default function SocialMediaPage() {
       {/* Create Flow Modal */}
       {showCreateFlow && (
         <>
-          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => setShowCreateFlow(false)} />
+          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => { setShowCreateFlow(false); setEditingFlowId(null) }} />
           <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
             <Card className="border-0 shadow-xl">
               <CardContent className="p-6">
@@ -1504,11 +1717,13 @@ export default function SocialMediaPage() {
                       <Zap className="h-5 w-5 text-amber-600" />
                     </div>
                     <div>
-                      <h3 className="font-semibold text-gray-900">Create Automation Flow</h3>
+                      <h3 className="font-semibold text-gray-900">
+                        {editingFlowId ? "Edit Automation Flow" : "Create Automation Flow"}
+                      </h3>
                       <p className="text-sm text-gray-500">Auto-respond to comments and DMs</p>
                     </div>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => setShowCreateFlow(false)}>
+                  <Button variant="ghost" size="sm" onClick={() => { setShowCreateFlow(false); setEditingFlowId(null) }}>
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
@@ -1582,6 +1797,91 @@ export default function SocialMediaPage() {
                     />
                   </div>
 
+                  <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <Label className="text-base">Follow-up Messages</Label>
+                        <p className="mt-1 text-xs text-gray-500">
+                          Queue extra Instagram follow-ups after the first reply. Each one is scheduled individually so it sends close to the configured delay.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setNewFlow({
+                            ...newFlow,
+                            followUpMessages: [...newFlow.followUpMessages, { message: "", delayMinutes: 180 }],
+                          })
+                        }
+                      >
+                        <Plus className="mr-2 h-4 w-4" />
+                        Add follow-up
+                      </Button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {newFlow.followUpMessages.map((followUp, index) => (
+                        <div key={`studio-follow-up-${index}`} className="rounded-lg border bg-white p-3">
+                          <div className="mb-3 flex items-center justify-between gap-3">
+                            <p className="text-sm font-medium text-gray-900">Follow-up {index + 1}</p>
+                            {newFlow.followUpMessages.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  setNewFlow({
+                                    ...newFlow,
+                                    followUpMessages: newFlow.followUpMessages.filter((_, itemIndex) => itemIndex !== index),
+                                  })
+                                }
+                              >
+                                <X className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_180px]">
+                            <Textarea
+                              value={followUp.message}
+                              onChange={(e) =>
+                                setNewFlow({
+                                  ...newFlow,
+                                  followUpMessages: newFlow.followUpMessages.map((item, itemIndex) =>
+                                    itemIndex === index ? { ...item, message: e.target.value } : item
+                                  ),
+                                })
+                              }
+                              placeholder="Just checking in - would you like the timetable or intro offer?"
+                              rows={3}
+                            />
+                            <div className="space-y-2">
+                              <Label>Delay (minutes)</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={5}
+                                value={followUp.delayMinutes}
+                                onChange={(e) =>
+                                  setNewFlow({
+                                    ...newFlow,
+                                    followUpMessages: newFlow.followUpMessages.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, delayMinutes: Number(e.target.value) || 0 }
+                                        : item
+                                    ),
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
                     <div>
                       <p className="font-medium text-gray-900">Include Booking Link</p>
@@ -1635,13 +1935,13 @@ export default function SocialMediaPage() {
                 </div>
 
                 <div className="flex justify-end gap-3 mt-6">
-                  <Button variant="outline" onClick={() => setShowCreateFlow(false)}>Cancel</Button>
+                  <Button variant="outline" onClick={() => { setShowCreateFlow(false); setEditingFlowId(null) }}>Cancel</Button>
                   <Button 
                     onClick={createFlow}
                     disabled={saving || !newFlow.accountId || !newFlow.name || !newFlow.responseMessage}
                     className="bg-violet-600 hover:bg-violet-700"
                   >
-                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Flow"}
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : editingFlowId ? "Save Changes" : "Create Flow"}
                   </Button>
                 </div>
               </CardContent>

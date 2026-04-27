@@ -5,17 +5,55 @@ import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
 import {
   exchangeInstagramCode,
+  getSocialOauthDebugLines,
+  getProviderConfig,
   exchangeTikTokCode,
   missingProviderEnv,
   parseSignedSocialOauthState,
   parseSocialPlatform,
+  resolveCallbackUrl,
 } from "@/lib/social/oauth"
 
-function buildRedirectUrl(request: NextRequest, returnPath: string, status: string, message?: string) {
+function buildRedirectUrl(
+  request: NextRequest,
+  returnPath: string,
+  status: string,
+  message?: string,
+  debug?: string
+) {
   const target = new URL(returnPath, request.nextUrl.origin)
   target.searchParams.set("oauth", status)
   if (message) target.searchParams.set("oauthMessage", message)
+  if (debug) target.searchParams.set("oauthDebug", debug)
   return NextResponse.redirect(target)
+}
+
+function formatOauthErrorMessage(error: unknown) {
+  if (!(error instanceof Error)) return "OAuth callback failed"
+  const message = error.message.replace(/\s+/g, " ").trim()
+  if (!message) return "OAuth callback failed"
+  return message.slice(0, 240)
+}
+
+function buildInstagramOauthDebugOutput(
+  request: NextRequest,
+  authorizeRedirectUri: string | null | undefined,
+  error?: unknown
+) {
+  const tokenExchangeRedirectUri = resolveCallbackUrl(request, "INSTAGRAM")
+  const tokenConfig = getProviderConfig("INSTAGRAM")
+  const normalizedAuthorizeRedirectUri = authorizeRedirectUri || "(missing from OAuth state)"
+  const extraLines = getSocialOauthDebugLines(error)
+
+  return [
+    `authorize redirectUri: ${normalizedAuthorizeRedirectUri}`,
+    `tokenExchange redirectUri: ${tokenExchangeRedirectUri}`,
+    `exact equality: ${String(normalizedAuthorizeRedirectUri === tokenExchangeRedirectUri)}`,
+    `app/client ID: ${tokenConfig.clientId || "(missing)"}`,
+    `token endpoint: ${tokenConfig.tokenUrl}`,
+    `long-lived token endpoint: ${process.env.SOCIAL_INSTAGRAM_LONG_LIVED_TOKEN_URL || "https://graph.instagram.com/access_token"}`,
+    ...(extraLines.length > 0 ? extraLines : []),
+  ].join("\n")
 }
 
 export async function GET(
@@ -65,7 +103,7 @@ export async function GET(
       ? await exchangeInstagramCode(request, code)
       : await exchangeTikTokCode(request, code)
 
-    const saved = await db.socialMediaAccount.upsert({
+    await db.socialMediaAccount.upsert({
       where: {
         platform_platformUserId: {
           platform: platform as SocialPlatform,
@@ -107,10 +145,25 @@ export async function GET(
       select: { id: true },
     })
 
-    return buildRedirectUrl(request, statePayload.returnPath, "connected", saved.id)
+    const successMessage =
+      platform === "INSTAGRAM"
+        ? "Connected Instagram professional account"
+        : tokenData.platformUserId
+
+    return buildRedirectUrl(request, statePayload.returnPath, "connected", successMessage)
   } catch (error) {
     console.error(`Failed to complete ${platform} OAuth callback:`, error)
-    return buildRedirectUrl(request, statePayload.returnPath, "error", "OAuth callback failed")
+    const debugOutput =
+      platform === "INSTAGRAM"
+        ? buildInstagramOauthDebugOutput(request, statePayload.authorizeRedirectUri, error)
+        : undefined
+
+    return buildRedirectUrl(
+      request,
+      statePayload.returnPath,
+      "error",
+      formatOauthErrorMessage(error),
+      debugOutput
+    )
   }
 }
-

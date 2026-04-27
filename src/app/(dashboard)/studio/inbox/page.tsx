@@ -97,6 +97,7 @@ export default function InboxPage() {
     username: string
   }>>([])
   const [socialConversations, setSocialConversations] = useState<Array<{
+    conversationKey: string
     platformUserId: string
     platformUsername: string | null
     profilePicture: string | null
@@ -958,7 +959,7 @@ export default function InboxPage() {
                     size="sm" 
                     onClick={handleStartSocialCompose}
                     disabled={socialAccounts.length === 0}
-                    className="w-full bg-pink-600 hover:bg-pink-700 sm:w-auto"
+                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
                   >
                     <Plus className="h-4 w-4 mr-1" />
                     Compose
@@ -967,7 +968,7 @@ export default function InboxPage() {
               </div>
 
               {socialAccounts.length === 0 ? (
-                <div className="p-3 bg-pink-50 rounded-lg text-sm text-pink-700">
+                <div className="rounded-lg bg-violet-50 p-3 text-sm text-violet-700">
                   Connect your Instagram or TikTok in{" "}
                   <Link href="/studio/marketing/social" className="underline font-medium">
                     Social Media
@@ -1031,7 +1032,7 @@ export default function InboxPage() {
               ) : (
                 filteredSocialConversations.map(conv => (
                   <div
-                    key={conv.platformUserId}
+                    key={conv.conversationKey}
                     onClick={() => {
                       setSelectedSocialConv(conv)
                       setSocialComposing(false)
@@ -1040,8 +1041,8 @@ export default function InboxPage() {
                       }
                     }}
                     className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedSocialConv?.platformUserId === conv.platformUserId ? 'bg-pink-50 border-l-4 border-l-pink-500' : ''
-                    } ${conv.unreadCount > 0 ? 'bg-pink-50/50' : ''}`}
+                      selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-violet-50 border-l-4 border-l-violet-500' : ''
+                    } ${conv.unreadCount > 0 ? 'bg-violet-50/50' : ''}`}
                   >
                     <div className="flex items-start gap-3">
                       <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
@@ -1060,7 +1061,7 @@ export default function InboxPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <p className={`font-medium truncate ${conv.unreadCount > 0 ? 'text-gray-900' : 'text-gray-700'}`}>
-                            @{conv.platformUsername || "Unknown"}
+                            {conv.platformUsername ? `@${conv.platformUsername}` : "Instagram user"}
                           </p>
                           <span className="hidden text-xs text-gray-500 flex-shrink-0 sm:inline">
                             {conv.lastMessage?.createdAt && new Date(conv.lastMessage.createdAt).toLocaleDateString()}
@@ -1072,7 +1073,7 @@ export default function InboxPage() {
                         </p>
                         <div className="flex items-center gap-2 mt-1">
                           {conv.account?.platform === "INSTAGRAM" ? (
-                            <Badge variant="secondary" className="text-xs bg-pink-50 text-pink-700">
+                            <Badge variant="secondary" className="bg-violet-50 text-xs text-violet-700">
                               <Instagram className="h-3 w-3 mr-1" />
                               Instagram
                             </Badge>
@@ -1083,7 +1084,7 @@ export default function InboxPage() {
                             </Badge>
                           )}
                           {conv.unreadCount > 0 && (
-                            <Badge className="bg-pink-600 text-white text-xs">
+                            <Badge className="bg-violet-600 text-xs text-white">
                               {conv.unreadCount} new
                             </Badge>
                           )}
@@ -1107,7 +1108,7 @@ export default function InboxPage() {
                     <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSocialComposing(false)}>
                       <ChevronLeft className="h-4 w-4" />
                     </Button>
-                    <div className="w-10 h-10 rounded-full bg-pink-100 text-pink-700 flex items-center justify-center">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-100 text-violet-700">
                       <Edit3 className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
@@ -1187,7 +1188,7 @@ export default function InboxPage() {
                     value={socialComposeUsername}
                     onChange={(e) => setSocialComposeUsername(e.target.value)}
                   />
-                  <p className="text-xs text-gray-500">Enter the Instagram or TikTok username</p>
+                  <p className="text-xs text-gray-500">Use replies from existing conversations for live sending. Username-only compose still needs provider recipient lookup.</p>
                 </div>
 
                 {/* Message */}
@@ -1204,7 +1205,7 @@ export default function InboxPage() {
 
                 {/* Note */}
                 <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
-                  <p><strong>Note:</strong> Messages are sent via the platform&apos;s messaging API. The recipient must follow your account or have messaging enabled for non-followers.</p>
+                  <p><strong>Note:</strong> Replying to a real inbound DM request or conversation can work live. Starting a brand-new social DM by username is not fully provider-ready yet because the APIs need the recipient&apos;s platform user ID.</p>
                 </div>
               </div>
 
@@ -1217,7 +1218,7 @@ export default function InboxPage() {
                   <Button 
                     onClick={handleSendNewSocialMessage}
                     disabled={!socialComposeAccountId || !socialComposeUsername.trim() || !socialComposeMessage.trim() || sending}
-                    className="w-full bg-pink-600 hover:bg-pink-700 sm:w-auto"
+                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
                   >
                     {sending ? (
                       <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Sending...</>
@@ -1239,7 +1240,7 @@ export default function InboxPage() {
                     </Button>
                     <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
                       selectedSocialConv.account?.platform === "INSTAGRAM" 
-                        ? "bg-pink-100 text-pink-700" 
+                        ? "bg-violet-100 text-violet-700" 
                         : "bg-gray-100 text-gray-700"
                     }`}>
                       {selectedSocialConv.account?.platform === "INSTAGRAM" ? (
@@ -1249,7 +1250,9 @@ export default function InboxPage() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-gray-900">@{selectedSocialConv.platformUsername || "Unknown"}</p>
+                      <p className="truncate font-medium text-gray-900">
+                        {selectedSocialConv.platformUsername ? `@${selectedSocialConv.platformUsername}` : "Instagram user"}
+                      </p>
                       <p className="text-xs text-gray-500">via {selectedSocialConv.account?.platform || "Social"}</p>
                     </div>
                   </div>
@@ -1263,9 +1266,9 @@ export default function InboxPage() {
               <div className="min-w-0 flex-1 space-y-4 overflow-y-auto p-4">
                 {socialMessages.map(msg => (
                   <div key={msg.id} className={`flex ${msg.direction === 'OUTBOUND' ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-[85%] rounded-2xl px-4 py-2 sm:max-w-[70%] ${
+                      <div className={`max-w-[85%] rounded-2xl px-4 py-2 sm:max-w-[70%] ${
                       msg.direction === 'OUTBOUND' 
-                        ? 'bg-gradient-to-r from-violet-500 to-pink-500 text-white rounded-br-md' 
+                        ? 'bg-violet-600 text-white rounded-br-md' 
                         : 'bg-white shadow-sm rounded-bl-md'
                     }`}>
                       <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
@@ -1290,7 +1293,7 @@ export default function InboxPage() {
                   <Button 
                     onClick={handleSendSocialMessage}
                     disabled={!newSocialMessage.trim() || sending}
-                    className="w-full bg-pink-600 hover:bg-pink-700 sm:w-auto"
+                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
                   >
                     {sending ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -1309,7 +1312,7 @@ export default function InboxPage() {
                 <p className="text-sm">Choose a conversation from the list to view messages</p>
                 {socialAccounts.length > 0 && (
                   <Button 
-                    className="mt-4 w-full bg-pink-600 hover:bg-pink-700 sm:w-auto"
+                    className="mt-4 w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
                     onClick={handleStartSocialCompose}
                   >
                     <Plus className="h-4 w-4 mr-2" />

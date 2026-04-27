@@ -57,6 +57,7 @@ interface Conversation {
 }
 
 interface SocialConversation {
+  conversationKey: string
   platformUserId: string
   platformUsername: string | null
   profilePicture: string | null
@@ -248,7 +249,7 @@ export default function TeacherInboxPage() {
   // Fetch social conversations when tab changes
   const fetchSocialConversations = useCallback(async () => {
     try {
-      const res = await fetch('/api/teacher/social-inbox')
+      const res = await fetch('/api/social-media/messages')
       if (res.ok) {
         const data = await res.json()
         setSocialAccounts(data.accounts || [])
@@ -263,7 +264,7 @@ export default function TeacherInboxPage() {
 
   const fetchSocialMessages = async (accountId: string, platformUserId: string) => {
     try {
-      const res = await fetch(`/api/teacher/social-inbox?accountId=${accountId}&platformUserId=${platformUserId}`)
+      const res = await fetch(`/api/social-media/messages?accountId=${accountId}&platformUserId=${platformUserId}`)
       if (res.ok) {
         const data = await res.json()
         setSocialMessages(data.messages || [])
@@ -278,7 +279,7 @@ export default function TeacherInboxPage() {
     
     setSending(true)
     try {
-      const res = await fetch('/api/teacher/social-inbox', {
+      const res = await fetch('/api/social-media/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -320,7 +321,7 @@ export default function TeacherInboxPage() {
     try {
       const platformUserId = `new_${socialComposeUsername.replace('@', '')}_${Date.now()}`
       
-      const res = await fetch('/api/teacher/social-inbox', {
+      const res = await fetch('/api/social-media/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1060,7 +1061,7 @@ export default function TeacherInboxPage() {
               ) : (
                 filteredSocialConversations.map(conv => (
                   <div
-                    key={conv.platformUserId}
+                    key={conv.conversationKey}
                     onClick={() => {
                       setSelectedSocialConv(conv)
                       setSocialComposing(false)
@@ -1069,7 +1070,7 @@ export default function TeacherInboxPage() {
                       }
                     }}
                     className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedSocialConv?.platformUserId === conv.platformUserId ? 'bg-pink-50 border-l-4 border-l-pink-500' : ''
+                      selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-pink-50 border-l-4 border-l-pink-500' : ''
                     } ${conv.unreadCount > 0 ? 'bg-pink-50/50' : ''}`}
                   >
                     <div className="flex items-start gap-3">
@@ -1089,7 +1090,7 @@ export default function TeacherInboxPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
                           <p className={`font-medium truncate ${conv.unreadCount > 0 ? 'text-gray-900' : 'text-gray-700'}`}>
-                            @{conv.platformUsername || "Unknown"}
+                            {conv.platformUsername ? `@${conv.platformUsername}` : "Instagram user"}
                           </p>
                           <span className="text-xs text-gray-500 flex-shrink-0">
                             {conv.lastMessage?.createdAt && new Date(conv.lastMessage.createdAt).toLocaleDateString()}
@@ -1222,7 +1223,7 @@ export default function TeacherInboxPage() {
                       value={socialComposeUsername}
                       onChange={(e) => setSocialComposeUsername(e.target.value)}
                     />
-                    <p className="text-xs text-gray-500">Enter the Instagram or TikTok username</p>
+                    <p className="text-xs text-gray-500">Use replies from existing conversations for live sending. Username-only compose still needs provider recipient lookup.</p>
                   </div>
 
                   {/* Message */}
@@ -1239,7 +1240,7 @@ export default function TeacherInboxPage() {
 
                   {/* Note */}
                   <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
-                    <p><strong>Note:</strong> Messages are sent via the platform&apos;s messaging API. The recipient must follow your account or have messaging enabled for non-followers.</p>
+                    <p><strong>Note:</strong> Replying to a real inbound DM request or conversation can work live. Starting a brand-new social DM by username is not fully provider-ready yet because the APIs need the recipient&apos;s platform user ID.</p>
                   </div>
                 </div>
 
@@ -1290,7 +1291,9 @@ export default function TeacherInboxPage() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-medium text-gray-900 truncate">@{selectedSocialConv.platformUsername || "Unknown"}</p>
+                        <p className="font-medium text-gray-900 truncate">
+                          {selectedSocialConv.platformUsername ? `@${selectedSocialConv.platformUsername}` : "Instagram user"}
+                        </p>
                         <p className="text-xs text-gray-500 truncate">via {selectedSocialConv.account?.platform || "Social"}</p>
                       </div>
                     </div>
@@ -1306,7 +1309,7 @@ export default function TeacherInboxPage() {
                     <div key={msg.id} className={`flex ${msg.direction === 'OUTBOUND' ? 'justify-end' : 'justify-start'}`}>
                       <div className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-4 py-2 ${
                         msg.direction === 'OUTBOUND' 
-                          ? 'bg-gradient-to-r from-violet-500 to-pink-500 text-white rounded-br-md' 
+                          ? 'bg-pink-600 text-white rounded-br-md' 
                           : 'bg-white shadow-sm rounded-bl-md'
                       }`}>
                         <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
@@ -1366,10 +1369,6 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
-
-
-
-
 
 
 

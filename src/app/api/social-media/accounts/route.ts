@@ -1,28 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildSocialAccountScope } from "@/lib/social/access"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 
 type AccountOwnerType = "STUDIO" | "TEACHER"
-
-function buildAccountScope(user: { studioId: string; teacherId?: string | null }) {
-  if (user.teacherId) {
-    return {
-      OR: [
-        { studioId: user.studioId },
-        { teacherId: user.teacherId },
-      ],
-    }
-  }
-
-  return {
-    OR: [
-      { studioId: user.studioId },
-      // Include legacy teacher-owned rows created before studioId was always set.
-      { teacher: { studioId: user.studioId } },
-    ],
-  }
-}
 
 const publicAccountSelect = {
   id: true,
@@ -81,7 +63,7 @@ export async function GET() {
   try {
     const accounts = await db.socialMediaAccount.findMany({
       where: {
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -190,7 +172,7 @@ export async function DELETE(request: NextRequest) {
     const account = await db.socialMediaAccount.findFirst({
       where: {
         id: accountId,
-        ...buildAccountScope({
+        ...buildSocialAccountScope({
           studioId: session.user.studioId,
           teacherId: session.user.teacherId,
         }),
@@ -211,7 +193,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to disconnect account" }, { status: 500 })
   }
 }
-
 
 
 

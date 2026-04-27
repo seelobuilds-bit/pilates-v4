@@ -1952,6 +1952,7 @@ model SocialMediaFlow {
 // Track individual flow trigger events
 model SocialMediaFlowEvent {
   id              String   @id @default(cuid())
+  platformEventId String?  @unique
   
   // User who triggered
   platformUserId  String   // Instagram/TikTok user ID
