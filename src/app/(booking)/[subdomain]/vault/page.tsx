@@ -77,7 +77,7 @@ export default function ClientVaultPage({ params }: { params: Promise<{ subdomai
         setStudio(data.studio)
       }
 
-      const coursesRes = await fetch(`/api/vault/courses?published=true`)
+      const coursesRes = await fetch(`/api/vault/courses?published=true&subdomain=${encodeURIComponent(resolvedParams.subdomain)}`)
       if (coursesRes.ok) {
         const data = await coursesRes.json()
         const clientCourses = data.courses.filter(
@@ -332,7 +332,6 @@ function CourseCard({
     </Card>
   )
 }
-
 
 
 

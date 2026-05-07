@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
@@ -106,11 +107,7 @@ export async function GET(
       getStudioModuleAccess(classSession.studioId),
     ])
 
-    const clientAlertCount = classSession.bookings.reduce((count, booking) => {
-      const healthIssues = booking.client.healthIssues?.trim()
-      const classNotes = booking.client.classNotes?.trim()
-      return healthIssues || classNotes ? count + 1 : count
-    }, 0)
+    const alertCounts = buildScheduleClientAlertCounts(classSession.bookings)
 
     return NextResponse.json({
       ...classSession,
@@ -122,7 +119,7 @@ export async function GET(
           phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
         },
       })),
-      clientAlertCount,
+      ...alertCounts,
       availableSwapTeachers: availableTeachers,
       swapPolicy: {
         requiresApproval: studio?.requiresClassSwapApproval !== false,
@@ -135,7 +132,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
 
 
 

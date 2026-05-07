@@ -34,6 +34,7 @@ type StoreProduct = {
       size: string | null
       color: string | null
       inStock: boolean
+      stockQuantity: number | null
     }
   }>
 }
@@ -134,8 +135,10 @@ export function ClientStorePurchasePanel({
     return selectedProduct.variants.find((variant) => variant.variant.id === selectedVariantId) || null
   }, [selectedProduct, selectedVariantId])
 
+  const productRequiresVariant = Boolean(selectedProduct?.variants.length)
   const unitPrice = selectedVariant?.price ?? selectedProduct?.price ?? 0
-  const quantityValue = Math.max(1, parseInt(quantity, 10) || 1)
+  const maxQuantity = selectedVariant?.variant.stockQuantity ?? 25
+  const quantityValue = maxQuantity <= 0 ? 0 : Math.min(maxQuantity, Math.max(1, parseInt(quantity, 10) || 1))
   const estimatedTotal = unitPrice * quantityValue
 
   async function handleCreatePurchase() {
@@ -244,12 +247,13 @@ export function ClientStorePurchasePanel({
                       <SelectValue placeholder="Default product" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="__none__">Default product</SelectItem>
+                      <SelectItem value="__none__">Select product option</SelectItem>
                       {selectedProduct.variants.map((variant) => (
                         <SelectItem key={variant.id} value={variant.variant.id}>
                           {variant.variant.name}
                           {variant.variant.size ? ` • ${variant.variant.size}` : ""}
                           {variant.variant.color ? ` • ${variant.variant.color}` : ""}
+                          {variant.variant.stockQuantity !== null ? ` • ${variant.variant.stockQuantity} left` : ""}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -259,7 +263,18 @@ export function ClientStorePurchasePanel({
 
               <div className="space-y-2">
                 <Label>Quantity</Label>
-                <Input type="number" min="1" max="25" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+                <Input
+                  type="number"
+                  min="1"
+                  max={Math.max(maxQuantity, 1)}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  disabled={maxQuantity <= 0}
+                />
+                {selectedVariant?.variant.stockQuantity !== null &&
+                  selectedVariant?.variant.stockQuantity !== undefined && (
+                    <p className="text-xs text-slate-500">{selectedVariant.variant.stockQuantity} available</p>
+                  )}
               </div>
 
               <div className="space-y-2">
@@ -292,7 +307,9 @@ export function ClientStorePurchasePanel({
                   <div>
                     <p className="text-sm font-semibold text-slate-900">{selectedProduct.customTitle || selectedProduct.product.name}</p>
                     <p className="mt-1 text-sm text-slate-600">
-                      {selectedProduct.customDescription || selectedProduct.product.brandName || selectedProduct.product.category}
+                      {productRequiresVariant && !selectedVariant
+                        ? "Select a product option to calculate stock and checkout."
+                        : selectedProduct.customDescription || selectedProduct.product.brandName || selectedProduct.product.category}
                     </p>
                   </div>
                   <div className="text-left sm:text-right">
@@ -308,7 +325,7 @@ export function ClientStorePurchasePanel({
                 {collectionMethod === "CARD_ON_FILE" ? (
                   <>
                     <CreditCard className="h-4 w-4" />
-                    Charges the client profile's saved payment method immediately.
+                    Charges the client profile&apos;s saved payment method immediately.
                   </>
                 ) : (
                   <>
@@ -320,7 +337,7 @@ export function ClientStorePurchasePanel({
               <Button
                 className="hover:opacity-95"
                 style={brandSolidStyle}
-                disabled={saving || !selectedProduct}
+                disabled={saving || !selectedProduct || (productRequiresVariant && !selectedVariant) || maxQuantity <= 0 || !selectedProduct.product.inStock}
                 onClick={() => void handleCreatePurchase()}
               >
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShoppingBag className="mr-2 h-4 w-4" />}

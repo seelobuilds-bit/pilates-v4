@@ -26,7 +26,18 @@ export async function ensureStripeCustomerForConnectedAccount({
   stripeAccountId,
   client,
 }: ConnectedCustomerInput) {
-  let stripeCustomerId = client.stripeCustomerId
+  let stripeCustomerId =
+    (
+      await db.clientStripeCustomer.findUnique({
+        where: {
+          clientId_stripeConnectedAccountId: {
+            clientId: client.id,
+            stripeConnectedAccountId: stripeAccountId,
+          },
+        },
+        select: { stripeCustomerId: true },
+      })
+    )?.stripeCustomerId || client.stripeCustomerId
 
   if (stripeCustomerId) {
     try {
@@ -35,6 +46,23 @@ export async function ensureStripeCustomerForConnectedAccount({
       })
 
       if (existing && !("deleted" in existing && existing.deleted)) {
+        await db.clientStripeCustomer.upsert({
+          where: {
+            clientId_stripeConnectedAccountId: {
+              clientId: client.id,
+              stripeConnectedAccountId: stripeAccountId,
+            },
+          },
+          create: {
+            clientId: client.id,
+            studioId: client.studioId,
+            stripeConnectedAccountId: stripeAccountId,
+            stripeCustomerId,
+          },
+          update: {
+            stripeCustomerId,
+          },
+        })
         return stripeCustomerId
       }
     } catch (error) {
@@ -61,10 +89,29 @@ export async function ensureStripeCustomerForConnectedAccount({
 
   stripeCustomerId = customer.id
 
-  await db.client.update({
-    where: { id: client.id },
-    data: { stripeCustomerId },
-  })
+  await db.$transaction([
+    db.clientStripeCustomer.upsert({
+      where: {
+        clientId_stripeConnectedAccountId: {
+          clientId: client.id,
+          stripeConnectedAccountId: stripeAccountId,
+        },
+      },
+      create: {
+        clientId: client.id,
+        studioId: client.studioId,
+        stripeConnectedAccountId: stripeAccountId,
+        stripeCustomerId,
+      },
+      update: {
+        stripeCustomerId,
+      },
+    }),
+    db.client.update({
+      where: { id: client.id },
+      data: { stripeCustomerId },
+    }),
+  ])
 
   return stripeCustomerId
 }

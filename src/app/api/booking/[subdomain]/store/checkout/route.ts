@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { verifyClientToken } from "@/lib/client-auth"
 
 type CheckoutItemInput = {
@@ -51,6 +52,11 @@ export async function POST(
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "storeEnabled", "Store")
+    if (disabledResponse) {
+      return NextResponse.json({ error: "Store is not available" }, { status: 400 })
     }
 
     const store = await db.studioStore.findUnique({
@@ -126,6 +132,7 @@ export async function POST(
                 id: true,
                 name: true,
                 inStock: true,
+                stockQuantity: true,
               },
             },
           },
@@ -146,6 +153,7 @@ export async function POST(
       logoUrl?: string | null
     }> = []
 
+    const requestedByVariant = new Map<string, number>()
     for (const item of items) {
       const product = studioProductMap.get(item.studioProductId)
       if (!product) {
@@ -165,9 +173,21 @@ export async function POST(
         if (!variant || !variant.variant.inStock) {
           return NextResponse.json({ error: "Selected variant is unavailable" }, { status: 400 })
         }
+        if (variant.variant.stockQuantity !== null) {
+          const nextRequested = (requestedByVariant.get(variant.variantId) || 0) + item.quantity
+          requestedByVariant.set(variant.variantId, nextRequested)
+          if (nextRequested > variant.variant.stockQuantity) {
+            return NextResponse.json(
+              { error: `Only ${variant.variant.stockQuantity} ${variant.variant.name} available` },
+              { status: 400 }
+            )
+          }
+        }
         unitPrice = variant.price ?? product.price
         variantName = variant.variant.name
         variantId = variant.variantId
+      } else if (product.variants.length > 0) {
+        return NextResponse.json({ error: "Select a product option before checkout" }, { status: 400 })
       }
 
       normalizedItems.push({

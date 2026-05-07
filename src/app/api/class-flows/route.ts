@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import { resolveClassFlowContributionAccess } from "@/lib/class-flows/access"
+import {
+  isClassFlowsFeatureEnabled,
+  resolveClassFlowContributionAccess,
+} from "@/lib/class-flows/access"
 
 // GET - Fetch all class flow categories with content
 export async function GET(request: NextRequest) {
@@ -10,6 +13,9 @@ export async function GET(request: NextRequest) {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  if (session.user.role !== "OWNER" && session.user.role !== "TEACHER") {
+    return NextResponse.json({ error: "Class flows are only available to studio teams" }, { status: 403 })
+  }
 
   const searchParams = request.nextUrl.searchParams
   const categoryId = searchParams.get("categoryId")
@@ -17,6 +23,10 @@ export async function GET(request: NextRequest) {
   const difficulty = searchParams.get("difficulty")
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const permissions = await resolveClassFlowContributionAccess({
       studioId: session.user.studioId,
       role: session.user.role,
@@ -132,7 +142,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch class flows" }, { status: 500 })
   }
 }
-
 
 
 

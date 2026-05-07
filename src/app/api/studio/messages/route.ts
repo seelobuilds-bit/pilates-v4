@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { loadInboxConversationSummaries } from "@/lib/inbox-conversations"
+import { loadInboxConversationSummaries, markInboundMessagesOpened } from "@/lib/inbox-conversations"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 // GET - Fetch all messages/conversations for the studio
 export async function GET(request: NextRequest) {
@@ -15,24 +16,32 @@ export async function GET(request: NextRequest) {
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "inboxEnabled", "Inbox")
+    if (disabledResponse) return disabledResponse
+
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get("clientId")
 
     if (clientId) {
-      const [client, messages] = await Promise.all([
-        db.client.findFirst({
-          where: {
-            id: clientId,
-            studioId,
-          },
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-          },
-        }),
+      const client = await db.client.findFirst({
+        where: {
+          id: clientId,
+          studioId,
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+        },
+      })
+
+      if (!client) {
+        return NextResponse.json({ error: "Client not found" }, { status: 404 })
+      }
+
+      const [messages] = await Promise.all([
         db.message.findMany({
           where: {
             studioId,
@@ -52,11 +61,8 @@ export async function GET(request: NextRequest) {
             sentAt: true,
           },
         }),
+        markInboundMessagesOpened({ studioId, clientId }),
       ])
-
-      if (!client) {
-        return NextResponse.json({ error: "Client not found" }, { status: 404 })
-      }
       
       return NextResponse.json({
         client,
@@ -86,6 +92,9 @@ export async function POST(request: NextRequest) {
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "inboxEnabled", "Inbox")
+    if (disabledResponse) return disabledResponse
+
     const body = await request.json()
     const { clientId, channel, subject, message: messageBody } = body
 

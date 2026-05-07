@@ -80,12 +80,13 @@ export async function POST(
       )
     }
 
-    if (subscription.stripeSubscriptionId && studio.stripeAccountId) {
+    const connectedAccountId = subscription.stripeConnectedAccountId || studio.stripeAccountId
+    if (subscription.stripeSubscriptionId && connectedAccountId) {
       const stripe = getStripe()
       await stripe.subscriptions.update(
         subscription.stripeSubscriptionId,
         { cancel_at_period_end: false },
-        { stripeAccount: studio.stripeAccountId }
+        { stripeAccount: connectedAccountId }
       )
     }
 

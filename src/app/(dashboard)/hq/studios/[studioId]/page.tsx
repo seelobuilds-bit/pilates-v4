@@ -92,6 +92,47 @@ interface Studio {
   } | null
 }
 
+interface ManifestRequirement {
+  key: string
+  label: string
+  value: string | null
+  ready: boolean
+  description: string
+}
+
+interface StudioOnboardingManifestPreview {
+  generatedAt: string
+  links: {
+    appBaseUrl: string
+  }
+  payments?: {
+    multiStripeAccountsEnabled: boolean
+    ready: boolean
+    defaultCurrency: string | null
+    accounts: Array<{
+      id: string
+      label: string
+      locationName: string | null
+      currency: string
+      isDefault: boolean
+      status: string
+      chargesEnabled: boolean
+      onboardingComplete: boolean
+      accountIdLast4: string
+    }>
+  }
+  appPackageRequirements: {
+    ready: boolean
+    required: ManifestRequirement[]
+    recommended: ManifestRequirement[]
+    commands: {
+      exportManifest: string
+      prepareAppsDryRun: string
+      prepareApps: string
+    }
+  }
+}
+
 interface EmailConfig {
   id?: string
   fromName: string
@@ -134,6 +175,9 @@ export default function StudioDetailPage({
   const [deleting, setDeleting] = useState(false)
   const [suspending, setSuspending] = useState(false)
   const [savingOnboarding, setSavingOnboarding] = useState(false)
+  const [manifestPreview, setManifestPreview] = useState<StudioOnboardingManifestPreview | null>(null)
+  const [manifestLoading, setManifestLoading] = useState(false)
+  const [manifestError, setManifestError] = useState<string | null>(null)
   const [savingFeatureVisibility, setSavingFeatureVisibility] = useState(false)
   const [featureVisibility, setFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
     DEFAULT_STUDIO_FEATURE_VISIBILITY
@@ -167,6 +211,7 @@ export default function StudioDetailPage({
   useEffect(() => {
     fetchStudio()
     fetchCommunicationSettings()
+    fetchOnboardingManifest()
   }, [studioId])
 
   useEffect(() => {
@@ -191,6 +236,26 @@ export default function StudioDetailPage({
       console.error("Error fetching studio:", error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const fetchOnboardingManifest = async () => {
+    setManifestLoading(true)
+    setManifestError(null)
+    try {
+      const res = await fetch(`/api/hq/studios/${studioId}/onboarding-manifest`, {
+        credentials: "include",
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to load onboarding manifest")
+      }
+      setManifestPreview(data)
+    } catch (error) {
+      console.error("Error fetching onboarding manifest:", error)
+      setManifestError(error instanceof Error ? error.message : "Failed to load onboarding manifest")
+    } finally {
+      setManifestLoading(false)
     }
   }
 
@@ -461,6 +526,7 @@ export default function StudioDetailPage({
 
       const updatedStudio = await res.json()
       setStudio(updatedStudio)
+      await fetchOnboardingManifest()
     } catch (error) {
       console.error("Error saving onboarding settings:", error)
       alert("Failed to save onboarding settings")
@@ -1252,6 +1318,8 @@ export default function StudioDetailPage({
                   onCheckedChange={(checked: boolean) =>
                     setFeatureVisibility({
                       classFlowsEnabled: checked,
+                      reportsEnabled: checked,
+                      inboxEnabled: checked,
                       formsEnabled: checked,
                       storeEnabled: checked,
                       marketingEnabled: checked,
@@ -1269,6 +1337,16 @@ export default function StudioDetailPage({
                   key: "classFlowsEnabled",
                   title: "Class Flows",
                   description: "Studio and teacher class flow editing surfaces.",
+                },
+                {
+                  key: "reportsEnabled",
+                  title: "Reports",
+                  description: "Studio reports, teacher report cards, and mobile reporting surfaces.",
+                },
+                {
+                  key: "inboxEnabled",
+                  title: "Inbox",
+                  description: "Studio, teacher, and client messaging surfaces.",
                 },
                 {
                   key: "formsEnabled",
@@ -1378,7 +1456,7 @@ export default function StudioDetailPage({
               >
                 <a href={`/api/hq/studios/${studioId}/onboarding-manifest`} target="_blank" rel="noreferrer">
                   <Download className="mr-2 h-4 w-4" />
-                  Download Manifest
+                  View Manifest
                 </a>
               </Button>
               <Button onClick={handleSaveOnboarding} disabled={savingOnboarding}>
@@ -1396,6 +1474,186 @@ export default function StudioDetailPage({
               </Button>
             </div>
           </div>
+
+          <Card className="border-0 shadow-sm">
+            <CardHeader>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle>Studio App Package Requirements</CardTitle>
+                  <CardDescription>
+                    Manifest-derived readiness for preparing the private iOS and Android app package inputs.
+                  </CardDescription>
+                </div>
+                {manifestPreview ? (
+                  <Badge
+                    className={
+                      manifestPreview.appPackageRequirements.ready
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-amber-100 text-amber-700"
+                    }
+                  >
+                    {manifestPreview.appPackageRequirements.ready ? "Required inputs ready" : "Missing required inputs"}
+                  </Badge>
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {manifestLoading ? (
+                <div className="flex items-center gap-2 rounded-lg bg-gray-50 p-4 text-sm text-gray-600">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading manifest requirements...
+                </div>
+              ) : manifestError ? (
+                <div className="flex items-center gap-2 rounded-lg bg-red-50 p-4 text-sm text-red-700">
+                  <AlertCircle className="h-4 w-4" />
+                  {manifestError}
+                </div>
+              ) : manifestPreview ? (
+                <>
+                  <div>
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <h3 className="font-medium text-gray-900">Required for package prep</h3>
+                      <span className="text-xs text-gray-500">
+                        Generated {new Date(manifestPreview.generatedAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {manifestPreview.appPackageRequirements.required.map((item) => (
+                        <div key={item.key} className="rounded-lg border border-gray-100 bg-gray-50 p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="font-medium text-gray-900">{item.label}</p>
+                              <p className="mt-1 text-xs text-gray-500">{item.description}</p>
+                            </div>
+                            {item.ready ? (
+                              <CheckCircle className="h-4 w-4 text-emerald-600" />
+                            ) : (
+                              <AlertCircle className="h-4 w-4 text-amber-600" />
+                            )}
+                          </div>
+                          <p className="mt-3 break-all font-mono text-xs text-gray-700">{item.value || "Missing"}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="mb-3 font-medium text-gray-900">Recommended before release submission</h3>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {manifestPreview.appPackageRequirements.recommended.map((item) => (
+                        <div key={item.key} className="rounded-lg border border-gray-100 bg-white p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="font-medium text-gray-900">{item.label}</p>
+                              <p className="mt-1 text-xs text-gray-500">{item.description}</p>
+                            </div>
+                            {item.ready ? (
+                              <CheckCircle className="h-4 w-4 text-emerald-600" />
+                            ) : (
+                              <Clock className="h-4 w-4 text-gray-400" />
+                            )}
+                          </div>
+                          <p className="mt-3 break-all font-mono text-xs text-gray-700">{item.value || "Not set"}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <h3 className="font-medium text-gray-900">Payment account readiness</h3>
+                      <Badge
+                        className={
+                          manifestPreview.payments?.ready
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-amber-100 text-amber-700"
+                        }
+                      >
+                        {manifestPreview.payments?.ready ? "Default account charge-ready" : "Payment setup needed"}
+                      </Badge>
+                    </div>
+                    <div className="rounded-xl border border-gray-100 bg-white p-4">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="text-sm font-medium text-gray-900">
+                            Multiple Stripe accounts {manifestPreview.payments?.multiStripeAccountsEnabled ? "enabled" : "disabled"}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            Default currency: {(manifestPreview.payments?.defaultCurrency || "not set").toUpperCase()}
+                          </p>
+                        </div>
+                        <p className="text-xs text-gray-500">
+                          {manifestPreview.payments?.accounts.length || 0} account{manifestPreview.payments?.accounts.length === 1 ? "" : "s"} configured
+                        </p>
+                      </div>
+                      {manifestPreview.payments?.accounts.length ? (
+                        <div className="mt-4 grid gap-3 md:grid-cols-2">
+                          {manifestPreview.payments.accounts.map((account) => (
+                            <div key={account.id} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <p className="font-medium text-gray-900">{account.label}</p>
+                                  <p className="text-xs text-gray-500">
+                                    {account.locationName || "Default studio account"} · {account.currency.toUpperCase()} · acct_...{account.accountIdLast4}
+                                  </p>
+                                </div>
+                                <Badge className={account.chargesEnabled ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
+                                  {account.chargesEnabled ? "charge-ready" : account.status.toLowerCase()}
+                                </Badge>
+                              </div>
+                              {account.isDefault ? <p className="mt-2 text-xs text-gray-500">Default fallback account</p> : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+                          No Stripe account records are configured yet. Connect the default account, then add location-specific accounts for multi-currency studios.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                      <div>
+                        <p className="font-medium text-blue-950">Operator commands</p>
+                        <p className="mt-1 text-sm text-blue-800">
+                          These prepare local release inputs only. They do not build binaries or upload to app stores.
+                        </p>
+                      </div>
+                      <Button variant="outline" size="sm" onClick={fetchOnboardingManifest} disabled={manifestLoading}>
+                        {manifestLoading ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="mr-2 h-4 w-4" />
+                        )}
+                        Refresh
+                      </Button>
+                    </div>
+                    <div className="mt-4 space-y-2">
+                      {Object.entries(manifestPreview.appPackageRequirements.commands).map(([key, command]) => (
+                        <div key={key} className="flex flex-col gap-2 rounded-lg bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                          <code className="break-all text-xs text-gray-800">{command}</code>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => copyToClipboard(command, `manifest-command-${key}`)}
+                            className="shrink-0"
+                          >
+                            {copiedRecord === `manifest-command-${key}` ? (
+                              <Check className="h-4 w-4 text-green-600" />
+                            ) : (
+                              <Copy className="h-4 w-4" />
+                            )}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </CardContent>
+          </Card>
 
           <Card className="border-0 shadow-sm">
             <CardHeader>

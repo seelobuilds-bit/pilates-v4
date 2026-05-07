@@ -1,10 +1,12 @@
 import { PaymentStatus, Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 
 const ALLOWED_STATUSES = new Set<PaymentStatus>([
   "PENDING",
@@ -14,14 +16,6 @@ const ALLOWED_STATUSES = new Set<PaymentStatus>([
   "REFUNDED",
   "PARTIALLY_REFUNDED",
 ])
-
-function toMajorCurrency(amountInMinorUnits: number) {
-  return amountInMinorUnits / 100
-}
-
-function toMinorCurrency(amountInMajorUnits: number) {
-  return Math.round(amountInMajorUnits * 100)
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -116,11 +110,11 @@ export async function GET(request: NextRequest) {
         if (payment.status === "REFUNDED" || payment.status === "PARTIALLY_REFUNDED") acc.refunded += 1
 
         if (payment.status === "SUCCEEDED" || payment.status === "REFUNDED" || payment.status === "PARTIALLY_REFUNDED") {
-          acc.grossProcessed += toMajorCurrency(payment.amount)
+          acc.grossProcessed += toMajorCurrencyAmount(payment.amount, payment.currency)
         }
 
         if (payment.status === "REFUNDED" || payment.status === "PARTIALLY_REFUNDED") {
-          acc.refundedTotal += payment.refundedAmount ?? toMajorCurrency(payment.amount)
+          acc.refundedTotal += payment.refundedAmount ?? toMajorCurrencyAmount(payment.amount, payment.currency)
         }
         return acc
       },
@@ -142,7 +136,7 @@ export async function GET(request: NextRequest) {
       stats,
       payments: payments.map((payment) => ({
         id: payment.id,
-        amount: toMajorCurrency(payment.amount),
+        amount: toMajorCurrencyAmount(payment.amount, payment.currency),
         currency: payment.currency,
         status: payment.status,
         description: payment.description,
@@ -193,6 +187,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const clientId = String(body?.clientId || "").trim()
     const mode = String(body?.mode || "CARD_ON_FILE").toUpperCase()
+    const locationId = typeof body?.locationId === "string" && body.locationId.trim() ? body.locationId.trim() : null
     const description = String(body?.description || "").trim() || null
     const amountMajor = Number(body?.amount || 0)
 
@@ -226,7 +221,42 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const amount = toMinorCurrency(amountMajor)
+    const studioRecord = await db.studio.findUnique({
+      where: { id: studio.id },
+      select: {
+        id: true,
+        stripeAccountId: true,
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
+        stripeCurrency: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
+      },
+    })
+
+    if (!studioRecord) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    const paymentAccount = resolveStripeAccountFromStudio(studioRecord, { locationId })
+    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const amount = toMinorCurrencyAmount(amountMajor, currency)
 
     if (mode === "TAP_TO_PAY") {
       const payment = await db.payment.create({
@@ -235,13 +265,14 @@ export async function POST(request: NextRequest) {
           clientId: client.id,
           initiatedByUserId: decoded.actorType === "USER" ? decoded.sub : null,
           amount,
-          currency: "usd",
+          currency,
           status: "PENDING",
           description: description || "In-person tap to pay",
           origin: "TAP_TO_PAY",
           collectionMethod: "TAP_TO_PAY",
           cardPresent: true,
           mobileTapToPayReference: `tap_${Date.now().toString(36)}`,
+          stripeConnectedAccountId: paymentAccount.accountId,
         },
       })
 
@@ -250,7 +281,7 @@ export async function POST(request: NextRequest) {
         payment: {
           id: payment.id,
           status: payment.status,
-          amount: toMajorCurrency(payment.amount),
+          amount: toMajorCurrencyAmount(payment.amount, payment.currency),
           origin: payment.origin,
           collectionMethod: payment.collectionMethod,
           cardPresent: payment.cardPresent,
@@ -263,15 +294,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
     }
 
-    const studioRecord = await db.studio.findUnique({
-      where: { id: studio.id },
-      select: {
-        stripeAccountId: true,
-      },
-    })
-
-    if (!studioRecord?.stripeAccountId) {
-      return NextResponse.json({ error: "Studio is not connected to Stripe" }, { status: 400 })
+    try {
+      assertStripeAccountCanCharge(paymentAccount)
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
+        { status: 400 }
+      )
     }
 
     const payment = await db.payment.create({
@@ -280,12 +309,13 @@ export async function POST(request: NextRequest) {
         clientId: client.id,
         initiatedByUserId: decoded.actorType === "USER" ? decoded.sub : null,
         amount,
-        currency: "usd",
+        currency,
         status: "PROCESSING",
         description: description || "Instructor charge",
         origin: "INSTRUCTOR_CHARGE",
         collectionMethod: "CARD_ON_FILE",
         cardPresent: false,
+        stripeConnectedAccountId: paymentAccount.accountId,
       },
     })
 
@@ -293,14 +323,14 @@ export async function POST(request: NextRequest) {
       const stripe = getStripe()
       const customerId = await ensureStripeCustomerForConnectedAccount({
         stripe,
-        stripeAccountId: studioRecord.stripeAccountId,
+        stripeAccountId: paymentAccount.accountId!,
         client,
       })
 
       const intent = await stripe.paymentIntents.create(
         {
           amount,
-          currency: "usd",
+          currency,
           customer: customerId,
           description: description || `Studio charge for ${client.firstName} ${client.lastName}`.trim(),
           confirm: true,
@@ -317,7 +347,7 @@ export async function POST(request: NextRequest) {
           expand: ["latest_charge"],
         },
         {
-          stripeAccount: studioRecord.stripeAccountId,
+          stripeAccount: paymentAccount.accountId!,
         }
       )
 
@@ -330,6 +360,7 @@ export async function POST(request: NextRequest) {
           status: intent.status === "succeeded" ? "SUCCEEDED" : "PROCESSING",
           stripePaymentIntentId: intent.id,
           stripeChargeId: latestCharge?.id || null,
+          stripeConnectedAccountId: paymentAccount.accountId,
           receiptUrl: latestCharge?.receipt_url || null,
           failureMessage: intent.last_payment_error?.message || null,
         },
@@ -340,7 +371,7 @@ export async function POST(request: NextRequest) {
         payment: {
           id: updated.id,
           status: updated.status,
-          amount: toMajorCurrency(updated.amount),
+          amount: toMajorCurrencyAmount(updated.amount, updated.currency),
           origin: updated.origin,
           collectionMethod: updated.collectionMethod,
         },

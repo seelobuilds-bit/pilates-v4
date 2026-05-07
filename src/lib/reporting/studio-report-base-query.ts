@@ -8,8 +8,9 @@ export async function fetchStudioReportClassSessionsWindow(args: {
   startDate: Date
   endDate: Date
   locationId?: string
+  currency?: string
 }) {
-  const { studioId, startDate, endDate, locationId } = args
+  const { studioId, startDate, endDate, locationId, currency } = args
   return db.classSession.findMany({
     where: {
       studioId,
@@ -49,6 +50,9 @@ export async function fetchStudioReportClassSessionsWindow(args: {
         },
       },
       bookings: {
+        where: {
+          ...(currency ? { payment: { currency } } : {}),
+        },
         select: {
           status: true,
           paidAmount: true,
@@ -91,8 +95,9 @@ export async function fetchStudioReportBaseData(args: {
   reportEndDate: Date
   previousStartDate: Date
   locationId?: string
+  currency?: string
 }) {
-  const { studioId, startDate, reportEndDate, previousStartDate, locationId } = args
+  const { studioId, startDate, reportEndDate, previousStartDate, locationId, currency } = args
 
   const monthWindowStart = new Date(reportEndDate)
   monthWindowStart.setMonth(monthWindowStart.getMonth() - 5)
@@ -129,6 +134,7 @@ export async function fetchStudioReportBaseData(args: {
       db.booking.findMany({
         where: {
           studioId,
+          ...(currency ? { payment: { currency } } : {}),
           classSession: {
             ...(locationId ? { locationId } : {}),
             startTime: {
@@ -156,6 +162,7 @@ export async function fetchStudioReportBaseData(args: {
       db.booking.findMany({
         where: {
           studioId,
+          ...(currency ? { payment: { currency } } : {}),
           classSession: {
             ...(locationId ? { locationId } : {}),
             startTime: {
@@ -185,6 +192,7 @@ export async function fetchStudioReportBaseData(args: {
         startDate,
         endDate: reportEndDate,
         locationId,
+        currency,
       }),
   ])
   const bookings = flattenStudioReportBookings(classSessions)
@@ -260,6 +268,7 @@ export async function fetchStudioReportBaseData(args: {
         where: {
           studioId,
           status: "CANCELLED",
+          ...(currency ? { payment: { currency } } : {}),
           classSession: {
             ...(locationId ? { locationId } : {}),
             startTime: {

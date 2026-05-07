@@ -5,6 +5,7 @@ import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { formatCurrency } from "@/lib/utils"
 import {
   ShoppingCart,
   ArrowLeft,
@@ -27,6 +28,7 @@ interface Variant {
   colorHex: string | null
   price: number
   inStock: boolean
+  stockQuantity: number | null
 }
 
 interface Product {
@@ -52,6 +54,7 @@ interface Product {
 interface Store {
   name: string
   accentColor: string
+  currency?: string | null
   freeShippingThreshold: number | null
   flatShippingRate: number | null
 }
@@ -65,6 +68,7 @@ interface CartItem {
   quantity: number
   variantId?: string
   variantName?: string
+  stockQuantity?: number | null
 }
 
 export default function CustomerProductPage({ 
@@ -120,6 +124,12 @@ export default function CustomerProductPage({
     return () => window.removeEventListener("storage", refreshCartCount)
   }, [subdomain])
 
+  useEffect(() => {
+    if (selectedVariant?.stockQuantity !== null && selectedVariant?.stockQuantity !== undefined) {
+      setQuantity((current) => Math.min(Math.max(selectedVariant.stockQuantity || 1, 1), current))
+    }
+  }, [selectedVariant?.stockQuantity])
+
   const getCategoryLabel = (cat: string) => {
     const labels: Record<string, string> = {
       APPAREL: "Apparel",
@@ -146,6 +156,8 @@ export default function CustomerProductPage({
     }, [] as Array<{ color: string; hex: string | null }>) || []
 
   const currentPrice = selectedVariant?.price || product?.price || 0
+  const selectedStockQuantity = selectedVariant?.stockQuantity ?? null
+  const maxQuantity = selectedStockQuantity === null ? 25 : Math.max(selectedStockQuantity, 0)
   const isOnSale = product?.compareAtPrice && product.compareAtPrice > currentPrice
   const savings = isOnSale ? product!.compareAtPrice! - currentPrice : 0
 
@@ -173,6 +185,7 @@ export default function CustomerProductPage({
         quantity,
         variantId: selectedVariant?.variantId,
         variantName,
+        stockQuantity: selectedStockQuantity,
       }
 
       const existingIndex = existingItems.findIndex(
@@ -182,7 +195,9 @@ export default function CustomerProductPage({
       )
 
       if (existingIndex >= 0) {
-        existingItems[existingIndex].quantity += quantity
+        const nextQuantity = existingItems[existingIndex].quantity + quantity
+        existingItems[existingIndex].quantity =
+          selectedStockQuantity === null ? nextQuantity : Math.min(nextQuantity, selectedStockQuantity)
       } else {
         existingItems.push(cartItem)
       }
@@ -251,7 +266,7 @@ export default function CustomerProductPage({
           style={{ backgroundColor: store.accentColor }}
         >
           <Truck className="inline-block h-4 w-4 mr-2" />
-          Free shipping on orders over ${store.freeShippingThreshold}!
+          Free shipping on orders over {formatCurrency(store.freeShippingThreshold, store.currency)}!
         </div>
       )}
 
@@ -276,7 +291,7 @@ export default function CustomerProductPage({
                 {/* Sale Badge */}
                 {isOnSale && (
                   <Badge className="absolute top-4 left-4 bg-red-500 text-lg py-1 px-3">
-                    Save ${savings.toFixed(2)}
+                    Save {formatCurrency(savings, store.currency)}
                   </Badge>
                 )}
 
@@ -341,12 +356,12 @@ export default function CustomerProductPage({
               {/* Price */}
               <div className="flex items-center gap-3 mb-4">
                 <span className="text-3xl font-bold" style={{ color: store.accentColor }}>
-                  ${currentPrice.toFixed(2)}
+                  {formatCurrency(currentPrice, store.currency)}
                 </span>
                 {isOnSale && (
                   <>
                     <span className="text-xl text-gray-400 line-through">
-                      ${product.compareAtPrice!.toFixed(2)}
+                      {formatCurrency(product.compareAtPrice!, store.currency)}
                     </span>
                     <Badge className="bg-red-500">
                       {Math.round((savings / product.compareAtPrice!) * 100)}% OFF
@@ -449,11 +464,17 @@ export default function CustomerProductPage({
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={() => setQuantity(q => q + 1)}
+                  onClick={() => setQuantity(q => Math.min(maxQuantity || 1, q + 1))}
+                  disabled={!product.inStock || maxQuantity <= quantity}
                 >
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
+              {selectedStockQuantity !== null && (
+                <p className="mt-2 text-xs text-gray-500">
+                  {selectedStockQuantity > 0 ? `${selectedStockQuantity} available` : "This option is out of stock"}
+                </p>
+              )}
             </div>
 
             {/* Add to Cart */}
@@ -462,14 +483,14 @@ export default function CustomerProductPage({
               className="w-full text-lg py-6"
               style={{ backgroundColor: store.accentColor }}
               onClick={addToCart}
-              disabled={!product.inStock || adding}
+              disabled={!product.inStock || adding || maxQuantity <= 0}
             >
               {adding ? (
                 <Loader2 className="h-5 w-5 animate-spin mr-2" />
               ) : (
                 <ShoppingCart className="h-5 w-5 mr-2" />
               )}
-              {!product.inStock ? "Out of Stock" : `Add to Cart - $${(currentPrice * quantity).toFixed(2)}`}
+              {!product.inStock || maxQuantity <= 0 ? "Out of Stock" : `Add to Cart - ${formatCurrency(currentPrice * quantity, store.currency)}`}
             </Button>
 
             {/* Shipping Info */}
@@ -482,7 +503,7 @@ export default function CustomerProductPage({
                   </span>
                 ) : (
                   <span className="text-green-700">
-                    Add ${(store.freeShippingThreshold - currentPrice * quantity).toFixed(2)} more for free shipping
+                    Add {formatCurrency(store.freeShippingThreshold - currentPrice * quantity, store.currency)} more for free shipping
                   </span>
                 )}
               </div>
@@ -530,10 +551,6 @@ export default function CustomerProductPage({
     </div>
   )
 }
-
-
-
-
 
 
 

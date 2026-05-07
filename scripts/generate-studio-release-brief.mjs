@@ -84,6 +84,15 @@ const content = `# ${manifest?.appRelease?.appDisplayName || manifest?.studio?.n
 - Cutover scheduled: ${manifest?.migration?.cutoverScheduled ? "yes" : "no"}
 - Notes: ${manifest?.migration?.notes || "<none>"}
 
+## Payment Readiness
+
+- Multiple Stripe accounts: ${manifest?.payments?.multiStripeAccountsEnabled ? "enabled" : "disabled"}
+- Default currency: ${manifest?.payments?.defaultCurrency || manifest?.studio?.currency || "<unset>"}
+- Charge-ready: ${manifest?.payments?.ready ? "yes" : "no"}
+${Array.isArray(manifest?.payments?.accounts) && manifest.payments.accounts.length
+  ? manifest.payments.accounts.map((account) => `- ${account.label || "Payment account"}: ${account.currency || "<currency unset>"}${account.locationName ? ` / ${account.locationName}` : ""} / ${account.status || "unknown"} / ${account.chargesEnabled ? "charges enabled" : "charges disabled"} / ${account.onboardingComplete ? "onboarding complete" : "onboarding incomplete"} / acct ****${account.accountIdLast4 || "????"}`).join("\n")
+  : "- Accounts: <none configured>"}
+
 ## Generated Outputs
 
 - React env variant: ${path.join(process.cwd(), `.env.studio.${slug}`)}

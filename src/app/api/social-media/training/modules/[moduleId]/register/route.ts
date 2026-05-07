@@ -8,7 +8,7 @@ async function resolveRegistrationAccess(moduleId: string) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
   }
 
-  const module = await db.socialTrainingModule.findFirst({
+  const trainingModule = await db.socialTrainingModule.findFirst({
     where: {
       id: moduleId,
       isPublished: true,
@@ -23,11 +23,11 @@ async function resolveRegistrationAccess(moduleId: string) {
     },
   })
 
-  if (!module) {
+  if (!trainingModule) {
     return { error: NextResponse.json({ error: "Module not found" }, { status: 404 }) }
   }
 
-  return { session, module }
+  return { session, module: trainingModule }
 }
 
 export async function GET(

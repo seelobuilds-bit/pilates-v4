@@ -495,7 +495,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
       case "quickActions":
         return (
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Link href={`${linkPrefix}/inbox`} className="block min-w-0">
               <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
                 <CardContent className="p-4 flex items-center gap-3">
@@ -505,6 +505,19 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                   <div className="min-w-0">
                     <p className="truncate font-medium text-gray-900">Messages</p>
                     <p className="truncate text-xs text-gray-500">View inbox</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+            <Link href={`${linkPrefix}/teachers/invite`} className="block min-w-0">
+              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
+                <CardContent className="p-4 flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
+                    <GraduationCap className="h-5 w-5 text-violet-600" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-gray-900">Teacher</p>
+                    <p className="truncate text-xs text-gray-500">Invite staff</p>
                   </div>
                 </CardContent>
               </Card>

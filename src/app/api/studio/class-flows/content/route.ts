@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import { resolveClassFlowContributionAccess } from "@/lib/class-flows/access"
+import {
+  isClassFlowsFeatureEnabled,
+  resolveClassFlowContributionAccess,
+} from "@/lib/class-flows/access"
 
 async function resolveContentWriteAccess() {
   const session = await getSession()
@@ -31,6 +34,10 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const body = await request.json()
     const {
       title,
@@ -114,6 +121,10 @@ export async function PATCH(request: NextRequest) {
   }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const body = await request.json()
     const { id, ...updateData } = body
 
@@ -193,6 +204,10 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+    return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+  }
+
   const searchParams = request.nextUrl.searchParams
   const id = searchParams.get("id")
 
@@ -225,7 +240,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete content" }, { status: 500 })
   }
 }
-
 
 
 

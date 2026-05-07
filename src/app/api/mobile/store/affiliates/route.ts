@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 
 function buildAffiliateCode(input: string) {
@@ -26,6 +27,11 @@ async function resolveAffiliateContext(request: NextRequest) {
 
   if (!["OWNER", "TEACHER"].includes(auth.decoded.role)) {
     return { error: NextResponse.json({ error: "Store affiliates are available for studio team accounts only" }, { status: 403 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(auth.studio.id, "storeEnabled", "Store")
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   const store = await db.studioStore.findUnique({

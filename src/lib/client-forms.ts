@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto"
+import { createHash, randomUUID } from "crypto"
 import { sendSMS } from "@/lib/communications"
 import { getStudioFromAddress, sendPlatformEmail, sendStudioEmail } from "@/lib/email"
 import { db } from "@/lib/db"
@@ -52,6 +52,23 @@ export function buildPublicFormUrl(baseUrl: string, token: string) {
   return new URL(`/forms/${token}`, baseUrl).toString()
 }
 
+function stableJsonStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableJsonStringify(entry)).join(",")}]`
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value as Record<string, unknown>)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJsonStringify((value as Record<string, unknown>)[key])}`)
+      .join(",")}}`
+  }
+  return JSON.stringify(value)
+}
+
+export function buildSignedFormEvidenceHash(evidence: unknown) {
+  return createHash("sha256").update(stableJsonStringify(evidence)).digest("hex")
+}
+
 export function resolveFormContact(studio: FormStudioDeliveryRecord, template: FormTemplateDeliveryRecord) {
   return {
     name: template.contactName || studio.name,
@@ -62,6 +79,15 @@ export function resolveFormContact(studio: FormStudioDeliveryRecord, template: F
 
 function buildFormRequestSubject(template: FormTemplateDeliveryRecord) {
   return `Complete ${template.title}${template.type === "WAIVER" ? " waiver" : ""}`
+}
+
+function escapeHtml(value: string | null | undefined) {
+  return (value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
 }
 
 function buildFormRequestBody(params: {
@@ -85,15 +111,18 @@ function buildFormRequestHtml(params: {
 }) {
   const { template, publicUrl, studio, customMessage } = params
   const opener = customMessage?.trim() || `Please complete ${template.title}.`
+  const safeTitle = escapeHtml(template.title)
+  const safeOpener = escapeHtml(opener)
+  const safeStudioName = escapeHtml(studio.name)
   const brandColor = resolveStudioPrimaryColor(studio.primaryColor)
   return `
     <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a">
-      <h2 style="margin:0 0 12px">${template.title}</h2>
-      <p style="margin:0 0 16px">${opener}</p>
+      <h2 style="margin:0 0 12px">${safeTitle}</h2>
+      <p style="margin:0 0 16px">${safeOpener}</p>
       <p style="margin:0 0 20px">
         <a href="${publicUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:${brandColor};color:#fff;text-decoration:none;font-weight:600">Open and sign form</a>
       </p>
-      <p style="margin:0;color:#475569">${studio.name}</p>
+      <p style="margin:0;color:#475569">${safeStudioName}</p>
     </div>
   `
 }
@@ -119,15 +148,17 @@ function buildSignedCopyHtml(params: {
   studio: FormStudioDeliveryRecord
 }) {
   const { template, copyUrl, studio } = params
+  const safeTitle = escapeHtml(template.title)
+  const safeStudioName = escapeHtml(studio.name)
   const brandColor = resolveStudioPrimaryColor(studio.primaryColor)
   return `
     <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a">
       <h2 style="margin:0 0 12px">Signed copy ready</h2>
-      <p style="margin:0 0 16px">A signed copy of ${template.title} is now available.</p>
+      <p style="margin:0 0 16px">A signed copy of ${safeTitle} is now available.</p>
       <p style="margin:0 0 20px">
         <a href="${copyUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:${brandColor};color:#fff;text-decoration:none;font-weight:600">Open signed copy</a>
       </p>
-      <p style="margin:0;color:#475569">${studio.name}</p>
+      <p style="margin:0;color:#475569">${safeStudioName}</p>
     </div>
   `
 }
@@ -142,8 +173,20 @@ export async function createClientFormRequest(params: {
   message?: string | null
   expiresInDays?: number | null
   baseUrl: string
+  sendNotification?: boolean
 }) {
-  const { studio, client, template, initiatedByUserId, deliveryChannel, subject, message, expiresInDays, baseUrl } = params
+  const {
+    studio,
+    client,
+    template,
+    initiatedByUserId,
+    deliveryChannel,
+    subject,
+    message,
+    expiresInDays,
+    baseUrl,
+    sendNotification = true,
+  } = params
 
   if (template.type === "WAIVER" && deliveryChannel !== "EMAIL") {
     throw new Error("Waivers must be sent by email so the delivery trail is recorded.")
@@ -211,7 +254,7 @@ export async function createClientFormRequest(params: {
   const body = buildFormRequestBody({ client, template, publicUrl, studio, customMessage: created.message })
   const html = buildFormRequestHtml({ client, template, publicUrl, studio, customMessage: created.message })
 
-  if (deliveryChannel === "EMAIL" && client.email) {
+  if (sendNotification && deliveryChannel === "EMAIL" && client.email) {
     const emailResult = await sendStudioEmail(studio.id, {
       to: client.email,
       subject: created.subject || buildFormRequestSubject(template),
@@ -224,7 +267,7 @@ export async function createClientFormRequest(params: {
     }
   }
 
-  if (deliveryChannel === "SMS" && client.phone) {
+  if (sendNotification && deliveryChannel === "SMS" && client.phone) {
     const smsResult = await sendSMS(studio.id, {
       to: client.phone,
       toName: `${client.firstName} ${client.lastName}`.trim(),
@@ -253,7 +296,7 @@ export async function sendSignedCopy(params: {
   const html = buildSignedCopyHtml({ client, template, copyUrl, studio })
   const contact = resolveFormContact(studio, template)
 
-  await Promise.all([
+  const results = await Promise.all([
     client.email
       ? sendStudioEmail(studio.id, {
           to: client.email,
@@ -271,6 +314,11 @@ export async function sendSignedCopy(params: {
         })
       : Promise.resolve(),
   ])
+  const errors = results
+    .flatMap((result) => {
+      if (!result || result.success) return []
+      return [result.error || "Failed to send signed form copy"]
+    })
 
-  return { copyUrl }
+  return { copyUrl, sent: errors.length === 0, errors }
 }

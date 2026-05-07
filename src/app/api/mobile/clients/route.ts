@@ -2,20 +2,28 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
-function buildSearchWhere(search: string) {
+function buildSearchWhere(search: string, includeContactFields: boolean) {
   const normalized = search.trim()
   if (!normalized) {
     return undefined
   }
 
-  return {
-    OR: [
-      { firstName: { contains: normalized, mode: "insensitive" as const } },
-      { lastName: { contains: normalized, mode: "insensitive" as const } },
+  const textFields: Array<Record<string, { contains: string; mode: "insensitive" }>> = [
+    { firstName: { contains: normalized, mode: "insensitive" as const } },
+    { lastName: { contains: normalized, mode: "insensitive" as const } },
+  ]
+
+  if (includeContactFields) {
+    textFields.push(
       { email: { contains: normalized, mode: "insensitive" as const } },
-      { phone: { contains: normalized, mode: "insensitive" as const } },
-    ],
+      { phone: { contains: normalized, mode: "insensitive" as const } }
+    )
+  }
+
+  return {
+    OR: textFields,
   }
 }
 
@@ -42,9 +50,9 @@ export async function GET(request: NextRequest) {
     const studioSummary = toMobileStudioSummary(studio)
 
     const search = String(request.nextUrl.searchParams.get("search") || "")
-    const searchWhere = buildSearchWhere(search)
 
     if (decoded.role === "OWNER") {
+      const searchWhere = buildSearchWhere(search, true)
       const clients = await db.client.findMany({
         where: {
           studioId: studio.id,
@@ -100,6 +108,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Teacher session invalid" }, { status: 401 })
     }
 
+    const moduleAccess = await getStudioModuleAccess(studio.id)
+    const searchWhere = buildSearchWhere(search, moduleAccess.teacherInboxEnabled)
     const teacherBookings = await db.booking.findMany({
       where: {
         studioId: studio.id,
@@ -139,7 +149,7 @@ export async function GET(request: NextRequest) {
         id: string
         firstName: string
         lastName: string
-        email: string
+        email: string | null
         phone: string | null
         isActive: boolean
         totalBookings: number
@@ -155,8 +165,8 @@ export async function GET(request: NextRequest) {
           id: booking.client.id,
           firstName: booking.client.firstName,
           lastName: booking.client.lastName,
-          email: booking.client.email,
-          phone: booking.client.phone,
+          email: moduleAccess.teacherInboxEnabled ? booking.client.email : null,
+          phone: moduleAccess.teacherInboxEnabled ? booking.client.phone : null,
           isActive: booking.client.isActive,
           totalBookings: 1,
           lastBookingAt: booking.createdAt.toISOString(),
@@ -183,6 +193,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       role: "TEACHER",
       studio: studioSummary,
+      teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
       clients: clients.slice(0, 250),
     })
   } catch (error) {

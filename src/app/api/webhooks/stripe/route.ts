@@ -45,25 +45,25 @@ export async function POST(request: NextRequest) {
     switch (event.type) {
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session
-        await handleCheckoutComplete(session)
+        await handleCheckoutComplete(session, event.account || null)
         break
       }
 
       case "payment_intent.succeeded": {
         const paymentIntent = event.data.object as Stripe.PaymentIntent
-        await handlePaymentSucceeded(paymentIntent)
+        await handlePaymentSucceeded(paymentIntent, event.account || null)
         break
       }
 
       case "payment_intent.payment_failed": {
         const paymentIntent = event.data.object as Stripe.PaymentIntent
-        await handlePaymentFailed(paymentIntent)
+        await handlePaymentFailed(paymentIntent, event.account || null)
         break
       }
 
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge
-        await handleRefund(charge)
+        await handleRefund(charge, event.account || null)
         break
       }
 
@@ -75,13 +75,13 @@ export async function POST(request: NextRequest) {
 
       case "customer.subscription.updated": {
         const subscription = event.data.object as Stripe.Subscription
-        await handleSubscriptionUpdated(subscription)
+        await handleSubscriptionUpdated(subscription, event.account || null)
         break
       }
 
       case "customer.subscription.deleted": {
         const subscription = event.data.object as Stripe.Subscription
-        await handleSubscriptionDeleted(subscription)
+        await handleSubscriptionDeleted(subscription, event.account || null)
         break
       }
 
@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
 
       case "invoice.payment_failed": {
         const invoice = event.data.object as Stripe.Invoice
-        await handleInvoicePaymentFailed(invoice)
+        await handleInvoicePaymentFailed(invoice, event.account || null)
         break
       }
 
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function handleCheckoutComplete(session: Stripe.Checkout.Session) {
+async function handleCheckoutComplete(session: Stripe.Checkout.Session, connectedAccountId: string | null) {
   const { clientId, studioId, classSessionId, trackingCode } = session.metadata || {}
 
   if (!clientId || !studioId || !classSessionId) {
@@ -129,6 +129,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session) {
         data: {
           status: "SUCCEEDED",
           stripePaymentIntentId: session.payment_intent as string,
+          stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
         },
       })
     }
@@ -242,7 +243,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session) {
   }
 }
 
-async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent) {
+async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
   const latestCharge = paymentIntent.latest_charge
   const receiptUrl =
     latestCharge && typeof latestCharge !== "string"
@@ -260,12 +261,13 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent) {
         status: "SUCCEEDED",
         netAmount: paymentIntent.amount_received,
         receiptUrl,
+        stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
       },
     })
   }
 }
 
-async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent) {
+async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
   const payment = await db.payment.findFirst({
     where: { stripePaymentIntentId: paymentIntent.id },
   })
@@ -276,12 +278,13 @@ async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent) {
       data: {
         status: "FAILED",
         failureMessage: paymentIntent.last_payment_error?.message,
+        stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
       },
     })
   }
 }
 
-async function handleRefund(charge: Stripe.Charge) {
+async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | null) {
   const payment = await db.payment.findFirst({
     where: { stripeChargeId: charge.id },
   })
@@ -294,6 +297,7 @@ async function handleRefund(charge: Stripe.Charge) {
       where: { id: payment.id },
       data: {
         status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
+        stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
         refundedAmount: refundedAmount / 100,
         refundedAt: new Date(),
         failureMessage: `Stripe webhook refund processed (charge=${charge.id}, refunded=${(refundedAmount / 100).toFixed(2)})`,
@@ -326,7 +330,46 @@ async function handleRefund(charge: Stripe.Charge) {
 }
 
 async function handleAccountUpdate(account: Stripe.Account) {
-  // Update studio's Stripe status
+  const accountStatus = account.charges_enabled
+    ? "ACTIVE"
+    : account.details_submitted
+      ? "RESTRICTED"
+      : "PENDING"
+
+  const studioStripeAccount = await db.studioStripeAccount.findUnique({
+    where: { stripeAccountId: account.id },
+  })
+  if (studioStripeAccount) {
+    await db.studioStripeAccount.update({
+      where: { id: studioStripeAccount.id },
+      data: {
+        status: accountStatus,
+        chargesEnabled: account.charges_enabled,
+        payoutsEnabled: account.payouts_enabled,
+        detailsSubmitted: account.details_submitted,
+        onboardingComplete: account.charges_enabled && account.payouts_enabled,
+        currency: account.default_currency || studioStripeAccount.currency,
+        country: account.country || studioStripeAccount.country,
+        businessName: account.business_profile?.name || studioStripeAccount.businessName,
+      },
+    })
+
+    if (studioStripeAccount.isDefault) {
+      await db.studio.update({
+        where: { id: studioStripeAccount.studioId },
+        data: {
+          stripeAccountId: account.id,
+          stripeChargesEnabled: account.charges_enabled,
+          stripePayoutsEnabled: account.payouts_enabled,
+          stripeDetailsSubmitted: account.details_submitted,
+          stripeOnboardingComplete: account.charges_enabled && account.payouts_enabled,
+          stripeCurrency: account.default_currency || undefined,
+        },
+      })
+    }
+  }
+
+  // Update legacy studio Stripe status for single-account studios.
   const studio = await db.studio.findFirst({
     where: { stripeAccountId: account.id },
   })
@@ -395,7 +438,8 @@ function matchesAnchorDayAndTime(
 
 async function handleClassBookingSubscriptionInvoicePayment(
   invoice: Stripe.Invoice,
-  subscription: Stripe.Subscription
+  subscription: Stripe.Subscription,
+  connectedAccountId: string | null
 ) {
   if (
     subscription.metadata?.type !== "weekly_class_booking" &&
@@ -435,6 +479,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
           amount: invoice.amount_paid || invoice.amount_due || 0,
           currency,
           description: "Class subscription renewal",
+          stripeConnectedAccountId: connectedAccountId || undefined,
         },
       })
     } else {
@@ -444,6 +489,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
           currency,
           status: "SUCCEEDED",
           stripePaymentIntentId: paymentIntentId,
+          stripeConnectedAccountId: connectedAccountId || undefined,
           description: "Class subscription renewal",
           studioId,
           clientId,
@@ -585,7 +631,7 @@ async function handleClassBookingSubscriptionInvoicePayment(
   return true
 }
 
-async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
+async function handleSubscriptionUpdated(subscription: Stripe.Subscription, connectedAccountId: string | null) {
   const affectedSubscribers = await db.vaultSubscriber.findMany({
     where: { stripeSubscriptionId: subscription.id },
     select: { clientId: true, plan: { select: { studioId: true } } },
@@ -603,6 +649,7 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
     cancelledAt: Date | null
     currentPeriodStart?: Date
     currentPeriodEnd?: Date
+    stripeConnectedAccountId?: string
   } = {
     status,
     cancelledAt: shouldSetCancelledAt
@@ -613,6 +660,9 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
   if (period) {
     updateData.currentPeriodStart = period.start
     updateData.currentPeriodEnd = period.end
+  }
+  if (connectedAccountId) {
+    updateData.stripeConnectedAccountId = connectedAccountId
   }
 
   await db.vaultSubscriber.updateMany({
@@ -628,7 +678,7 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
   }
 }
 
-async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
+async function handleSubscriptionDeleted(subscription: Stripe.Subscription, connectedAccountId: string | null) {
   const affectedSubscribers = await db.vaultSubscriber.findMany({
     where: { stripeSubscriptionId: subscription.id },
     select: { clientId: true, plan: { select: { studioId: true } } },
@@ -641,6 +691,7 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
     cancelledAt: Date
     currentPeriodStart?: Date
     currentPeriodEnd?: Date
+    stripeConnectedAccountId?: string
   } = {
     status: "cancelled",
     cancelledAt: new Date((subscription.canceled_at || Math.floor(Date.now() / 1000)) * 1000),
@@ -649,6 +700,9 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
   if (period) {
     updateData.currentPeriodStart = period.start
     updateData.currentPeriodEnd = period.end
+  }
+  if (connectedAccountId) {
+    updateData.stripeConnectedAccountId = connectedAccountId
   }
 
   await db.vaultSubscriber.updateMany({
@@ -677,7 +731,7 @@ async function handleInvoicePaymentSucceeded(
       const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
         stripeAccount: connectedAccountId,
       })
-      const handled = await handleClassBookingSubscriptionInvoicePayment(invoice, subscription)
+      const handled = await handleClassBookingSubscriptionInvoicePayment(invoice, subscription, connectedAccountId)
       if (handled) return
     } catch (error) {
       console.error("[WEBHOOK] Failed class subscription handling:", error)
@@ -689,6 +743,7 @@ async function handleInvoicePaymentSucceeded(
     paidAmount?: number
     currentPeriodStart?: Date
     currentPeriodEnd?: Date
+    stripeConnectedAccountId?: string
   } = {
     status: "active",
   }
@@ -700,6 +755,9 @@ async function handleInvoicePaymentSucceeded(
   if (typeof invoice.period_start === "number" && typeof invoice.period_end === "number") {
     updateData.currentPeriodStart = new Date(invoice.period_start * 1000)
     updateData.currentPeriodEnd = new Date(invoice.period_end * 1000)
+  }
+  if (connectedAccountId) {
+    updateData.stripeConnectedAccountId = connectedAccountId
   }
 
   const affectedSubscribers = await db.vaultSubscriber.findMany({
@@ -720,7 +778,7 @@ async function handleInvoicePaymentSucceeded(
   }
 }
 
-async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
+async function handleInvoicePaymentFailed(invoice: Stripe.Invoice, connectedAccountId: string | null) {
   const subscriptionId = getSubscriptionIdFromInvoice(invoice)
   if (!subscriptionId) return
 
@@ -733,6 +791,7 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     where: { stripeSubscriptionId: subscriptionId },
     data: {
       status: "past_due",
+      ...(connectedAccountId ? { stripeConnectedAccountId: connectedAccountId } : {}),
     },
   })
 

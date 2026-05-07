@@ -33,7 +33,7 @@ import {
 import {
   formatDateInTimeZone,
   formatTimeInTimeZone,
-  formatTimeZoneAbbreviation,
+  formatTimeRangeInTimeZone,
   getDatePartsInTimeZone,
   resolveClassSessionTimeZone,
   toDateTimeLocalInputValue,
@@ -60,8 +60,22 @@ interface ClassSession {
   classType: { id: string; name: string }
   teacher: { id: string; user: { firstName: string; lastName: string } }
   location: { id: string; name: string; timezone?: string | null }
-  bookings: { id: string; client: { id: string; firstName: string; lastName: string; email: string; phone?: string | null } }[]
+  bookings: {
+    id: string
+    client: {
+      id: string
+      firstName: string
+      lastName: string
+      email: string
+      phone?: string | null
+      healthIssues?: string | null
+      classNotes?: string | null
+    }
+  }[]
   _count: { bookings: number }
+  healthAlertCount: number
+  noteAlertCount: number
+  clientAlertCount: number
 }
 
 interface Teacher {
@@ -82,6 +96,14 @@ function getClassSessionTimeZone(
     classSessionTimeZone: classSession.timezone,
     locationTimeZone: classSession.location?.timezone,
   })
+}
+
+function formatClassSessionTimeRange(classSession: Pick<ClassSession, "startTime" | "endTime" | "timezone" | "location">) {
+  return formatTimeRangeInTimeZone(
+    classSession.startTime,
+    classSession.endTime,
+    getClassSessionTimeZone(classSession)
+  )
 }
 
 export default function ClassSessionDetailPage({
@@ -1081,6 +1103,12 @@ export default function ClassSessionDetailPage({
                       Message All
                     </Button>
                   )}
+                  {classSession.clientAlertCount > 0 && (
+                    <Badge variant="destructive" className="w-full gap-1 sm:w-fit">
+                      <AlertTriangle className="h-3 w-3" />
+                      {classSession.clientAlertCount} client alert{classSession.clientAlertCount === 1 ? "" : "s"}
+                    </Badge>
+                  )}
                   <Badge variant={classSession._count.bookings >= capacity ? "destructive" : "secondary"}>
                     {classSession._count.bookings}/{capacity} spots
                   </Badge>
@@ -1089,9 +1117,14 @@ export default function ClassSessionDetailPage({
               
               {classSession.bookings && classSession.bookings.length > 0 ? (
                 <div className="space-y-2">
-                  {classSession.bookings.map((booking) => (
+                  {classSession.bookings.map((booking) => {
+                    const healthIssues = booking.client.healthIssues?.trim()
+                    const classNotes = booking.client.classNotes?.trim()
+                    const hasClientAlerts = Boolean(healthIssues || classNotes)
+
+                    return (
                     <Link key={booking.id} href={`/studio/clients/${booking.id}`}>
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-sm font-medium">
                             {booking.client.firstName[0]}{booking.client.lastName[0]}
@@ -1099,6 +1132,22 @@ export default function ClassSessionDetailPage({
                           <div className="min-w-0">
                             <p className="font-medium text-gray-900 truncate">{booking.client.firstName} {booking.client.lastName}</p>
                             <p className="text-sm text-gray-500 truncate">{booking.client.email}</p>
+                            {hasClientAlerts && (
+                              <div className="mt-2 space-y-1">
+                                {healthIssues && (
+                                  <p className="flex items-start gap-1 rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
+                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                                    <span className="font-semibold">Health:</span> {healthIssues}
+                                  </p>
+                                )}
+                                {classNotes && (
+                                  <p className="flex items-start gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                                    <span className="font-semibold">Notes:</span> {classNotes}
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                         <Badge variant="outline" className="text-emerald-600 border-emerald-200">
@@ -1106,7 +1155,7 @@ export default function ClassSessionDetailPage({
                         </Badge>
                       </div>
                     </Link>
-                  ))}
+                  )})}
                 </div>
               ) : (
                 <div className="text-center py-8 text-gray-500">
@@ -1141,7 +1190,7 @@ export default function ClassSessionDetailPage({
                   <div>
                     <p className="text-sm text-gray-500">Time</p>
                     <p className="font-medium text-gray-900">
-                      {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))} - {formatTimeInTimeZone(classSession.endTime, getClassSessionTimeZone(classSession))}
+                      {formatClassSessionTimeRange(classSession)}
                     </p>
                   </div>
                 </div>

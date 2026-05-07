@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { summarizeAutomationDeliveryMetrics } from "@/lib/marketing/analytics"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
@@ -29,6 +30,11 @@ async function resolveOwnerStudio(request: NextRequest) {
     return {
       error: NextResponse.json({ error: "Marketing is available for studio owner accounts only" }, { status: 403 }),
     } as const
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(auth.studio.id, "marketingEnabled", "Marketing")
+  if (disabledResponse) {
+    return { error: disabledResponse } as const
   }
 
   return {

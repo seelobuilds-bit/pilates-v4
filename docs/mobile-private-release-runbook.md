@@ -10,10 +10,19 @@ This runbook covers private distribution of studio-branded mobile apps from the 
 
 ## Preconditions
 
+- HQ onboarding manifest reviewed from the studio **Onboarding** tab
+- Required app package requirements marked ready in the manifest
+- Payment account readiness reviewed in the manifest, especially if the studio has multiple Stripe accounts by location/currency
 - Studio env values prepared (`mobile/.env.local` or CI secrets)
 - Unique iOS bundle ID + Android package per studio
 - Privacy/terms/support metadata ready (see `docs/mobile-compliance-checklist.md`)
 - EAS credentials and org access confirmed
+
+Manifest/prep boundary:
+
+- `GET /api/hq/studios/<studioId>/onboarding-manifest` exposes the canonical HQ-only manifest.
+- `pnpm onboarding:apps -- --manifest releases/<slug>/studio-onboarding-manifest.json --dry-run` verifies local prep outputs.
+- Prep scripts stop at local env/config/assets/release brief generation. Native builds and private-store submission remain manual/operator-controlled steps.
 
 ---
 
@@ -86,7 +95,10 @@ Use this matrix during release planning.
 
 ## D) Suggested Release Sequence (Per Studio)
 
-1. Run mobile checks (lint/typecheck/tests)
+1. Run mobile checks:
+   - `pnpm --dir mobile typecheck`
+   - `swift build` from `ios-swift/CurrentNativeFoundation`
+   - `xcodebuild -scheme CurrentNativeApp -project ios-swift/CurrentNativeApp.xcodeproj -destination 'generic/platform=iOS Simulator' build` once local/CI Xcode is healthy
 2. Verify compliance checklist and metadata
 3. Decide update type (binary vs OTA)
 4. Ship iOS private release path

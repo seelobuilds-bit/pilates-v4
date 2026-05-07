@@ -320,10 +320,14 @@ export async function PATCH(request: NextRequest) {
       appConfig?.waitlistSmsEnabled === undefined ? undefined : Boolean(appConfig.waitlistSmsEnabled)
     const nextWaitlistChatEnabled =
       appConfig?.waitlistChatEnabled === undefined ? undefined : Boolean(appConfig.waitlistChatEnabled)
-    const nextReviewAutoPublishMinRating =
+    const requestedReviewAutoPublishMinRating =
       appConfig?.reviewAutoPublishMinRating === undefined
         ? undefined
-        : Math.min(5, Math.max(1, Math.round(Number(appConfig.reviewAutoPublishMinRating))))
+        : Math.round(Number(appConfig.reviewAutoPublishMinRating))
+    const nextReviewAutoPublishMinRating =
+      requestedReviewAutoPublishMinRating === undefined || !Number.isFinite(requestedReviewAutoPublishMinRating)
+        ? undefined
+        : Math.min(5, Math.max(1, requestedReviewAutoPublishMinRating))
     const nextTeacherClassFlowContributionEnabled =
       appConfig?.teacherClassFlowContributionEnabled === undefined
         ? undefined

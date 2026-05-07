@@ -7,7 +7,7 @@ import { roundTo } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
 import { buildClientVisitCounts } from "./retention"
 import { buildTeacherBookingSnapshot } from "./teacher-metrics"
-import { formatTeacherReview } from "@/lib/teacher-reviews"
+import { formatTeacherReview } from "../teacher-reviews"
 
 export type TeacherEntitySessionLike = {
   startTime: Date

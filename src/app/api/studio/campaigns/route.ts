@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
@@ -17,6 +18,20 @@ async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] =
   })
 }
 
+async function resolveLocationForStudio(studioId: string, locationId: unknown) {
+  if (typeof locationId !== "string" || locationId.trim().length === 0) return null
+
+  return db.location.findFirst({
+    where: {
+      studioId,
+      id: locationId,
+    },
+    select: {
+      id: true,
+    },
+  })
+}
+
 // GET - Fetch all campaigns for the studio
 export async function GET() {
   try {
@@ -27,6 +42,8 @@ export async function GET() {
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
 
     const campaigns = await db.campaign.findMany({
       where: { studioId },
@@ -81,6 +98,8 @@ export async function POST(request: NextRequest) {
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const body = await request.json()
     const { 
       name, 
@@ -109,6 +128,10 @@ export async function POST(request: NextRequest) {
     if (normalizedSegmentIds.length !== segments.length) {
       return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
     }
+    const location = await resolveLocationForStudio(studioId, locationId)
+    if (locationId && !location) {
+      return NextResponse.json({ error: "Location was not found" }, { status: 404 })
+    }
 
     const campaign = await db.campaign.create({
       data: {
@@ -120,7 +143,7 @@ export async function POST(request: NextRequest) {
         htmlBody,
         targetAll: targetAll || false,
         segmentId: segments[0]?.id || null,
-        locationId,
+        locationId: location?.id || null,
         templateId,
         scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
         status: scheduledAt ? "SCHEDULED" : "DRAFT",

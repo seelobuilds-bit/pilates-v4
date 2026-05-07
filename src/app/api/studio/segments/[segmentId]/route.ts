@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { describeSegmentCondition, evaluateStoredSegment, serializeSegmentRules } from "@/lib/segments"
 
@@ -18,6 +19,9 @@ export async function GET(
     if (!session?.user?.studioId || session.user.role !== "OWNER") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
 
     const { segmentId } = await params
     const segment = await resolveSegment(session.user.studioId, segmentId)
@@ -64,6 +68,9 @@ export async function PATCH(
     if (!session?.user?.studioId || session.user.role !== "OWNER") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
 
     const { segmentId } = await params
     const existing = await resolveSegment(session.user.studioId, segmentId)
@@ -115,6 +122,9 @@ export async function DELETE(
     if (!session?.user?.studioId || session.user.role !== "OWNER") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
 
     const { segmentId } = await params
     const existing = await resolveSegment(session.user.studioId, segmentId)

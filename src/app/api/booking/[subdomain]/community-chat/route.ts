@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 // GET - Fetch community chat messages
 export async function GET(
@@ -23,6 +24,9 @@ export async function GET(
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "communityEnabled", "Community")
+    if (disabledResponse) return disabledResponse
 
     // Authenticate client
     const decoded = await verifyClientToken(subdomain)
@@ -113,6 +117,9 @@ export async function POST(
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "communityEnabled", "Community")
+    if (disabledResponse) return disabledResponse
 
     // Authenticate client
     const decoded = await verifyClientToken(subdomain)
@@ -205,7 +212,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
 
 
 

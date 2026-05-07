@@ -135,8 +135,16 @@ export default function HomeScreen() {
   const [reportLoading, setReportLoading] = useState(false)
 
   const subdomain = (bootstrap?.studio?.subdomain || user?.studio?.subdomain || "").trim().toLowerCase()
-  const roleFeatures = useMemo(() => getWorkspaceFeatures(user?.role, subdomain), [subdomain, user?.role])
+  const roleFeatures = useMemo(
+    () => getWorkspaceFeatures(user?.role, subdomain, bootstrap?.features),
+    [bootstrap?.features, subdomain, user?.role]
+  )
   const quickActions = useMemo(() => buildQuickActions(roleFeatures), [roleFeatures])
+  const reportsAvailable = user?.role === "TEACHER"
+    ? bootstrap?.features?.teacherReportsEnabled !== false
+    : user?.role === "OWNER"
+      ? bootstrap?.features?.reportsEnabled !== false
+      : true
 
   const roleMetricPriority = useMemo(() => buildMetricPriority(user?.role), [user?.role])
   const appliedRangeLabel = useMemo(
@@ -146,6 +154,11 @@ export default function HomeScreen() {
   const hasLoadedInitially = useRef(false)
   const latestRequestIdRef = useRef(0)
   const pickerDraftDateRef = useRef<Date | null>(null)
+  const bootstrapFeaturesRef = useRef(bootstrap?.features)
+
+  useEffect(() => {
+    bootstrapFeaturesRef.current = bootstrap?.features
+  }, [bootstrap?.features])
 
   const displayedTrendMetrics = useMemo(() => {
     if (!reportsData) return []
@@ -171,8 +184,19 @@ export default function HomeScreen() {
       setReportError(null)
 
       try {
-        await refreshBootstrap()
-        if (token) {
+        const nextBootstrap = await refreshBootstrap()
+        const effectiveFeatures = nextBootstrap?.features ?? bootstrapFeaturesRef.current
+        const canLoadReports = user?.role === "TEACHER"
+          ? effectiveFeatures?.teacherReportsEnabled !== false
+          : user?.role === "OWNER"
+            ? effectiveFeatures?.reportsEnabled !== false
+            : true
+
+        if (!canLoadReports) {
+          if (requestId !== latestRequestIdRef.current) return
+          setReportsData(null)
+          setReportError(null)
+        } else if (token) {
           const response = await mobileApi.reports(token, buildReportRequestParams("CUSTOM", range.start, range.end))
           if (requestId !== latestRequestIdRef.current) return
           setReportsData(response)
@@ -190,7 +214,7 @@ export default function HomeScreen() {
         setRefreshing(false)
       }
     },
-    [refreshBootstrap, token]
+    [refreshBootstrap, token, user?.role]
   )
 
   useEffect(() => {
@@ -285,17 +309,23 @@ export default function HomeScreen() {
         <Text style={styles.heroTitle}>{bootstrap?.studio?.name ?? user?.studio?.name ?? "Studio"}</Text>
         <Text style={styles.heroSubtitle}>{roleLabel(user?.role)}</Text>
 
-        <View style={styles.customRangeRow}>
-          <Pressable style={styles.customDateButton} onPress={() => openRangePicker("start")}>
-            <Text style={styles.customDateLabel}>From</Text>
-            <Text style={styles.customDateValue}>{customRange.start.toLocaleDateString()}</Text>
-          </Pressable>
-          <Pressable style={styles.customDateButton} onPress={() => openRangePicker("end")}>
-            <Text style={styles.customDateLabel}>To</Text>
-            <Text style={styles.customDateValue}>{customRange.end.toLocaleDateString()}</Text>
-          </Pressable>
-        </View>
-        <Text style={styles.rangeHint}>Numbers below refresh for the dates you pick.</Text>
+        {reportsAvailable ? (
+          <>
+            <View style={styles.customRangeRow}>
+              <Pressable style={styles.customDateButton} onPress={() => openRangePicker("start")}>
+                <Text style={styles.customDateLabel}>From</Text>
+                <Text style={styles.customDateValue}>{customRange.start.toLocaleDateString()}</Text>
+              </Pressable>
+              <Pressable style={styles.customDateButton} onPress={() => openRangePicker("end")}>
+                <Text style={styles.customDateLabel}>To</Text>
+                <Text style={styles.customDateValue}>{customRange.end.toLocaleDateString()}</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.rangeHint}>Numbers below refresh for the dates you pick.</Text>
+          </>
+        ) : (
+          <Text style={styles.rangeHint}>Reporting is disabled for teacher accounts by your studio.</Text>
+        )}
 
       </View>
 
@@ -338,11 +368,13 @@ export default function HomeScreen() {
 
       <View style={styles.snapshotHeader}>
         <Text style={styles.sectionTitle}>Key Numbers</Text>
-        <Text style={styles.snapshotHint}>{reportLoading ? "Updating..." : appliedRangeLabel}</Text>
+        {reportsAvailable ? (
+          <Text style={styles.snapshotHint}>{reportLoading ? "Updating..." : appliedRangeLabel}</Text>
+        ) : null}
       </View>
 
       <View style={styles.metricsGrid}>
-        {reportLoading
+        {reportLoading && reportsAvailable
           ? Array.from({ length: 4 }).map((_, index) => <LoadingMetricCard key={`loading-${index}`} />)
           : displayedTrendMetrics.length > 0
           ? displayedTrendMetrics.map((metric) => <TrendMetricCard key={metric.id} metric={metric} currency={currency} />)

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 // GET - Fetch public store data for customers
 export async function GET(
@@ -13,11 +14,19 @@ export async function GET(
     // Find studio by subdomain
     const studio = await db.studio.findFirst({
       where: { subdomain },
-      select: { id: true, name: true }
+      select: { id: true, name: true, stripeCurrency: true }
     })
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "storeEnabled", "Store")
+    if (disabledResponse) {
+      return NextResponse.json({
+        store: null,
+        message: "Store is not available",
+      })
     }
 
     // Get the store with active products
@@ -59,7 +68,8 @@ export async function GET(
                     size: true,
                     color: true,
                     colorHex: true,
-                    inStock: true
+                    inStock: true,
+                    stockQuantity: true
                   }
                 }
               }
@@ -104,7 +114,8 @@ export async function GET(
         color: v.variant.color,
         colorHex: v.variant.colorHex,
         price: v.price || sp.price,
-        inStock: v.variant.inStock
+        inStock: v.variant.inStock,
+        stockQuantity: v.variant.stockQuantity
       }))
     }))
 
@@ -118,6 +129,7 @@ export async function GET(
         logoUrl: store.logoUrl,
         bannerUrl: store.bannerUrl,
         accentColor: store.accentColor || "#e3120b",
+        currency: studio.stripeCurrency || "usd",
         showOnBookingEmbed: store.showOnBookingEmbed,
         freeShippingThreshold: store.freeShippingThreshold,
         flatShippingRate: store.flatShippingRate,
@@ -133,9 +145,6 @@ export async function GET(
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
-
-
-
 
 
 

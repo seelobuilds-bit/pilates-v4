@@ -105,14 +105,18 @@ export default function CourseDetailPage({
   async function fetchCourse() {
     try {
       // First get course ID by slug
-      const coursesRes = await fetch(`/api/vault/courses?search=${resolvedParams.slug}`)
+      const coursesRes = await fetch(
+        `/api/vault/courses?search=${encodeURIComponent(resolvedParams.slug)}&subdomain=${encodeURIComponent(resolvedParams.subdomain)}`
+      )
       if (coursesRes.ok) {
         const data = await coursesRes.json()
         const foundCourse = data.courses?.find((c: Course) => c.slug === resolvedParams.slug)
         
         if (foundCourse) {
           // Fetch full course details
-          const detailRes = await fetch(`/api/vault/courses/${foundCourse.id}`)
+          const detailRes = await fetch(
+            `/api/vault/courses/${foundCourse.id}?subdomain=${encodeURIComponent(resolvedParams.subdomain)}`
+          )
           if (detailRes.ok) {
             const fullCourse = await detailRes.json()
             setCourse(fullCourse)
@@ -536,8 +540,6 @@ export default function CourseDetailPage({
     </div>
   )
 }
-
-
 
 
 

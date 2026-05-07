@@ -36,7 +36,12 @@ interface Template {
 interface Location {
   id: string
   name: string
-  clientCount: number
+  clientCount?: number
+}
+
+interface ClientOption {
+  id: string
+  isActive?: boolean
 }
 
 interface SegmentOption {
@@ -87,13 +92,6 @@ const availableTemplates: Template[] = [
   }
 ]
 
-// Mock locations - in production these would come from the API
-const mockLocations: Location[] = [
-  { id: "all", name: "All Locations", clientCount: 248 },
-  { id: "loc-1", name: "Downtown Studio", clientCount: 156 },
-  { id: "loc-2", name: "Westside Location", clientCount: 92 }
-]
-
 export default function NewCampaignPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -104,8 +102,9 @@ export default function NewCampaignPage() {
   const [saving, setSaving] = useState(false)
   const [selectedEmailTemplate, setSelectedEmailTemplate] = useState<string | null>(preselectedTemplate)
   const [selectedSmsTemplate, setSelectedSmsTemplate] = useState<string | null>(null)
-  const [locations, setLocations] = useState<Location[]>(mockLocations)
+  const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
+  const [allClientCount, setAllClientCount] = useState(0)
   
   const [campaign, setCampaign] = useState({
     name: "",
@@ -124,19 +123,26 @@ export default function NewCampaignPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes] = await Promise.all([
+        const [locationsRes, segmentsRes, clientsRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
+          fetch("/api/studio/clients"),
         ])
 
         if (locationsRes.ok) {
           const data = await locationsRes.json()
-          // Add "All Locations" option at the beginning
+          const locations = Array.isArray(data) ? data : []
           const allLocations = [
-            { id: "all", name: "All Locations", clientCount: data.reduce((acc: number, loc: Location) => acc + (loc.clientCount || 0), 0) || 248 },
-            ...data.map((loc: { id: string; name: string }) => ({ ...loc, clientCount: Math.floor(Math.random() * 100) + 20 }))
+            { id: "all", name: "All Locations" },
+            ...locations.map((loc: Location) => ({ ...loc, clientCount: loc.clientCount ?? 0 }))
           ]
           setLocations(allLocations)
+        }
+
+        if (clientsRes.ok) {
+          const data = await clientsRes.json()
+          const clients = Array.isArray(data) ? data : []
+          setAllClientCount(clients.filter((client: ClientOption) => client.isActive !== false).length)
         }
 
         if (segmentsRes.ok) {
@@ -261,7 +267,10 @@ export default function NewCampaignPage() {
 
   // Get recipient count based on selected location
   const selectedLocation = locations.find(l => l.id === campaign.targetLocation)
-  const baseRecipientCount = selectedLocation?.clientCount || 248
+  const baseRecipientCount =
+    campaign.targetLocation === "all"
+      ? allClientCount
+      : selectedLocation?.clientCount ?? 0
 
   // Audience options with dynamic counts based on location
   const audienceOptions = [

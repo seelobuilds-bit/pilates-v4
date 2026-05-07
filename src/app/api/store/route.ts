@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 const storeInclude = {
@@ -78,6 +79,8 @@ export async function GET() {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   try {
     // Get or create store
@@ -114,7 +117,7 @@ export async function GET() {
     // Get studio subdomain for preview link
     const studio = await db.studio.findUnique({
       where: { id: session.user.studioId },
-      select: { subdomain: true, primaryColor: true }
+      select: { subdomain: true, primaryColor: true, stripeCurrency: true }
     })
 
     // Get stats
@@ -130,6 +133,7 @@ export async function GET() {
       stats,
       subdomain: studio?.subdomain,
       studioPrimaryColor: studio?.primaryColor || null,
+      currency: studio?.stripeCurrency || "usd",
     })
   } catch (error) {
     console.error("Failed to fetch store:", error)
@@ -144,6 +148,8 @@ export async function POST(request: NextRequest) {
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()
@@ -198,8 +204,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update store" }, { status: 500 })
   }
 }
-
-
 
 
 

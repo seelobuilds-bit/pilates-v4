@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getStripe, calculatePlatformFee } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
+import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { lockClassSession } from "@/lib/db-locks"
 import {
   expireWaitlistHolds,
@@ -53,6 +54,22 @@ export async function POST(
       waitlistClaimId,
     } = body
 
+    if (
+      typeof classSessionId !== "string" ||
+      !classSessionId.trim() ||
+      typeof clientEmail !== "string" ||
+      !clientEmail.trim() ||
+      typeof clientFirstName !== "string" ||
+      !clientFirstName.trim() ||
+      typeof clientLastName !== "string" ||
+      !clientLastName.trim()
+    ) {
+      return NextResponse.json(
+        { error: "Class, first name, last name, and email are required" },
+        { status: 400 }
+      )
+    }
+
     const studio = await db.studio.findUnique({
       where: { subdomain },
       select: {
@@ -60,7 +77,26 @@ export async function POST(
         name: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
         stripeCurrency: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
         appConfig: {
           select: {
             bookingFlowConfig: true,
@@ -71,13 +107,6 @@ export async function POST(
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
-    }
-
-    if (!studio.stripeAccountId || !studio.stripeChargesEnabled) {
-      return NextResponse.json(
-        { error: "This studio has not set up payments yet" },
-        { status: 400 }
-      )
     }
 
     const classSession = await db.classSession.findFirst({
@@ -91,6 +120,19 @@ export async function POST(
 
     if (!classSession) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
+    }
+
+    const paymentAccount = resolveStripeAccountFromStudio(studio, {
+      locationId: classSession.location.id,
+      currency: studio.stripeCurrency,
+    })
+    try {
+      assertStripeAccountCanCharge(paymentAccount)
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "This studio has not set up payments yet" },
+        { status: 400 }
+      )
     }
 
     const bookingFlow = resolveClassBookingFlow({
@@ -204,7 +246,7 @@ export async function POST(
     const stripe = getStripe()
     const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
       stripe,
-      stripeAccountId: studio.stripeAccountId,
+      stripeAccountId: paymentAccount.accountId!,
       client: {
         id: client.id,
         email: client.email,
@@ -231,7 +273,7 @@ export async function POST(
     }
 
     const unitClassPriceCents = Math.round(classSession.classType.price * 100)
-    const currency = studio.stripeCurrency || "usd"
+    const currency = paymentAccount.currency || studio.stripeCurrency || "usd"
 
     if (bookingType === "recurring") {
       const recurringAmountCents = Math.round(
@@ -250,7 +292,7 @@ export async function POST(
           limit: 100,
         },
         {
-          stripeAccount: studio.stripeAccountId,
+          stripeAccount: paymentAccount.accountId!,
         }
       )
 
@@ -293,7 +335,7 @@ export async function POST(
           },
         },
         {
-          stripeAccount: studio.stripeAccountId,
+          stripeAccount: paymentAccount.accountId!,
         }
       )
 
@@ -339,7 +381,7 @@ export async function POST(
           expand: ["latest_invoice.payment_intent", "latest_invoice"],
         },
         {
-          stripeAccount: studio.stripeAccountId,
+          stripeAccount: paymentAccount.accountId!,
         }
       )
 
@@ -355,7 +397,7 @@ export async function POST(
         await stripe.subscriptions.cancel(
           weeklySubscription.id,
           {},
-          { stripeAccount: studio.stripeAccountId }
+          { stripeAccount: paymentAccount.accountId! }
         ).catch(() => {
           // Best effort cleanup for incomplete subscriptions
         })
@@ -398,7 +440,7 @@ export async function POST(
           },
         },
         {
-          stripeAccount: studio.stripeAccountId,
+          stripeAccount: paymentAccount.accountId!,
         }
       )
 
@@ -408,6 +450,7 @@ export async function POST(
           currency,
           status: "PENDING",
           stripePaymentIntentId: expandedPaymentIntent.id,
+          stripeConnectedAccountId: paymentAccount.accountId,
           description: `${classSession.classType.name} - ${recurringLabel}`,
           studioId: studio.id,
           clientId: client.id,
@@ -418,7 +461,7 @@ export async function POST(
         clientSecret: expandedPaymentIntent.client_secret,
         paymentIntentId: expandedPaymentIntent.id,
         paymentId: payment.id,
-        connectedAccountId: studio.stripeAccountId,
+        connectedAccountId: paymentAccount.accountId,
         amount: recurringAmountCents,
         currency,
         bookingType: "recurring",
@@ -474,7 +517,7 @@ export async function POST(
         },
       },
       {
-        stripeAccount: studio.stripeAccountId,
+        stripeAccount: paymentAccount.accountId!,
       }
     )
 
@@ -484,6 +527,7 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
+        stripeConnectedAccountId: paymentAccount.accountId,
         description: `${classSession.classType.name} - ${bookingOffer.label}`,
         studioId: studio.id,
         clientId: client.id,
@@ -494,7 +538,7 @@ export async function POST(
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
-      connectedAccountId: studio.stripeAccountId,
+      connectedAccountId: paymentAccount.accountId,
       amount: amountInCents,
       currency,
       bookingType,

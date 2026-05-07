@@ -12,7 +12,7 @@ async function resolveCommentAccess(moduleId: string) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 403 }) }
   }
 
-  const module = await db.socialTrainingModule.findFirst({
+  const trainingModule = await db.socialTrainingModule.findFirst({
     where: {
       id: moduleId,
       isPublished: true,
@@ -22,7 +22,7 @@ async function resolveCommentAccess(moduleId: string) {
     },
   })
 
-  if (!module) {
+  if (!trainingModule) {
     return { error: NextResponse.json({ error: "Module not found" }, { status: 404 }) }
   }
 

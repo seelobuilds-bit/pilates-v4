@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import {
   fallbackAutomationStep,
@@ -42,6 +43,15 @@ async function resolveFormTemplateForStudio(studioId: string, formTemplateId: un
   })
 }
 
+function normalizeReviewRequestFrequency(value: unknown) {
+  if (value === undefined || value === null || value === "") return undefined
+
+  const frequency = Math.round(Number(value))
+  if (!Number.isFinite(frequency)) return undefined
+
+  return Math.min(100, Math.max(1, frequency))
+}
+
 // GET - Fetch all automations for the studio
 export async function GET() {
   try {
@@ -52,6 +62,8 @@ export async function GET() {
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
 
     const automations = await db.automation.findMany({
       where: { studioId },
@@ -121,6 +133,8 @@ export async function POST(request: NextRequest) {
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const body = await request.json()
     const {
       name, 
@@ -179,6 +193,10 @@ export async function POST(request: NextRequest) {
     if (typeof formTemplateId === "string" && formTemplateId.trim() && !resolvedFormTemplate) {
       return NextResponse.json({ error: "Linked form must be a published template from this studio" }, { status: 404 })
     }
+    if (resolvedFormTemplate) {
+      const formsDisabledResponse = await requireStudioFeatureGate(studioId, "formsEnabled", "Forms & Waivers")
+      if (formsDisabledResponse) return formsDisabledResponse
+    }
 
     const firstStep = steps[0]
     const persistedSteps = toPersistedStepPayload(steps)
@@ -199,7 +217,7 @@ export async function POST(request: NextRequest) {
         triggerDelay: firstStep.delayMinutes,
         triggerDays,
         reminderHours,
-        reviewRequestFrequency,
+        reviewRequestFrequency: normalizeReviewRequestFrequency(reviewRequestFrequency),
         locationId: locationId || null,
         segmentId: segments[0]?.id || null,
         templateId: templateId || null,

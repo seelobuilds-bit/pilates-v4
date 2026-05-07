@@ -25,7 +25,6 @@ import {
   ArrowLeft, 
   Clock, 
   Users, 
-  DollarSign,
   Loader2, 
   MapPin, 
   GraduationCap, 
@@ -356,7 +355,7 @@ export default function EditClassTypePage({
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
-                  <DollarSign className="h-5 w-5 text-emerald-600" />
+                  <span className="text-sm font-bold text-emerald-700">{currencySymbol}</span>
                 </div>
                 <div>
                   <p className="text-2xl font-bold text-gray-900">{formatCurrency(safeStats.totalRevenue, currency)}</p>
@@ -645,7 +644,7 @@ export default function EditClassTypePage({
                                       <Badge
                                         key={i}
                                         variant="outline"
-                                        className="rounded-full border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"
+                                        className="rounded-full border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 shadow-sm"
                                       >
                                         {s}
                                       </Badge>

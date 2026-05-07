@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { buildMobileClassFlowsCatalogResponse } from "@/lib/class-flows/response"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 const CONTENT_TYPES = new Set<ContentType>(["VIDEO", "PDF", "ARTICLE", "QUIZ"])
 const DIFFICULTY_LEVELS = new Set<DifficultyLevel>(["BEGINNER", "INTERMEDIATE", "ADVANCED", "EXPERT"])
@@ -44,6 +45,11 @@ export async function GET(request: NextRequest) {
     }
 
     const studio = auth.studio
+    const moduleAccess = await getStudioModuleAccess(studio.id)
+    if (!moduleAccess.classFlowsEnabled) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 403 })
+    }
+
     const studioSummary = toMobileStudioSummary(studio)
 
     const categoryId = String(request.nextUrl.searchParams.get("categoryId") || "").trim() || null

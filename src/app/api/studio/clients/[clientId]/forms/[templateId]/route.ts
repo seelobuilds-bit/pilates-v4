@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
 
@@ -39,8 +40,20 @@ function serializeTemplate(template: {
     completedAt: Date | null
     cancelledAt: Date | null
     expiresAt: Date | null
+    signedEvidenceHash: string | null
+    signedCopyGeneratedAt: Date | null
     createdAt: Date
     updatedAt: Date
+    submission: {
+      id: string
+      status: SubmissionStatus
+      answersJson: unknown
+      submittedAt: Date | null
+      signatureName: string | null
+      signedAt: Date | null
+      createdAt: Date
+      updatedAt: Date
+    } | null
   }>
   submissions: Array<{
     id: string
@@ -53,7 +66,11 @@ function serializeTemplate(template: {
     updatedAt: Date
   }>
 }) {
-  const submission = template.submissions[0]
+  const requestWithSubmission =
+    template.requests.find((request) => request.submission?.status === "COMPLETED") ||
+    template.requests.find((request) => request.submission) ||
+    null
+  const submission = requestWithSubmission?.submission || template.submissions[0]
 
   return {
     id: template.id,
@@ -85,6 +102,12 @@ function serializeTemplate(template: {
       createdAt: request.createdAt.toISOString(),
       updatedAt: request.updatedAt.toISOString(),
       publicUrl: `/forms/${request.token}`,
+      evidence: request.signedEvidenceHash
+        ? {
+            hash: request.signedEvidenceHash,
+            generatedAt: request.signedCopyGeneratedAt?.toISOString() || null,
+          }
+        : null,
     })),
     submission: submission
       ? {
@@ -107,6 +130,11 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
   }
 
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "formsEnabled", "Forms & Waivers")
+  if (disabledResponse) {
+    return { error: disabledResponse }
+  }
+
   const client = await db.client.findFirst({
     where: {
       id: clientId,
@@ -123,15 +151,19 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
     where: {
       id: templateId,
       studioId: session.user.studioId,
+      deletedAt: null,
     },
     include: {
       requests: {
         where: { clientId },
         take: 5,
         orderBy: { createdAt: "desc" },
+        include: {
+          submission: true,
+        },
       },
       submissions: {
-        where: { clientId },
+        where: { clientId, requestId: null },
         take: 1,
         orderBy: { updatedAt: "desc" },
       },
@@ -189,9 +221,12 @@ export async function PATCH(
           where: { clientId: access.clientId },
           take: 5,
           orderBy: { createdAt: "desc" },
+          include: {
+            submission: true,
+          },
         },
         submissions: {
-          where: { clientId: access.clientId },
+          where: { clientId: access.clientId, requestId: null },
           take: 1,
           orderBy: { updatedAt: "desc" },
         },

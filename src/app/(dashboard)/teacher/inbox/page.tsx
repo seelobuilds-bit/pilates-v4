@@ -70,6 +70,30 @@ interface SocialConversation {
   account: { id: string; platform: string; username: string } | undefined
 }
 
+type QuickMessageTemplate = {
+  label: string
+  subject: string
+  body: (firstName: string) => string
+}
+
+const quickMessageTemplates: QuickMessageTemplate[] = [
+  {
+    label: "Class follow-up",
+    subject: "Following up after class",
+    body: (firstName) => `Hi ${firstName}, great seeing you in class. How did everything feel afterward?`,
+  },
+  {
+    label: "Check in",
+    subject: "Checking in",
+    body: (firstName) => `Hi ${firstName}, just checking in. Let me know if you need help choosing your next class.`,
+  },
+  {
+    label: "Plan next visit",
+    subject: "Your next class",
+    body: (firstName) => `Hi ${firstName}, I think we can build nicely from your last session. Want me to suggest a good next class?`,
+  },
+]
+
 export default function TeacherInboxPage() {
   const router = useRouter()
   // Tab state
@@ -260,8 +284,6 @@ export default function TeacherInboxPage() {
     }
   }, [])
 
-  if (!loading && !moduleEnabled) return null
-
   const fetchSocialMessages = async (accountId: string, platformUserId: string) => {
     try {
       const res = await fetch(`/api/social-media/messages?accountId=${accountId}&platformUserId=${platformUserId}`)
@@ -358,6 +380,8 @@ export default function TeacherInboxPage() {
       fetchSocialConversations()
     }
   }, [inboxTab, fetchSocialConversations])
+
+  if (!loading && !moduleEnabled) return null
 
   // Filter clients based on search
   const filteredClients = clients.filter(client => {
@@ -479,6 +503,15 @@ export default function TeacherInboxPage() {
       setError("Failed to send message")
     } finally {
       setSending(false)
+    }
+  }
+
+  const applyQuickMessageTemplate = (template: QuickMessageTemplate) => {
+    const firstName = selectedClient?.firstName?.trim() || "there"
+    setNewMessage(template.body(firstName))
+
+    if (composeType === "email" && !newSubject.trim()) {
+      setNewSubject(template.subject)
     }
   }
 
@@ -902,6 +935,21 @@ export default function TeacherInboxPage() {
                       <MessageSquare className="h-4 w-4" />
                       <span>SMS</span>
                     </button>
+                  </div>
+
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {quickMessageTemplates.map((template) => (
+                      <Button
+                        key={template.label}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 rounded-full border-violet-100 bg-violet-50 px-3 text-xs text-violet-700 hover:bg-violet-100"
+                        onClick={() => applyQuickMessageTemplate(template)}
+                      >
+                        {template.label}
+                      </Button>
+                    ))}
                   </div>
                   
                   {composeType === "email" && (
@@ -1369,7 +1417,5 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
-
-
 
 

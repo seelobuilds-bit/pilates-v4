@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
-function toMajorCurrency(amountInMinorUnits: number) {
-  return amountInMinorUnits / 100
+function toMajorPaymentAmount(amountInMinorUnits: number | null, currency: string | null) {
+  return amountInMinorUnits === null ? null : toMajorCurrencyAmount(amountInMinorUnits, currency)
 }
 
 export async function GET(
@@ -105,7 +106,7 @@ export async function GET(
       studio: studioSummary,
       payment: {
         id: payment.id,
-        amount: toMajorCurrency(payment.amount),
+        amount: toMajorCurrencyAmount(payment.amount, payment.currency),
         currency: payment.currency,
         status: payment.status,
         description: payment.description,
@@ -123,9 +124,9 @@ export async function GET(
         stripeChargeId: payment.stripeChargeId,
         stripeRefundId: payment.stripeRefundId,
         stripeCheckoutSessionId: payment.stripeCheckoutSessionId,
-        stripeFee: payment.stripeFee,
-        applicationFee: payment.applicationFee,
-        netAmount: payment.netAmount,
+        stripeFee: toMajorPaymentAmount(payment.stripeFee, payment.currency),
+        applicationFee: toMajorPaymentAmount(payment.applicationFee, payment.currency),
+        netAmount: toMajorPaymentAmount(payment.netAmount, payment.currency),
         client: {
           id: payment.client.id,
           firstName: payment.client.firstName,

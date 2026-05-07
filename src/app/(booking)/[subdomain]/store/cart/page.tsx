@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
+import { formatCurrency } from "@/lib/utils"
 import { ArrowLeft, Loader2, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react"
 
 interface CartItem {
@@ -19,11 +20,13 @@ interface CartItem {
   quantity: number
   variantId?: string
   variantName?: string
+  stockQuantity?: number | null
 }
 
 interface StoreInfo {
   name: string
   accentColor: string
+  currency?: string | null
   freeShippingThreshold: number | null
   flatShippingRate: number | null
 }
@@ -109,7 +112,8 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
   function updateQuantity(index: number, delta: number) {
     const next = [...items]
-    next[index].quantity = Math.max(1, next[index].quantity + delta)
+    const maxQuantity = next[index].stockQuantity ?? 25
+    next[index].quantity = Math.min(maxQuantity, Math.max(1, next[index].quantity + delta))
     persist(next)
   }
 
@@ -267,7 +271,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                     <div>
                       <p className="font-medium text-gray-900">{item.name}</p>
                       {item.variantName && <p className="text-sm text-gray-500">{item.variantName}</p>}
-                      <p className="text-sm text-gray-600 mt-1">${item.unitPrice.toFixed(2)} each</p>
+                      <p className="text-sm text-gray-600 mt-1">{formatCurrency(item.unitPrice, store.currency)} each</p>
                     </div>
                     <Button variant="ghost" size="sm" onClick={() => removeItem(index)}>
                       <Trash2 className="h-4 w-4 text-red-500" />
@@ -279,12 +283,20 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                         <Minus className="h-4 w-4" />
                       </Button>
                       <span className="w-8 text-center">{item.quantity}</span>
-                      <Button variant="outline" size="icon" onClick={() => updateQuantity(index, 1)}>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => updateQuantity(index, 1)}
+                        disabled={item.stockQuantity !== null && item.stockQuantity !== undefined && item.quantity >= item.stockQuantity}
+                      >
                         <Plus className="h-4 w-4" />
                       </Button>
                     </div>
-                    <p className="font-semibold">${(item.unitPrice * item.quantity).toFixed(2)}</p>
+                    <p className="font-semibold">{formatCurrency(item.unitPrice * item.quantity, store.currency)}</p>
                   </div>
+                  {item.stockQuantity !== null && item.stockQuantity !== undefined && (
+                    <p className="mt-2 text-xs text-gray-500">{item.stockQuantity} available</p>
+                  )}
                 </div>
               ))
             )}
@@ -396,15 +408,15 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
               <div className="space-y-1 text-sm">
                 <div className="flex justify-between">
                   <span>Subtotal</span>
-                  <span>${subtotal.toFixed(2)}</span>
+                  <span>{formatCurrency(subtotal, store.currency)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Shipping</span>
-                  <span>${shippingCost.toFixed(2)}</span>
+                  <span>{formatCurrency(shippingCost, store.currency)}</span>
                 </div>
                 <div className="flex justify-between font-semibold text-base pt-2">
                   <span>Total</span>
-                  <span>${total.toFixed(2)}</span>
+                  <span>{formatCurrency(total, store.currency)}</span>
                 </div>
               </div>
 

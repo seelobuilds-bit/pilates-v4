@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { markInboundMessagesOpened } from "@/lib/inbox-conversations"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
@@ -20,6 +21,11 @@ export async function GET(request: NextRequest) {
     const decoded = auth.decoded
     const studio = auth.studio
     const studioSummary = toMobileStudioSummary(studio)
+    const moduleAccess = await getStudioModuleAccess(studio.id)
+
+    if (!moduleAccess.inboxEnabled) {
+      return NextResponse.json({ error: "Inbox is not available" }, { status: 404 })
+    }
 
     const clientIdFromQuery = request.nextUrl.searchParams.get("clientId")
 
@@ -36,7 +42,6 @@ export async function GET(request: NextRequest) {
         if (!decoded.teacherId) {
           return NextResponse.json({ error: "Teacher session invalid" }, { status: 401 })
         }
-        const moduleAccess = await getStudioModuleAccess(studio.id)
         if (!moduleAccess.teacherInboxEnabled) {
           return NextResponse.json({ error: "Access denied" }, { status: 403 })
         }
@@ -74,6 +79,10 @@ export async function GET(request: NextRequest) {
 
     if (!client) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
+    }
+
+    if (decoded.role !== "CLIENT") {
+      await markInboundMessagesOpened({ studioId: studio.id, clientId: client.id })
     }
 
     const messages = await db.message.findMany({

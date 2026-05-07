@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 
@@ -42,6 +45,11 @@ async function resolveAccess(clientId: string) {
 
   if (userRole !== "OWNER" && userRole !== "TEACHER") {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) } as const
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(studioId, "storeEnabled", "Store")
+  if (disabledResponse) {
+    return { error: disabledResponse } as const
   }
 
   const client = await db.client.findFirst({
@@ -94,6 +102,27 @@ async function resolveAccess(clientId: string) {
         subdomain: true,
         country: true,
         stripeAccountId: true,
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
+        stripeCurrency: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
       },
     }),
     db.studioStore.findUnique({
@@ -203,6 +232,7 @@ export async function GET(
                 color: true,
                 colorHex: true,
                 inStock: true,
+                stockQuantity: true,
               },
             },
           },
@@ -288,6 +318,7 @@ export async function GET(
             color: variant.variant.color,
             colorHex: variant.variant.colorHex,
             inStock: variant.variant.inStock,
+            stockQuantity: variant.variant.stockQuantity,
           },
         })),
       })),
@@ -314,6 +345,7 @@ export async function POST(
     const quantity = Number(body?.quantity || 1)
     const collectionMethod = normalizeCollectionMethod(body?.collectionMethod)
     const note = String(body?.note || "").trim()
+    const locationId = typeof body?.locationId === "string" && body.locationId.trim() ? body.locationId.trim() : null
 
     if (!studioProductId) {
       return NextResponse.json({ error: "Select a product" }, { status: 400 })
@@ -347,6 +379,7 @@ export async function POST(
                 id: true,
                 name: true,
                 inStock: true,
+                stockQuantity: true,
               },
             },
           },
@@ -368,6 +401,14 @@ export async function POST(
       if (!selectedVariant || !selectedVariant.variant.inStock) {
         return NextResponse.json({ error: "Selected variant is unavailable" }, { status: 400 })
       }
+      if (selectedVariant.variant.stockQuantity !== null && quantity > selectedVariant.variant.stockQuantity) {
+        return NextResponse.json(
+          { error: `Only ${selectedVariant.variant.stockQuantity} ${selectedVariant.variant.name} available` },
+          { status: 400 }
+        )
+      }
+    } else if (storeProduct.variants.length > 0) {
+      return NextResponse.json({ error: "Select a product option before checkout" }, { status: 400 })
     }
 
     const price = selectedVariant?.price ?? storeProduct.price
@@ -376,11 +417,50 @@ export async function POST(
     const taxAmount = 0
     const discount = 0
     const total = subtotal + shippingCost + taxAmount - discount
+    const paymentAccount = resolveStripeAccountFromStudio(access.studio, {
+      locationId,
+      currency: access.studio.stripeCurrency,
+    })
+    const currency = paymentAccount.currency || (access.studio.stripeCurrency || "usd").toLowerCase()
+    const totalInCents = toMinorCurrencyAmount(total, currency)
     const orderNumber = buildOrderNumber()
     const orderPaymentStatus = collectionMethod === "CARD_ON_FILE" ? "processing" : "pending"
     const orderStatus = collectionMethod === "CARD_ON_FILE" ? "PROCESSING" : "PENDING"
+    const stockTrackedVariant =
+      selectedVariant && selectedVariant.variant.stockQuantity !== null ? selectedVariant : null
+
+    if (collectionMethod === "CARD_ON_FILE") {
+      try {
+        assertStripeAccountCanCharge(paymentAccount)
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
+          { status: 400 }
+        )
+      }
+      if (!isStripeConfigured()) {
+        return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
+      }
+    }
 
     const orderResult = await db.$transaction(async (tx) => {
+      if (collectionMethod === "CARD_ON_FILE" && stockTrackedVariant) {
+        const reserved = await tx.productVariant.updateMany({
+          where: {
+            id: stockTrackedVariant.variant.id,
+            stockQuantity: { gte: quantity },
+          },
+          data: {
+            stockQuantity: { decrement: quantity },
+            ...(stockTrackedVariant.variant.stockQuantity === quantity ? { inStock: false } : {}),
+          },
+        })
+
+        if (reserved.count !== 1) {
+          throw new Error(`Only ${stockTrackedVariant.variant.stockQuantity} ${stockTrackedVariant.variant.name} available`)
+        }
+      }
+
       const createdOrder = await tx.merchOrder.create({
         data: {
           orderNumber,
@@ -433,13 +513,14 @@ export async function POST(
           studioId: access.studio.id,
           clientId: access.client.id,
           initiatedByUserId: access.session.user.id,
-          amount: subtotal,
-          currency: "usd",
+          amount: totalInCents,
+          currency,
           status: collectionMethod === "CARD_ON_FILE" ? "PROCESSING" : "PENDING",
           description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
           origin: "STORE",
           collectionMethod,
           cardPresent: collectionMethod === "TAP_TO_PAY",
+          stripeConnectedAccountId: paymentAccount.accountId,
         },
       })
 
@@ -454,25 +535,22 @@ export async function POST(
     const currentOrder = orderResult.createdOrder
 
     if (collectionMethod === "CARD_ON_FILE") {
-      if (!access.studio.stripeAccountId) {
-        return NextResponse.json({ error: "Studio is not connected to Stripe" }, { status: 400 })
-      }
-      if (!isStripeConfigured()) {
-        return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
-      }
-
       try {
         const stripe = getStripe()
+        const stripeAccountId = paymentAccount.accountId
+        if (!stripeAccountId) {
+          throw new Error("Studio is not connected to Stripe")
+        }
         const customerId = await ensureStripeCustomerForConnectedAccount({
           stripe,
-          stripeAccountId: access.studio.stripeAccountId,
+          stripeAccountId,
           client: access.client,
         })
 
         const intent = await stripe.paymentIntents.create(
           {
-            amount: subtotal,
-            currency: "usd",
+            amount: totalInCents,
+            currency,
             customer: customerId,
             description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
             confirm: true,
@@ -490,7 +568,7 @@ export async function POST(
             expand: ["latest_charge"],
           },
           {
-            stripeAccount: access.studio.stripeAccountId,
+            stripeAccount: stripeAccountId,
           }
         )
 
@@ -502,6 +580,7 @@ export async function POST(
           data: {
             status: intent.status === "succeeded" ? "SUCCEEDED" : "PROCESSING",
             stripePaymentIntentId: intent.id,
+            stripeConnectedAccountId: stripeAccountId,
             stripeChargeId: latestCharge?.id || null,
             receiptUrl: latestCharge?.receipt_url || null,
             failureMessage: intent.last_payment_error?.message || null,
@@ -532,12 +611,21 @@ export async function POST(
             id: updatedPayment.id,
             status: updatedPayment.status,
             collectionMethod: updatedPayment.collectionMethod,
-            amount: updatedPayment.amount / 100,
+            amount: toMajorCurrencyAmount(updatedPayment.amount, updatedPayment.currency),
             receiptUrl: updatedPayment.receiptUrl,
           },
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to charge client account"
+        if (stockTrackedVariant) {
+          await db.productVariant.update({
+            where: { id: stockTrackedVariant.variant.id },
+            data: {
+              stockQuantity: { increment: quantity },
+              inStock: true,
+            },
+          })
+        }
         await db.payment.update({
           where: { id: orderResult.payment.id },
           data: {
@@ -572,12 +660,15 @@ export async function POST(
         id: orderResult.payment.id,
         status: orderResult.payment.status,
         collectionMethod: orderResult.payment.collectionMethod,
-        amount: orderResult.payment.amount / 100,
+        amount: toMajorCurrencyAmount(orderResult.payment.amount, orderResult.payment.currency),
         origin: orderResult.payment.origin,
       },
     })
   } catch (error) {
     console.error("Failed to create client store purchase:", error)
+    if (error instanceof Error && error.message.startsWith("Only ")) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: "Failed to create purchase" }, { status: 500 })
   }
 }

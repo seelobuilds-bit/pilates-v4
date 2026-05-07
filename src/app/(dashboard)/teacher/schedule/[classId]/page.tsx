@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
-import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
+import { formatDateInTimeZone, formatTimeRangeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 import { 
   ArrowLeft, 
   Calendar, 
@@ -71,6 +71,14 @@ function getClassSessionTimeZone(classSession: Pick<ClassSession, "timezone" | "
     classSessionTimeZone: classSession.timezone,
     locationTimeZone: classSession.location?.timezone,
   })
+}
+
+function formatClassSessionTimeRange(classSession: Pick<ClassSession, "startTime" | "endTime" | "timezone" | "location">) {
+  return formatTimeRangeInTimeZone(
+    classSession.startTime,
+    classSession.endTime,
+    getClassSessionTimeZone(classSession)
+  )
 }
 
 export default function TeacherClassDetailPage({
@@ -442,12 +450,14 @@ export default function TeacherClassDetailPage({
                             {hasClientAlerts && (
                               <div className="mt-2 space-y-1">
                                 {healthIssues && (
-                                  <p className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
+                                  <p className="flex items-start gap-1 rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">
+                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                                     <span className="font-semibold">Health:</span> {healthIssues}
                                   </p>
                                 )}
                                 {classNotes && (
-                                  <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                                  <p className="flex items-start gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                                     <span className="font-semibold">Notes:</span> {classNotes}
                                   </p>
                                 )}
@@ -495,7 +505,7 @@ export default function TeacherClassDetailPage({
                   <div>
                     <p className="text-sm text-gray-500">Time</p>
                     <p className="font-medium text-gray-900">
-                      {formatTimeInTimeZone(classSession.startTime, getClassSessionTimeZone(classSession))} - {formatTimeInTimeZone(classSession.endTime, getClassSessionTimeZone(classSession))}
+                      {formatClassSessionTimeRange(classSession)}
                     </p>
                   </div>
                 </div>
@@ -633,4 +643,3 @@ export default function TeacherClassDetailPage({
     </div>
   )
 }
-

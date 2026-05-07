@@ -13,6 +13,7 @@ export type ClientNoteRecord = {
   content: string
   authorName: string
   authorRole: string
+  canEdit?: boolean
   createdAt: string
   updatedAt: string
   editedAt?: string | null
@@ -187,6 +188,7 @@ export function ClientNotesPanel({
           <div className="space-y-3">
             {items.map((note) => {
               const isEditing = editingId === note.id
+              const canEdit = note.canEdit !== false
               return (
                 <div key={note.id} className="rounded-xl border border-gray-200 bg-white p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -204,7 +206,7 @@ export function ClientNotesPanel({
                         </p>
                       )}
                     </div>
-                    {!isEditing ? (
+                    {!isEditing && canEdit ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -218,7 +220,7 @@ export function ClientNotesPanel({
                         <PencilLine className="mr-2 h-4 w-4" />
                         Edit
                       </Button>
-                    ) : (
+                    ) : isEditing ? (
                       <div className="flex items-center gap-2 self-start">
                         <Button type="button" variant="outline" size="sm" onClick={() => {
                           setEditingId(null)
@@ -247,7 +249,7 @@ export function ClientNotesPanel({
                           )}
                         </Button>
                       </div>
-                    )}
+                    ) : null}
                   </div>
 
                   <div className="mt-3">

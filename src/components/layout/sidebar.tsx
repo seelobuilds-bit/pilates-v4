@@ -41,8 +41,10 @@ export type ModuleAccess = {
   employeesEnabled: boolean
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
+  inboxEnabled: boolean
   teacherReportsEnabled: boolean
   classFlowsEnabled: boolean
+  reportsEnabled: boolean
   marketingEnabled: boolean
   communityEnabled: boolean
   storeEnabled: boolean
@@ -71,8 +73,10 @@ const DEFAULT_MODULE_ACCESS: ModuleAccess = {
   employeesEnabled: false,
   timeOffEnabled: true,
   teacherInboxEnabled: true,
+  inboxEnabled: true,
   teacherReportsEnabled: true,
   classFlowsEnabled: true,
+  reportsEnabled: true,
   marketingEnabled: true,
   communityEnabled: true,
   storeEnabled: true,
@@ -152,6 +156,8 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
         if (link.href === "/studio/invoices") return moduleAccess.invoicesEnabled
         if (link.href === "/studio/employees") return moduleAccess.employeesEnabled
         if (link.href === "/studio/employees/time-off") return moduleAccess.timeOffEnabled
+        if (link.href === "/studio/inbox") return moduleAccess.inboxEnabled
+        if (link.href === "/studio/reports") return moduleAccess.reportsEnabled
         if (link.href === "/studio/class-flows") return moduleAccess.classFlowsEnabled
         if (link.href === "/studio/marketing") return moduleAccess.marketingEnabled
         if (link.href === "/studio/community") return moduleAccess.communityEnabled
@@ -286,8 +292,10 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
           employeesEnabled: data?.employeesEnabled === true,
           timeOffEnabled: data?.timeOffEnabled !== false,
           teacherInboxEnabled: data?.teacherInboxEnabled !== false,
+          inboxEnabled: data?.inboxEnabled !== false,
           teacherReportsEnabled: data?.teacherReportsEnabled !== false,
           classFlowsEnabled: data?.classFlowsEnabled !== false,
+          reportsEnabled: data?.reportsEnabled !== false,
           marketingEnabled: data?.marketingEnabled !== false,
           communityEnabled: data?.communityEnabled !== false,
           storeEnabled: data?.storeEnabled !== false,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
 
@@ -50,6 +51,11 @@ async function requireOwnerAndTemplate(templateId: string) {
   const session = await getSession()
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "formsEnabled", "Forms & Waivers")
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   const template = await db.clientFormTemplate.findFirst({

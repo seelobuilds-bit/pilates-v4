@@ -12,6 +12,7 @@ type UpsertPackPlanInput = {
   pricePerCycle: number
   currency: string
   stripePaymentMethodId: string
+  stripeConnectedAccountId?: string | null
 }
 
 type UpsertRecurringPlanInput = {
@@ -23,6 +24,7 @@ type UpsertRecurringPlanInput = {
   pricePerCycle: number
   currency: string
   stripeSubscriptionId: string
+  stripeConnectedAccountId?: string | null
   nextChargeAt: Date | null
   title: string
   description: string
@@ -48,6 +50,7 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
     currency: input.currency,
     nextChargeAt: null,
     stripePaymentMethodId: input.stripePaymentMethodId,
+    stripeConnectedAccountId: input.stripeConnectedAccountId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
     locationName: input.locationName,
@@ -88,6 +91,7 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
     nextChargeAt: input.nextChargeAt,
     stripeSubscriptionId: input.stripeSubscriptionId,
     stripePaymentMethodId: null,
+    stripeConnectedAccountId: input.stripeConnectedAccountId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
     locationName: input.locationName,
@@ -153,7 +157,8 @@ export async function triggerClientPackAutoRenew(planId: string) {
 
   if (!plan) return { renewed: false, reason: "plan_missing" as const }
   if (plan.client.credits > 0) return { renewed: false, reason: "credits_remaining" as const }
-  if (!plan.studio.stripeAccountId || !plan.studio.stripeChargesEnabled) return { renewed: false, reason: "stripe_unavailable" as const }
+  const connectedAccountId = plan.stripeConnectedAccountId || plan.studio.stripeAccountId
+  if (!connectedAccountId || !plan.studio.stripeChargesEnabled) return { renewed: false, reason: "stripe_unavailable" as const }
   if (!plan.client.stripeCustomerId || !plan.stripePaymentMethodId || !plan.pricePerCycle || !plan.creditsPerRenewal) {
     return { renewed: false, reason: "payment_details_missing" as const }
   }
@@ -169,6 +174,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
       status: "PENDING",
       description: `${plan.title} auto-renew`,
       applicationFee,
+      stripeConnectedAccountId: connectedAccountId,
       studioId: plan.studioId,
       clientId: plan.clientId,
     },
@@ -193,7 +199,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
         },
       },
       {
-        stripeAccount: plan.studio.stripeAccountId,
+        stripeAccount: connectedAccountId,
       }
     )
 
@@ -216,6 +222,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
           status: "SUCCEEDED",
           stripePaymentIntentId: paymentIntent.id,
           stripeChargeId: typeof paymentIntent.latest_charge === "string" ? paymentIntent.latest_charge : null,
+          stripeConnectedAccountId: connectedAccountId,
         },
       }),
       db.client.update({
@@ -284,12 +291,13 @@ export async function cancelClientBookingPlan(input: {
   }
 
   let accessUntil = bookingPlan.nextChargeAt
-  if (bookingPlan.kind !== "PACK" && bookingPlan.stripeSubscriptionId && bookingPlan.studio.stripeAccountId) {
+  const connectedAccountId = bookingPlan.stripeConnectedAccountId || bookingPlan.studio.stripeAccountId
+  if (bookingPlan.kind !== "PACK" && bookingPlan.stripeSubscriptionId && connectedAccountId) {
     const stripe = getStripe()
     const updated = await stripe.subscriptions.update(
       bookingPlan.stripeSubscriptionId,
       { cancel_at_period_end: true },
-      { stripeAccount: bookingPlan.studio.stripeAccountId }
+      { stripeAccount: connectedAccountId }
     )
     const updatedPeriodEnd = (updated as { current_period_end?: number }).current_period_end
     accessUntil =

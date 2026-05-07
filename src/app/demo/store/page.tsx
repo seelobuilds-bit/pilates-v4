@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { formatCurrency } from "@/lib/utils"
 import { 
   Plus, 
   Search, 
@@ -62,6 +63,7 @@ export default async function DemoStorePage() {
     .filter(o => o.status === "DELIVERED")
     .reduce((sum, o) => sum + Number(o.total), 0)
   const pendingOrders = orders.filter(o => o.status === "PENDING" || o.status === "PROCESSING").length
+  const currency = studio.stripeCurrency || "usd"
 
   return (
     <div className="min-h-screen bg-gray-50/50 p-4 sm:p-6 lg:p-8">
@@ -128,7 +130,7 @@ export default async function DemoStorePage() {
                 <DollarSign className="h-5 w-5 text-emerald-600" />
               </div>
               <div>
-                <p className="text-2xl font-bold text-gray-900">${totalRevenue.toFixed(0)}</p>
+                <p className="text-2xl font-bold text-gray-900">{formatCurrency(totalRevenue, currency)}</p>
                 <p className="text-sm text-gray-500">Revenue</p>
               </div>
             </div>
@@ -194,9 +196,9 @@ export default async function DemoStorePage() {
                       <h3 className="font-semibold text-gray-900">{product.customTitle || product.product.name}</h3>
                       <p className="text-sm text-gray-500 line-clamp-2 mt-1">{product.customDescription || product.product.description}</p>
                       <div className="mt-3 flex items-center justify-between gap-3">
-                        <p className="font-bold text-violet-600">${Number(product.price).toFixed(2)}</p>
+                        <p className="font-bold text-violet-600">{formatCurrency(Number(product.price), currency)}</p>
                         {product.compareAtPrice && (
-                          <p className="text-sm text-gray-400 line-through">${Number(product.compareAtPrice).toFixed(2)}</p>
+                          <p className="text-sm text-gray-400 line-through">{formatCurrency(Number(product.compareAtPrice), currency)}</p>
                         )}
                       </div>
                     </div>
@@ -241,7 +243,7 @@ export default async function DemoStorePage() {
                         </div>
                       </div>
                       <div className="text-left sm:text-right">
-                        <p className="font-bold text-gray-900">${Number(order.total).toFixed(2)}</p>
+                        <p className="font-bold text-gray-900">{formatCurrency(Number(order.total), currency)}</p>
                         <Badge className={`w-fit ${
                           order.status === "DELIVERED" ? "bg-green-100 text-green-700" :
                           order.status === "PENDING" ? "bg-amber-100 text-amber-700" :

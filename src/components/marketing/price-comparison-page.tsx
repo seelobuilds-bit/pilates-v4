@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useMemo, useState } from "react"
 
 type SoftwareKey = "mindbody" | "momence" | "glofox" | "bsport" | "other"
@@ -1099,9 +1100,9 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
 
       <div className="pc-page">
         <header className="header">
-          <a href="/" className="header-wordmark">CURRENT</a>
+          <Link href="/" className="header-wordmark">CURRENT</Link>
           <div className="header-right">
-            <a className="header-signin" href="/login">Sign In</a>
+            <Link className="header-signin" href="/login">Sign In</Link>
             <button className="header-cta" type="button" onClick={openDemoModal}>
               <span>Book a Demo</span>
             </button>
@@ -1229,7 +1230,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
 
                 <div className={`step-pane ${currentStep === 4 ? "active" : ""}`}>
                   <div className="step-number">Question 4 of 4</div>
-                  <h3 className="step-question">What's your average <em>monthly revenue?</em></h3>
+                  <h3 className="step-question">What&apos;s your average <em>monthly revenue?</em></h3>
                   <div className="field-group">
                     <label htmlFor="monthly-rev">Monthly studio revenue</label>
                     <div className="input-prefix-wrap">
@@ -1256,7 +1257,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
           <div className="comparison-grid">
             <div className="comparison-col">
               <div className="comp-col-header">
-                <div className="comp-col-name">What you're paying now</div>
+                <div className="comp-col-name">What you&apos;re paying now</div>
                 <div className="comp-col-label">{results.competitorName}</div>
               </div>
               <div className="metric-row">
@@ -1282,7 +1283,7 @@ export default function PriceComparisonPage({ className, initialCountryCode = nu
 
             <div className="comparison-col current-col">
               <div className="comp-col-header">
-                <div className="comp-col-name">What you'd pay with</div>
+                <div className="comp-col-name">What you&apos;d pay with</div>
                 <div className="comp-col-label red">CURRENT</div>
               </div>
               <div className="metric-row">

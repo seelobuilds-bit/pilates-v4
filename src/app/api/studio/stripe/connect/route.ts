@@ -57,6 +57,29 @@ export async function POST() {
         where: { id: studioId },
         data: { stripeAccountId },
       })
+      await db.studioStripeAccount.upsert({
+        where: { stripeAccountId },
+        update: {
+          studioId: studio.id,
+          label: "Primary account",
+          currency: account.default_currency || studio.stripeCurrency || "usd",
+          isDefault: true,
+        },
+        create: {
+          studioId: studio.id,
+          label: "Primary account",
+          stripeAccountId,
+          currency: account.default_currency || studio.stripeCurrency || "usd",
+          country: account.country || null,
+          businessName: account.business_profile?.name || studio.name,
+          isDefault: true,
+          status: account.charges_enabled ? "ACTIVE" : "PENDING",
+          chargesEnabled: account.charges_enabled,
+          payoutsEnabled: account.payouts_enabled,
+          detailsSubmitted: account.details_submitted,
+          onboardingComplete: account.charges_enabled && account.payouts_enabled,
+        },
+      })
     }
 
     // Create account link for onboarding
@@ -182,6 +205,33 @@ export async function GET() {
           stripeDetailsSubmitted: account.details_submitted,
           stripeOnboardingComplete: account.charges_enabled && account.payouts_enabled,
           stripeCurrency: account.default_currency || "usd",
+        },
+      })
+      await db.studioStripeAccount.upsert({
+        where: { stripeAccountId: studio.stripeAccountId },
+        update: {
+          status: account.charges_enabled ? "ACTIVE" : account.details_submitted ? "RESTRICTED" : "PENDING",
+          chargesEnabled: account.charges_enabled,
+          payoutsEnabled: account.payouts_enabled,
+          detailsSubmitted: account.details_submitted,
+          onboardingComplete: account.charges_enabled && account.payouts_enabled,
+          currency: account.default_currency || studio.stripeCurrency || "usd",
+          country: account.country || null,
+          businessName: account.business_profile?.name || null,
+        },
+        create: {
+          studioId,
+          label: "Primary account",
+          stripeAccountId: studio.stripeAccountId,
+          currency: account.default_currency || studio.stripeCurrency || "usd",
+          country: account.country || null,
+          businessName: account.business_profile?.name || null,
+          isDefault: true,
+          status: account.charges_enabled ? "ACTIVE" : account.details_submitted ? "RESTRICTED" : "PENDING",
+          chargesEnabled: account.charges_enabled,
+          payoutsEnabled: account.payouts_enabled,
+          detailsSubmitted: account.details_submitted,
+          onboardingComplete: account.charges_enabled && account.payouts_enabled,
         },
       })
 

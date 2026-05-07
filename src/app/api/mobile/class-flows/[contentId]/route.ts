@@ -3,6 +3,7 @@ import { buildMobileClassFlowDetailResponse } from "@/lib/class-flows/response"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function GET(
   request: NextRequest,
@@ -31,6 +32,10 @@ export async function GET(
     }
 
     const studio = auth.studio
+    const moduleAccess = await getStudioModuleAccess(studio.id)
+    if (!moduleAccess.classFlowsEnabled) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 403 })
+    }
 
     const { contentId } = await params
     const content = await db.classFlowContent.findFirst({

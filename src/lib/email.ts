@@ -899,6 +899,11 @@ export async function sendWaitlistNotificationEmail(params: {
   const waitlistEmailEnabled = studio?.appConfig?.waitlistEmailEnabled !== false
   const waitlistSmsEnabled = studio?.appConfig?.waitlistSmsEnabled === true
   const waitlistChatEnabled = studio?.appConfig?.waitlistChatEnabled === true
+  const normalizedClientEmail = clientEmail.trim()
+  const normalizedClientPhone = clientPhone?.trim() || null
+  const shouldSendEmail = waitlistEmailEnabled && normalizedClientEmail.length > 0
+  const shouldSendSms = waitlistSmsEnabled && Boolean(normalizedClientPhone)
+  const shouldSendChat = waitlistChatEnabled && Boolean(clientId)
   const studioPrimaryColor = resolveStudioPrimaryColor(studio?.primaryColor)
   const bodyFontFamily = resolveEmbedFontFamily(studio?.typographyConfig?.bodyFontKey)
   const effectiveStudioName = studio?.name || studioName
@@ -953,20 +958,24 @@ export async function sendWaitlistNotificationEmail(params: {
 </html>
 `
 
-  let emailResult: SendEmailResult = { success: !waitlistEmailEnabled }
+  if (!shouldSendEmail && !shouldSendSms && !shouldSendChat) {
+    return { success: false, error: "No enabled waitlist notification channel is reachable" }
+  }
 
-  if (waitlistEmailEnabled) {
+  let emailResult: SendEmailResult = { success: !shouldSendEmail }
+
+  if (shouldSendEmail) {
     emailResult = await sendStudioEmail(studioId, {
-      to: clientEmail,
+      to: normalizedClientEmail,
       subject: `Spot Available: ${className} - ${dateStr}`,
       html,
       text: claimMessage,
     })
   }
 
-  if (waitlistSmsEnabled && clientPhone) {
+  if (shouldSendSms && normalizedClientPhone) {
     await sendSMS(studioId, {
-      to: clientPhone,
+      to: normalizedClientPhone,
       from: studio?.smsConfig?.fromNumber || undefined,
       body: claimMessage,
       clientId,
@@ -976,7 +985,7 @@ export async function sendWaitlistNotificationEmail(params: {
     })
   }
 
-  if (waitlistChatEnabled && clientId) {
+  if (shouldSendChat && clientId) {
     await db.message.create({
       data: {
         channel: "CHAT",
@@ -997,7 +1006,7 @@ export async function sendWaitlistNotificationEmail(params: {
     })
   }
 
-  if (!waitlistEmailEnabled && (waitlistSmsEnabled || waitlistChatEnabled)) {
+  if (!shouldSendEmail && (shouldSendSms || shouldSendChat)) {
     return { success: true }
   }
 

@@ -34,6 +34,8 @@ export async function GET(request: NextRequest) {
         invoicesEnabled: true,
         employeesEnabled: true,
         timeOffEnabled: true,
+        teacherInboxEnabled: true,
+        teacherReportsEnabled: true,
         typographyConfig: {
           select: {
             displayFontKey: true,

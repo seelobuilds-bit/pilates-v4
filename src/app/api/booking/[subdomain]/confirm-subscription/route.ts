@@ -35,30 +35,11 @@ export async function POST(
       return NextResponse.json({ error: "Invalid token" }, { status: 401 })
     }
 
-    if (!studio.stripeAccountId) {
-      return NextResponse.json({ error: "Studio payment setup incomplete" }, { status: 400 })
-    }
-
     const body = await request.json()
     const { paymentIntentId, paymentId } = body
 
     if (!paymentIntentId || !paymentId) {
       return NextResponse.json({ error: "paymentIntentId and paymentId are required" }, { status: 400 })
-    }
-
-    const stripe = getStripe()
-
-    // Verify payment intent status
-    const paymentIntent = await stripe.paymentIntents.retrieve(
-      paymentIntentId,
-      { stripeAccount: studio.stripeAccountId }
-    )
-
-    if (paymentIntent.status !== "succeeded") {
-      return NextResponse.json({ 
-        error: "Payment not completed",
-        status: paymentIntent.status 
-      }, { status: 400 })
     }
 
     // Get payment record
@@ -82,6 +63,26 @@ export async function POST(
       return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
     }
 
+    const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId
+    if (!connectedAccountId) {
+      return NextResponse.json({ error: "Studio payment setup incomplete" }, { status: 400 })
+    }
+
+    const stripe = getStripe()
+
+    // Verify payment intent status on the same connected account that created it.
+    const paymentIntent = await stripe.paymentIntents.retrieve(
+      paymentIntentId,
+      { stripeAccount: connectedAccountId }
+    )
+
+    if (paymentIntent.status !== "succeeded") {
+      return NextResponse.json({
+        error: "Payment not completed",
+        status: paymentIntent.status
+      }, { status: 400 })
+    }
+
     // Update payment status
     await db.payment.update({
       where: { id: paymentId },
@@ -89,6 +90,7 @@ export async function POST(
         status: "SUCCEEDED",
         stripeChargeId: paymentIntent.latest_charge as string,
         stripePaymentIntentId: paymentIntentId,
+        stripeConnectedAccountId: connectedAccountId,
       },
     })
 
@@ -163,6 +165,7 @@ export async function POST(
         currentPeriodStart: now,
         currentPeriodEnd: periodEnd,
         paidAmount: payment.amount / 100,
+        stripeConnectedAccountId: connectedAccountId,
       },
       include: {
         plan: {
@@ -204,7 +207,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm subscription" }, { status: 500 })
   }
 }
-
 
 
 

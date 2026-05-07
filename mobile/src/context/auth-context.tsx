@@ -20,7 +20,7 @@ interface AuthContextValue {
   pushCategories: MobilePushCategory[]
   signIn: (email: string, password: string, studioSubdomainOverride?: string) => Promise<void>
   signOut: () => Promise<void>
-  refreshBootstrap: () => Promise<void>
+  refreshBootstrap: () => Promise<MobileBootstrapResponse | null>
   updatePushEnabled: (next: boolean) => Promise<void>
   updatePushCategoryPreference: (category: MobilePushCategory, next: boolean) => Promise<void>
 }
@@ -92,15 +92,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!token) {
       setBootstrap(null)
       setStudioRuntimePrimaryColor(user?.studio?.primaryColor || null)
-      return
+      return null
     }
     try {
       const nextBootstrap = await mobileApi.bootstrap(token)
       setBootstrap(nextBootstrap)
       setStudioRuntimeBrandingFoundation(nextBootstrap.brandingFoundation || null)
       setStudioRuntimePrimaryColor(nextBootstrap.studio.primaryColor || user?.studio?.primaryColor || null)
+      return nextBootstrap
     } catch {
       // Keep the last known bootstrap; auth handler will clear session on 401.
+      return null
     }
   }, [token, user?.studio?.primaryColor])
 

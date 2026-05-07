@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendWaitlistNotificationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
+import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import {
   getClassAvailabilityWithWaitlist,
   getValidWaitlistClaim,
@@ -12,6 +13,7 @@ import {
 
 async function notifyPromotedWaitlistClient(args: {
   subdomain: string
+  requestOrigin?: string | null
   studioId: string
   studioName: string
   promoted: {
@@ -58,7 +60,11 @@ async function notifyPromotedWaitlistClient(args: {
     startTime: args.promoted.classSession.startTime,
     timeZone: args.promoted.classSession.timezone || args.promoted.classSession.location.timezone || undefined,
     position: args.promoted.position,
-    claimUrl: `https://${args.subdomain}.thecurrent.app/book?claim=${args.promoted.id}`,
+    claimUrl: buildWaitlistClaimUrl({
+      subdomain: args.subdomain,
+      waitlistId: args.promoted.id,
+      requestOrigin: args.requestOrigin,
+    }),
     expiresAt: args.promoted.expiresAt,
   })
 }
@@ -256,6 +262,7 @@ export async function POST(
     if (result.promoted) {
       void notifyPromotedWaitlistClient({
         subdomain,
+        requestOrigin: request.nextUrl.origin,
         studioId: studio.id,
         studioName: studio.name,
         promoted: result.promoted,
@@ -326,6 +333,7 @@ export async function GET(
       if (result.promoted) {
         void notifyPromotedWaitlistClient({
           subdomain,
+          requestOrigin: request.nextUrl.origin,
           studioId: studio.id,
           studioName: studio.name,
           promoted: result.promoted,
@@ -443,6 +451,7 @@ export async function DELETE(
     if (result.promoted) {
       void notifyPromotedWaitlistClient({
         subdomain,
+        requestOrigin: request.nextUrl.origin,
         studioId: studio.id,
         studioName: studio.name,
         promoted: result.promoted,

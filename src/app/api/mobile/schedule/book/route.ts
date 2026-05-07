@@ -4,6 +4,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { triggerClientPackAutoRenew } from "@/lib/client-booking-plans"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
+import { lockClassSession } from "@/lib/db-locks"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -105,21 +106,6 @@ export async function POST(request: NextRequest) {
     }
 
     const canUseCredit = client.credits > 0
-    const autoRenewPackPlanId =
-      classSession.classType.price > 0 && client.credits === 1
-        ? (
-            await db.clientBookingPlan.findFirst({
-              where: {
-                studioId: studio.id,
-                clientId: client.id,
-                kind: "PACK",
-                status: "active",
-                autoRenew: true,
-              },
-              select: { id: true },
-            })
-          )?.id || null
-        : null
 
     if (classSession.classType.price > 0 && !canUseCredit) {
       return NextResponse.json(
@@ -162,23 +148,82 @@ export async function POST(request: NextRequest) {
           reactivationData.paidAmount = classSession.classType.price
         }
 
-        const reactivated = await db.$transaction(async (tx) => {
-          if (classSession.classType.price > 0 && canUseCredit) {
-            await tx.client.update({
+        const reactivationDecision = await db.$transaction(async (tx) => {
+          await lockClassSession(tx, classSession.id)
+
+          const activeBookingCount = await tx.booking.count({
+            where: {
+              classSessionId: classSession.id,
+              status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+            },
+          })
+
+          if (activeBookingCount >= classSession.capacity) {
+            return { kind: "FULL" as const }
+          }
+
+          let autoRenewPackPlanId: string | null = null
+          if (classSession.classType.price > 0) {
+            const currentClient = await tx.client.findUnique({
               where: { id: client.id },
+              select: { credits: true },
+            })
+
+            if (!currentClient || currentClient.credits <= 0) {
+              return { kind: "NO_CREDIT" as const }
+            }
+
+            if (currentClient.credits === 1) {
+              const autoRenewPack = await tx.clientBookingPlan.findFirst({
+                where: {
+                  studioId: studio.id,
+                  clientId: client.id,
+                  kind: "PACK",
+                  status: "active",
+                  autoRenew: true,
+                },
+                select: { id: true },
+              })
+              autoRenewPackPlanId = autoRenewPack?.id || null
+            }
+
+            const creditUpdate = await tx.client.updateMany({
+              where: {
+                id: client.id,
+                credits: { gt: 0 },
+              },
               data: {
                 credits: {
                   decrement: 1,
                 },
               },
             })
+
+            if (creditUpdate.count !== 1) {
+              return { kind: "NO_CREDIT" as const }
+            }
           }
 
-          return tx.booking.update({
+          const booking = await tx.booking.update({
             where: { id: existingBooking.id },
             data: reactivationData,
           })
+
+          return { kind: "BOOKED" as const, booking, autoRenewPackPlanId }
         })
+
+        if (reactivationDecision.kind === "FULL") {
+          return NextResponse.json({ error: "Class is full" }, { status: 409 })
+        }
+
+        if (reactivationDecision.kind === "NO_CREDIT") {
+          return NextResponse.json(
+            { error: "Paid classes must be booked on web checkout for now" },
+            { status: 400 }
+          )
+        }
+
+        const reactivated = reactivationDecision.booking
 
         try {
           const targetUserIds = Array.from(new Set([studio.ownerId, classSession.teacher.userId]))
@@ -199,8 +244,8 @@ export async function POST(request: NextRequest) {
           console.error("Mobile booking reactivated push failed:", pushError)
         }
 
-        if (autoRenewPackPlanId) {
-          const renewalResult = await triggerClientPackAutoRenew(autoRenewPackPlanId)
+        if (reactivationDecision.autoRenewPackPlanId) {
+          const renewalResult = await triggerClientPackAutoRenew(reactivationDecision.autoRenewPackPlanId)
           if (!renewalResult.renewed) {
             console.error("Mobile class pack auto-renew did not complete:", renewalResult)
           }
@@ -216,19 +261,63 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "You are already booked in this class" }, { status: 409 })
     }
 
-    const booking = await db.$transaction(async (tx) => {
-      if (classSession.classType.price > 0 && canUseCredit) {
-        await tx.client.update({
+    const bookingDecision = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, classSession.id)
+
+      const activeBookingCount = await tx.booking.count({
+        where: {
+          classSessionId: classSession.id,
+          status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+        },
+      })
+
+      if (activeBookingCount >= classSession.capacity) {
+        return { kind: "FULL" as const }
+      }
+
+      let autoRenewPackPlanId: string | null = null
+      if (classSession.classType.price > 0) {
+        const currentClient = await tx.client.findUnique({
           where: { id: client.id },
+          select: { credits: true },
+        })
+
+        if (!currentClient || currentClient.credits <= 0) {
+          return { kind: "NO_CREDIT" as const }
+        }
+
+        if (currentClient.credits === 1) {
+          const autoRenewPack = await tx.clientBookingPlan.findFirst({
+            where: {
+              studioId: studio.id,
+              clientId: client.id,
+              kind: "PACK",
+              status: "active",
+              autoRenew: true,
+            },
+            select: { id: true },
+          })
+          autoRenewPackPlanId = autoRenewPack?.id || null
+        }
+
+        const creditUpdate = await tx.client.updateMany({
+          where: {
+            id: client.id,
+            credits: { gt: 0 },
+          },
           data: {
             credits: {
               decrement: 1,
             },
           },
         })
+
+        if (creditUpdate.count !== 1) {
+          return { kind: "NO_CREDIT" as const }
+        }
       }
 
-      return tx.booking.create({
+      const booking = await tx.booking.create({
         data: {
           studioId: studio.id,
           clientId,
@@ -241,7 +330,22 @@ export async function POST(request: NextRequest) {
           status: true,
         },
       })
+
+      return { kind: "BOOKED" as const, booking, autoRenewPackPlanId }
     })
+
+    if (bookingDecision.kind === "FULL") {
+      return NextResponse.json({ error: "Class is full" }, { status: 409 })
+    }
+
+    if (bookingDecision.kind === "NO_CREDIT") {
+      return NextResponse.json(
+        { error: "Paid classes must be booked on web checkout for now" },
+        { status: 400 }
+      )
+    }
+
+    const booking = bookingDecision.booking
 
     void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
       console.error("Failed to schedule automation jobs for mobile booking:", automationError)
@@ -266,8 +370,8 @@ export async function POST(request: NextRequest) {
       console.error("Mobile booking push failed:", pushError)
     }
 
-    if (autoRenewPackPlanId) {
-      const renewalResult = await triggerClientPackAutoRenew(autoRenewPackPlanId)
+    if (bookingDecision.autoRenewPackPlanId) {
+      const renewalResult = await triggerClientPackAutoRenew(bookingDecision.autoRenewPackPlanId)
       if (!renewalResult.renewed) {
         console.error("Mobile class pack auto-renew did not complete:", renewalResult)
       }

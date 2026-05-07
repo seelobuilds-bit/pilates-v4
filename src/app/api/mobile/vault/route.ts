@@ -1,6 +1,7 @@
 import { Prisma, VaultAudience } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { buildMobileVaultCatalogResponse } from "@/lib/vault/response"
@@ -63,6 +64,9 @@ export async function GET(request: NextRequest) {
     }
 
     const studio = auth.studio
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
     const studioSummary = toMobileStudioSummary(studio)
 
     const search = String(request.nextUrl.searchParams.get("search") || "").trim()

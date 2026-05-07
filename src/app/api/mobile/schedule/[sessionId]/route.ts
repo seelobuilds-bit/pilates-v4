@@ -122,11 +122,6 @@ export async function GET(
             },
           },
         },
-        _count: {
-          select: {
-            waitlists: true,
-          },
-        },
       },
     })
 
@@ -141,6 +136,19 @@ export async function GET(
 
     const bookedCount = session.bookings.filter((booking) => ACTIVE_BOOKING_STATUSES.has(booking.status)).length
     const remainingSpots = Math.max(session.capacity - bookedCount, 0)
+    const waitlistCount = await db.waitlist.count({
+      where: {
+        classSessionId: session.id,
+        studioId: studio.id,
+        OR: [
+          { status: "WAITING" },
+          {
+            status: "NOTIFIED",
+            expiresAt: { gt: new Date() },
+          },
+        ],
+      },
+    })
 
     const studioSummary = toMobileStudioSummary(studio)
 
@@ -154,7 +162,7 @@ export async function GET(
         capacity: session.capacity,
         bookedCount,
         remainingSpots,
-        waitlistCount: session._count.waitlists,
+        waitlistCount,
         notes: session.notes,
         classType: {
           id: session.classType.id,

@@ -4,6 +4,21 @@ const WAITLIST_HOLD_HOURS = 2
 
 type DbLike = PrismaClient | Prisma.TransactionClient
 
+function canReachWaitlistClient(
+  appConfig: {
+    waitlistEmailEnabled?: boolean | null
+    waitlistSmsEnabled?: boolean | null
+    waitlistChatEnabled?: boolean | null
+  } | null | undefined,
+  client: { email: string; phone?: string | null }
+) {
+  return (
+    (appConfig?.waitlistEmailEnabled !== false && client.email.trim().length > 0) ||
+    (appConfig?.waitlistSmsEnabled === true && Boolean(client.phone?.trim())) ||
+    appConfig?.waitlistChatEnabled === true
+  )
+}
+
 export async function normalizeWaitingPositions(dbClient: DbLike, classSessionId: string) {
   const waitingEntries = await dbClient.waitlist.findMany({
     where: {
@@ -128,13 +143,27 @@ export async function promoteNextWaitlistEntry(
     return null
   }
 
-  const nextEntry = await dbClient.waitlist.findFirst({
+  const studio = await dbClient.studio.findUnique({
+    where: { id: args.studioId },
+    select: {
+      appConfig: {
+        select: {
+          waitlistEmailEnabled: true,
+          waitlistSmsEnabled: true,
+          waitlistChatEnabled: true,
+        },
+      },
+    },
+  })
+
+  const waitingEntries = await dbClient.waitlist.findMany({
     where: {
       classSessionId: args.classSessionId,
       studioId: args.studioId,
       status: "WAITING",
     },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+    take: 10,
     include: {
       client: true,
       classSession: {
@@ -146,6 +175,23 @@ export async function promoteNextWaitlistEntry(
       },
     },
   })
+
+  let nextEntry = null as (typeof waitingEntries)[number] | null
+  for (const entry of waitingEntries) {
+    if (canReachWaitlistClient(studio?.appConfig, entry.client)) {
+      nextEntry = entry
+      break
+    }
+
+    await dbClient.waitlist.update({
+      where: { id: entry.id },
+      data: {
+        status: "EXPIRED",
+        notifiedAt: now,
+        expiresAt: now,
+      },
+    })
+  }
 
   if (!nextEntry) {
     return null

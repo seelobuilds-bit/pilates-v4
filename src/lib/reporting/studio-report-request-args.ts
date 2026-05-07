@@ -5,6 +5,8 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
     resolveStudioReportRangeFromSearchParams(searchParams)
   const rawLocationId = searchParams.get("locationId")?.trim()
   const locationId = rawLocationId && rawLocationId !== "all" ? rawLocationId : undefined
+  const rawCurrency = searchParams.get("currency")?.trim().toLowerCase()
+  const currency = rawCurrency && rawCurrency !== "all" ? rawCurrency : undefined
   return {
     studioId,
     days,
@@ -12,5 +14,6 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
     reportEndDate,
     previousStartDate,
     locationId,
+    currency,
   }
 }

@@ -29,6 +29,31 @@ export async function GET(_request: Request, context: RouteContext) {
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            country: true,
+            businessName: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            detailsSubmitted: true,
+            onboardingComplete: true,
+            locationId: true,
+            location: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
+        },
         owner: {
           select: {
             email: true,
@@ -101,7 +126,12 @@ export async function GET(_request: Request, context: RouteContext) {
       appBaseUrl,
     })
 
-    return NextResponse.json(manifest)
+    return NextResponse.json(manifest, {
+      headers: {
+        "Cache-Control": "no-store",
+        "Content-Disposition": `inline; filename="${studio.subdomain}-onboarding-manifest.json"`,
+      },
+    })
   } catch (error) {
     console.error("Failed to build onboarding manifest:", error)
     return NextResponse.json({ error: "Failed to build onboarding manifest" }, { status: 500 })

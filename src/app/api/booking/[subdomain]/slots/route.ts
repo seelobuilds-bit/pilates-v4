@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { sendWaitlistNotificationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
+import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
@@ -196,7 +197,11 @@ export async function GET(
             startTime: result.promoted.classSession.startTime,
             timeZone: result.promoted.classSession.timezone || result.promoted.classSession.location.timezone || undefined,
             position: result.promoted.position,
-            claimUrl: `https://${subdomain}.thecurrent.app/book?claim=${result.promoted.id}`,
+            claimUrl: buildWaitlistClaimUrl({
+              subdomain,
+              waitlistId: result.promoted.id,
+              requestOrigin: request.nextUrl.origin,
+            }),
             expiresAt: result.promoted.expiresAt!,
           }).catch((emailError) => {
             console.error("Failed to send waitlist notification from slots route:", emailError)

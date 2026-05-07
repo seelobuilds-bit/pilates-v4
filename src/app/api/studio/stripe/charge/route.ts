@@ -1,16 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
+import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
-
-function toMinorCurrency(amountInMajorUnits: number) {
-  return Math.round(amountInMajorUnits * 100)
-}
-
-function toMajorCurrency(amountInMinorUnits: number) {
-  return amountInMinorUnits / 100
-}
 
 export async function GET(request: NextRequest) {
   const auth = await requireOwnerStudioAccess()
@@ -61,6 +55,7 @@ export async function POST(request: NextRequest) {
     const mode = String(body?.mode || "CARD_ON_FILE").toUpperCase()
     const description = String(body?.description || "").trim() || null
     const amountMajor = Number(body?.amount || 0)
+    const locationId = typeof body?.locationId === "string" && body.locationId.trim() ? body.locationId.trim() : null
 
     if (!clientId) {
       return NextResponse.json({ error: "Client is required" }, { status: 400 })
@@ -76,7 +71,29 @@ export async function POST(request: NextRequest) {
       db.studio.findUnique({
         where: { id: auth.studioId },
         select: {
+          id: true,
           stripeAccountId: true,
+          stripeChargesEnabled: true,
+          stripePayoutsEnabled: true,
+          stripeOnboardingComplete: true,
+          stripeCurrency: true,
+          multiStripeAccountsEnabled: true,
+          stripeAccounts: {
+            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              label: true,
+              stripeAccountId: true,
+              currency: true,
+              locationId: true,
+              isDefault: true,
+              chargesEnabled: true,
+              payoutsEnabled: true,
+              onboardingComplete: true,
+              disabledAt: true,
+              status: true,
+            },
+          },
         },
       }),
       db.client.findFirst({
@@ -99,7 +116,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const amount = toMinorCurrency(amountMajor)
+    if (!studio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    const paymentAccount = resolveStripeAccountFromStudio(studio, {
+      locationId,
+      currency: studio.stripeCurrency,
+    })
+    const currency = normalizeCurrencyCode(paymentAccount.currency)
+    const amount = toMinorCurrencyAmount(amountMajor, currency)
 
     if (mode === "TAP_TO_PAY") {
       const payment = await db.payment.create({
@@ -108,12 +134,13 @@ export async function POST(request: NextRequest) {
           clientId: client.id,
           initiatedByUserId: auth.userId,
           amount,
-          currency: "usd",
+          currency,
           status: "PENDING",
           description: description || "In-person tap to pay",
           origin: "TAP_TO_PAY",
           collectionMethod: "TAP_TO_PAY",
           cardPresent: true,
+          stripeConnectedAccountId: paymentAccount.accountId,
           mobileTapToPayReference: `tap_${Date.now().toString(36)}`,
         },
       })
@@ -122,7 +149,7 @@ export async function POST(request: NextRequest) {
         ok: true,
         payment: {
           id: payment.id,
-          amount: toMajorCurrency(payment.amount),
+          amount: toMajorCurrencyAmount(payment.amount, payment.currency),
           status: payment.status,
           origin: payment.origin,
           collectionMethod: payment.collectionMethod,
@@ -131,8 +158,13 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    if (!studio?.stripeAccountId) {
-      return NextResponse.json({ error: "Studio is not connected to Stripe" }, { status: 400 })
+    try {
+      assertStripeAccountCanCharge(paymentAccount)
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
+        { status: 400 }
+      )
     }
 
     if (!isStripeConfigured()) {
@@ -145,12 +177,13 @@ export async function POST(request: NextRequest) {
         clientId: client.id,
         initiatedByUserId: auth.userId,
         amount,
-        currency: "usd",
+        currency,
         status: "PROCESSING",
         description: description || "Charge client account",
         origin: "INSTRUCTOR_CHARGE",
         collectionMethod: "CARD_ON_FILE",
         cardPresent: false,
+        stripeConnectedAccountId: paymentAccount.accountId,
       },
     })
 
@@ -158,14 +191,14 @@ export async function POST(request: NextRequest) {
       const stripe = getStripe()
       const customerId = await ensureStripeCustomerForConnectedAccount({
         stripe,
-        stripeAccountId: studio.stripeAccountId,
+        stripeAccountId: paymentAccount.accountId!,
         client,
       })
 
       const intent = await stripe.paymentIntents.create(
         {
           amount,
-          currency: "usd",
+          currency,
           customer: customerId,
           description: description || `Studio charge for ${client.firstName} ${client.lastName}`.trim(),
           confirm: true,
@@ -182,7 +215,7 @@ export async function POST(request: NextRequest) {
           expand: ["latest_charge"],
         },
         {
-          stripeAccount: studio.stripeAccountId,
+          stripeAccount: paymentAccount.accountId!,
         }
       )
 
@@ -194,6 +227,7 @@ export async function POST(request: NextRequest) {
         data: {
           status: intent.status === "succeeded" ? "SUCCEEDED" : "PROCESSING",
           stripePaymentIntentId: intent.id,
+          stripeConnectedAccountId: paymentAccount.accountId,
           stripeChargeId: latestCharge?.id || null,
           receiptUrl: latestCharge?.receipt_url || null,
           failureMessage: intent.last_payment_error?.message || null,
@@ -204,7 +238,7 @@ export async function POST(request: NextRequest) {
         ok: true,
         payment: {
           id: updated.id,
-          amount: toMajorCurrency(updated.amount),
+          amount: toMajorCurrencyAmount(updated.amount, updated.currency),
           status: updated.status,
           origin: updated.origin,
           collectionMethod: updated.collectionMethod,

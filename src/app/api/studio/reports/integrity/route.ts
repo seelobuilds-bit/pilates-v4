@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { MessageStatus } from "@prisma/client"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { parseReportDays } from "@/lib/reporting/date-range"
 import { getSession } from "@/lib/session"
 
@@ -29,6 +30,9 @@ export async function GET(request: NextRequest) {
   }
 
   const studioId = session.user.studioId
+  const disabledResponse = await requireStudioFeatureGate(studioId, "reportsEnabled", "Reports")
+  if (disabledResponse) return disabledResponse
+
   const { days, startDate, endDate } = buildRange(request.nextUrl.searchParams)
   const socialAccountScope = { OR: [{ studioId }, { teacher: { studioId } }] }
   const checks: IntegrityCheck[] = []

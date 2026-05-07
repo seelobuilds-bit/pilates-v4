@@ -334,6 +334,16 @@ export async function loadClientEntityReport(args: {
             lastName: true,
           },
         },
+        items: {
+          select: {
+            id: true,
+            productName: true,
+            variantName: true,
+            quantity: true,
+            unitPrice: true,
+            totalPrice: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     }),

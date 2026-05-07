@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getStripe, calculatePlatformFee } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
+import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 
 // POST - Create a PaymentIntent for subscription payment
 export async function POST(
@@ -12,6 +13,12 @@ export async function POST(
   try {
     const { subdomain } = await params
 
+    // Authenticate before touching payment setup so unauthenticated requests fail cleanly.
+    const decoded = await verifyClientToken(subdomain)
+    if (!decoded) {
+      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+    }
+
     // Get studio
     const studio = await db.studio.findUnique({
       where: { subdomain },
@@ -20,18 +27,31 @@ export async function POST(
         name: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
         stripeCurrency: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
       },
     })
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
-    }
-
-    // Authenticate client
-    const decoded = await verifyClientToken(subdomain)
-    if (!decoded) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     }
 
     if (decoded.studioId !== studio.id) {
@@ -53,9 +73,12 @@ export async function POST(
       return NextResponse.json({ error: "Invalid billing interval" }, { status: 400 })
     }
 
-    if (!studio.stripeAccountId || !studio.stripeChargesEnabled) {
+    const paymentAccount = resolveStripeAccountFromStudio(studio)
+    try {
+      assertStripeAccountCanCharge(paymentAccount)
+    } catch (error) {
       return NextResponse.json({
-        error: "This studio has not set up payments yet"
+        error: error instanceof Error ? error.message : "This studio has not set up payments yet"
       }, { status: 400 })
     }
 
@@ -89,7 +112,7 @@ export async function POST(
 
     const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
       stripe,
-      stripeAccountId: studio.stripeAccountId,
+      stripeAccountId: paymentAccount.accountId!,
       client: {
         id: client.id,
         email: client.email,
@@ -111,7 +134,7 @@ export async function POST(
     // Create PaymentIntent
     const paymentIntent = await stripe.paymentIntents.create({
       amount: amountInCents,
-      currency: studio.stripeCurrency || "usd",
+      currency: paymentAccount.currency || studio.stripeCurrency || "usd",
       customer: stripeCustomerId,
       application_fee_amount: platformFee,
       automatic_payment_methods: {
@@ -126,16 +149,17 @@ export async function POST(
         type: "vault_subscription",
       },
     }, {
-      stripeAccount: studio.stripeAccountId,
+      stripeAccount: paymentAccount.accountId!,
     })
 
     // Create pending payment record
     const payment = await db.payment.create({
       data: {
         amount: amountInCents,
-        currency: studio.stripeCurrency || "usd",
+        currency: paymentAccount.currency || studio.stripeCurrency || "usd",
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
+        stripeConnectedAccountId: paymentAccount.accountId,
         description: `${plan.name} - ${interval === "yearly" ? "Annual" : "Monthly"} Subscription`,
         studioId: studio.id,
         clientId: client.id,
@@ -146,18 +170,15 @@ export async function POST(
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
-      connectedAccountId: studio.stripeAccountId,
+      connectedAccountId: paymentAccount.accountId,
       amount: amountInCents,
-      currency: studio.stripeCurrency || "usd",
+      currency: paymentAccount.currency || studio.stripeCurrency || "usd",
     })
   } catch (error) {
     console.error("Error creating subscription payment intent:", error)
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }
-
-
-
 
 
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 // GET - Get sample orders for studio
@@ -9,6 +10,8 @@ export async function GET() {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   try {
     const store = await db.studioStore.findUnique({
@@ -46,6 +49,8 @@ export async function POST(request: NextRequest) {
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()
@@ -83,8 +88,14 @@ export async function POST(request: NextRequest) {
     const orderItems = []
 
     for (const item of items) {
-      const product = await db.product.findUnique({
-        where: { id: item.productId }
+      const product = await db.product.findFirst({
+        where: {
+          id: item.productId,
+          OR: [
+            { createdByStudioId: null },
+            { createdByStudioId: session.user.studioId },
+          ],
+        },
       })
 
       if (!product) continue
@@ -141,8 +152,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create sample order" }, { status: 500 })
   }
 }
-
-
 
 
 

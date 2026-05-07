@@ -1,10 +1,10 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 
 // POST - Create an account session for embedded components
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
     if (!isStripeConfigured()) {
       return NextResponse.json({ 
@@ -18,12 +18,23 @@ export async function POST() {
     }
     const studioId = auth.studioId
 
+    const body = await request.json().catch(() => ({}))
+    const accountRecordId = typeof body?.accountRecordId === "string" ? body.accountRecordId : null
+
     const studio = await db.studio.findUnique({
       where: { id: studioId },
       select: { stripeAccountId: true },
     })
 
-    if (!studio?.stripeAccountId) {
+    const accountRecord = accountRecordId
+      ? await db.studioStripeAccount.findFirst({
+          where: { id: accountRecordId, studioId },
+          select: { stripeAccountId: true },
+        })
+      : null
+    const connectedAccountId = accountRecord?.stripeAccountId || studio?.stripeAccountId
+
+    if (!connectedAccountId) {
       return NextResponse.json({ 
         error: "No Stripe account connected" 
       }, { status: 400 })
@@ -33,7 +44,7 @@ export async function POST() {
 
     // Create an account session for embedded components
     const accountSession = await stripe.accountSessions.create({
-      account: studio.stripeAccountId,
+      account: connectedAccountId,
       components: {
         payments: { enabled: true },
         payouts: { enabled: true },

@@ -25,7 +25,6 @@ assert.deepEqual(summary.byStatus, [
   { status: "CONFIRMED", count: 1 },
   { status: "COMPLETED", count: 1 },
   { status: "NO_SHOW", count: 1 },
-  { status: "CANCELLED", count: 1 },
 ])
 
 console.log("Reporting booking summary logic passed")

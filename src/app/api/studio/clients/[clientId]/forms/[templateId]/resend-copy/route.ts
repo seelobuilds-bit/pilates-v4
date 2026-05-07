@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { sendSignedCopy } from "@/lib/client-forms"
 
@@ -7,6 +8,11 @@ async function requireOwnerAccess(clientId: string, templateId: string) {
   const session = await getSession()
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "formsEnabled", "Forms & Waivers")
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   const [client, template, studio] = await Promise.all([
@@ -93,6 +99,10 @@ export async function POST(
       token: latestRequest.token,
       baseUrl: request.url,
     })
+
+    if (!result.sent) {
+      return NextResponse.json({ error: result.errors[0] || "Failed to resend signed copy" }, { status: 500 })
+    }
 
     return NextResponse.json({ ok: true, copyUrl: result.copyUrl })
   } catch (error) {

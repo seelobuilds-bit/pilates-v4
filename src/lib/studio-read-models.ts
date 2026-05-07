@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 
 export type StudioBrandingSummary = {
   id: string
@@ -57,12 +58,12 @@ export function buildStudioScheduleWhere(options: ScheduleFilterOptions) {
   return whereClause
 }
 
-export function fetchStudioScheduleClasses(whereClause: {
+export async function fetchStudioScheduleClasses(whereClause: {
   studioId: string
   startTime?: { gte?: Date; lte?: Date }
   recurringGroupId?: string
 }) {
-  return db.classSession.findMany({
+  const classes = await db.classSession.findMany({
     where: whereClause,
     include: {
       classType: true,
@@ -74,10 +75,28 @@ export function fetchStudioScheduleClasses(whereClause: {
         },
       },
       location: true,
+      bookings: {
+        where: {
+          status: "CONFIRMED",
+        },
+        select: {
+          client: {
+            select: {
+              healthIssues: true,
+              classNotes: true,
+            },
+          },
+        },
+      },
       _count: { select: { bookings: true } },
     },
     orderBy: { startTime: "asc" },
   })
+
+  return classes.map((classSession) => ({
+    ...classSession,
+    ...buildScheduleClientAlertCounts(classSession.bookings),
+  }))
 }
 
 export function fetchStudioBlockedTimes(args: {

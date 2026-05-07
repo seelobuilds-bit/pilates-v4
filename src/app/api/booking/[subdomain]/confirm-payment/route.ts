@@ -5,6 +5,7 @@ import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
+import { buildStudioAccountUrl } from "@/lib/studio-links"
 import {
   expireWaitlistHolds,
   getClassAvailabilityWithWaitlist,
@@ -39,23 +40,8 @@ export async function POST(
       },
     })
 
-    if (!studio || !studio.stripeAccountId) {
+    if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
-    }
-
-    const stripe = getStripe()
-
-    // Verify payment intent status
-    const paymentIntent = await stripe.paymentIntents.retrieve(
-      paymentIntentId,
-      { stripeAccount: studio.stripeAccountId }
-    )
-
-    if (paymentIntent.status !== "succeeded") {
-      return NextResponse.json({ 
-        error: "Payment not completed",
-        status: paymentIntent.status 
-      }, { status: 400 })
     }
 
     // Get payment record
@@ -75,6 +61,26 @@ export async function POST(
       return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
     }
 
+    const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId
+    if (!connectedAccountId) {
+      return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
+    }
+
+    const stripe = getStripe()
+
+    // Verify payment intent status against the connected account used at creation time.
+    const paymentIntent = await stripe.paymentIntents.retrieve(
+      paymentIntentId,
+      { stripeAccount: connectedAccountId }
+    )
+
+    if (paymentIntent.status !== "succeeded") {
+      return NextResponse.json({
+        error: "Payment not completed",
+        status: paymentIntent.status
+      }, { status: 400 })
+    }
+
     // Update payment status
     await db.payment.update({
       where: { id: paymentId },
@@ -82,6 +88,7 @@ export async function POST(
         status: "SUCCEEDED",
         stripeChargeId: paymentIntent.latest_charge as string,
         stripePaymentIntentId: paymentIntentId,
+        stripeConnectedAccountId: connectedAccountId,
       },
     })
 
@@ -245,7 +252,7 @@ export async function POST(
       try {
         const refund = await stripe.refunds.create(
           { payment_intent: paymentIntentId },
-          { stripeAccount: studio.stripeAccountId }
+          { stripeAccount: connectedAccountId }
         )
 
         await db.payment.update({
@@ -308,6 +315,7 @@ export async function POST(
           pricePerCycle: payment.amount / 100,
           currency: payment.currency,
           stripePaymentMethodId,
+          stripeConnectedAccountId: connectedAccountId,
         })
       }
 
@@ -325,6 +333,7 @@ export async function POST(
           pricePerCycle: payment.amount / 100,
           currency: payment.currency,
           stripeSubscriptionId,
+          stripeConnectedAccountId: connectedAccountId,
           nextChargeAt,
           title: offerLabel,
           description: recurringDescription,
@@ -368,7 +377,7 @@ export async function POST(
         amount: payment.amount / 100,
         status: booking.status
       },
-      manageBookingUrl: `https://${subdomain}.thecurrent.app/account`
+      manageBookingUrl: buildStudioAccountUrl({ subdomain, requestOrigin: request.nextUrl.origin })
     }).then(result => {
       console.log(`[BOOKING] Email result:`, result)
     }).catch(err => {
@@ -395,10 +404,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
-
-
-
 
 
 

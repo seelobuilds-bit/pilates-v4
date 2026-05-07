@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 // GET - Fetch courses (with filters)
@@ -14,14 +15,33 @@ export async function GET(request: NextRequest) {
   const search = searchParams.get("search")
   const myCreated = searchParams.get("myCreated")
   const myEnrolled = searchParams.get("myEnrolled")
+  const subdomain = searchParams.get("subdomain")
 
   try {
+    let scopedStudioId = session?.user?.studioId || null
+    if (!scopedStudioId && subdomain) {
+      const studio = await db.studio.findUnique({
+        where: { subdomain },
+        select: { id: true },
+      })
+      scopedStudioId = studio?.id || null
+    }
+
+    if (!scopedStudioId && !myEnrolled) {
+      return NextResponse.json({ error: "Studio context required" }, { status: 400 })
+    }
+
+    if (scopedStudioId) {
+      const disabledResponse = await requireStudioFeatureGate(scopedStudioId, "vaultEnabled", "Vault")
+      if (disabledResponse) return disabledResponse
+    }
+
     // Build where clause
     const where: Record<string, unknown> = {}
 
     // For studio/teacher management, filter by their studio
-    if (session?.user?.studioId && !myEnrolled) {
-      where.studioId = session.user.studioId
+    if (scopedStudioId && !myEnrolled) {
+      where.studioId = scopedStudioId
     }
 
     // If teacher viewing their created courses
@@ -37,7 +57,9 @@ export async function GET(request: NextRequest) {
       where.category = category
     }
 
-    if (published === "true") {
+    if (!session?.user && scopedStudioId) {
+      where.isPublished = true
+    } else if (published === "true") {
       where.isPublished = true
     } else if (published === "false") {
       where.isPublished = false
@@ -90,7 +112,7 @@ export async function GET(request: NextRequest) {
 
     // Get categories for filters
     const categories = await db.vaultCourse.findMany({
-      where: session?.user?.studioId ? { studioId: session.user.studioId } : {},
+      where: scopedStudioId ? { studioId: scopedStudioId } : {},
       select: { category: true },
       distinct: ["category"]
     })
@@ -113,6 +135,9 @@ export async function POST(request: NextRequest) {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()
@@ -219,7 +244,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create course" }, { status: 500 })
   }
 }
-
 
 
 

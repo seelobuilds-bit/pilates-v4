@@ -162,6 +162,19 @@ export function formatTimeInTimeZone(
   })
 }
 
+export function formatTimeRangeInTimeZone(
+  startDate: Date | string,
+  endDate: Date | string,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions = {}
+) {
+  return `${formatTimeInTimeZone(startDate, timeZone, options)} - ${formatTimeInTimeZone(
+    endDate,
+    timeZone,
+    options
+  )}`
+}
+
 export function formatDateTimeInTimeZone(
   date: Date | string,
   timeZone: string,

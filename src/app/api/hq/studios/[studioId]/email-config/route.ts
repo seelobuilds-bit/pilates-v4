@@ -178,7 +178,8 @@ export async function PATCH(
         dnsRecords: result.records
           ? toJsonField(result.records)
           : toJsonField(config.dnsRecords),
-        verifiedAt: result.status === "verified" ? new Date() : null
+        verifiedAt: result.status === "verified" ? new Date() : null,
+        useFallback: result.status === "verified" ? false : config.useFallback,
       }
     })
 

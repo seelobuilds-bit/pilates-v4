@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { loadInboxConversationSummaries } from "@/lib/inbox-conversations"
+import { loadInboxConversationSummaries, markInboundMessagesOpened } from "@/lib/inbox-conversations"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getSession } from "@/lib/session"
 
@@ -54,6 +54,8 @@ export async function GET(request: Request) {
       if (!client?.studioId) {
         return NextResponse.json({ error: "Client not found" }, { status: 404 })
       }
+
+      await markInboundMessagesOpened({ studioId: client.studioId, clientId })
 
       // Get all messages for this client (shared inbox)
       const messages = await db.message.findMany({
@@ -170,7 +172,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Failed to fetch inbox" }, { status: 500 })
   }
 }
-
 
 
 

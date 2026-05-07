@@ -7,7 +7,16 @@ ADD COLUMN IF NOT EXISTS "bookingEmbedLabel" TEXT;
 
 CREATE INDEX IF NOT EXISTS "Product_createdByStudioId_idx" ON "Product"("createdByStudioId");
 
-ALTER TABLE "Product"
-ADD CONSTRAINT "Product_createdByStudioId_fkey"
-FOREIGN KEY ("createdByStudioId") REFERENCES "Studio"("id")
-ON DELETE SET NULL ON UPDATE CASCADE;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'Product_createdByStudioId_fkey'
+  ) THEN
+    ALTER TABLE "Product"
+    ADD CONSTRAINT "Product_createdByStudioId_fkey"
+    FOREIGN KEY ("createdByStudioId") REFERENCES "Studio"("id")
+    ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;

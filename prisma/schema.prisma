@@ -122,6 +122,7 @@ model Studio {
   stripePayoutsEnabled  Boolean   @default(false)
   stripeDetailsSubmitted Boolean  @default(false)
   stripeCurrency        String?   @default("usd")
+  multiStripeAccountsEnabled Boolean @default(false)
   requiresClassSwapApproval Boolean @default(true)
   invoicesEnabled       Boolean   @default(true)
   employeesEnabled      Boolean   @default(false)
@@ -140,6 +141,8 @@ model Studio {
   classSessions ClassSession[]
   bookings      Booking[]
   payments      Payment[]
+  stripeAccounts StudioStripeAccount[]
+  clientStripeCustomers ClientStripeCustomer[]
   waitlists     Waitlist[]
   clientBookingPlans ClientBookingPlan[]
   
@@ -868,6 +871,43 @@ model Location {
   classSessions ClassSession[]
   campaigns     Campaign[]
   automations   Automation[]
+  stripeAccounts StudioStripeAccount[]
+}
+
+enum StudioStripeAccountStatus {
+  PENDING
+  ACTIVE
+  RESTRICTED
+  DISABLED
+}
+
+model StudioStripeAccount {
+  id                    String                    @id @default(cuid())
+  label                 String
+  stripeAccountId       String                    @unique
+  currency              String                    @default("usd")
+  country               String?
+  businessName          String?
+  isDefault             Boolean                   @default(false)
+  status                StudioStripeAccountStatus @default(PENDING)
+  chargesEnabled        Boolean                   @default(false)
+  payoutsEnabled        Boolean                   @default(false)
+  detailsSubmitted      Boolean                   @default(false)
+  onboardingComplete    Boolean                   @default(false)
+  disabledAt            DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  studioId              String
+  studio                Studio                    @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  locationId            String?
+  location              Location?                 @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@index([studioId, isDefault])
+  @@index([studioId, locationId])
+  @@index([studioId, currency])
+  @@index([studioId, status])
 }
 
 model ClassType {
@@ -1062,6 +1102,7 @@ model Client {
   teacherReviews TeacherReview[]
   messages Message[]
   payments Payment[]
+  stripeCustomers ClientStripeCustomer[]
   automationJobs AutomationJob[]
   
   // The Vault - Course Platform
@@ -1086,6 +1127,24 @@ model Client {
   @@unique([email, studioId])
   @@index([studioId, isActive])
   @@index([studioId, createdAt])
+}
+
+model ClientStripeCustomer {
+  id                       String   @id @default(cuid())
+  stripeConnectedAccountId String
+  stripeCustomerId         String
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  studioId                 String
+  studio                   Studio   @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId                 String
+  client                   Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, stripeConnectedAccountId])
+  @@index([studioId, stripeConnectedAccountId])
+  @@index([stripeCustomerId])
 }
 
 model ClientNote {
@@ -1123,6 +1182,7 @@ model ClientBookingPlan {
   nextChargeAt        DateTime?
   stripeSubscriptionId String? @unique
   stripePaymentMethodId String?
+  stripeConnectedAccountId String?
   classTypeName       String?
   teacherName         String?
   locationName        String?
@@ -1140,6 +1200,7 @@ model ClientBookingPlan {
   @@index([studioId, status])
   @@index([clientId, status])
   @@index([clientId, kind])
+  @@index([stripeConnectedAccountId])
 }
 
 model MobilePushDevice {
@@ -1337,6 +1398,7 @@ model Payment {
   collectionMethod      PaymentCollectionMethod @default(ONLINE)
   cardPresent           Boolean @default(false)
   mobileTapToPayReference String?
+  stripeConnectedAccountId String?
   
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
@@ -1355,6 +1417,7 @@ model Payment {
 
   @@index([studioId, createdAt])
   @@index([stripePaymentIntentId])
+  @@index([stripeConnectedAccountId])
 }
 
 // Website Analytics Configuration
@@ -2867,6 +2930,7 @@ model VaultSubscriber {
   
   // Payment
   stripeSubscriptionId String?
+  stripeConnectedAccountId String?
   paidAmount      Float?
   
   createdAt       DateTime @default(now())
@@ -2890,6 +2954,7 @@ model VaultSubscriber {
 
   @@index([planId])
   @@index([status])
+  @@index([stripeConnectedAccountId])
 }
 
 model VaultBundle {
@@ -3526,7 +3591,10 @@ model ClientFormSubmission {
   templateId        String
   template          ClientFormTemplate     @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
-  @@unique([clientId, templateId])
+  requestId         String?                @unique
+  request           ClientFormRequest?     @relation(fields: [requestId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, templateId])
   @@index([studioId, status])
   @@index([clientId, status])
 }
@@ -3561,6 +3629,9 @@ model ClientFormRequest {
   openedUserAgent   String?                   @db.Text
   signedIpAddress   String?
   signedUserAgent   String?                   @db.Text
+  signedEvidenceHash String?
+  signedEvidenceJson Json?
+  signedCopyGeneratedAt DateTime?
   createdAt         DateTime                  @default(now())
   updatedAt         DateTime                  @updatedAt
 
@@ -3575,6 +3646,7 @@ model ClientFormRequest {
 
   initiatedByUserId String?
   initiatedByUser   User?                     @relation("ClientFormRequestInitiator", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
+  submission        ClientFormSubmission?
 
   @@index([studioId, status, createdAt])
   @@index([clientId, status, createdAt])

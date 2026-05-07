@@ -15,8 +15,10 @@ export type StudioAppBootstrapFeatures = {
   employeesEnabled: boolean
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
+  inboxEnabled: boolean
   teacherReportsEnabled: boolean
   classFlowsEnabled: boolean
+  reportsEnabled: boolean
   marketingEnabled: boolean
   communityEnabled: boolean
   vaultEnabled: boolean
@@ -120,9 +122,11 @@ export function buildStudioAppBootstrap(args: {
       invoicesEnabled: studio.invoicesEnabled ?? true,
       employeesEnabled: studio.employeesEnabled ?? false,
       timeOffEnabled: studio.timeOffEnabled ?? true,
-      teacherInboxEnabled: studio.teacherInboxEnabled ?? true,
-      teacherReportsEnabled: studio.teacherReportsEnabled ?? true,
+      inboxEnabled: featureVisibility.inboxEnabled,
+      teacherInboxEnabled: (studio.teacherInboxEnabled ?? true) && featureVisibility.inboxEnabled,
+      teacherReportsEnabled: (studio.teacherReportsEnabled ?? true) && featureVisibility.reportsEnabled,
       classFlowsEnabled: featureVisibility.classFlowsEnabled,
+      reportsEnabled: featureVisibility.reportsEnabled,
       marketingEnabled: featureVisibility.marketingEnabled,
       communityEnabled: featureVisibility.communityEnabled,
       vaultEnabled: featureVisibility.vaultEnabled && Boolean(studio.vaultCourses?.length),

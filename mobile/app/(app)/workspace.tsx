@@ -29,7 +29,7 @@ export default function WorkspaceScreen() {
   const roleLabel = user?.role ? `${user.role.charAt(0)}${user.role.slice(1).toLowerCase()} view` : "Studio tools"
 
   const groupedFeatures = useMemo(() => {
-    const allFeatures = getWorkspaceFeatures(user?.role, studioSubdomain)
+    const allFeatures = getWorkspaceFeatures(user?.role, studioSubdomain, bootstrap?.features)
     const filtered = allFeatures.filter((feature) => {
       if (!searchNormalized) {
         return true
@@ -42,7 +42,7 @@ export default function WorkspaceScreen() {
       group,
       items: filtered.filter((feature) => feature.group === group),
     })).filter((section) => section.items.length > 0)
-  }, [searchNormalized, studioSubdomain, user?.role])
+  }, [bootstrap?.features, searchNormalized, studioSubdomain, user?.role])
 
   const openFeature = async (feature: WorkspaceFeature) => {
     setOpeningFeatureId(feature.id)

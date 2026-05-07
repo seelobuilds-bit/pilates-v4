@@ -130,6 +130,8 @@ export default function HQSettingsPage() {
   function handleToggleAllFeatures(checked: boolean) {
     setFeatureVisibility({
       classFlowsEnabled: checked,
+      reportsEnabled: checked,
+      inboxEnabled: checked,
       marketingEnabled: checked,
       communityEnabled: checked,
       storeEnabled: checked,
@@ -197,6 +199,8 @@ export default function HQSettingsPage() {
             </div>
             {[
               { key: "classFlowsEnabled", title: "Class Flows" },
+              { key: "reportsEnabled", title: "Reports" },
+              { key: "inboxEnabled", title: "Inbox" },
               { key: "formsEnabled", title: "Forms & Waivers" },
               { key: "storeEnabled", title: "Store & Commerce" },
               { key: "marketingEnabled", title: "Marketing" },

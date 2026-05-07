@@ -13,6 +13,7 @@ import {
 } from "@/lib/leaderboards/presentation"
 import { buildMobileLeaderboardsResponsePayload } from "@/lib/leaderboards/response"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,6 +33,9 @@ export async function GET(request: NextRequest) {
     if (decoded.role === "CLIENT") {
       return NextResponse.json({ error: "Leaderboards are only available for studio and teacher accounts" }, { status: 403 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(auth.studio.id, "leaderboardsEnabled", "Leaderboards")
+    if (disabledResponse) return disabledResponse
 
     try {
       await runLeaderboardAutoCycle()

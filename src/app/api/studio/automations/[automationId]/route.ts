@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import {
   fallbackAutomationStep,
@@ -46,6 +47,15 @@ async function resolveFormTemplateForStudio(studioId: string, formTemplateId: un
   })
 }
 
+function normalizeReviewRequestFrequency(value: unknown) {
+  if (value === undefined || value === null || value === "") return undefined
+
+  const frequency = Math.round(Number(value))
+  if (!Number.isFinite(frequency)) return undefined
+
+  return Math.min(100, Math.max(1, frequency))
+}
+
 // GET - Fetch a specific automation
 export async function GET(
   request: NextRequest,
@@ -59,6 +69,8 @@ export async function GET(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { automationId } = await params
 
     const automation = await db.automation.findFirst({
@@ -139,6 +151,8 @@ export async function PATCH(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { automationId } = await params
     const body = await request.json()
 
@@ -235,6 +249,10 @@ export async function PATCH(
     if (typeof body.formTemplateId === "string" && body.formTemplateId.trim() && !resolvedFormTemplate) {
       return NextResponse.json({ error: "Linked form must be a published template from this studio" }, { status: 404 })
     }
+    if (resolvedFormTemplate) {
+      const formsDisabledResponse = await requireStudioFeatureGate(studioId, "formsEnabled", "Forms & Waivers")
+      if (formsDisabledResponse) return formsDisabledResponse
+    }
     await db.$transaction([
       db.automation.update({
         where: { id: automationId },
@@ -252,7 +270,7 @@ export async function PATCH(
           triggerDelay: firstStep.delayMinutes,
           triggerDays: body.triggerDays,
           reminderHours: body.reminderHours,
-          reviewRequestFrequency: body.reviewRequestFrequency,
+          reviewRequestFrequency: normalizeReviewRequestFrequency(body.reviewRequestFrequency),
           locationId: body.locationId,
           segmentId: segments[0]?.id || null,
           templateId: body.templateId,
@@ -363,6 +381,8 @@ export async function DELETE(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { automationId } = await params
 
     const automation = await db.automation.findFirst({
@@ -397,6 +417,8 @@ export async function POST(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { automationId } = await params
     const body = await request.json()
     const { action } = body // "activate" or "pause"

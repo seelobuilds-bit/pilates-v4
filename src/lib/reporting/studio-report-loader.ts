@@ -8,8 +8,9 @@ export async function loadStudioReportData(args: {
   reportEndDate: Date
   previousStartDate: Date
   locationId?: string
+  currency?: string
 }) {
-  const { studioId, startDate, reportEndDate, previousStartDate, locationId } = args
+  const { studioId, startDate, reportEndDate, previousStartDate, locationId, currency } = args
 
   const activityLookbackStart = new Date(reportEndDate)
   activityLookbackStart.setDate(activityLookbackStart.getDate() - 365)
@@ -21,6 +22,7 @@ export async function loadStudioReportData(args: {
       reportEndDate,
       previousStartDate,
       locationId,
+      currency,
     }),
     fetchMarketingAndSocialInputs({
       studioId,

@@ -26,6 +26,7 @@ export default function AppLayout() {
   )
   const insets = useSafeAreaInsets()
   const role = user?.role
+  const features = bootstrap?.features
   const tabBarBottomPadding = Math.max(10, insets.bottom)
   const floatingBackground = withOpacity(themeColors.surface, 0.94)
 
@@ -104,7 +105,7 @@ export default function AppLayout() {
         name="reports"
         options={{
           title: "Reports",
-          href: isOwner(role) ? undefined : null,
+          href: isOwner(role) && features?.reportsEnabled !== false ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="bar-chart" color={color} size={size} />,
         }}
       />
@@ -119,7 +120,7 @@ export default function AppLayout() {
         name="inbox"
         options={{
           title: "Inbox",
-          href: isOwner(role) || isClient(role) ? undefined : null,
+          href: (isOwner(role) || isClient(role)) && features?.inboxEnabled !== false ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="chatbubble-ellipses" color={color} size={size} />,
         }}
       />
@@ -165,7 +166,7 @@ export default function AppLayout() {
         name="social"
         options={{
           title: "Growth",
-          href: isTeacher(role) ? undefined : null,
+          href: isTeacher(role) && features?.socialEnabled !== false ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="images" color={color} size={size} />,
         }}
       />
@@ -180,7 +181,7 @@ export default function AppLayout() {
         name="class-flows"
         options={{
           title: "Class Flows",
-          href: isTeacher(role) ? undefined : null,
+          href: (isOwner(role) || isTeacher(role)) && features?.classFlowsEnabled !== false ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="play-circle" color={color} size={size} />,
         }}
       />
@@ -300,7 +301,7 @@ export default function AppLayout() {
         name="vault"
         options={{
           title: "Vault",
-          href: isClient(role) ? undefined : null,
+          href: isClient(role) && features?.vaultEnabled !== false ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="folder-open" color={color} size={size} />,
         }}
       />

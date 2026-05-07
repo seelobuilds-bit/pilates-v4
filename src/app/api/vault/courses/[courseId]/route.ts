@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 // GET - Fetch a single course with full details
@@ -9,6 +10,7 @@ export async function GET(
 ) {
   const { courseId } = await params
   const session = await getSession()
+  const requestedSubdomain = request.nextUrl.searchParams.get("subdomain")
 
   try {
     const course = await db.vaultCourse.findUnique({
@@ -68,6 +70,17 @@ export async function GET(
     })
 
     if (!course) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 })
+    }
+
+    if (!session?.user && (!requestedSubdomain || course.studio.subdomain !== requestedSubdomain)) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 })
+    }
+
+    const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
+    if (!session?.user && !course.isPublished) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 })
     }
 
@@ -171,6 +184,9 @@ export async function PATCH(
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
+  if (disabledResponse) return disabledResponse
 
   try {
     // Verify ownership
@@ -286,6 +302,9 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
+  if (disabledResponse) return disabledResponse
+
   try {
     // Verify ownership
     const course = await db.vaultCourse.findFirst({
@@ -320,9 +339,6 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete course" }, { status: 500 })
   }
 }
-
-
-
 
 
 

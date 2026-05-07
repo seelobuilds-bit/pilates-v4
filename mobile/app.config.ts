@@ -9,15 +9,21 @@ function sanitizeSegment(value: string, fallback: string) {
   return normalized || fallback
 }
 
+function nativeIdentifierSegment(value: string, fallback: string) {
+  const compact = sanitizeSegment(value, fallback).replace(/-/g, "")
+  return /^[a-z]/.test(compact) ? compact : `${fallback}${compact}`
+}
+
 const studioSubdomain = sanitizeSegment(process.env.EXPO_PUBLIC_STUDIO_SUBDOMAIN || "template", "template")
+const nativeStudioSegment = nativeIdentifierSegment(studioSubdomain, "studio")
 const studioName = process.env.EXPO_PUBLIC_STUDIO_NAME || "Current Studio"
 const primaryColor = process.env.EXPO_PUBLIC_BRAND_PRIMARY || "#7c3aed"
 const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL || "https://www.thecurrent.app"
 
 const iosBundleIdentifier =
-  process.env.IOS_BUNDLE_IDENTIFIER || `app.current.studio.${studioSubdomain.replace(/-/g, "")}`
+  process.env.IOS_BUNDLE_IDENTIFIER || `app.current.studio.${nativeStudioSegment}`
 const androidPackage =
-  process.env.ANDROID_PACKAGE || `app.current.studio.${studioSubdomain.replace(/-/g, "")}`
+  process.env.ANDROID_PACKAGE || `app.current.studio.${nativeStudioSegment}`
 
 const config: ExpoConfig = {
   name: studioName,
@@ -31,6 +37,9 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: true,
     bundleIdentifier: iosBundleIdentifier,
+    config: {
+      usesNonExemptEncryption: false,
+    },
   },
   android: {
     package: androidPackage,

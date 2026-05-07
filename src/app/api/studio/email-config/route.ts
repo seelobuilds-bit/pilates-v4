@@ -169,7 +169,8 @@ export async function PATCH(request: NextRequest) {
         dnsRecords: result.records
           ? toJsonField(result.records)
           : toJsonField(config.dnsRecords),
-        verifiedAt: result.status === "verified" ? new Date() : null
+        verifiedAt: result.status === "verified" ? new Date() : null,
+        useFallback: result.status === "verified" ? false : config.useFallback,
       }
     })
 
@@ -219,4 +220,3 @@ export async function DELETE() {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
-

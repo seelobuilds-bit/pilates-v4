@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 
 async function resolveAffiliateContext(request: NextRequest, affiliateLinkId: string) {
@@ -16,6 +17,11 @@ async function resolveAffiliateContext(request: NextRequest, affiliateLinkId: st
 
   if (!["OWNER", "TEACHER"].includes(auth.decoded.role)) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 403 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(auth.studio.id, "storeEnabled", "Store")
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   const link = await db.studioStoreAffiliateLink.findFirst({

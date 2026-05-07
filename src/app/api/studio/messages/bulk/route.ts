@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function POST(request: Request) {
   const session = await getSession()
@@ -9,6 +10,9 @@ export async function POST(request: Request) {
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "inboxEnabled", "Inbox")
+  if (disabledResponse) return disabledResponse
 
   try {
     const { clientIds, channel, subject, message } = await request.json()
@@ -131,7 +135,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to send messages" }, { status: 500 })
   }
 }
-
 
 
 

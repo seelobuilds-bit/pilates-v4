@@ -1,4 +1,18 @@
 import { db } from "@/lib/db"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
+
+export async function isClassFlowsFeatureEnabled(studioId: string) {
+  const modules = await getStudioModuleAccess(studioId)
+  return modules.classFlowsEnabled
+}
+
+export function clampClassFlowProgress(value: unknown) {
+  if (typeof value !== "number" || Number.isNaN(value)) {
+    return null
+  }
+
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
 
 export async function isTeacherClassFlowContributionEnabled(studioId: string) {
   const config = await db.studioAppConfig.findUnique({

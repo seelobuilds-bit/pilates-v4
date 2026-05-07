@@ -193,13 +193,13 @@ export default function StudioLeaderboardsPage() {
   const featuredLeaderboards = leaderboards.filter(lb => lb.isFeatured)
 
   return (
-    <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gradient-to-br from-violet-50/50 to-amber-50/50 min-h-screen">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(245,158,11,0.13),transparent_28%),linear-gradient(135deg,#fafaf9_0%,#ffffff_42%,#f8fafc_100%)] px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       {/* Header */}
       <div className="mb-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-gradient-to-br from-yellow-400 to-amber-500 rounded-xl text-white">
+              <div className="rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 p-2 text-white shadow-md shadow-amber-200">
                 <Trophy className="h-6 w-6" />
               </div>
               <h1 className="text-2xl font-bold text-gray-900">Leaderboards</h1>
@@ -208,7 +208,7 @@ export default function StudioLeaderboardsPage() {
           </div>
           
           {/* Studio vs Teacher Toggle */}
-          <div className="flex w-full flex-wrap rounded-xl border bg-white p-1 shadow-sm sm:w-auto">
+          <div className="flex w-full flex-wrap rounded-xl border border-gray-200 bg-white/95 p-1 shadow-sm ring-1 ring-black/5 sm:w-auto">
             <button
               onClick={() => setActiveTab("studio")}
               className={`flex-1 px-3 py-2.5 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2 sm:flex-none sm:px-6 ${
@@ -243,18 +243,18 @@ export default function StudioLeaderboardsPage() {
 
       {/* Your Rankings Summary */}
       {leaderboards.length > 0 && (
-        <Card className={`border-0 shadow-lg text-white mb-8 ${
+        <Card className={`mb-8 overflow-hidden border-0 text-white shadow-xl ring-1 ring-black/10 ${
           activeTab === "studio" 
-            ? "bg-gradient-to-r from-violet-600 to-purple-600" 
-            : "bg-gradient-to-r from-emerald-600 to-teal-600"
+            ? "bg-gradient-to-r from-[#15111f] via-[#241738] to-[#6d2017]"
+            : "bg-gradient-to-r from-[#0d1512] via-[#10241d] to-[#0f6b56]"
         }`}>
           <CardContent className="p-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold mb-1">
-                  {activeTab === "studio" ? "Studio Rankings" : "Teacher Rankings"}
+                  {activeTab === "studio" ? "Your Studio Rankings" : "Your Teacher Rankings"}
                 </h2>
-                <p className={activeTab === "studio" ? "text-violet-200 text-sm" : "text-emerald-200 text-sm"}>
+                <p className={activeTab === "studio" ? "text-amber-100/85 text-sm" : "text-emerald-100/85 text-sm"}>
                   {activeTab === "studio" 
                     ? "Compete with other studios across Current!" 
                     : "Compete with instructors across all studios!"}
@@ -272,8 +272,8 @@ export default function StudioLeaderboardsPage() {
                     const lb = leaderboards.find(l => l.id === lbId)
                     if (!lb || !rank) return null
                     return (
-                      <div key={lbId} className="text-center bg-white/10 rounded-lg px-4 py-2">
-                        <p className="text-xs opacity-80 mb-1">{lb.name}</p>
+                      <div key={lbId} className="min-w-[112px] rounded-xl border border-white/15 bg-white/12 px-4 py-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur">
+                        <p className="mb-1 text-xs font-medium text-white/75">{lb.name}</p>
                         <p className="text-2xl font-bold">#{rank.rank}</p>
                       </div>
                     )
@@ -295,7 +295,7 @@ export default function StudioLeaderboardsPage() {
             {featuredLeaderboards.map(lb => (
               <Card 
                 key={lb.id} 
-                className="border-0 shadow-md hover:shadow-xl transition-all cursor-pointer overflow-hidden"
+                className="cursor-pointer overflow-hidden border border-gray-200/80 bg-white shadow-md shadow-gray-200/70 transition-all hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-xl hover:shadow-gray-200"
                 onClick={() => setSelectedLeaderboard(lb)}
               >
                 <div 
@@ -304,7 +304,7 @@ export default function StudioLeaderboardsPage() {
                 />
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between mb-3">
-                    <div>
+                    <div className="min-w-0 pr-3">
                       <h3 className="font-semibold text-gray-900">{lb.name}</h3>
                       <p className="text-sm text-gray-500">
                         {lb.currentPeriod
@@ -312,7 +312,7 @@ export default function StudioLeaderboardsPage() {
                           : `Cycle: ${lb.timeframe.toLowerCase()}`}
                       </p>
                     </div>
-                    <Badge className="bg-amber-100 text-amber-700">
+                    <Badge className="shrink-0 border border-amber-200 bg-amber-100 text-amber-800">
                       <Star className="h-3 w-3 mr-1" />
                       Featured
                     </Badge>
@@ -324,8 +324,8 @@ export default function StudioLeaderboardsPage() {
                       {lb.currentPeriod.entries.slice(0, 3).map((entry, idx) => (
                         <div 
                           key={entry.id}
-                          className={`flex flex-col gap-2 p-2 rounded-lg sm:flex-row sm:items-center sm:justify-between ${
-                            idx === 0 ? "bg-yellow-50" : "bg-gray-50"
+                          className={`flex flex-col gap-2 rounded-lg border p-2 sm:flex-row sm:items-center sm:justify-between ${
+                            idx === 0 ? "border-amber-200 bg-amber-50" : "border-gray-200 bg-gray-50"
                           }`}
                         >
                           <div className="flex items-center gap-2">
@@ -334,7 +334,7 @@ export default function StudioLeaderboardsPage() {
                               {entry.participant?.name || "Unknown"}
                             </span>
                           </div>
-                          <span className="text-sm font-semibold" style={{ color: lb.color || "#e3120b" }}>
+                          <span className="text-sm font-semibold text-gray-950">
                             {formatScore(entry.score, lb.metricUnit)}
                           </span>
                         </div>
@@ -344,7 +344,7 @@ export default function StudioLeaderboardsPage() {
 
                   {/* Prizes Preview */}
                   {lb.prizes.length > 0 && (
-                    <div className="flex items-center gap-2 pt-3 border-t">
+                    <div className="flex items-center gap-2 border-t border-gray-200 pt-3">
                       <Gift className="h-4 w-4 text-gray-400" />
                       <span className="text-xs text-gray-500">
                         Win: {lb.prizes[0].name}
@@ -355,9 +355,9 @@ export default function StudioLeaderboardsPage() {
 
                   {/* Your Rank */}
                   {myRanks[lb.id] && (
-                    <div className="mt-3 pt-3 border-t flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="mt-3 flex flex-col gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-sm text-gray-500">Your Rank</span>
-                      <span className="font-bold" style={{ color: lb.color || "#e3120b" }}>
+                      <span className="font-bold text-gray-950">
                         #{myRanks[lb.id]?.rank}
                       </span>
                     </div>
@@ -372,7 +372,7 @@ export default function StudioLeaderboardsPage() {
       {/* All Leaderboards by Category */}
       {grouped.length > 0 && (
       <Tabs defaultValue={grouped[0]?.id || "content"} className="space-y-6">
-        <TabsList className="h-auto w-fit max-w-full justify-start gap-1 rounded-xl border bg-white p-1">
+        <TabsList className="h-auto w-fit max-w-full flex-wrap justify-start gap-1 rounded-xl border border-gray-200 bg-white/95 p-1 shadow-sm ring-1 ring-black/5">
           {grouped.map(cat => (
             <TabsTrigger key={cat.id} value={cat.id} className="gap-2 rounded-lg px-4 py-2 data-[state=active]:shadow-sm">
               {getCategoryIcon(cat.icon)}
@@ -390,19 +390,19 @@ export default function StudioLeaderboardsPage() {
               {cat.leaderboards.map(lb => (
                 <Card 
                   key={lb.id} 
-                  className="border-0 shadow-sm hover:shadow-md transition-all cursor-pointer"
+                  className="cursor-pointer border border-gray-200/80 bg-white shadow-sm shadow-gray-200/60 transition-all hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-lg hover:shadow-gray-200"
                   onClick={() => setSelectedLeaderboard(lb)}
                 >
                   <CardContent className="p-5">
                     <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <div 
-                          className="p-2 rounded-lg"
+                          className="shrink-0 rounded-lg border border-gray-200 p-2"
                           style={{ backgroundColor: `${lb.color || "#e3120b"}20` }}
                         >
                           <Target className="h-5 w-5" style={{ color: lb.color || "#e3120b" }} />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <h3 className="font-semibold text-gray-900">{lb.name}</h3>
                           <p className="text-xs text-gray-500">
                             {lb.currentPeriod?.totalEntries || 0} participants •{" "}
@@ -421,7 +421,7 @@ export default function StudioLeaderboardsPage() {
                         {lb.currentPeriod.entries.slice(0, 5).map((entry, idx) => (
                           <div 
                             key={entry.id}
-                            className="flex flex-col gap-1 py-1.5 sm:flex-row sm:items-center sm:justify-between"
+                            className="flex flex-col gap-1 rounded-lg px-2 py-1.5 sm:flex-row sm:items-center sm:justify-between odd:bg-gray-50/80"
                           >
                             <div className="flex items-center gap-3">
                               <div className="w-6 flex justify-center">
@@ -429,12 +429,12 @@ export default function StudioLeaderboardsPage() {
                                   <span className="text-sm text-gray-400">{idx + 1}</span>
                                 )}
                               </div>
-                              <span className="text-sm truncate max-w-[150px] sm:max-w-[220px]">
+                              <span className="max-w-[150px] truncate text-sm text-gray-800 sm:max-w-[220px]">
                                 {entry.participant?.name || "Unknown"}
                               </span>
                               {getRankChange(entry.rank, entry.previousRank)}
                             </div>
-                            <span className="text-sm font-medium">
+                            <span className="text-sm font-semibold text-gray-950">
                               {formatScore(entry.score, lb.metricUnit)}
                             </span>
                           </div>
@@ -665,9 +665,6 @@ export default function StudioLeaderboardsPage() {
     </div>
   )
 }
-
-
-
 
 
 

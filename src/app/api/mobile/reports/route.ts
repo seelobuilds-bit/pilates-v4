@@ -25,9 +25,12 @@ async function handleReportRequest(request: NextRequest, input: ReportRangeInput
       return NextResponse.json({ error: "Studio not found" }, { status: 401 })
     }
 
-    if (auth.decoded.role === "TEACHER") {
+    if (auth.decoded.role === "OWNER" || auth.decoded.role === "TEACHER") {
       const moduleAccess = await getStudioModuleAccess(auth.studio.id)
-      if (!moduleAccess.teacherReportsEnabled) {
+      if (auth.decoded.role === "OWNER" && !moduleAccess.reportsEnabled) {
+        return NextResponse.json({ error: "Access denied" }, { status: 403 })
+      }
+      if (auth.decoded.role === "TEACHER" && !moduleAccess.teacherReportsEnabled) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
     }

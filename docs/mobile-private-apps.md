@@ -30,13 +30,22 @@ Apply `scripts/sql/2026-02-19-mobile-push-category-preferences.sql` in each DB e
 
 ## Studio Onboarding Flow
 
-1. Generate env template:
-   - `pnpm --dir mobile prepare:studio --slug <studio-subdomain> --name "<Studio Name>"`
-2. Set mobile env (`mobile/.env.local`) from generated file.
-3. Build iOS + Android binaries via EAS.
-4. Distribute as private apps:
+1. In HQ, open the studio detail page and use the **Onboarding** tab.
+2. Review **Studio App Package Requirements**:
+   - Required inputs must be ready before package prep.
+   - Recommended inputs should be completed before private distribution submission.
+3. View/export the canonical onboarding manifest:
+   - `pnpm onboarding:manifest -- --studioId <studio-id>`
+4. Prepare local app package inputs from the manifest:
+   - Dry run: `pnpm onboarding:apps -- --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json --dry-run`
+   - Apply prep outputs: `pnpm onboarding:apps -- --manifest releases/<studio-subdomain>/studio-onboarding-manifest.json`
+5. Set mobile env (`mobile/.env.local`) from generated file when testing the React Native app locally.
+6. Build iOS + Android binaries via EAS outside this manifest/prep flow.
+7. Distribute as private apps:
    - iOS: Apple Custom Apps (Apple Business Manager)
    - Android: Managed Google Play private apps
+
+The manifest and prep scripts generate requirements, env/config files, assets, and release briefs only. They do not run native builds, submit binaries, or upload anything to app stores.
 
 ## Release Model
 

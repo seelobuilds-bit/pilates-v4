@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
 
@@ -37,6 +38,16 @@ function serializeTemplate(template: {
     snapshotProfileVisible: boolean
     snapshotSchemaJson: unknown
     createdAt: Date
+    submission: {
+      id: string
+      status: SubmissionStatus
+      answersJson: unknown
+      submittedAt: Date | null
+      signatureName: string | null
+      signedAt: Date | null
+      createdAt: Date
+      updatedAt: Date
+    } | null
   }>
   submissions: Array<{
     id: string
@@ -49,22 +60,27 @@ function serializeTemplate(template: {
     updatedAt: Date
   }>
 }) {
-  const submission = template.submissions[0]
   const latestRequest = template.requests[0]
-  const resolvedSchema = normalizeFormSchema(latestRequest?.snapshotSchemaJson ?? template.schemaJson)
+  const requestWithSubmission =
+    template.requests.find((request) => request.submission?.status === "COMPLETED") ||
+    template.requests.find((request) => request.submission) ||
+    null
+  const snapshotRequest = requestWithSubmission || latestRequest
+  const submission = requestWithSubmission?.submission || template.submissions[0]
+  const resolvedSchema = normalizeFormSchema(snapshotRequest?.snapshotSchemaJson ?? template.schemaJson)
 
   return {
     id: template.id,
-    title: latestRequest?.snapshotTitle ?? template.title,
-    description: latestRequest?.snapshotDescription ?? template.description,
-    content: latestRequest?.snapshotContent ?? template.content,
-    contactName: latestRequest?.snapshotContactName ?? template.contactName,
-    contactEmail: latestRequest?.snapshotContactEmail ?? template.contactEmail,
-    contactPhone: latestRequest?.snapshotContactPhone ?? template.contactPhone,
-    type: latestRequest?.snapshotType ?? template.type,
-    status: latestRequest?.snapshotStatus ?? template.status,
-    isRequired: latestRequest?.snapshotIsRequired ?? template.isRequired,
-    profileVisible: latestRequest?.snapshotProfileVisible ?? template.profileVisible,
+    title: snapshotRequest?.snapshotTitle ?? template.title,
+    description: snapshotRequest?.snapshotDescription ?? template.description,
+    content: snapshotRequest?.snapshotContent ?? template.content,
+    contactName: snapshotRequest?.snapshotContactName ?? template.contactName,
+    contactEmail: snapshotRequest?.snapshotContactEmail ?? template.contactEmail,
+    contactPhone: snapshotRequest?.snapshotContactPhone ?? template.contactPhone,
+    type: snapshotRequest?.snapshotType ?? template.type,
+    status: snapshotRequest?.snapshotStatus ?? template.status,
+    isRequired: snapshotRequest?.snapshotIsRequired ?? template.isRequired,
+    profileVisible: snapshotRequest?.snapshotProfileVisible ?? template.profileVisible,
     createdAt: template.createdAt.toISOString(),
     updatedAt: template.updatedAt.toISOString(),
     schema: resolvedSchema,
@@ -119,6 +135,9 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
+    const disabledResponse = await requireStudioFeatureGate(client.studioId, "formsEnabled", "Forms & Waivers")
+    if (disabledResponse) return disabledResponse
+
     const templates = await db.clientFormTemplate.findMany({
       where: {
         studioId: client.studioId,
@@ -130,11 +149,14 @@ export async function GET(
       include: {
         requests: {
           where: { clientId },
-          take: 1,
+          take: 5,
           orderBy: { createdAt: "desc" },
+          include: {
+            submission: true,
+          },
         },
         submissions: {
-          where: { clientId },
+          where: { clientId, requestId: null },
           take: 1,
           orderBy: { updatedAt: "desc" },
         },

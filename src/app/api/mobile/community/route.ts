@@ -1,6 +1,7 @@
 import { VaultAudience } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { type MobileTokenPayload } from "@/lib/mobile-auth"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
@@ -37,6 +38,11 @@ async function resolveCommunitySession(request: NextRequest) {
     return {
       error: NextResponse.json({ error: "Community is available for studio and teacher accounts only" }, { status: 403 }),
     } as const
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(auth.studio.id, "communityEnabled", "Community")
+  if (disabledResponse) {
+    return { error: disabledResponse } as const
   }
 
   return {

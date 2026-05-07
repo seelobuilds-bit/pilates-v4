@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { buildEmptyAnswers, normalizeFormSchema } from "@/components/clients/client-forms-shared"
-import { sendSignedCopy } from "@/lib/client-forms"
+import { buildSignedFormEvidenceHash, sendSignedCopy } from "@/lib/client-forms"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 type FormType = "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "CUSTOM"
 type FormStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED"
@@ -44,6 +46,8 @@ function serializeRequest(request: {
   completedAt: Date | null
   cancelledAt: Date | null
   expiresAt: Date | null
+  signedEvidenceHash: string | null
+  signedCopyGeneratedAt: Date | null
   createdAt: Date
   updatedAt: Date
   snapshotTitle: string
@@ -148,6 +152,12 @@ function serializeRequest(request: {
           updatedAt: request.submission.updatedAt.toISOString(),
         }
       : null,
+    evidence: request.signedEvidenceHash
+      ? {
+          hash: request.signedEvidenceHash,
+          generatedAt: request.signedCopyGeneratedAt?.toISOString() || null,
+        }
+      : null,
   }
 }
 
@@ -155,12 +165,13 @@ async function loadRequestByToken(token: string) {
   return db.clientFormRequest.findUnique({
     where: { token },
     include: {
-      template: {
-        select: {
-          id: true,
-        },
+    template: {
+      select: {
+        id: true,
       },
-      client: {
+    },
+    submission: true,
+    client: {
         select: {
           id: true,
           firstName: true,
@@ -217,21 +228,25 @@ export async function GET(
     if (!formRequest) {
       return NextResponse.json({ error: "Form request not found" }, { status: 404 })
     }
+    const disabledResponse = await requireStudioFeatureGate(formRequest.studioId, "formsEnabled", "Forms & Waivers")
+    if (disabledResponse) return disabledResponse
     if (formRequest.status === "CANCELLED") {
       return NextResponse.json({ error: "This request has been cancelled" }, { status: 400 })
     }
-    if (formRequest.expiresAt && formRequest.expiresAt.getTime() < Date.now()) {
+    if (formRequest.status !== "COMPLETED" && formRequest.expiresAt && formRequest.expiresAt.getTime() < Date.now()) {
       return NextResponse.json({ error: "This request has expired" }, { status: 400 })
     }
 
-    const submission = await db.clientFormSubmission.findUnique({
-      where: {
-        clientId_templateId: {
+    const submission =
+      formRequest.submission ||
+      (await db.clientFormSubmission.findFirst({
+        where: {
           clientId: formRequest.clientId,
           templateId: formRequest.templateId,
+          requestId: null,
         },
-      },
-    })
+        orderBy: [{ updatedAt: "desc" }],
+      }))
 
     return NextResponse.json({
       request: serializeRequest({
@@ -256,21 +271,16 @@ export async function POST(
     if (!formRequest) {
       return NextResponse.json({ error: "Form request not found" }, { status: 404 })
     }
+    const disabledResponse = await requireStudioFeatureGate(formRequest.studioId, "formsEnabled", "Forms & Waivers")
+    if (disabledResponse) return disabledResponse
     if (formRequest.status === "CANCELLED") {
       return NextResponse.json({ error: "This request has been cancelled" }, { status: 400 })
     }
-    if (formRequest.expiresAt && formRequest.expiresAt.getTime() < Date.now()) {
+    if (formRequest.status !== "COMPLETED" && formRequest.expiresAt && formRequest.expiresAt.getTime() < Date.now()) {
       return NextResponse.json({ error: "This request has expired" }, { status: 400 })
     }
 
-    const existingSubmission = await db.clientFormSubmission.findUnique({
-      where: {
-        clientId_templateId: {
-          clientId: formRequest.clientId,
-          templateId: formRequest.templateId,
-        },
-      },
-    })
+    const existingSubmission = formRequest.submission
     if (existingSubmission?.status === "COMPLETED") {
       return NextResponse.json({ error: "This form has already been signed and can no longer be changed" }, { status: 400 })
     }
@@ -315,33 +325,76 @@ export async function POST(
     const submittedAt = new Date()
     const signedAt = signatureName ? submittedAt : null
 
-    const submission = await db.clientFormSubmission.upsert({
-      where: {
-        clientId_templateId: {
-          clientId: formRequest.clientId,
-          templateId: formRequest.templateId,
-        },
-      },
-      update: {
-        status: "COMPLETED",
-        answersJson: answers,
-        submittedAt,
-        signatureName,
-        signedAt,
-      },
-      create: {
-        studioId: formRequest.studioId,
-        clientId: formRequest.clientId,
-        templateId: formRequest.templateId,
-        status: "COMPLETED",
-        answersJson: answers,
-        submittedAt,
-        signatureName,
-        signedAt,
-      },
-    })
+    const submission = existingSubmission
+      ? await db.clientFormSubmission.update({
+          where: { id: existingSubmission.id },
+          data: {
+            status: "COMPLETED",
+            answersJson: answers,
+            submittedAt,
+            signatureName,
+            signedAt,
+          },
+        })
+      : await db.clientFormSubmission.create({
+          data: {
+            studioId: formRequest.studioId,
+            clientId: formRequest.clientId,
+            templateId: formRequest.templateId,
+            requestId: formRequest.id,
+            status: "COMPLETED",
+            answersJson: answers,
+            submittedAt,
+            signatureName,
+            signedAt,
+          },
+        })
 
     const { ipAddress, userAgent } = getRequestMeta(request)
+    const signedEvidenceGeneratedAt = new Date()
+    const signedEvidence = {
+      version: 1,
+      requestId: formRequest.id,
+      requestToken: formRequest.token,
+      templateId: formRequest.templateId,
+      studio: {
+        id: formRequest.studio.id,
+        name: formRequest.studio.name,
+        subdomain: formRequest.studio.subdomain,
+      },
+      client: {
+        id: formRequest.client.id,
+        firstName: formRequest.client.firstName,
+        lastName: formRequest.client.lastName,
+        email: formRequest.client.email,
+        phone: formRequest.client.phone,
+      },
+      templateSnapshot: {
+        title: formRequest.snapshotTitle,
+        description: formRequest.snapshotDescription,
+        content: formRequest.snapshotContent,
+        type: formRequest.snapshotType,
+        schema: normalizedSchema,
+      },
+      delivery: {
+        channel: formRequest.deliveryChannel,
+        sentAt: formRequest.sentAt?.toISOString() || null,
+        recipientEmail: formRequest.recipientEmail,
+        recipientPhone: formRequest.recipientPhone,
+        sentFromEmail: formRequest.sentFromEmail,
+        subject: formRequest.subject,
+      },
+      submission: {
+        answers,
+        signatureName,
+        submittedAt: submittedAt.toISOString(),
+        signedAt: signedAt?.toISOString() || null,
+        ipAddress,
+        userAgent,
+      },
+      generatedAt: signedEvidenceGeneratedAt.toISOString(),
+    }
+    const signedEvidenceHash = buildSignedFormEvidenceHash(signedEvidence)
     const updatedRequest = await db.clientFormRequest.update({
       where: { id: formRequest.id },
       data: {
@@ -350,10 +403,13 @@ export async function POST(
         completedAt: submittedAt,
         signedIpAddress: ipAddress,
         signedUserAgent: userAgent,
+        signedEvidenceHash,
+        signedEvidenceJson: signedEvidence as Prisma.InputJsonValue,
+        signedCopyGeneratedAt: signedEvidenceGeneratedAt,
       },
     })
 
-    await sendSignedCopy({
+    const signedCopyResult = await sendSignedCopy({
       studio: formRequest.studio,
       client: {
         id: formRequest.client.id,
@@ -375,6 +431,9 @@ export async function POST(
       token: formRequest.token,
       baseUrl: request.url,
     })
+    if (!signedCopyResult.sent) {
+      console.error("Signed form copy delivery failed:", signedCopyResult.errors)
+    }
 
     return NextResponse.json({
       ok: true,

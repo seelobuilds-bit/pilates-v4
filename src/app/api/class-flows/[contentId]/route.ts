@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { isClassFlowsFeatureEnabled } from "@/lib/class-flows/access"
 import { getSession } from "@/lib/session"
 
 // GET - Fetch single content item
@@ -13,8 +14,15 @@ export async function GET(
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  if (session.user.role !== "OWNER" && session.user.role !== "TEACHER") {
+    return NextResponse.json({ error: "Class flows are only available to studio teams" }, { status: 403 })
+  }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const content = await db.classFlowContent.findUnique({
       where: { id: contentId },
       include: {
@@ -85,7 +93,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch content" }, { status: 500 })
   }
 }
-
 
 
 

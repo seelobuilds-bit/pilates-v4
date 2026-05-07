@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { formatCurrency } from "@/lib/utils"
 import {
   Search,
   ShoppingBag,
@@ -51,6 +52,7 @@ interface Store {
   logoUrl: string | null
   bannerUrl: string | null
   accentColor: string
+  currency?: string | null
   showOnBookingEmbed?: boolean
   freeShippingThreshold: number | null
   flatShippingRate: number | null
@@ -242,7 +244,7 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
       {store.freeShippingThreshold && (
         <div className="bg-green-600 text-white text-center py-2 px-4">
           <Truck className="inline-block h-4 w-4 mr-2" />
-          Free shipping on orders over ${store.freeShippingThreshold}!
+          Free shipping on orders over {formatCurrency(store.freeShippingThreshold, store.currency)}!
         </div>
       )}
 
@@ -374,11 +376,11 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-lg font-bold" style={{ color: store.accentColor }}>
-                          ${product.price.toFixed(2)}
+                          {formatCurrency(product.price, store.currency)}
                         </span>
                         {product.compareAtPrice && product.compareAtPrice > product.price && (
                           <span className="text-sm text-gray-400 line-through">
-                            ${product.compareAtPrice.toFixed(2)}
+                            {formatCurrency(product.compareAtPrice, store.currency)}
                           </span>
                         )}
                       </div>
@@ -434,7 +436,6 @@ export default function CustomerStorePage({ params }: { params: Promise<{ subdom
     </div>
   )
 }
-
 
 
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, use, useRef } from "react"
+import { type CSSProperties, useState, useEffect, useCallback, use, useRef } from "react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -39,10 +39,13 @@ import {
   Send,
   Check,
   Ban,
-  Trash2
+  Trash2,
+  ExternalLink
 } from "lucide-react"
 import { useRouter } from "next/navigation"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
+import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 
 interface Client {
   id: string
@@ -178,6 +181,14 @@ interface MerchOrderSummary {
     firstName: string
     lastName: string
   } | null
+  items: Array<{
+    id: string
+    productName: string
+    variantName: string | null
+    quantity: number
+    unitPrice: number
+    totalPrice: number
+  }>
 }
 
 interface PaymentSummary {
@@ -257,6 +268,7 @@ export default function ClientDetailPage({
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
   const [currency, setCurrency] = useState("usd")
+  const [studioColor, setStudioColor] = useState("#e3120b")
   const [formsEnabled, setFormsEnabled] = useState(true)
   const [storeEnabled, setStoreEnabled] = useState(true)
   const [showAllBookings, setShowAllBookings] = useState(false)
@@ -318,6 +330,7 @@ export default function ClientDetailPage({
         const moduleData = await moduleRes.json()
         setFormsEnabled(moduleData?.formsEnabled !== false)
         setStoreEnabled(moduleData?.storeEnabled !== false)
+        setStudioColor(resolveStudioPrimaryColor(moduleData?.primaryColor))
       }
       setError(null)
     } catch (error) {
@@ -480,7 +493,7 @@ export default function ClientDetailPage({
   if (loading) {
     return (
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+        <Loader2 className="h-8 w-8 animate-spin" style={{ color: studioColor }} />
       </div>
     )
   }
@@ -551,16 +564,38 @@ export default function ClientDetailPage({
     })) || []),
   ]
   const visibleSubscriptionItems = showAllSubscriptions ? subscriptionItems : subscriptionItems.slice(0, 4)
+  const merchPaymentIds = new Set(
+    (commerce?.merchOrders.map((order) => order.paymentId).filter(Boolean) as string[] | undefined) || []
+  )
   const paymentItems = [
     ...(commerce?.vaultEnrollments.map((enrollment) => ({
       kind: "vaultEnrollment" as const,
       id: `vault-enrollment-${enrollment.id}`,
+      occurredAt: enrollment.paidAt || enrollment.enrolledAt,
       enrollment,
     })) || []),
-    ...(commerce?.merchOrders.map((order) => ({ kind: "merchOrder" as const, id: `merch-order-${order.id}`, order })) || []),
-    ...(commerce?.payments.map((payment) => ({ kind: "payment" as const, id: `payment-${payment.id}`, payment })) || []),
-  ]
+    ...(commerce?.merchOrders.map((order) => ({
+      kind: "merchOrder" as const,
+      id: `merch-order-${order.id}`,
+      occurredAt: order.paidAt || order.createdAt,
+      order,
+    })) || []),
+    ...(commerce?.payments
+      .filter((payment) => !merchPaymentIds.has(payment.id))
+      .map((payment) => ({
+        kind: "payment" as const,
+        id: `payment-${payment.id}`,
+        occurredAt: payment.createdAt,
+        payment,
+      })) || []),
+  ].sort((first, second) => new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime())
   const visiblePaymentItems = showAllPayments ? paymentItems : paymentItems.slice(0, 4)
+  const studioShades = buildShades(studioColor)
+  const studioAccentStyles = {
+    "--client-accent": studioShades[600],
+    "--client-accent-soft": studioShades[50],
+    "--client-accent-muted": studioShades[100],
+  } as CSSProperties
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -572,7 +607,10 @@ export default function ClientDetailPage({
         </Link>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex items-center gap-3 sm:gap-4">
-            <div className="w-12 h-12 sm:w-16 sm:h-16 bg-violet-100 rounded-full flex items-center justify-center text-lg sm:text-xl font-semibold text-violet-700">
+            <div
+              className="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center text-lg sm:text-xl font-semibold"
+              style={{ backgroundColor: studioShades[100], color: studioShades[700] }}
+            >
               {client.firstName[0]}{client.lastName[0]}
             </div>
             <div>
@@ -712,24 +750,24 @@ export default function ClientDetailPage({
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="app-scrollbar w-fit max-w-full justify-start overflow-x-auto bg-white shadow-sm border-0">
-          <TabsTrigger value="reports" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+        <TabsList className="app-scrollbar w-fit max-w-full justify-start overflow-x-auto bg-white shadow-sm border-0" style={studioAccentStyles}>
+          <TabsTrigger value="reports" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
             <BarChart3 className="h-4 w-4 mr-2" />
             Reports
           </TabsTrigger>
-          <TabsTrigger value="communications" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+          <TabsTrigger value="communications" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
             <MessageSquare className="h-4 w-4 mr-2" />
             Communications
           </TabsTrigger>
-          <TabsTrigger value="commerce" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+          <TabsTrigger value="commerce" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
             <CreditCard className="h-4 w-4 mr-2" />
             Bookings & Commerce
           </TabsTrigger>
-          <TabsTrigger value="activity" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+          <TabsTrigger value="activity" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
             <Activity className="h-4 w-4 mr-2" />
             Activity
           </TabsTrigger>
-          <TabsTrigger value="profile" className="data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
+          <TabsTrigger value="profile" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
             <Users className="h-4 w-4 mr-2" />
             Profile
           </TabsTrigger>
@@ -956,7 +994,8 @@ export default function ClientDetailPage({
                     size="sm"
                     variant={messageType === "chat" ? "default" : "outline"}
                     onClick={() => setMessageType("chat")}
-                    className={messageType === "chat" ? "bg-violet-600 hover:bg-violet-700" : ""}
+                    className={messageType === "chat" ? "hover:opacity-95" : ""}
+                    style={messageType === "chat" ? { backgroundColor: studioShades[600], color: "#fff" } : undefined}
                   >
                     <MessageSquare className="mr-1 h-4 w-4" />
                     Chat
@@ -965,7 +1004,8 @@ export default function ClientDetailPage({
                     size="sm"
                     variant={messageType === "email" ? "default" : "outline"}
                     onClick={() => setMessageType("email")}
-                    className={messageType === "email" ? "bg-emerald-600 hover:bg-emerald-700" : ""}
+                    className={messageType === "email" ? "hover:opacity-95" : ""}
+                    style={messageType === "email" ? { backgroundColor: studioShades[600], color: "#fff" } : undefined}
                   >
                     <Mail className="mr-1 h-4 w-4" />
                     Email
@@ -975,7 +1015,8 @@ export default function ClientDetailPage({
                     variant={messageType === "sms" ? "default" : "outline"}
                     onClick={() => setMessageType("sms")}
                     disabled={!client.phone}
-                    className={messageType === "sms" ? "bg-blue-600 hover:bg-blue-700" : ""}
+                    className={messageType === "sms" ? "hover:opacity-95" : ""}
+                    style={messageType === "sms" ? { backgroundColor: studioShades[600], color: "#fff" } : undefined}
                   >
                     <MessageSquare className="mr-1 h-4 w-4" />
                     SMS
@@ -1054,12 +1095,9 @@ export default function ClientDetailPage({
                       onClick={() => void sendMessage()}
                       disabled={sendingMessage || !messageBody.trim() || (messageType === "email" && !emailSubject.trim())}
                       className={
-                        messageType === "chat"
-                          ? "bg-violet-600 hover:bg-violet-700"
-                          : messageType === "email"
-                            ? "bg-emerald-600 hover:bg-emerald-700"
-                            : "bg-blue-600 hover:bg-blue-700"
+                        "hover:opacity-95"
                       }
+                      style={{ backgroundColor: studioShades[600], color: "#fff" }}
                     >
                       {sendingMessage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                     </Button>
@@ -1312,9 +1350,40 @@ export default function ClientDetailPage({
                               <p className="font-medium text-gray-900">{new Date(order.createdAt).toLocaleString()}</p>
                             </div>
                           </div>
-                          {order.paymentId && (
-                            <p className="mt-2 text-xs text-gray-500">Linked payment record attached.</p>
-                          )}
+                          {order.items.length > 0 ? (
+                            <div className="mt-3 rounded-lg border border-gray-100 bg-white p-3 text-sm">
+                              <p className="mb-2 text-xs uppercase tracking-wide text-gray-400">Items</p>
+                              <div className="space-y-2">
+                                {order.items.map((orderItem) => (
+                                  <div key={orderItem.id} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                                    <p className="font-medium text-gray-800">
+                                      {orderItem.quantity} x {orderItem.productName}
+                                      {orderItem.variantName ? ` (${orderItem.variantName})` : ""}
+                                    </p>
+                                    <p className="text-gray-500">{formatCurrency(orderItem.totalPrice, currency)}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ) : null}
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {order.id ? (
+                              <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
+                                <Link href={`/studio/store?tab=orders&orderId=${order.id}`}>
+                                  <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                  Order details
+                                </Link>
+                              </Button>
+                            ) : null}
+                            {order.paymentId ? (
+                              <Button asChild variant="ghost" size="sm" className="h-8 text-xs text-gray-600">
+                                <Link href={`/studio/payments?paymentId=${order.paymentId}`}>
+                                  <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                  Payment record
+                                </Link>
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
                       )
                     }
@@ -1341,7 +1410,9 @@ export default function ClientDetailPage({
                               </div>
                             </div>
                             <div className="text-right">
-                              <p className="font-semibold text-gray-900">{formatCurrency(payment.amount / 100, payment.currency || currency)}</p>
+                              <p className="font-semibold text-gray-900">
+                                {formatCurrency(toMajorCurrencyAmount(payment.amount, payment.currency || currency), payment.currency || currency)}
+                              </p>
                               <Badge variant={payment.status === "SUCCEEDED" ? "success" : payment.status === "REFUNDED" ? "secondary" : "outline"}>
                                 {payment.status.replaceAll("_", " ")}
                               </Badge>
@@ -1352,6 +1423,16 @@ export default function ClientDetailPage({
                               Refunded {formatCurrency(payment.refundedAmount, payment.currency || currency)}
                               {payment.refundedAt ? ` on ${new Date(payment.refundedAt).toLocaleDateString()}` : ""}
                             </p>
+                          ) : null}
+                          {payment.receiptUrl ? (
+                            <div className="mt-3">
+                              <Button asChild variant="outline" size="sm" className="h-8 bg-white text-xs">
+                                <a href={payment.receiptUrl} target="_blank" rel="noopener noreferrer">
+                                  <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                  View receipt
+                                </a>
+                              </Button>
+                            </div>
                           ) : null}
                         </div>
                     )
@@ -1555,7 +1636,10 @@ export default function ClientDetailPage({
                   >
                     Remove Credits
                   </Button>
-                  <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:flex-1">
+                  <Button
+                    className="w-full bg-violet-600 hover:bg-violet-700 sm:flex-1"
+                    onClick={() => setActiveTab("communications")}
+                  >
                     Send Message
                   </Button>
                   </div>

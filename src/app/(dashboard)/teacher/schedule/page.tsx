@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
+import { formatDateInTimeZone, formatTimeRangeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 import { 
   Calendar, 
   Clock, 
@@ -72,8 +72,8 @@ function formatSessionDateLabel(cls: ClassSession) {
   })
 }
 
-function formatSessionTimeLabel(cls: ClassSession) {
-  return formatTimeInTimeZone(cls.startTime, getSessionTimeZone(cls))
+function formatSessionTimeRange(cls: ClassSession) {
+  return formatTimeRangeInTimeZone(cls.startTime, cls.endTime, getSessionTimeZone(cls))
 }
 
 function getSessionWeekdayIndex(cls: ClassSession) {
@@ -223,6 +223,11 @@ export default function TeacherSchedulePage() {
     const nextDate = new Date(`${selectedDate}T12:00:00`)
     nextDate.setDate(nextDate.getDate() + days)
     setSelectedDate(formatInputDate(nextDate))
+  }
+
+  const handleSelectedDateChange = (value: string) => {
+    if (!value || Number.isNaN(new Date(`${value}T12:00:00`).getTime())) return
+    setSelectedDate(value)
   }
 
   const todayDate = formatInputDate(new Date())
@@ -399,7 +404,7 @@ export default function TeacherSchedulePage() {
                   id="teacher-schedule-date"
                   type="date"
                   value={selectedDate}
-                  onChange={(event) => setSelectedDate(event.target.value)}
+                  onChange={(event) => handleSelectedDateChange(event.target.value)}
                 />
               </div>
               <div className="flex items-center gap-2 sm:self-end">
@@ -414,6 +419,41 @@ export default function TeacherSchedulePage() {
                 )}
               </div>
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-0 shadow-sm mb-6">
+        <CardContent className="p-3">
+          <div className="app-scrollbar flex gap-2 overflow-x-auto pb-1">
+            {weekDates.map((date) => {
+              const dateValue = formatInputDate(date)
+              const isSelected = dateValue === selectedDate
+              const isToday = dateValue === todayDate
+
+              return (
+                <button
+                  key={dateValue}
+                  type="button"
+                  onClick={() => handleSelectedDateChange(dateValue)}
+                  className={`min-w-[76px] rounded-xl border px-3 py-2 text-center transition-colors ${
+                    isSelected
+                      ? "border-violet-300 bg-violet-600 text-white shadow-sm"
+                      : isToday
+                        ? "border-violet-200 bg-violet-50 text-violet-700"
+                        : "border-gray-100 bg-white text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  <span className={`block text-[11px] font-semibold uppercase ${isSelected ? "text-white/80" : "text-gray-500"}`}>
+                    {date.toLocaleDateString("en-US", { weekday: "short" })}
+                  </span>
+                  <span className="block text-lg font-bold">{date.getDate()}</span>
+                  <span className={`block text-[11px] ${isSelected ? "text-white/80" : "text-gray-400"}`}>
+                    {date.toLocaleDateString("en-US", { month: "short" })}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </CardContent>
       </Card>
@@ -520,7 +560,7 @@ export default function TeacherSchedulePage() {
                             <p className="text-sm text-gray-500">
                               {formatSessionDateLabel(cls)}{" "}
                               •{" "}
-                              {formatSessionTimeLabel(cls)}
+                              {formatSessionTimeRange(cls)}
                             </p>
                           </div>
                           <p className="text-sm text-gray-600 flex items-center gap-2">
@@ -600,7 +640,7 @@ export default function TeacherSchedulePage() {
                                 </span>
                               </div>
                               <p className="text-xs text-gray-500 mt-1">
-                                {formatSessionTimeLabel(cls)}
+                                {formatSessionTimeRange(cls)}
                               </p>
                               <p className="text-xs text-gray-400 mt-1">{cls.location.name}</p>
                               {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
@@ -687,7 +727,7 @@ export default function TeacherSchedulePage() {
                           <p className="font-medium text-sm text-gray-900">{cls.classType.name}</p>
                           <p className="text-xs text-gray-500 flex items-center gap-1 mt-1">
                             <Clock className="h-3 w-3" />
-                            {formatSessionTimeLabel(cls)}
+                            {formatSessionTimeRange(cls)}
                           </p>
                           <p className="text-xs text-gray-400 mt-1 flex items-center gap-1">
                             <MapPin className="h-3 w-3" />
@@ -911,8 +951,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
-
 
 
 

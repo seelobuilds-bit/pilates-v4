@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { formatCurrency } from "@/lib/utils"
 import {
   Search,
   Filter,
@@ -50,6 +51,7 @@ export default function StoreCatalogPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [categoryFilter, setCategoryFilter] = useState("all")
   const [addedProducts, setAddedProducts] = useState<Set<string>>(new Set())
+  const [currency, setCurrency] = useState("usd")
 
   useEffect(() => {
     fetchData()
@@ -70,6 +72,7 @@ export default function StoreCatalogPage() {
 
       if (storeRes.ok) {
         const data = await storeRes.json()
+        setCurrency(data.currency || "usd")
         // Get IDs of products already in store
         const addedIds = new Set(data.store?.products?.map((p: { product: { id: string } }) => p.product.id) || [])
         setAddedProducts(addedIds as Set<string>)
@@ -240,7 +243,7 @@ export default function StoreCatalogPage() {
                         </p>
                         <div className="flex items-center justify-between gap-3">
                           <span className="font-semibold text-gray-900">
-                            ${product.suggestedRetail}
+                            {formatCurrency(product.suggestedRetail, currency)}
                           </span>
                           <ChevronRight className="h-4 w-4 text-gray-400" />
                         </div>
@@ -264,7 +267,6 @@ export default function StoreCatalogPage() {
     </div>
   )
 }
-
 
 
 

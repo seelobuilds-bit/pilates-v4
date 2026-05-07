@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { describeSegmentCondition, evaluateSegmentRulesForStudio } from "@/lib/segments"
 
@@ -8,6 +9,9 @@ export async function POST(request: NextRequest) {
     if (!session?.user?.studioId || session.user.role !== "OWNER") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
 
     const body = await request.json()
     const evaluated = await evaluateSegmentRulesForStudio(session.user.studioId, body?.rules)

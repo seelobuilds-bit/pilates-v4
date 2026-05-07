@@ -1,39 +1,42 @@
 import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
+import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-const SUPPORTED_CURRENCY_CODES = ["usd", "eur", "gbp", "cad", "aud", "nzd"] as const
-
-function normalizeCurrencyCode(currencyCode?: string | null) {
-  const normalized = (currencyCode || "usd").toLowerCase()
-  return SUPPORTED_CURRENCY_CODES.includes(normalized as (typeof SUPPORTED_CURRENCY_CODES)[number])
-    ? normalized
-    : "usd"
-}
-
 export function getCurrencySymbol(currencyCode?: string | null): string {
   const normalizedCurrency = normalizeCurrencyCode(currencyCode).toUpperCase()
-  const part = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: normalizedCurrency,
-    currencyDisplay: "narrowSymbol",
-  })
-    .formatToParts(0)
-    .find((value) => value.type === "currency")
+  try {
+    const part = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: normalizedCurrency,
+      currencyDisplay: "narrowSymbol",
+    })
+      .formatToParts(0)
+      .find((value) => value.type === "currency")
 
-  return part?.value || normalizedCurrency
+    return part?.value || normalizedCurrency
+  } catch {
+    return "USD"
+  }
 }
 
 export function formatCurrency(amount: number, currencyCode?: string | null, locale = "en-US"): string {
   const normalizedCurrency = normalizeCurrencyCode(currencyCode).toUpperCase()
 
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: normalizedCurrency,
-  }).format(amount)
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: normalizedCurrency,
+    }).format(amount)
+  } catch {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+    }).format(amount)
+  }
 }
 
 export function formatDate(date: Date | string): string {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { evaluateStoredSegment } from "@/lib/segments"
@@ -21,6 +22,20 @@ async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] =
   })
 }
 
+async function resolveLocationForStudio(studioId: string, locationId: unknown) {
+  if (typeof locationId !== "string" || locationId.trim().length === 0) return null
+
+  return db.location.findFirst({
+    where: {
+      studioId,
+      id: locationId,
+    },
+    select: {
+      id: true,
+    },
+  })
+}
+
 // GET - Fetch a specific campaign
 export async function GET(
   request: NextRequest,
@@ -34,6 +49,8 @@ export async function GET(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { campaignId } = await params
 
     const campaign = await db.campaign.findFirst({
@@ -88,6 +105,8 @@ export async function PATCH(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { campaignId } = await params
     const body = await request.json()
     const normalizedSegmentIds = Array.isArray(body.segmentIds)
@@ -98,6 +117,10 @@ export async function PATCH(
     const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
     if (normalizedSegmentIds.length !== segments.length) {
       return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
+    }
+    const location = await resolveLocationForStudio(studioId, body.locationId)
+    if (body.locationId && !location) {
+      return NextResponse.json({ error: "Location was not found" }, { status: 404 })
     }
 
     const existingCampaign = await db.campaign.findFirst({
@@ -124,7 +147,7 @@ export async function PATCH(
           htmlBody: body.htmlBody,
           targetAll: body.targetAll,
           segmentId: segments[0]?.id || null,
-          locationId: body.locationId,
+          locationId: location?.id || null,
           templateId: body.templateId,
           scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null,
           status: body.scheduledAt ? "SCHEDULED" : "DRAFT",
@@ -185,6 +208,8 @@ export async function DELETE(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { campaignId } = await params
 
     const campaign = await db.campaign.findFirst({
@@ -219,6 +244,8 @@ export async function POST(
     }
 
     const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
     const { campaignId } = await params
 
     const campaign = await db.campaign.findFirst({
@@ -248,25 +275,20 @@ export async function POST(
       data: { status: "SENDING" },
     })
 
-    // Get target clients
-    const clientFilter: {
-      studioId: string
-      isActive: boolean
-      locationId?: string
-    } = {
-      studioId,
-      isActive: true,
-    }
-
-    // If targeting specific location, we'd need to filter clients by their bookings at that location
-    // For now, we'll send to all active clients or use segment rules
-
     const targetedSegments =
       campaign.targetSegments.length > 0
         ? campaign.targetSegments.map((target) => target.segment)
         : campaign.segment
           ? [campaign.segment]
           : []
+
+    if (!campaign.targetAll && targetedSegments.length === 0) {
+      await db.campaign.update({
+        where: { id: campaignId },
+        data: { status: "DRAFT" },
+      })
+      return NextResponse.json({ error: "Select at least one segment or choose all clients before sending." }, { status: 400 })
+    }
 
     let allowedClientIds: Set<string> | null = null
     if (!campaign.targetAll && targetedSegments.length > 0) {
@@ -280,7 +302,19 @@ export async function POST(
 
     const clients = await db.client.findMany({
       where: {
-        ...clientFilter,
+        studioId,
+        isActive: true,
+        ...(campaign.locationId
+          ? {
+              bookings: {
+                some: {
+                  classSession: {
+                    locationId: campaign.locationId,
+                  },
+                },
+              },
+            }
+          : {}),
         ...(allowedClientIds ? { id: { in: [...allowedClientIds] } } : {}),
       },
     })
@@ -294,10 +328,13 @@ export async function POST(
         if (campaign.channel === "EMAIL") {
           if (!client.email) continue
           
-          const result = await sendEmail({
+          const result = await sendEmail(studioId, {
             to: client.email,
+            toName: `${client.firstName} ${client.lastName}`.trim(),
             subject: campaign.subject || "Message from your studio",
-            body: campaign.htmlBody || campaign.body,
+            body: campaign.body,
+            htmlBody: campaign.htmlBody || undefined,
+            clientId: client.id,
           })
           
           if (result.success) sentCount++

@@ -9,6 +9,7 @@ import {
 } from "@/lib/reporting/monthly"
 import { getSession } from "@/lib/session"
 import { formatTeacherReview } from "@/lib/teacher-reviews"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export async function GET() {
   const session = await getSession()
@@ -20,6 +21,10 @@ export async function GET() {
   try {
     const teacherId = session.user.teacherId
     const studioId = session.user.studioId
+    const moduleAccess = await getStudioModuleAccess(studioId)
+    if (!moduleAccess.teacherReportsEnabled) {
+      return NextResponse.json({ error: "Reports are not available" }, { status: 403 })
+    }
 
     const now = new Date()
     const today = new Date(now)
@@ -182,7 +187,6 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to fetch stats" }, { status: 500 })
   }
 }
-
 
 
 

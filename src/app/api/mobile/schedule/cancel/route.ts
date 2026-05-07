@@ -59,6 +59,8 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         status: true,
+        paidAmount: true,
+        paymentId: true,
         client: {
           select: {
             id: true,
@@ -97,17 +99,35 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cannot cancel a past class booking" }, { status: 400 })
     }
 
-    const cancelled = await db.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: "CANCELLED",
-        cancelledAt: new Date(),
-        cancellationReason: "Cancelled via mobile app",
-      },
-      select: {
-        id: true,
-        status: true,
-      },
+    const shouldRestoreCredit = !booking.paymentId && (booking.paidAmount || 0) > 0
+    const cancelled = await db.$transaction(async (tx) => {
+      const updatedBooking = await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          cancellationReason: shouldRestoreCredit
+            ? "Cancelled via mobile app; class credit restored"
+            : "Cancelled via mobile app",
+        },
+        select: {
+          id: true,
+          status: true,
+        },
+      })
+
+      if (shouldRestoreCredit) {
+        await tx.client.update({
+          where: { id: clientId },
+          data: {
+            credits: {
+              increment: 1,
+            },
+          },
+        })
+      }
+
+      return updatedBooking
     })
 
     try {
@@ -133,7 +153,12 @@ export async function POST(request: NextRequest) {
       console.error("Failed to schedule mobile cancellation automation jobs:", automationError)
     })
 
-    return NextResponse.json({ success: true, bookingId: cancelled.id, status: cancelled.status })
+    return NextResponse.json({
+      success: true,
+      bookingId: cancelled.id,
+      status: cancelled.status,
+      creditRestored: shouldRestoreCredit,
+    })
   } catch (error) {
     console.error("Mobile schedule cancel error:", error)
     return NextResponse.json({ error: "Failed to cancel booking" }, { status: 500 })

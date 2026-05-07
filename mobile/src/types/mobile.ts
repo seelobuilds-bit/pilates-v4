@@ -50,10 +50,18 @@ export interface MobileStudioAppFeatures {
   invoicesEnabled: boolean
   employeesEnabled: boolean
   timeOffEnabled: boolean
+  teacherInboxEnabled: boolean
+  inboxEnabled: boolean
+  teacherReportsEnabled: boolean
+  classFlowsEnabled: boolean
+  reportsEnabled: boolean
   marketingEnabled: boolean
+  communityEnabled: boolean
   vaultEnabled: boolean
   storeEnabled: boolean
   leaderboardsEnabled: boolean
+  socialEnabled: boolean
+  formsEnabled: boolean
 }
 
 export interface MobileStudioAppLinks {
@@ -330,7 +338,7 @@ export interface MobileClientSummary {
   id: string
   firstName: string
   lastName: string
-  email: string
+  email: string | null
   phone: string | null
   isActive: boolean
   totalBookings: number
@@ -341,6 +349,7 @@ export interface MobileClientSummary {
 export interface MobileClientsResponse {
   role: "OWNER" | "TEACHER"
   studio: StudioSummary
+  teacherInboxEnabled?: boolean
   clients: MobileClientSummary[]
 }
 
@@ -375,7 +384,7 @@ export interface MobileClientDetailResponse {
     id: string
     firstName: string
     lastName: string
-    email: string
+    email: string | null
     phone: string | null
     credits: number
     isActive: boolean
@@ -389,6 +398,7 @@ export interface MobileClientDetailResponse {
       totalSpent: number
     }
   }
+  teacherInboxEnabled?: boolean
   recentBookings: MobileClientDetailBooking[]
 }
 

@@ -9,6 +9,26 @@ type StudioManifestSource = {
   logoUrl: string | null
   logoScale: number | null
   stripeCurrency: string | null
+  multiStripeAccountsEnabled?: boolean | null
+  stripeAccounts?: Array<{
+    id: string
+    label: string
+    stripeAccountId: string
+    currency: string
+    country: string | null
+    businessName: string | null
+    isDefault: boolean
+    status: string
+    chargesEnabled: boolean
+    payoutsEnabled: boolean
+    detailsSubmitted: boolean
+    onboardingComplete: boolean
+    locationId: string | null
+    location?: {
+      id: string
+      name: string
+    } | null
+  }>
   owner?: {
     email: string | null
     firstName: string | null
@@ -91,6 +111,44 @@ export type StudioOnboardingManifest = {
     splashImageUrl: string | null
     splashBackgroundColor: string
   }
+  payments: {
+    multiStripeAccountsEnabled: boolean
+    ready: boolean
+    defaultCurrency: string | null
+    accounts: Array<{
+      id: string
+      label: string
+      locationName: string | null
+      currency: string
+      isDefault: boolean
+      status: string
+      chargesEnabled: boolean
+      onboardingComplete: boolean
+      accountIdLast4: string
+    }>
+  }
+  appPackageRequirements: {
+    ready: boolean
+    required: Array<{
+      key: string
+      label: string
+      value: string | null
+      ready: boolean
+      description: string
+    }>
+    recommended: Array<{
+      key: string
+      label: string
+      value: string | null
+      ready: boolean
+      description: string
+    }>
+    commands: {
+      exportManifest: string
+      prepareAppsDryRun: string
+      prepareApps: string
+    }
+  }
   migration: {
     mode: "migration"
     sourceSystem: "MINDBODY" | "MOMENCE" | "OTHER" | null
@@ -111,6 +169,93 @@ export function buildStudioOnboardingManifest(args: {
   const brandingFoundation = buildStudioBrandingFoundation(studio)
   const normalizedBaseUrl = appBaseUrl.replace(/\/+$/, "")
   const bookingBase = `${normalizedBaseUrl}/${studio.subdomain}`
+  const requiredPackageItems = [
+    {
+      key: "appDisplayName",
+      label: "App display name",
+      value: brandingFoundation.app.appDisplayName,
+      description: "Name shown on the mobile app and release checklist.",
+    },
+    {
+      key: "iosBundleIdentifier",
+      label: "iOS bundle identifier",
+      value: brandingFoundation.app.iosBundleIdentifier,
+      description: "Unique private app identity for Apple Business Manager distribution.",
+    },
+    {
+      key: "androidPackageName",
+      label: "Android package name",
+      value: brandingFoundation.app.androidPackageName,
+      description: "Unique private app identity for Managed Google Play distribution.",
+    },
+    {
+      key: "apiBaseUrl",
+      label: "API base URL",
+      value: normalizedBaseUrl,
+      description: "Backend base URL injected into the studio mobile variant.",
+    },
+    {
+      key: "primaryColor",
+      label: "Primary brand color",
+      value: brandingFoundation.branding.primaryColor,
+      description: "Hex brand color used for generated mobile env and native theme config.",
+    },
+  ].map((item) => ({
+    ...item,
+    ready: Boolean(item.value),
+  }))
+  const recommendedPackageItems = [
+    {
+      key: "iconUrl",
+      label: "App icon asset",
+      value: brandingFoundation.app.iconUrl,
+      description: "Source asset used by the app asset materialization script.",
+    },
+    {
+      key: "splashImageUrl",
+      label: "Splash image asset",
+      value: brandingFoundation.app.splashImageUrl,
+      description: "Source splash/launch asset used by the app asset materialization script.",
+    },
+    {
+      key: "supportEmail",
+      label: "Support email",
+      value: brandingFoundation.app.supportEmail,
+      description: "Support contact needed for release metadata and client help paths.",
+    },
+    {
+      key: "privacyPolicyUrl",
+      label: "Privacy policy URL",
+      value: brandingFoundation.app.privacyPolicyUrl,
+      description: "Required by store/private distribution metadata before submission.",
+    },
+    {
+      key: "termsUrl",
+      label: "Terms URL",
+      value: brandingFoundation.app.termsUrl,
+      description: "Required by release checklist and legal metadata review.",
+    },
+    {
+      key: "expoProjectId",
+      label: "Expo project ID",
+      value: brandingFoundation.app.expoProjectId,
+      description: "Needed when wiring EAS Update/project-specific runtime behavior.",
+    },
+  ].map((item) => ({
+    ...item,
+    ready: Boolean(item.value),
+  }))
+  const paymentAccounts = (studio.stripeAccounts || []).map((account) => ({
+    id: account.id,
+    label: account.label,
+    locationName: account.location?.name || null,
+    currency: account.currency,
+    isDefault: account.isDefault,
+    status: account.status,
+    chargesEnabled: account.chargesEnabled,
+    onboardingComplete: account.onboardingComplete,
+    accountIdLast4: account.stripeAccountId.slice(-4),
+  }))
 
   return {
     generatedAt: new Date().toISOString(),
@@ -142,6 +287,22 @@ export function buildStudioOnboardingManifest(args: {
       iconUrl: brandingFoundation.app.iconUrl,
       splashImageUrl: brandingFoundation.app.splashImageUrl,
       splashBackgroundColor: brandingFoundation.app.splashBackgroundColor,
+    },
+    payments: {
+      multiStripeAccountsEnabled: studio.multiStripeAccountsEnabled === true,
+      ready: paymentAccounts.some((account) => account.isDefault && account.chargesEnabled),
+      defaultCurrency: studio.stripeCurrency || null,
+      accounts: paymentAccounts,
+    },
+    appPackageRequirements: {
+      ready: requiredPackageItems.every((item) => item.ready),
+      required: requiredPackageItems,
+      recommended: recommendedPackageItems,
+      commands: {
+        exportManifest: `pnpm onboarding:manifest -- --studioId ${studio.id}`,
+        prepareAppsDryRun: `pnpm onboarding:apps -- --manifest releases/${studio.subdomain}/studio-onboarding-manifest.json --dry-run`,
+        prepareApps: `pnpm onboarding:apps -- --manifest releases/${studio.subdomain}/studio-onboarding-manifest.json`,
+      },
     },
     migration: {
       mode: "migration",

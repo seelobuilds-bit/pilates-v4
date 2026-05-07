@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function GET(
   request: NextRequest,
@@ -22,6 +23,9 @@ export async function GET(
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "inboxEnabled", "Inbox")
+    if (disabledResponse) return disabledResponse
 
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
     if (!decoded || decoded.studioId !== studio.id) {
@@ -103,6 +107,9 @@ export async function POST(
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "inboxEnabled", "Inbox")
+    if (disabledResponse) return disabledResponse
 
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
     if (!decoded || decoded.studioId !== studio.id) {

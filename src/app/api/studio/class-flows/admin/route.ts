@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { summarizeClassFlowAdminOverview } from "@/lib/class-flows/analytics"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import { isTeacherClassFlowContributionEnabled } from "@/lib/class-flows/access"
+import {
+  isClassFlowsFeatureEnabled,
+  isTeacherClassFlowContributionEnabled,
+} from "@/lib/class-flows/access"
 
 // GET - Fetch all categories and content for admin management
 export async function GET() {
@@ -13,6 +16,10 @@ export async function GET() {
   }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const categories = await db.classFlowCategory.findMany({
       where: {
         studioId: session.user.studioId,
@@ -120,6 +127,10 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     if (session.user.role !== "OWNER") {
       const teacherAllowed =
         session.user.role === "TEACHER" &&
@@ -160,7 +171,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create category" }, { status: 500 })
   }
 }
-
 
 
 

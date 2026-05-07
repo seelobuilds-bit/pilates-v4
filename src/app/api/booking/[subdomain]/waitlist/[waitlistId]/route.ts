@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { lockClassSession } from "@/lib/db-locks"
+import { sendWaitlistNotificationEmail } from "@/lib/email"
+import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { getValidWaitlistClaim, processWaitlistQueue } from "@/lib/waitlist"
 
 export async function GET(
@@ -50,13 +52,38 @@ export async function GET(
       return NextResponse.json({ error: "Waitlist entry not found" }, { status: 404 })
     }
 
-    await db.$transaction(async (tx) => {
+    const queueResult = await db.$transaction(async (tx) => {
       await lockClassSession(tx, waitlistEntry.classSessionId)
-      await processWaitlistQueue(tx, {
+      return processWaitlistQueue(tx, {
         classSessionId: waitlistEntry.classSessionId,
         studioId: studio.id,
       })
     })
+
+    if (queueResult.promoted?.expiresAt) {
+      void sendWaitlistNotificationEmail({
+        studioId: studio.id,
+        studioName: studio.name,
+        clientId: queueResult.promoted.client.id,
+        clientEmail: queueResult.promoted.client.email,
+        clientPhone: queueResult.promoted.client.phone,
+        clientName: queueResult.promoted.client.firstName,
+        className: queueResult.promoted.classSession.classType.name,
+        teacherName: `${queueResult.promoted.classSession.teacher.user.firstName} ${queueResult.promoted.classSession.teacher.user.lastName}`,
+        locationName: queueResult.promoted.classSession.location.name,
+        startTime: queueResult.promoted.classSession.startTime,
+        timeZone: queueResult.promoted.classSession.timezone || queueResult.promoted.classSession.location.timezone || undefined,
+        position: queueResult.promoted.position,
+        claimUrl: buildWaitlistClaimUrl({
+          subdomain,
+          waitlistId: queueResult.promoted.id,
+          requestOrigin: request.nextUrl.origin,
+        }),
+        expiresAt: queueResult.promoted.expiresAt,
+      }).catch((emailError) => {
+        console.error("Failed to send waitlist notification while fetching waitlist claim:", emailError)
+      })
+    }
 
     const refreshedEntry = await db.waitlist.findUnique({
       where: { id: waitlistId },

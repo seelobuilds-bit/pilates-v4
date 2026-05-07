@@ -1,6 +1,7 @@
 import { ProductCategory } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 type ProductWithVariants = {
@@ -12,6 +13,12 @@ type ProductWithVariants = {
   }>
 }
 
+function normalizeFiniteStockQuantity(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null
+  const quantity = Number(value)
+  return Number.isInteger(quantity) && quantity >= 0 ? quantity : null
+}
+
 // POST - Add product to studio store
 export async function POST(request: NextRequest) {
   const session = await getSession()
@@ -19,6 +26,8 @@ export async function POST(request: NextRequest) {
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()
@@ -32,6 +41,7 @@ export async function POST(request: NextRequest) {
       isThirdPartyBrand,
       images,
       inStock,
+      stockQuantity,
       price,
       compareAtPrice,
       hasCustomLogo,
@@ -67,7 +77,9 @@ export async function POST(request: NextRequest) {
         typeof category === "string" && Object.values(ProductCategory).includes(category as ProductCategory)
           ? (category as ProductCategory)
           : null
-      const normalizedInStock = inStock === undefined ? true : Boolean(inStock)
+      const normalizedStockQuantity = normalizeFiniteStockQuantity(stockQuantity)
+      const normalizedInStock =
+        normalizedStockQuantity !== null ? normalizedStockQuantity > 0 : inStock === undefined ? true : Boolean(inStock)
 
       if (!normalizedName || !normalizedDescription || !normalizedCategory) {
         return NextResponse.json(
@@ -109,6 +121,7 @@ export async function POST(request: NextRequest) {
                 name: "Default",
                 priceAdjustment: 0,
                 inStock: normalizedInStock,
+                stockQuantity: normalizedStockQuantity,
                 images: [],
               },
             ],
@@ -118,8 +131,14 @@ export async function POST(request: NextRequest) {
       })
       targetProductId = product.id
     } else {
-      product = await db.product.findUnique({
-        where: { id: targetProductId },
+      product = await db.product.findFirst({
+        where: {
+          id: targetProductId,
+          OR: [
+            { createdByStudioId: null },
+            { createdByStudioId: session.user.studioId },
+          ],
+        },
         include: { variants: true }
       }) as ProductWithVariants | null
 
@@ -199,6 +218,8 @@ export async function PATCH(request: NextRequest) {
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()
@@ -272,6 +293,8 @@ export async function DELETE(request: NextRequest) {
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   if (!studioProductId) {
     return NextResponse.json({ error: "Product ID required" }, { status: 400 })
@@ -300,9 +323,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })
   }
 }
-
-
-
 
 
 

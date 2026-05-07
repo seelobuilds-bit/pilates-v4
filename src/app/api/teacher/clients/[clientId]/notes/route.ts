@@ -55,7 +55,10 @@ export async function GET(
     })
 
     return NextResponse.json({
-      notes,
+      notes: notes.map((note) => ({
+        ...note,
+        canEdit: note.authorUserId === session.user.id,
+      })),
       legacyStaffNotes: client.staffNotes,
     })
   } catch (error) {
@@ -103,7 +106,7 @@ export async function POST(
       },
     })
 
-    return NextResponse.json(note, { status: 201 })
+    return NextResponse.json({ ...note, canEdit: true }, { status: 201 })
   } catch (error) {
     console.error("Failed to create teacher client note:", error)
     return NextResponse.json({ error: "Failed to create client note" }, { status: 500 })

@@ -586,7 +586,7 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
                       lineHeight: 0.96,
                     }}
                   >
-                    nothing you don't.
+                    nothing you don&apos;t.
                   </span>
                 </h2>
                 <p

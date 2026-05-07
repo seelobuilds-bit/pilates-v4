@@ -89,6 +89,8 @@ Each studio has unique:
 - Android package (`ANDROID_PACKAGE`)
 - EAS project id for push token registration (`EXPO_PROJECT_ID`)
 
+Bundle IDs and package names must use dot-separated segments that start with a letter. The default generator removes dashes from the studio slug and prefixes numeric slugs with `studio`; pass explicit identifiers when a studio needs a different registered app ID.
+
 Build commands:
 
 ```bash

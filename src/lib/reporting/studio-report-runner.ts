@@ -22,6 +22,7 @@ export async function runStudioReport(args: {
   startDate: Date
   reportEndDate: Date
   locationId?: string
+  currency?: string
   data: StudioReportLoadedData
 }) {
   const { studioId, days, startDate, reportEndDate, locationId, data } = args

@@ -14,8 +14,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
-import { ChevronLeft, ChevronRight, Calendar, Clock, Plus, MapPin, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle } from "lucide-react"
+import { formatDateInTimeZone, formatTimeRangeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
+import { ChevronLeft, ChevronRight, Calendar, Clock, Plus, MapPin, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle } from "lucide-react"
 
 interface Location {
   id: string
@@ -49,6 +49,9 @@ interface ClassSession {
   teacher: Teacher
   location: Location
   _count: { bookings: number }
+  healthAlertCount: number
+  noteAlertCount: number
+  clientAlertCount: number
 }
 
 interface BlockedTime {
@@ -167,19 +170,9 @@ function formatSessionDateLabel(cls: ClassSession) {
   })
 }
 
-function formatSessionTimeLabel(cls: ClassSession) {
-  return formatTimeInTimeZone(cls.startTime, getSessionTimeZone(cls), {
-    hour12: true,
-  }).toUpperCase()
-}
-
-function formatSessionTimeRange(cls: ClassSession) {
+function formatSessionTimeRange(cls: { startTime: string; endTime: string; timezone?: string | null; location?: { timezone?: string | null } | null }) {
   const timeZone = getSessionTimeZone(cls)
-  return `${formatTimeInTimeZone(cls.startTime, timeZone, { hour12: true })} - ${formatTimeInTimeZone(
-    cls.endTime,
-    timeZone,
-    { hour12: true }
-  )}`
+  return formatTimeRangeInTimeZone(cls.startTime, cls.endTime, timeZone)
 }
 
 export default function SchedulePage() {
@@ -483,6 +476,31 @@ export default function SchedulePage() {
     setViewMode(nextView)
   }
 
+  const renderAlertBadges = (cls: ClassSession, compact = false) => (
+    <>
+      {cls.healthAlertCount > 0 && (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-red-100 font-medium text-red-700 ${
+            compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
+          }`}
+        >
+          <AlertTriangle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} />
+          {compact ? cls.healthAlertCount : `${cls.healthAlertCount} health`}
+        </span>
+      )}
+      {cls.noteAlertCount > 0 && (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-amber-100 font-medium text-amber-800 ${
+            compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
+          }`}
+        >
+          <AlertTriangle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} />
+          {compact ? cls.noteAlertCount : `${cls.noteAlertCount} note${cls.noteAlertCount === 1 ? "" : "s"}`}
+        </span>
+      )}
+    </>
+  )
+
   const handleCancelClass = async (classId: string) => {
     const selectedClass = classes.find((cls) => cls.id === classId)
     if (!selectedClass) return
@@ -689,7 +707,7 @@ export default function SchedulePage() {
                           month: "short",
                           day: "numeric",
                         })}{" "}
-                        {formatTimeInTimeZone(request.classSession.startTime, getSessionTimeZone(request.classSession))}
+                        {formatSessionTimeRange(request.classSession)}
                       </p>
                       <p className="text-xs text-gray-600">
                         {request.fromTeacher.user.firstName} {request.fromTeacher.user.lastName}{" "}
@@ -1049,7 +1067,7 @@ export default function SchedulePage() {
                                         <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
                                         <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
                                           <Clock className="h-3 w-3" />
-                                          {formatSessionTimeLabel(cls)}
+                                          {formatSessionTimeRange(cls)}
                                         </p>
                                       </div>
                                       {selectMode &&
@@ -1068,6 +1086,9 @@ export default function SchedulePage() {
                                         {cls._count.bookings}/{cls.capacity}
                                       </p>
                                     </div>
+                                    {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                      <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
+                                    )}
                                   </div>
                                 )
 
@@ -1186,7 +1207,7 @@ export default function SchedulePage() {
                                     </div>
                                     <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
                                       <Clock className="h-3 w-3" />
-                                      {formatSessionTimeLabel(cls)}
+                                      {formatSessionTimeRange(cls)}
                                     </p>
                                     <p className="mt-1 text-xs text-gray-400">
                                       {cls.teacher.user.firstName} {cls.teacher.user.lastName[0]}.
@@ -1205,6 +1226,9 @@ export default function SchedulePage() {
                                     }`}>
                                       {cls._count.bookings}/{cls.capacity}
                                     </p>
+                                    {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                      <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
+                                    )}
                                   </div>
                                 )
                               }
@@ -1217,7 +1241,7 @@ export default function SchedulePage() {
                                     <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
                                     <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
                                       <Clock className="h-3 w-3" />
-                                      {formatSessionTimeLabel(cls)}
+                                      {formatSessionTimeRange(cls)}
                                     </p>
                                     <p className="mt-1 text-xs text-gray-400">
                                       {cls.teacher.user.firstName} {cls.teacher.user.lastName[0]}.
@@ -1236,6 +1260,9 @@ export default function SchedulePage() {
                                     }`}>
                                       {cls._count.bookings}/{cls.capacity}
                                     </p>
+                                    {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                      <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
+                                    )}
                                   </div>
                                 </Link>
                               )
@@ -1275,6 +1302,9 @@ export default function SchedulePage() {
                                 {cls._count.bookings}/{cls.capacity}
                               </Badge>
                             </div>
+                            {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                              <div className="mt-3 flex flex-wrap items-center gap-1">{renderAlertBadges(cls)}</div>
+                            )}
                             <div className="mt-3 space-y-1 text-sm text-gray-600">
                               <p>
                                 {formatSessionTimeRange(cls)}
@@ -1340,6 +1370,9 @@ export default function SchedulePage() {
                                 <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>
                                 <div className="col-span-1 flex items-center gap-2">
                                   <span className={`text-sm font-medium ${cls._count.bookings >= cls.capacity ? 'text-red-600' : 'text-teal-600'}`}>{cls._count.bookings}/{cls.capacity}</span>
+                                  {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                                  )}
                                 </div>
                                 <div className="col-span-1 flex justify-end">
                                   {isSelected ? <CheckSquare className="h-4 w-4 text-violet-600" /> : <Square className="h-4 w-4 text-gray-300" />}
@@ -1360,7 +1393,12 @@ export default function SchedulePage() {
                                 </div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>
-                                <div className={`col-span-1 text-sm font-medium ${cls._count.bookings >= cls.capacity ? 'text-red-600' : 'text-teal-600'}`}>{cls._count.bookings}/{cls.capacity}</div>
+                                <div className={`col-span-1 flex items-center gap-2 text-sm font-medium ${cls._count.bookings >= cls.capacity ? 'text-red-600' : 'text-teal-600'}`}>
+                                  {cls._count.bookings}/{cls.capacity}
+                                  {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                                  )}
+                                </div>
                               </Link>
                               <div className="col-span-1 flex justify-end">
                                 <DropdownMenu>

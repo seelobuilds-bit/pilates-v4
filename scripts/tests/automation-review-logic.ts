@@ -1,0 +1,117 @@
+import assert from "node:assert/strict"
+import { BookingStatus } from "@prisma/client"
+import {
+  getAutomationSegmentTargets,
+  getReviewRequestMilestoneCount,
+  isAutomationMessageTerminalSuccess,
+  isReviewRequestMilestone,
+} from "../../src/lib/automation-job-logic"
+
+const completed = BookingStatus.COMPLETED
+const confirmed = BookingStatus.CONFIRMED
+
+function booking(
+  id: string,
+  status: BookingStatus,
+  teacherId: string,
+  endTime: string,
+  locationId = "location-a"
+) {
+  return {
+    id,
+    status,
+    createdAt: new Date(endTime),
+    classSession: {
+      endTime: new Date(endTime),
+      teacherId,
+      locationId,
+    },
+  }
+}
+
+const bookings = [
+  booking("t1-1", completed, "teacher-1", "2026-03-01T10:00:00.000Z"),
+  booking("t1-2", completed, "teacher-1", "2026-03-02T10:00:00.000Z"),
+  booking("t2-1", completed, "teacher-2", "2026-03-03T10:00:00.000Z"),
+  booking("t1-3", completed, "teacher-1", "2026-03-04T10:00:00.000Z"),
+  booking("t1-4", completed, "teacher-1", "2026-03-05T10:00:00.000Z"),
+  booking("future-active", confirmed, "teacher-1", "2026-03-06T10:00:00.000Z"),
+  booking("t1-5", completed, "teacher-1", "2026-03-07T10:00:00.000Z"),
+  booking("other-location", completed, "teacher-1", "2026-03-08T10:00:00.000Z", "location-b"),
+]
+
+assert.equal(
+  getReviewRequestMilestoneCount({
+    bookings,
+    booking: bookings[5],
+  }),
+  0,
+  "future active bookings must not be counted as completed review milestones"
+)
+
+assert.equal(
+  getReviewRequestMilestoneCount({
+    bookings,
+    booking: bookings[6],
+  }),
+  5,
+  "milestones are counted per client/teacher at the relevant completed class session"
+)
+
+assert.equal(
+  isReviewRequestMilestone({
+    bookings,
+    booking: bookings[6],
+    frequency: 5,
+  }),
+  true,
+  "the fifth completed class with the same teacher is a review milestone"
+)
+
+assert.equal(
+  isReviewRequestMilestone({
+    bookings,
+    booking: bookings[2],
+    frequency: 5,
+  }),
+  false,
+  "classes with another teacher do not contribute to the selected teacher milestone"
+)
+
+assert.equal(
+  getReviewRequestMilestoneCount({
+    bookings,
+    booking: bookings[7],
+    locationId: "location-b",
+  }),
+  1,
+  "location-scoped automations count only completed classes in the target location"
+)
+
+assert.deepEqual(
+  getAutomationSegmentTargets({
+    targetSegments: [
+      { segment: { id: "segment-a", studioId: "studio", rules: "{}" } },
+      { segment: { id: "segment-b", studioId: "studio", rules: "{}" } },
+    ],
+    segment: { id: "legacy", studioId: "studio", rules: "{}" },
+  }).map((segment) => segment.id),
+  ["segment-a", "segment-b"],
+  "multi-segment automation targets take precedence over the legacy segment"
+)
+
+assert.deepEqual(
+  getAutomationSegmentTargets({
+    targetSegments: [],
+    segment: { id: "legacy", studioId: "studio", rules: "{}" },
+  }).map((segment) => segment.id),
+  ["legacy"],
+  "legacy segment remains the fallback for older automation records"
+)
+
+assert.equal(isAutomationMessageTerminalSuccess("SENT"), true, "sent messages are idempotent terminal successes")
+assert.equal(isAutomationMessageTerminalSuccess("DELIVERED"), true, "delivered messages are idempotent terminal successes")
+assert.equal(isAutomationMessageTerminalSuccess("QUEUED"), false, "queued messages from a failed attempt must not suppress retry sends")
+assert.equal(isAutomationMessageTerminalSuccess("FAILED"), false, "failed messages must not suppress retry sends")
+
+console.log("Automation review logic passed")

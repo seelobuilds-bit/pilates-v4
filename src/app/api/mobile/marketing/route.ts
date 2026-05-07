@@ -3,6 +3,7 @@ import { AutomationTrigger, MessageChannel } from "@prisma/client"
 import { fallbackAutomationStep, toPersistedStepPayload } from "@/lib/automation-chain"
 import { withAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -82,6 +83,11 @@ async function resolveOwnerStudio(request: NextRequest): Promise<{ studio: Owner
 
   if (decoded.role !== "OWNER") {
     return { error: NextResponse.json({ error: "Marketing is available for studio owner accounts only" }, { status: 403 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(auth.studio.id, "marketingEnabled", "Marketing")
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   return {

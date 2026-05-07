@@ -19,8 +19,10 @@ export type StudioShellContext = {
   employeesEnabled: boolean
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
+  inboxEnabled: boolean
   teacherReportsEnabled: boolean
   classFlowsEnabled: boolean
+  reportsEnabled: boolean
   marketingEnabled: boolean
   communityEnabled: boolean
   storeEnabled: boolean
@@ -46,8 +48,10 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   employeesEnabled: false,
   timeOffEnabled: true,
   teacherInboxEnabled: true,
+  inboxEnabled: true,
   teacherReportsEnabled: true,
   classFlowsEnabled: true,
+  reportsEnabled: true,
   marketingEnabled: true,
   communityEnabled: true,
   storeEnabled: true,
@@ -116,8 +120,10 @@ async function getStudioShellSnapshot(
     employeesEnabled: modules.employeesEnabled,
     timeOffEnabled: modules.timeOffEnabled,
     teacherInboxEnabled: modules.teacherInboxEnabled,
+    inboxEnabled: modules.inboxEnabled,
     teacherReportsEnabled: modules.teacherReportsEnabled,
     classFlowsEnabled: modules.classFlowsEnabled,
+    reportsEnabled: modules.reportsEnabled,
     marketingEnabled: modules.marketingEnabled,
     communityEnabled: modules.communityEnabled,
     storeEnabled: modules.storeEnabled,

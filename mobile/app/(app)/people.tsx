@@ -15,7 +15,7 @@ function formatDateTime(value: string | null) {
   })
 }
 
-function ClientCard({ item }: { item: MobileClientSummary }) {
+function ClientCard({ item, showContact }: { item: MobileClientSummary; showContact: boolean }) {
   return (
     <View style={styles.card}>
       <View style={styles.rowTop}>
@@ -26,8 +26,12 @@ function ClientCard({ item }: { item: MobileClientSummary }) {
           {item.isActive ? "Active" : "Inactive"}
         </Text>
       </View>
-      <Text style={styles.metaText}>{item.email}</Text>
-      <Text style={styles.metaText}>{item.phone || "No phone"}</Text>
+      {showContact ? (
+        <>
+          <Text style={styles.metaText}>{item.email || "No email"}</Text>
+          <Text style={styles.metaText}>{item.phone || "No phone"}</Text>
+        </>
+      ) : null}
       <View style={styles.statsRow}>
         <Text style={styles.statPill}>Bookings: {item.totalBookings}</Text>
         <Text style={styles.statPill}>Last: {formatDateTime(item.lastBookingAt)}</Text>
@@ -38,7 +42,7 @@ function ClientCard({ item }: { item: MobileClientSummary }) {
 
 export default function PeopleScreen() {
   const router = useRouter()
-  const { token, user } = useAuth()
+  const { token, user, bootstrap } = useAuth()
   const primaryColor = getStudioPrimaryColor()
   const [clients, setClients] = useState<MobileClientSummary[]>([])
   const [search, setSearch] = useState("")
@@ -49,6 +53,8 @@ export default function PeopleScreen() {
   const latestLoadIdRef = useRef(0)
 
   const isAllowedRole = user?.role === "OWNER" || user?.role === "TEACHER"
+  const canMessageClients =
+    user?.role === "OWNER" || (user?.role === "TEACHER" && bootstrap?.features?.teacherInboxEnabled === true)
   const roleLabel = user?.role === "OWNER" ? "Studio owner" : user?.role === "TEACHER" ? "Teacher" : "Account"
   const trimmedSearch = search.trim()
   const searchNormalized = trimmedSearch.toLowerCase()
@@ -97,7 +103,7 @@ export default function PeopleScreen() {
   const searchScopedClients = useMemo(() => {
     if (!searchNormalized) return clients
     return clients.filter((client) => {
-      const haystack = `${client.firstName} ${client.lastName} ${client.email} ${client.phone || ""}`.toLowerCase()
+      const haystack = `${client.firstName} ${client.lastName} ${client.email || ""} ${client.phone || ""}`.toLowerCase()
       return haystack.includes(searchNormalized)
     })
   }, [clients, searchNormalized])
@@ -198,7 +204,7 @@ export default function PeopleScreen() {
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <View style={styles.clientRowWrap}>
-              <ClientCard item={item} />
+              <ClientCard item={item} showContact={canMessageClients} />
               <View style={styles.clientActionsRow}>
                 <Pressable
                   style={[styles.secondaryButton, { borderColor: withOpacity(primaryColor, 0.35), backgroundColor: withOpacity(primaryColor, 0.08) }]}
@@ -206,12 +212,14 @@ export default function PeopleScreen() {
                 >
                   <Text style={[styles.secondaryButtonText, { color: primaryColor }]}>Open</Text>
                 </Pressable>
-                <Pressable
-                  style={[styles.primaryButton, { borderColor: withOpacity(primaryColor, 0.45), backgroundColor: withOpacity(primaryColor, 0.11) }]}
-                  onPress={() => handleMessageClient(item.id)}
-                >
-                  <Text style={[styles.primaryButtonText, { color: primaryColor }]}>Message</Text>
-                </Pressable>
+                {canMessageClients ? (
+                  <Pressable
+                    style={[styles.primaryButton, { borderColor: withOpacity(primaryColor, 0.45), backgroundColor: withOpacity(primaryColor, 0.11) }]}
+                    onPress={() => handleMessageClient(item.id)}
+                  >
+                    <Text style={[styles.primaryButtonText, { color: primaryColor }]}>Message</Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           )}

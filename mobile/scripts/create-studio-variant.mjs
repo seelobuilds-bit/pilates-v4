@@ -20,6 +20,11 @@ function sanitize(input) {
   return input.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
 }
 
+function nativeIdentifierSegment(input) {
+  const compact = sanitize(input).replace(/-/g, "")
+  return /^[a-z]/.test(compact) ? compact : `studio${compact}`
+}
+
 function isHexColor(value) {
   return /^#[0-9a-f]{6}$/i.test(value)
 }
@@ -35,6 +40,14 @@ function isHttpUrl(value) {
 
 function ensureNonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0
+}
+
+function isIosBundleIdentifier(value) {
+  return /^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z][A-Za-z0-9-]*)+$/.test(value)
+}
+
+function isAndroidPackageName(value) {
+  return /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(value)
 }
 
 function loadManifest(manifestPath) {
@@ -124,15 +137,16 @@ if (!slug) {
   process.exit(1)
 }
 
+const nativeSlug = nativeIdentifierSegment(slug)
 const studioName = nameInput || manifest?.studio?.name || ""
 const iosBundle =
   getArg("iosBundleIdentifier") ||
   manifest?.appRelease?.iosBundleIdentifier ||
-  `app.current.studio.${slug.replace(/-/g, "")}`
+  `app.current.studio.${nativeSlug}`
 const androidPackage =
   getArg("androidPackage") ||
   manifest?.appRelease?.androidPackageName ||
-  `app.current.studio.${slug.replace(/-/g, "")}`
+  `app.current.studio.${nativeSlug}`
 const expoProjectId = manifest?.appRelease?.expoProjectId || process.env.EXPO_PROJECT_ID || ""
 
 const validationErrors = []
@@ -142,6 +156,12 @@ if (!isHexColor(primaryColor)) validationErrors.push("primaryColor must be a hex
 if (!isHttpUrl(apiBaseUrl)) validationErrors.push("apiBaseUrl must be a valid http/https URL")
 if (!ensureNonEmpty(iosBundle)) validationErrors.push("iosBundleIdentifier is required")
 if (!ensureNonEmpty(androidPackage)) validationErrors.push("androidPackage is required")
+if (ensureNonEmpty(iosBundle) && !isIosBundleIdentifier(iosBundle)) {
+  validationErrors.push("iosBundleIdentifier must use dot-separated segments that start with a letter")
+}
+if (ensureNonEmpty(androidPackage) && !isAndroidPackageName(androidPackage)) {
+  validationErrors.push("androidPackage must use dot-separated Java package segments that start with a letter")
+}
 
 if (validationErrors.length > 0) {
   console.error("Input validation failed:")

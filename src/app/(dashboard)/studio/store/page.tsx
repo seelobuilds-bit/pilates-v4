@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { formatCurrency } from "@/lib/utils"
 import {
   ShoppingBag,
   Truck,
@@ -67,6 +68,7 @@ interface ProductVariant {
   colorHex: string | null
   priceAdjustment: number
   inStock: boolean
+  stockQuantity: number | null
 }
 
 interface StudioProduct {
@@ -165,6 +167,7 @@ export default function StudioStorePage() {
   const [store, setStore] = useState<StudioStore | null>(null)
   const [subdomain, setSubdomain] = useState<string | null>(null)
   const [studioPrimaryColor, setStudioPrimaryColor] = useState<string | null>(null)
+  const [currency, setCurrency] = useState("usd")
   const [stats, setStats] = useState({ totalProducts: 0, activeProducts: 0, pendingOrders: 0, totalRevenue: 0 })
   
   // Modals
@@ -204,6 +207,7 @@ export default function StudioStorePage() {
     price: 0,
     compareAtPrice: "",
     inStock: true,
+    stockQuantity: "",
     showOnBookingEmbed: true,
     bookingEmbedLabel: "Add for after class",
   })
@@ -237,6 +241,7 @@ export default function StudioStorePage() {
         setStats(data.stats)
         setSubdomain(data.subdomain)
         setStudioPrimaryColor(typeof data.studioPrimaryColor === "string" ? data.studioPrimaryColor : null)
+        setCurrency(data.currency || "usd")
         if (data.store) {
           setStoreSettings({
             isEnabled: data.store.isEnabled,
@@ -314,6 +319,8 @@ export default function StudioStorePage() {
           price: Number(customProductForm.price) || 0,
           compareAtPrice: customProductForm.compareAtPrice ? Number(customProductForm.compareAtPrice) : null,
           inStock: customProductForm.inStock,
+          stockQuantity:
+            customProductForm.stockQuantity === "" ? null : Number(customProductForm.stockQuantity),
           showOnBookingEmbed: customProductForm.showOnBookingEmbed,
           bookingEmbedLabel: customProductForm.bookingEmbedLabel || null,
           customTitle: customProductForm.name,
@@ -337,6 +344,7 @@ export default function StudioStorePage() {
         price: 0,
         compareAtPrice: "",
         inStock: true,
+        stockQuantity: "",
         showOnBookingEmbed: true,
         bookingEmbedLabel: "Add for after class",
       })
@@ -639,7 +647,7 @@ export default function StudioStorePage() {
                 <DollarSign className="h-6 w-6 text-blue-600" />
               </div>
               <div>
-                <p className="text-3xl font-bold text-gray-900">${stats.totalRevenue.toFixed(0)}</p>
+                <p className="text-3xl font-bold text-gray-900">{formatCurrency(stats.totalRevenue, currency)}</p>
                 <p className="text-sm text-gray-500">Revenue</p>
               </div>
             </div>
@@ -771,9 +779,9 @@ export default function StudioStorePage() {
                     )}
                     
                     <div className="flex items-center gap-2 mb-3">
-                      <span className="text-lg font-bold text-gray-900">${sp.price}</span>
+                      <span className="text-lg font-bold text-gray-900">{formatCurrency(sp.price, currency)}</span>
                       {sp.compareAtPrice && (
-                        <span className="text-sm text-gray-400 line-through">${sp.compareAtPrice}</span>
+                        <span className="text-sm text-gray-400 line-through">{formatCurrency(sp.compareAtPrice, currency)}</span>
                       )}
                     </div>
 
@@ -781,6 +789,12 @@ export default function StudioStorePage() {
                       <span>{sp.variants.length} variants</span>
                       <span>•</span>
                       <span>{sp.product.inStock ? "In Stock" : "Out of Stock"}</span>
+                      {sp.variants.length === 1 && sp.variants[0]?.variant.stockQuantity !== null && (
+                        <>
+                          <span>•</span>
+                          <span>{sp.variants[0].variant.stockQuantity} left</span>
+                        </>
+                      )}
                     </div>
 
                     <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
@@ -894,7 +908,7 @@ export default function StudioStorePage() {
                         </div>
                       </div>
                       <div className="text-left sm:text-right">
-                        <p className="font-medium">${order.total.toFixed(2)}</p>
+                        <p className="font-medium">{formatCurrency(order.total, currency)}</p>
                         <Badge className={`w-fit ${
                           order.status === "DELIVERED" ? "bg-green-100 text-green-700" :
                           order.status === "SHIPPED" ? "bg-blue-100 text-blue-700" :
@@ -943,7 +957,7 @@ export default function StudioStorePage() {
                         </p>
                       </div>
                       <div className="text-left sm:text-right">
-                        <p className="font-medium">${order.total.toFixed(2)}</p>
+                        <p className="font-medium">{formatCurrency(order.total, currency)}</p>
                         <Badge className={`w-fit ${
                           order.status === "DELIVERED" ? "bg-green-100 text-green-700" :
                           order.status === "SHIPPED" ? "bg-blue-100 text-blue-700" :
@@ -1149,7 +1163,7 @@ export default function StudioStorePage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Free Shipping Threshold ($)</Label>
+                <Label>Free Shipping Threshold ({currency.toUpperCase()})</Label>
                 <Input
                   type="number"
                   value={storeSettings.freeShippingThreshold}
@@ -1157,7 +1171,7 @@ export default function StudioStorePage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Flat Shipping Rate ($)</Label>
+                <Label>Flat Shipping Rate ({currency.toUpperCase()})</Label>
                 <Input
                   type="number"
                   value={storeSettings.flatShippingRate}
@@ -1235,7 +1249,19 @@ export default function StudioStorePage() {
                 <Input
                   value={customProductForm.brandName}
                   onChange={(e) => setCustomProductForm({ ...customProductForm, brandName: e.target.value })}
-                  placeholder="House blend"
+                  placeholder={customProductForm.isThirdPartyBrand ? "Oatly, Minor Figures, Bala..." : "House blend"}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-white p-3 sm:col-span-2">
+                <div>
+                  <p className="text-sm font-medium text-gray-900">Third-party brand</p>
+                  <p className="text-xs text-gray-500">Use when this product is supplied by an outside brand, not your studio.</p>
+                </div>
+                <Switch
+                  checked={customProductForm.isThirdPartyBrand}
+                  onCheckedChange={(checked) =>
+                    setCustomProductForm({ ...customProductForm, isThirdPartyBrand: checked })
+                  }
                 />
               </div>
               <div className="space-y-2">
@@ -1258,6 +1284,25 @@ export default function StudioStorePage() {
                   onChange={(e) => setCustomProductForm({ ...customProductForm, compareAtPrice: e.target.value })}
                   placeholder="Optional"
                 />
+              </div>
+              <div className="space-y-2">
+                <Label>Stock Quantity</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={customProductForm.stockQuantity}
+                  onChange={(e) => {
+                    const nextStockQuantity = e.target.value
+                    setCustomProductForm({
+                      ...customProductForm,
+                      stockQuantity: nextStockQuantity,
+                      inStock: nextStockQuantity === "" ? customProductForm.inStock : Number(nextStockQuantity) > 0,
+                    })
+                  }}
+                  placeholder="Leave blank for unlimited/manual stock"
+                />
+                <p className="text-xs text-gray-500">Set 0 to mark this product out of stock.</p>
               </div>
             </div>
 
@@ -1352,7 +1397,7 @@ export default function StudioStorePage() {
                     }}
                   >
                     <p className="font-medium truncate">{product.name}</p>
-                    <p className="text-gray-500">${(product.baseCost * 0.5).toFixed(2)}</p>
+                    <p className="text-gray-500">{formatCurrency(product.baseCost * 0.5, currency)}</p>
                   </div>
                 ))}
               </div>
@@ -1392,21 +1437,21 @@ export default function StudioStorePage() {
             <div className="bg-gray-50 p-4 rounded-lg">
               <div className="flex justify-between text-sm mb-2">
                 <span>Items ({sampleItems.length})</span>
-                <span>${sampleItems.reduce((sum, item) => {
+                <span>{formatCurrency(sampleItems.reduce((sum, item) => {
                   const product = sampleCatalog.find(p => p.id === item.productId)
                   return sum + (product ? product.baseCost * 0.5 * item.quantity : 0)
-                }, 0).toFixed(2)}</span>
+                }, 0), currency)}</span>
               </div>
               <div className="flex justify-between text-sm mb-2">
                 <span>Shipping</span>
-                <span>$15.00</span>
+                <span>{formatCurrency(15, currency)}</span>
               </div>
               <div className="flex justify-between font-semibold border-t pt-2">
                 <span>Total</span>
-                <span>${(sampleItems.reduce((sum, item) => {
+                <span>{formatCurrency(sampleItems.reduce((sum, item) => {
                   const product = sampleCatalog.find(p => p.id === item.productId)
                   return sum + (product ? product.baseCost * 0.5 * item.quantity : 0)
-                }, 0) + 15).toFixed(2)}</span>
+                }, 0) + 15, currency)}</span>
               </div>
             </div>
           </div>

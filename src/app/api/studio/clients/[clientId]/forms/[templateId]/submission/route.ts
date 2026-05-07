@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { buildEmptyAnswers, normalizeFormSchema } from "@/components/clients/client-forms-shared"
 
@@ -83,6 +84,11 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
   }
 
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "formsEnabled", "Forms & Waivers")
+  if (disabledResponse) {
+    return { error: disabledResponse }
+  }
+
   const client = await db.client.findFirst({
     where: {
       id: clientId,
@@ -102,7 +108,7 @@ async function requireOwnerAndTemplate(clientId: string, templateId: string) {
     },
     include: {
       submissions: {
-        where: { clientId },
+        where: { clientId, requestId: null },
         take: 1,
         orderBy: { updatedAt: "desc" },
       },
@@ -133,6 +139,13 @@ export async function POST(
     const { clientId, templateId } = await params
     const access = await requireOwnerAndTemplate(clientId, templateId)
     if ("error" in access) return access.error
+
+    if (access.template.type === "WAIVER") {
+      return NextResponse.json(
+        { error: "Waivers must be completed by the client through a secure signing link." },
+        { status: 400 }
+      )
+    }
 
     const existingSubmission = access.template.submissions[0]
     if (existingSubmission?.status === "COMPLETED" && existingSubmission.signedAt) {
@@ -180,31 +193,29 @@ export async function POST(
     const submittedAt = status === "COMPLETED" ? new Date() : null
     const signedAt = status === "COMPLETED" && signatureName ? new Date() : null
 
-    const submission = await db.clientFormSubmission.upsert({
-      where: {
-        clientId_templateId: {
-          clientId,
-          templateId,
-        },
-      },
-      update: {
-        status,
-        answersJson: answers,
-        submittedAt,
-        signatureName,
-        signedAt,
-      },
-      create: {
-        studioId: access.studioId,
-        clientId,
-        templateId,
-        status,
-        answersJson: answers,
-        submittedAt,
-        signatureName,
-        signedAt,
-      },
-    })
+    const submission = existingSubmission
+      ? await db.clientFormSubmission.update({
+          where: { id: existingSubmission.id },
+          data: {
+            status,
+            answersJson: answers,
+            submittedAt,
+            signatureName,
+            signedAt,
+          },
+        })
+      : await db.clientFormSubmission.create({
+          data: {
+            studioId: access.studioId,
+            clientId,
+            templateId,
+            status,
+            answersJson: answers,
+            submittedAt,
+            signatureName,
+            signedAt,
+          },
+        })
 
     return NextResponse.json(
       serializeTemplate({

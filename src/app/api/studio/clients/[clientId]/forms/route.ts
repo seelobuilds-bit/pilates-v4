@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { normalizeFormSchema } from "@/components/clients/client-forms-shared"
 
@@ -40,6 +41,8 @@ function serializeTemplate(template: {
     completedAt: Date | null
     cancelledAt: Date | null
     expiresAt: Date | null
+    signedEvidenceHash: string | null
+    signedCopyGeneratedAt: Date | null
     createdAt: Date
     updatedAt: Date
     snapshotTitle: string
@@ -53,6 +56,16 @@ function serializeTemplate(template: {
     snapshotIsRequired: boolean
     snapshotProfileVisible: boolean
     snapshotSchemaJson: unknown
+    submission: {
+      id: string
+      status: SubmissionStatus
+      answersJson: unknown
+      submittedAt: Date | null
+      signatureName: string | null
+      signedAt: Date | null
+      createdAt: Date
+      updatedAt: Date
+    } | null
   }>
   submissions: Array<{
     id: string
@@ -65,22 +78,27 @@ function serializeTemplate(template: {
     updatedAt: Date
   }>
 }) {
-  const submission = template.submissions[0]
   const latestRequest = template.requests[0]
-  const resolvedSchema = normalizeFormSchema(latestRequest?.snapshotSchemaJson ?? template.schemaJson)
+  const requestWithSubmission =
+    template.requests.find((request) => request.submission?.status === "COMPLETED") ||
+    template.requests.find((request) => request.submission) ||
+    null
+  const snapshotRequest = requestWithSubmission || latestRequest
+  const submission = requestWithSubmission?.submission || template.submissions[0]
+  const resolvedSchema = normalizeFormSchema(snapshotRequest?.snapshotSchemaJson ?? template.schemaJson)
 
   return {
     id: template.id,
-    title: latestRequest?.snapshotTitle ?? template.title,
-    description: latestRequest?.snapshotDescription ?? template.description,
-    content: latestRequest?.snapshotContent ?? template.content,
-    contactName: latestRequest?.snapshotContactName ?? template.contactName,
-    contactEmail: latestRequest?.snapshotContactEmail ?? template.contactEmail,
-    contactPhone: latestRequest?.snapshotContactPhone ?? template.contactPhone,
-    type: latestRequest?.snapshotType ?? template.type,
-    status: latestRequest?.snapshotStatus ?? template.status,
-    isRequired: latestRequest?.snapshotIsRequired ?? template.isRequired,
-    profileVisible: latestRequest?.snapshotProfileVisible ?? template.profileVisible,
+    title: snapshotRequest?.snapshotTitle ?? template.title,
+    description: snapshotRequest?.snapshotDescription ?? template.description,
+    content: snapshotRequest?.snapshotContent ?? template.content,
+    contactName: snapshotRequest?.snapshotContactName ?? template.contactName,
+    contactEmail: snapshotRequest?.snapshotContactEmail ?? template.contactEmail,
+    contactPhone: snapshotRequest?.snapshotContactPhone ?? template.contactPhone,
+    type: snapshotRequest?.snapshotType ?? template.type,
+    status: snapshotRequest?.snapshotStatus ?? template.status,
+    isRequired: snapshotRequest?.snapshotIsRequired ?? template.isRequired,
+    profileVisible: snapshotRequest?.snapshotProfileVisible ?? template.profileVisible,
     createdAt: template.createdAt.toISOString(),
     updatedAt: template.updatedAt.toISOString(),
     schema: resolvedSchema,
@@ -99,6 +117,21 @@ function serializeTemplate(template: {
       createdAt: request.createdAt.toISOString(),
       updatedAt: request.updatedAt.toISOString(),
       publicUrl: `/forms/${request.token}`,
+      evidence: request.signedEvidenceHash
+        ? {
+            hash: request.signedEvidenceHash,
+            generatedAt: request.signedCopyGeneratedAt?.toISOString() || null,
+          }
+        : null,
+      submission: request.submission
+        ? {
+            id: request.submission.id,
+            status: request.submission.status,
+            submittedAt: request.submission.submittedAt?.toISOString() || null,
+            signedAt: request.submission.signedAt?.toISOString() || null,
+            signatureName: request.submission.signatureName,
+          }
+        : null,
     })),
     submission: submission
       ? {
@@ -119,6 +152,11 @@ async function requireOwnerAndClient(clientId: string) {
   const session = await getSession()
   if (!session?.user?.studioId || session.user.role !== "OWNER") {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "formsEnabled", "Forms & Waivers")
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   const client = await db.client.findFirst({
@@ -158,9 +196,12 @@ export async function GET(
           where: { clientId: access.clientId },
           take: 5,
           orderBy: { createdAt: "desc" },
+          include: {
+            submission: true,
+          },
         },
         submissions: {
-          where: { clientId: access.clientId },
+          where: { clientId: access.clientId, requestId: null },
           take: 1,
           orderBy: { updatedAt: "desc" },
         },
@@ -234,9 +275,12 @@ export async function POST(
           where: { clientId: access.clientId },
           take: 5,
           orderBy: { createdAt: "desc" },
+          include: {
+            submission: true,
+          },
         },
         submissions: {
-          where: { clientId: access.clientId },
+          where: { clientId: access.clientId, requestId: null },
           take: 1,
         },
       },

@@ -9,8 +9,33 @@ export async function GET() {
   if ("error" in auth) return auth.error
 
   const locations = await fetchStudioLocations(auth.studioId)
+  const locationClientCounts = await Promise.all(
+    locations.map(async (location) => {
+      const clientCount = await db.client.count({
+        where: {
+          studioId: auth.studioId,
+          isActive: true,
+          bookings: {
+            some: {
+              classSession: {
+                locationId: location.id,
+              },
+            },
+          },
+        },
+      })
 
-  return NextResponse.json(locations)
+      return [location.id, clientCount] as const
+    })
+  )
+  const clientCountByLocation = new Map(locationClientCounts)
+
+  return NextResponse.json(
+    locations.map((location) => ({
+      ...location,
+      clientCount: clientCountByLocation.get(location.id) ?? 0,
+    }))
+  )
 }
 
 export async function POST(request: NextRequest) {

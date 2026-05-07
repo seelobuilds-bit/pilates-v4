@@ -493,17 +493,31 @@ export default function EmailTemplatesPage() {
                         </TabsContent>
 
                         <TabsContent value="html">
-                          <div>
-                            <Label>HTML Body</Label>
-                            <Textarea
-                              value={editHtmlBody}
-                              onChange={(e) => setEditHtmlBody(e.target.value)}
-                              className="mt-1.5 font-mono text-sm"
-                              rows={15}
-                            />
-                            <p className="text-xs text-gray-500 mt-1">
-                              Edit the HTML markup for rich email formatting
-                            </p>
+                          <div className="grid gap-4 xl:grid-cols-2">
+                            <div>
+                              <Label>HTML Body</Label>
+                              <Textarea
+                                value={editHtmlBody}
+                                onChange={(e) => setEditHtmlBody(e.target.value)}
+                                className="mt-1.5 min-h-[420px] font-mono text-sm"
+                              />
+                              <p className="text-xs text-gray-500 mt-1">
+                                Edit the HTML markup for rich email formatting. The preview updates live.
+                              </p>
+                            </div>
+                            <div>
+                              <Label>Live Preview</Label>
+                              <div className="mt-1.5 overflow-hidden rounded-lg border bg-white">
+                                <div className="border-b bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500">
+                                  Rendered email
+                                </div>
+                                <iframe
+                                  srcDoc={getPreviewHtml(editHtmlBody)}
+                                  className="h-[420px] w-full bg-white"
+                                  title="Live HTML email preview"
+                                />
+                              </div>
+                            </div>
                           </div>
                         </TabsContent>
                       </Tabs>
@@ -700,7 +714,6 @@ export default function EmailTemplatesPage() {
     </div>
   )
 }
-
 
 
 

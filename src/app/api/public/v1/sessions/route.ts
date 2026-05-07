@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { BookingStatus } from "@prisma/client"
 import { db } from "@/lib/db"
+import { resolveClassBookingFlow } from "@/lib/booking-flow-config"
 import { parsePublicApiLimit, requirePublicApiAuth, withPublicApiHeaders } from "@/lib/public-api"
 
 const NON_CANCELLED_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
@@ -22,61 +23,74 @@ export async function GET(request: NextRequest) {
   const teacherId = request.nextUrl.searchParams.get("teacherId") || undefined
   const locationId = request.nextUrl.searchParams.get("locationId") || undefined
 
-  const sessions = await db.classSession.findMany({
-    where: {
-      studioId: auth.studioId,
-      startTime: {
-        gte: from,
-        ...(to ? { lte: to } : {}),
-      },
-      ...(classTypeId ? { classTypeId } : {}),
-      ...(teacherId ? { teacherId } : {}),
-      ...(locationId ? { locationId } : {}),
-    },
-    take: limit,
-    orderBy: { startTime: "asc" },
-    select: {
-      id: true,
-      startTime: true,
-      endTime: true,
-      capacity: true,
-      notes: true,
-      classType: {
-        select: {
-          id: true,
-          name: true,
-          duration: true,
-          price: true,
-        },
-      },
-      teacher: {
-        select: {
-          id: true,
-          user: {
-            select: {
-              firstName: true,
-              lastName: true,
-              email: true,
-            },
+  const [studio, sessions] = await Promise.all([
+    db.studio.findUnique({
+      where: { id: auth.studioId },
+      select: {
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
           },
         },
       },
-      location: {
-        select: {
-          id: true,
-          name: true,
-          address: true,
-          city: true,
-          state: true,
-          zipCode: true,
+    }),
+    db.classSession.findMany({
+      where: {
+        studioId: auth.studioId,
+        startTime: {
+          gte: from,
+          ...(to ? { lte: to } : {}),
+        },
+        ...(classTypeId ? { classTypeId } : {}),
+        ...(teacherId ? { teacherId } : {}),
+        ...(locationId ? { locationId } : {}),
+      },
+      take: limit,
+      orderBy: { startTime: "asc" },
+      select: {
+        id: true,
+        startTime: true,
+        endTime: true,
+        capacity: true,
+        notes: true,
+        classType: {
+          select: {
+            id: true,
+            name: true,
+            duration: true,
+            price: true,
+            bookingFlowConfig: true,
+          },
+        },
+        teacher: {
+          select: {
+            id: true,
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+                email: true,
+              },
+            },
+          },
+        },
+        location: {
+          select: {
+            id: true,
+            name: true,
+            address: true,
+            city: true,
+            state: true,
+            zipCode: true,
+          },
+        },
+        bookings: {
+          where: { status: { in: NON_CANCELLED_STATUSES } },
+          select: { id: true },
         },
       },
-      bookings: {
-        where: { status: { in: NON_CANCELLED_STATUSES } },
-        select: { id: true },
-      },
-    },
-  })
+    }),
+  ])
 
   return withPublicApiHeaders(
     NextResponse.json({
@@ -88,7 +102,13 @@ export async function GET(request: NextRequest) {
         bookedCount: session.bookings.length,
         remainingSpots: Math.max(0, session.capacity - session.bookings.length),
         notes: session.notes,
-        classType: session.classType,
+        classType: {
+          ...session.classType,
+          bookingFlowConfig: resolveClassBookingFlow({
+            studioConfig: studio?.appConfig?.bookingFlowConfig,
+            classOverride: session.classType.bookingFlowConfig,
+          }),
+        },
         teacher: {
           id: session.teacher.id,
           firstName: session.teacher.user.firstName,

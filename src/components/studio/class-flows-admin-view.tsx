@@ -186,6 +186,16 @@ function createEmptyTrainingForm() {
   }
 }
 
+function formatCalendarDate(value: string | null | undefined) {
+  if (!value) return ""
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(value))
+}
+
 export default function ClassFlowsAdminView({
   adminEndpoint,
   contentEndpoint = "/api/studio/class-flows/content",
@@ -676,6 +686,7 @@ export default function ClassFlowsAdminView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: request.id,
+          requestRecordType: request.requestRecordType,
           status,
           sendToHQ: options?.sendToHQ === true,
           scheduleInternally: options?.scheduleInternally === true,
@@ -1224,9 +1235,9 @@ export default function ClassFlowsAdminView({
                                 {request.location ? <p><span className="font-medium text-gray-900">Location:</span> {request.location}</p> : null}
                                 {request.address ? <p><span className="font-medium text-gray-900">Address:</span> {request.address}</p> : null}
                                 <p><span className="font-medium text-gray-900">Attendees:</span> {request.attendeeCount}</p>
-                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {new Date(request.preferredDate1).toLocaleDateString()}</p> : null}
-                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {new Date(request.preferredDate2).toLocaleDateString()}</p> : null}
-                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {new Date(request.preferredDate3).toLocaleDateString()}</p> : null}
+                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {formatCalendarDate(request.preferredDate1)}</p> : null}
+                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {formatCalendarDate(request.preferredDate2)}</p> : null}
+                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {formatCalendarDate(request.preferredDate3)}</p> : null}
                                 {request.scheduledDate ? <p><span className="font-medium text-gray-900">Scheduled:</span> {new Date(request.scheduledDate).toLocaleString()}{request.scheduledTime ? ` (${request.scheduledTime})` : ""}</p> : null}
                                 {request.moduleContent ? <p><span className="font-medium text-gray-900">Module:</span> {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}{request.moduleContent.title}</p> : null}
                                 {request.metadata?.internalTeacherIds?.length ? (
@@ -1300,9 +1311,9 @@ export default function ClassFlowsAdminView({
                                 <p><span className="font-medium text-gray-900">Description:</span> {request.description}</p>
                                 <p><span className="font-medium text-gray-900">Requested by:</span> {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}</p>
                                 <p><span className="font-medium text-gray-900">Contact:</span> {request.contactName} ({request.contactEmail})</p>
-                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {new Date(request.preferredDate1).toLocaleDateString()}</p> : null}
-                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {new Date(request.preferredDate2).toLocaleDateString()}</p> : null}
-                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {new Date(request.preferredDate3).toLocaleDateString()}</p> : null}
+                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {formatCalendarDate(request.preferredDate1)}</p> : null}
+                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {formatCalendarDate(request.preferredDate2)}</p> : null}
+                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {formatCalendarDate(request.preferredDate3)}</p> : null}
                                 {request.moduleContent ? <p><span className="font-medium text-gray-900">Module:</span> {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}{request.moduleContent.title}</p> : null}
                                 {request.notes ? <p><span className="font-medium text-gray-900">Notes:</span> {request.notes}</p> : null}
                                 {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}
@@ -1354,9 +1365,9 @@ export default function ClassFlowsAdminView({
                                 {request.location ? <p><span className="font-medium text-gray-900">Location:</span> {request.location}</p> : null}
                                 {request.address ? <p><span className="font-medium text-gray-900">Address:</span> {request.address}</p> : null}
                                 <p><span className="font-medium text-gray-900">Attendees:</span> {request.attendeeCount}</p>
-                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {new Date(request.preferredDate1).toLocaleDateString()}</p> : null}
-                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {new Date(request.preferredDate2).toLocaleDateString()}</p> : null}
-                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {new Date(request.preferredDate3).toLocaleDateString()}</p> : null}
+                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {formatCalendarDate(request.preferredDate1)}</p> : null}
+                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {formatCalendarDate(request.preferredDate2)}</p> : null}
+                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {formatCalendarDate(request.preferredDate3)}</p> : null}
                                 {request.scheduledDate ? <p><span className="font-medium text-gray-900">Scheduled:</span> {new Date(request.scheduledDate).toLocaleString()}{request.scheduledTime ? ` (${request.scheduledTime})` : ""}</p> : null}
                                 {request.notes ? <p><span className="font-medium text-gray-900">Notes:</span> {request.notes}</p> : null}
                                 {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}

@@ -108,12 +108,13 @@ export async function POST(
       return NextResponse.json({ error: "Only active subscriptions can be cancelled" }, { status: 400 })
     }
 
-    if (subscription.stripeSubscriptionId && studio.stripeAccountId) {
+    const connectedAccountId = subscription.stripeConnectedAccountId || studio.stripeAccountId
+    if (subscription.stripeSubscriptionId && connectedAccountId) {
       const stripe = getStripe()
       await stripe.subscriptions.update(
         subscription.stripeSubscriptionId,
         { cancel_at_period_end: true },
-        { stripeAccount: studio.stripeAccountId }
+        { stripeAccount: connectedAccountId }
       )
     }
 
@@ -140,8 +141,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to cancel subscription" }, { status: 500 })
   }
 }
-
-
 
 
 

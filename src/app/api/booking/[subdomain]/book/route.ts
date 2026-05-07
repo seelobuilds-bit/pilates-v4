@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
+import { buildStudioAccountUrl } from "@/lib/studio-links"
 import { normalizeSocialTrackingCode, trackSocialLinkConversion } from "@/lib/social-tracking"
 import { triggerClientPackAutoRenew } from "@/lib/client-booking-plans"
 import {
@@ -194,14 +195,21 @@ export async function POST(
           autoRenewPackPlanId = autoRenewPack?.id || null
         }
 
-        await tx.client.update({
-          where: { id: decoded.clientId },
+        const creditDebit = await tx.client.updateMany({
+          where: {
+            id: decoded.clientId,
+            credits: { gt: 0 },
+          },
           data: {
             credits: {
               decrement: 1,
             },
           },
         })
+
+        if (creditDebit.count !== 1) {
+          throw new Error("No class credits available")
+        }
       }
 
       const booking = await tx.booking.create({
@@ -283,7 +291,7 @@ export async function POST(
         amount: undefined,
         status: booking.status
       },
-      manageBookingUrl: `https://${subdomain}.thecurrent.app/account`
+      manageBookingUrl: buildStudioAccountUrl({ subdomain, requestOrigin: request.nextUrl.origin })
     }).then(result => {
       console.log(`[BOOKING] Email result:`, result)
     }).catch(err => {

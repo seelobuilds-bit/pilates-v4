@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 function clampProgress(value: unknown) {
   if (typeof value !== "number" || Number.isNaN(value)) {
@@ -29,6 +30,11 @@ export async function POST(
 
     if (decoded.role !== "TEACHER" || !decoded.teacherId) {
       return NextResponse.json({ error: "Only teachers can update class flow progress" }, { status: 403 })
+    }
+
+    const moduleAccess = await getStudioModuleAccess(auth.studio.id)
+    if (!moduleAccess.classFlowsEnabled) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 403 })
     }
 
     const { contentId } = await params

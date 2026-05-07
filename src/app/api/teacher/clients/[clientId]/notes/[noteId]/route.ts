@@ -3,7 +3,7 @@ import { db } from "@/lib/db"
 import { buildClientNoteAuthor, normalizeClientNoteContent } from "@/lib/client-notes"
 import { getSession } from "@/lib/session"
 
-async function verifyTeacherClientNoteAccess(teacherId: string, clientId: string, noteId: string) {
+async function verifyTeacherClientNoteAccess(teacherId: string, userId: string, clientId: string, noteId: string) {
   const booking = await db.booking.findFirst({
     where: {
       clientId,
@@ -31,11 +31,15 @@ async function verifyTeacherClientNoteAccess(teacherId: string, clientId: string
       clientId,
       studioId: booking.client.studioId,
     },
-    select: { id: true },
+    select: { id: true, authorUserId: true },
   })
 
   if (!note) {
     return null
+  }
+
+  if (note.authorUserId !== userId) {
+    return "forbidden_note_author"
   }
 
   return booking.client
@@ -59,11 +63,18 @@ export async function PATCH(
       return NextResponse.json({ error: "Note content is required" }, { status: 400 })
     }
 
-    const client = await verifyTeacherClientNoteAccess(session.user.teacherId, clientId, noteId)
+    const client = await verifyTeacherClientNoteAccess(session.user.teacherId, session.user.id, clientId, noteId)
 
     if (!client) {
       return NextResponse.json(
         { error: "You can only edit notes for clients who have booked your classes" },
+        { status: 403 }
+      )
+    }
+
+    if (client === "forbidden_note_author") {
+      return NextResponse.json(
+        { error: "You can only edit notes that you created" },
         { status: 403 }
       )
     }
@@ -79,7 +90,7 @@ export async function PATCH(
       },
     })
 
-    return NextResponse.json(note)
+    return NextResponse.json({ ...note, canEdit: true })
   } catch (error) {
     console.error("Failed to update teacher client note:", error)
     return NextResponse.json({ error: "Failed to update client note" }, { status: 500 })

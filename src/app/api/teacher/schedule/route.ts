@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
 
 export async function GET(request: NextRequest) {
@@ -60,24 +61,10 @@ export async function GET(request: NextRequest) {
       orderBy: { startTime: "asc" }
     })
 
-    const classesWithAlerts = classes.map((classSession) => {
-      const healthAlertCount = classSession.bookings.reduce((count, booking) => {
-        const healthIssues = booking.client.healthIssues?.trim()
-        return healthIssues ? count + 1 : count
-      }, 0)
-
-      const noteAlertCount = classSession.bookings.reduce((count, booking) => {
-        const classNotes = booking.client.classNotes?.trim()
-        return classNotes ? count + 1 : count
-      }, 0)
-
-      return {
-        ...classSession,
-        healthAlertCount,
-        noteAlertCount,
-        clientAlertCount: healthAlertCount + noteAlertCount,
-      }
-    })
+    const classesWithAlerts = classes.map((classSession) => ({
+      ...classSession,
+      ...buildScheduleClientAlertCounts(classSession.bookings),
+    }))
 
     return NextResponse.json(classesWithAlerts)
   } catch (error) {
@@ -85,7 +72,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
 
 
 

@@ -158,7 +158,10 @@ export async function GET(
       },
       messages: moduleAccess.teacherInboxEnabled ? formattedMessages : [],
       teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
-      notes,
+      notes: notes.map((note) => ({
+        ...note,
+        canEdit: note.authorUserId === session.user.id,
+      })),
       legacyStaffNotes: client.staffNotes,
     })
   } catch (error) {
@@ -261,7 +264,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update credits" }, { status: 500 })
   }
 }
-
 
 
 

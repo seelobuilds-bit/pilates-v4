@@ -11,6 +11,7 @@ import {
   attachParticipantToEntry,
 } from "@/lib/leaderboards/presentation"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function GET(
   request: NextRequest,
@@ -40,6 +41,9 @@ export async function GET(
     if (decoded.role === "TEACHER" && !decoded.teacherId) {
       return NextResponse.json({ error: "Teacher session invalid" }, { status: 401 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(auth.studio.id, "leaderboardsEnabled", "Leaderboards")
+    if (disabledResponse) return disabledResponse
 
     try {
       await runLeaderboardAutoCycle({

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 
 export async function PATCH(
@@ -24,6 +25,9 @@ export async function PATCH(
     }
 
     const studio = auth.studio
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
     const clientId = decoded.clientId || decoded.sub
     const { courseId } = await params
     const body = await request.json()

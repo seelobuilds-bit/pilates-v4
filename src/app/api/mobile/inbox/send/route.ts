@@ -20,6 +20,11 @@ export async function POST(request: NextRequest) {
 
     const decoded = auth.decoded
     const studio = auth.studio
+    const moduleAccess = await getStudioModuleAccess(studio.id)
+
+    if (!moduleAccess.inboxEnabled) {
+      return NextResponse.json({ error: "Inbox is not available" }, { status: 404 })
+    }
 
     const body = await request.json().catch(() => ({}))
     const clientIdFromBody = String(body?.clientId || "").trim()
@@ -124,7 +129,6 @@ export async function POST(request: NextRequest) {
       if (!decoded.teacherId) {
         return NextResponse.json({ error: "Teacher session invalid" }, { status: 401 })
       }
-      const moduleAccess = await getStudioModuleAccess(studio.id)
       if (!moduleAccess.teacherInboxEnabled) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }

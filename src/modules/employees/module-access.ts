@@ -8,8 +8,10 @@ export type StudioModuleAccess = {
   employeesEnabled: boolean
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
+  inboxEnabled: boolean
   teacherReportsEnabled: boolean
   classFlowsEnabled: boolean
+  reportsEnabled: boolean
   marketingEnabled: boolean
   communityEnabled: boolean
   storeEnabled: boolean
@@ -49,9 +51,11 @@ export async function getStudioModuleAccess(studioId: string): Promise<StudioMod
     invoicesEnabled: studio?.invoicesEnabled !== false,
     employeesEnabled: isDemoStudio ? false : studio?.employeesEnabled === true,
     timeOffEnabled: studio?.timeOffEnabled !== false,
-    teacherInboxEnabled: studio?.teacherInboxEnabled !== false,
-    teacherReportsEnabled: studio?.teacherReportsEnabled !== false,
+    inboxEnabled: featureVisibility.inboxEnabled,
+    teacherInboxEnabled: studio?.teacherInboxEnabled !== false && featureVisibility.inboxEnabled,
+    teacherReportsEnabled: studio?.teacherReportsEnabled !== false && featureVisibility.reportsEnabled,
     classFlowsEnabled: featureVisibility.classFlowsEnabled,
+    reportsEnabled: featureVisibility.reportsEnabled,
     marketingEnabled: featureVisibility.marketingEnabled,
     communityEnabled: featureVisibility.communityEnabled,
     storeEnabled: featureVisibility.storeEnabled,

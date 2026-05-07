@@ -1,5 +1,7 @@
 export type StudioFeatureVisibilityConfig = {
   classFlowsEnabled: boolean
+  reportsEnabled: boolean
+  inboxEnabled: boolean
   marketingEnabled: boolean
   communityEnabled: boolean
   storeEnabled: boolean
@@ -11,6 +13,8 @@ export type StudioFeatureVisibilityConfig = {
 
 export const DEFAULT_STUDIO_FEATURE_VISIBILITY: StudioFeatureVisibilityConfig = {
   classFlowsEnabled: true,
+  reportsEnabled: true,
+  inboxEnabled: true,
   marketingEnabled: true,
   communityEnabled: true,
   storeEnabled: true,
@@ -22,6 +26,8 @@ export const DEFAULT_STUDIO_FEATURE_VISIBILITY: StudioFeatureVisibilityConfig = 
 
 export const STUDIO_FEATURE_VISIBILITY_FIELDS = [
   "classFlowsEnabled",
+  "reportsEnabled",
+  "inboxEnabled",
   "marketingEnabled",
   "communityEnabled",
   "storeEnabled",

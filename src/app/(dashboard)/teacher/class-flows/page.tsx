@@ -347,9 +347,9 @@ export default function TeacherClassFlowsPage() {
           requestKind === "SERVICE" && requestForm.serviceRequestType === "SOFTWARE_TRAINING"
             ? requestForm.moduleContentId || null
             : undefined,
-        preferredDate1: requestKind === "TRAINING" ? requestForm.preferredDate1 || null : null,
-        preferredDate2: requestKind === "TRAINING" ? requestForm.preferredDate2 || null : null,
-        preferredDate3: requestKind === "TRAINING" ? requestForm.preferredDate3 || null : null,
+        preferredDate1: requestForm.preferredDate1 || null,
+        preferredDate2: requestForm.preferredDate2 || null,
+        preferredDate3: requestForm.preferredDate3 || null,
       }
 
       const res = await fetch("/api/class-flows/training-requests", {
@@ -575,6 +575,15 @@ export default function TeacherClassFlowsPage() {
   const totalContent = allContent.length
   const activeCategory = categories.find((category) => category.id === selectedCategory) ?? categories[0] ?? null
   const activeCategoryContents = filteredContent.filter((content) => content.categoryId === activeCategory?.id)
+  const formatRequestDate = (value: string | null | undefined) => {
+    if (!value) return null
+    return new Intl.DateTimeFormat(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(value))
+  }
 
   if (loading) {
     return (
@@ -1151,6 +1160,20 @@ export default function TeacherClassFlowsPage() {
                         <p className="mt-2 text-xs text-gray-500">
                           Module: {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}
                           {request.moduleContent.title}
+                        </p>
+                      ) : null}
+                      {request.scheduledDate || request.scheduledTime ? (
+                        <p className="mt-2 text-xs text-gray-500">
+                          Scheduled: {formatRequestDate(request.scheduledDate) || "Date pending"}
+                          {request.scheduledTime ? ` • ${request.scheduledTime}` : ""}
+                        </p>
+                      ) : null}
+                      {[request.preferredDate1, request.preferredDate2, request.preferredDate3].some(Boolean) ? (
+                        <p className="mt-2 text-xs text-gray-500">
+                          Preferred dates: {[request.preferredDate1, request.preferredDate2, request.preferredDate3]
+                            .map(formatRequestDate)
+                            .filter(Boolean)
+                            .join(", ")}
                         </p>
                       ) : null}
                       <p className="mt-2 text-xs text-gray-500">

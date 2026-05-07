@@ -76,13 +76,13 @@ const METRIC_COPY: Record<
     format: "percent",
   },
   lateCancellationCount: {
-    title: "Late Cancellation Trend",
-    description: "Non-refundable late cancellations across the selected range.",
+    title: "Non-refundable Cancellation Trend",
+    description: "Non-refundable late cancellations grouped by class date across the selected range.",
     format: "number",
   },
   lateCancellationRevenueKept: {
-    title: "Late Cancellation Revenue Trend",
-    description: "Revenue kept from non-refundable late cancellations.",
+    title: "Non-refundable Revenue Kept Trend",
+    description: "Revenue kept from non-refundable late cancellations grouped by class date.",
     format: "currency",
   },
 }

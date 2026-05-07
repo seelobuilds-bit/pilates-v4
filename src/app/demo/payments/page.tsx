@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { formatCurrency } from "@/lib/utils"
 import { 
   Search, 
   CreditCard,
@@ -46,6 +47,7 @@ export default async function DemoPaymentsPage() {
 
   const totalRevenue = mockPayments.filter(p => p.status === "COMPLETED").reduce((sum, p) => sum + p.amount, 0)
   const pendingPayments = mockPayments.filter(p => p.status === "PENDING").length
+  const currency = studio.stripeCurrency || "usd"
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -70,7 +72,7 @@ export default async function DemoPaymentsPage() {
                 <DollarSign className="h-5 w-5 text-emerald-600" />
               </div>
               <div>
-                <p className="text-2xl font-bold text-gray-900">${totalRevenue}</p>
+                <p className="text-2xl font-bold text-gray-900">{formatCurrency(totalRevenue, currency)}</p>
                 <p className="text-sm text-gray-500">This Month</p>
               </div>
             </div>
@@ -170,7 +172,7 @@ export default async function DemoPaymentsPage() {
                       </div>
                     </div>
                     <div className="text-left sm:text-right">
-                      <p className="font-bold text-gray-900">${payment.amount}</p>
+                      <p className="font-bold text-gray-900">{formatCurrency(payment.amount, currency)}</p>
                       <Badge className={
                         payment.status === "COMPLETED" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
                       }>
@@ -209,5 +211,4 @@ export default async function DemoPaymentsPage() {
     </div>
   )
 }
-
 

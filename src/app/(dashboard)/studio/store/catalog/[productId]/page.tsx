@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
+import { formatCurrency } from "@/lib/utils"
 import {
   ArrowLeft,
   Loader2,
@@ -52,6 +53,7 @@ interface Product {
     color: string | null
     colorHex: string | null
     inStock: boolean
+    stockQuantity: number | null
   }>
 }
 
@@ -84,6 +86,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
   const [customTitle, setCustomTitle] = useState("")
   const [customDescription, setCustomDescription] = useState("")
   const [isActive, setIsActive] = useState(true)
+  const [currency, setCurrency] = useState("usd")
   
   // Preview state
   const [showLogoPreview, setShowLogoPreview] = useState(false)
@@ -112,6 +115,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
       const storeRes = await fetch("/api/store")
       if (storeRes.ok) {
         const data = await storeRes.json()
+        setCurrency(data.currency || "usd")
         const existing = data.store?.products?.find((p: { product: { id: string } }) => p.product.id === productId)
         if (existing) {
           setStudioProduct(existing)
@@ -458,6 +462,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
                         />
                       )}
                       {variant.name}
+                      {variant.stockQuantity !== null ? ` (${variant.stockQuantity} left)` : ""}
                     </Badge>
                   ))}
                   {product.variants.length > 12 && (
@@ -484,7 +489,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>Your Price ($)</Label>
+                    <Label>Your Price ({currency.toUpperCase()})</Label>
                     <Input
                       type="number"
                       value={price}
@@ -492,10 +497,10 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
                       min={0}
                       step={0.01}
                     />
-                    <p className="text-xs text-gray-500">Suggested: ${product.suggestedRetail}</p>
+                    <p className="text-xs text-gray-500">Suggested: {formatCurrency(product.suggestedRetail, currency)}</p>
                   </div>
                   <div className="space-y-2">
-                    <Label>Compare At ($)</Label>
+                    <Label>Compare At ({currency.toUpperCase()})</Label>
                     <Input
                       type="number"
                       value={compareAtPrice || ""}
@@ -512,16 +517,16 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
                 <div className="bg-gradient-to-r from-green-50 to-emerald-50 p-4 rounded-lg">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm text-gray-600">Your Cost</span>
-                    <span className="font-medium">${product.baseCost.toFixed(2)}</span>
+                    <span className="font-medium">{formatCurrency(product.baseCost, currency)}</span>
                   </div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm text-gray-600">Your Price</span>
-                    <span className="font-medium">${price.toFixed(2)}</span>
+                    <span className="font-medium">{formatCurrency(price, currency)}</span>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-green-200">
                     <span className="text-sm font-medium text-green-700">Your Profit</span>
                     <div className="text-right">
-                      <span className="font-bold text-green-700">${profit.toFixed(2)}</span>
+                      <span className="font-bold text-green-700">{formatCurrency(profit, currency)}</span>
                       <span className="text-xs text-green-600 ml-1">({margin}% margin)</span>
                     </div>
                   </div>
@@ -684,8 +689,6 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
     </div>
   )
 }
-
-
 
 
 

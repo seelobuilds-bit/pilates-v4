@@ -59,7 +59,7 @@ function BookingCard({ booking, currency }: { booking: MobileClientDetailBooking
 }
 
 export default function ClientDetailScreen() {
-  const { token, user } = useAuth()
+  const { token, user, bootstrap } = useAuth()
   const router = useRouter()
   const { clientId } = useLocalSearchParams<{ clientId?: string }>()
   const primaryColor = getStudioPrimaryColor()
@@ -102,6 +102,8 @@ export default function ClientDetailScreen() {
   }, [loadClientDetail])
 
   const currency = data?.studio.currency || user?.studio.currency || "usd"
+  const canMessageClient =
+    user?.role === "OWNER" || (user?.role === "TEACHER" && (data?.teacherInboxEnabled ?? bootstrap?.features?.teacherInboxEnabled) === true)
 
   return (
     <ScrollView
@@ -113,8 +115,12 @@ export default function ClientDetailScreen() {
         {data?.client ? (
           <>
             <Text style={styles.nameText}>{data.client.firstName} {data.client.lastName}</Text>
-            <Text style={styles.metaText}>{data.client.email}</Text>
-            <Text style={styles.metaText}>{data.client.phone || "No phone"}</Text>
+            {canMessageClient ? (
+              <>
+                <Text style={styles.metaText}>{data.client.email || "No email"}</Text>
+                <Text style={styles.metaText}>{data.client.phone || "No phone"}</Text>
+              </>
+            ) : null}
             <Text style={styles.metaText}>Credits {data.client.credits}</Text>
             <Text style={styles.metaText}>Created {new Date(data.client.createdAt).toLocaleDateString()}</Text>
             <Text style={[styles.activePill, data.client.isActive ? styles.activeYes : styles.activeNo]}>
@@ -169,12 +175,14 @@ export default function ClientDetailScreen() {
             )}
           </View>
 
-          <Pressable
-            style={[styles.actionButton, { backgroundColor: primaryColor }]}
-            onPress={() => router.push({ pathname: "/(app)/inbox", params: { clientId: data.client.id } })}
-          >
-            <Text style={styles.actionButtonText}>Message Client</Text>
-          </Pressable>
+          {canMessageClient ? (
+            <Pressable
+              style={[styles.actionButton, { backgroundColor: primaryColor }]}
+              onPress={() => router.push({ pathname: "/(app)/inbox", params: { clientId: data.client.id } })}
+            >
+              <Text style={styles.actionButtonText}>Message Client</Text>
+            </Pressable>
+          ) : null}
         </>
       ) : (
         <View style={styles.emptyCard}>

@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { roundCurrency } from "@/lib/reporting/metrics"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 const NON_CANCELLED_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -35,6 +36,7 @@ export async function GET(
 
     const studio = auth.studio
     const studioSummary = toMobileStudioSummary(studio)
+    const moduleAccess = decoded.role === "TEACHER" ? await getStudioModuleAccess(studio.id) : null
 
     const { clientId } = await params
     const client = await db.client.findFirst({
@@ -135,12 +137,13 @@ export async function GET(
     return NextResponse.json({
       role: decoded.role,
       studio: studioSummary,
+      teacherInboxEnabled: moduleAccess?.teacherInboxEnabled ?? true,
       client: {
         id: client.id,
         firstName: client.firstName,
         lastName: client.lastName,
-        email: client.email,
-        phone: client.phone,
+        email: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? null : client.email,
+        phone: decoded.role === "TEACHER" && moduleAccess?.teacherInboxEnabled === false ? null : client.phone,
         credits: client.credits,
         isActive: client.isActive,
         createdAt: client.createdAt.toISOString(),

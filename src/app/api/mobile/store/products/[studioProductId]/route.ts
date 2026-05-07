@@ -1,6 +1,7 @@
 import { OrderStatus, Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -30,6 +31,8 @@ export async function GET(
     }
 
     const studio = auth.studio
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "storeEnabled", "Store")
+    if (disabledResponse) return disabledResponse
 
     const { studioProductId } = await params
 
@@ -86,6 +89,7 @@ export async function GET(
                 size: true,
                 color: true,
                 inStock: true,
+                stockQuantity: true,
               },
             },
           },
@@ -221,6 +225,7 @@ export async function GET(
             size: variant.variant.size,
             color: variant.variant.color,
             inStock: variant.variant.inStock,
+            stockQuantity: variant.variant.stockQuantity,
           },
         })),
       },

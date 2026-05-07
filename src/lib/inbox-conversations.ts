@@ -160,3 +160,17 @@ export async function loadInboxConversationSummaries(
 
   return conversations
 }
+
+export async function markInboundMessagesOpened(filters: InboxConversationFilters & { clientId: string }) {
+  return db.message.updateMany({
+    where: {
+      studioId: filters.studioId,
+      clientId: filters.clientId,
+      direction: "INBOUND",
+      openedAt: null,
+    },
+    data: {
+      openedAt: new Date(),
+    },
+  })
+}

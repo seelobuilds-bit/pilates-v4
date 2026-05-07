@@ -1,5 +1,7 @@
+import { Prisma, ProductCategory } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 // GET - Fetch product catalog (available to all studio owners)
@@ -7,21 +9,31 @@ export async function GET(request: NextRequest) {
   const session = await getSession()
   const { searchParams } = new URL(request.url)
   
-  const category = searchParams.get("category")
+  const rawCategory = searchParams.get("category")
   const search = searchParams.get("search")
   const featured = searchParams.get("featured")
 
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "storeEnabled", "Store")
+  if (disabledResponse) return disabledResponse
 
   try {
-    const where: Record<string, unknown> = {
-      status: "ACTIVE"
+    const studioCatalogScope: Prisma.ProductWhereInput = {
+      OR: [
+        { createdByStudioId: null },
+        { createdByStudioId: session.user.studioId },
+      ],
     }
 
-    if (category) {
-      where.category = category
+    const where: Prisma.ProductWhereInput = {
+      status: "ACTIVE",
+      AND: [studioCatalogScope],
+    }
+
+    if (rawCategory && Object.values(ProductCategory).includes(rawCategory as ProductCategory)) {
+      where.category = rawCategory as ProductCategory
     }
 
     if (featured === "true") {
@@ -29,9 +41,14 @@ export async function GET(request: NextRequest) {
     }
 
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: "insensitive" } },
-        { description: { contains: search, mode: "insensitive" } }
+      where.AND = [
+        studioCatalogScope,
+        {
+          OR: [
+            { name: { contains: search, mode: "insensitive" } },
+            { description: { contains: search, mode: "insensitive" } },
+          ],
+        },
       ]
     }
 
@@ -55,7 +72,10 @@ export async function GET(request: NextRequest) {
     // Get categories for filtering
     const categories = await db.product.groupBy({
       by: ["category"],
-      where: { status: "ACTIVE" },
+      where: {
+        status: "ACTIVE",
+        ...studioCatalogScope,
+      },
       _count: { id: true }
     })
 
@@ -152,10 +172,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to create product" }, { status: 500 })
   }
 }
-
-
-
-
 
 
 

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { resolveMobileTokenContext } from "@/lib/mobile-auth-context"
 import { fetchStudioBrandingSummary, toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -24,6 +25,9 @@ export async function GET(request: NextRequest) {
     if (!studio || studio.subdomain !== decoded.studioSubdomain) {
       return NextResponse.json({ error: "Studio not found" }, { status: 401 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "storeEnabled", "Store")
+    if (disabledResponse) return disabledResponse
 
     const studioSummary = toMobileStudioSummary(studio)
 

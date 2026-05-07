@@ -36,71 +36,114 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    if (studio.stripeAccountId && client.stripeCustomerId) {
+    const stripeAccountRecords = await db.studioStripeAccount.findMany({
+      where: {
+        studioId: studio.id,
+        disabledAt: null,
+        status: { not: "DISABLED" },
+      },
+      select: { stripeAccountId: true },
+    })
+    const activeAccountIds = new Set([
+      ...stripeAccountRecords.map((account) => account.stripeAccountId),
+      ...(studio.stripeAccountId ? [studio.stripeAccountId] : []),
+    ])
+    const customerMappings = await db.clientStripeCustomer.findMany({
+      where: {
+        studioId: studio.id,
+        clientId: client.id,
+        stripeConnectedAccountId: { in: Array.from(activeAccountIds) },
+      },
+      select: {
+        stripeConnectedAccountId: true,
+        stripeCustomerId: true,
+      },
+    })
+    const stripeSyncTargets = [
+      ...customerMappings.map((mapping) => ({
+        stripeAccountId: mapping.stripeConnectedAccountId,
+        stripeCustomerId: mapping.stripeCustomerId,
+      })),
+      ...(studio.stripeAccountId && client.stripeCustomerId
+        ? [{ stripeAccountId: studio.stripeAccountId, stripeCustomerId: client.stripeCustomerId }]
+        : []),
+    ].filter(
+      (target, index, all) =>
+        all.findIndex(
+          (candidate) =>
+            candidate.stripeAccountId === target.stripeAccountId &&
+            candidate.stripeCustomerId === target.stripeCustomerId
+        ) === index
+    )
+
+    if (stripeSyncTargets.length > 0) {
       try {
         const stripe = getStripe()
-        const bookingSubscriptions = await stripe.subscriptions.list(
-          {
-            customer: client.stripeCustomerId,
-            status: "all",
-            limit: 100,
-          },
-          {
-            stripeAccount: studio.stripeAccountId,
+        for (const syncTarget of stripeSyncTargets) {
+          const bookingSubscriptions = await stripe.subscriptions.list(
+            {
+              customer: syncTarget.stripeCustomerId,
+              status: "all",
+              limit: 100,
+            },
+            {
+              stripeAccount: syncTarget.stripeAccountId,
+            }
+          )
+
+          for (const subscription of bookingSubscriptions.data) {
+            if (
+              !["active", "trialing", "past_due", "unpaid", "incomplete"].includes(subscription.status) ||
+              (subscription.metadata?.type !== "weekly_class_booking" &&
+                subscription.metadata?.type !== "class_booking_subscription")
+            ) {
+              continue
+            }
+
+            const classSession = subscription.metadata?.classSessionId
+              ? await db.classSession.findFirst({
+                  where: {
+                    id: subscription.metadata.classSessionId,
+                    studioId: studio.id,
+                  },
+                  include: {
+                    classType: true,
+                    teacher: { include: { user: true } },
+                    location: true,
+                  },
+                })
+              : null
+
+            const firstItem = subscription.items.data[0]
+            const unitAmount = firstItem?.price?.unit_amount ?? 0
+            const currentPeriodEnd =
+              (subscription as { current_period_end?: number }).current_period_end
+
+            const interval = firstItem?.price?.recurring?.interval || subscription.metadata?.recurringInterval || "week"
+            const intervalCount = firstItem?.price?.recurring?.interval_count || Number.parseInt(subscription.metadata?.recurringIntervalCount || "1", 10) || 1
+            const title = subscription.metadata?.offerLabel || "Recurring Subscription"
+            const description = `Same ${classSession?.classType.name || "class"} slot every ${intervalCount} ${interval}${intervalCount > 1 ? "s" : ""}.`
+
+            await upsertClientRecurringBookingPlan({
+              studioId: studio.id,
+              clientId: client.id,
+              classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
+              teacherName: classSession
+                ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
+                : "Assigned Teacher",
+              locationName: classSession?.location.name || "Studio",
+              pricePerCycle: unitAmount / 100,
+              currency: subscription.currency || studio.stripeCurrency || "usd",
+              stripeSubscriptionId: subscription.id,
+              stripeConnectedAccountId: syncTarget.stripeAccountId,
+              nextChargeAt:
+                typeof currentPeriodEnd === "number"
+                  ? new Date(currentPeriodEnd * 1000)
+                  : null,
+              title,
+              description,
+            })
           }
-        )
-
-        for (const subscription of bookingSubscriptions.data) {
-          if (
-            !["active", "trialing", "past_due", "unpaid", "incomplete"].includes(subscription.status) ||
-            (subscription.metadata?.type !== "weekly_class_booking" &&
-              subscription.metadata?.type !== "class_booking_subscription")
-          ) {
-            continue
-          }
-
-          const classSession = subscription.metadata?.classSessionId
-            ? await db.classSession.findFirst({
-                where: {
-                  id: subscription.metadata.classSessionId,
-                  studioId: studio.id,
-                },
-                include: {
-                  classType: true,
-                  teacher: { include: { user: true } },
-                  location: true,
-                },
-              })
-            : null
-
-          const firstItem = subscription.items.data[0]
-          const unitAmount = firstItem?.price?.unit_amount ?? 0
-          const currentPeriodEnd =
-            (subscription as { current_period_end?: number }).current_period_end
-
-          const interval = firstItem?.price?.recurring?.interval || subscription.metadata?.recurringInterval || "week"
-          const intervalCount = firstItem?.price?.recurring?.interval_count || Number.parseInt(subscription.metadata?.recurringIntervalCount || "1", 10) || 1
-          const title = subscription.metadata?.offerLabel || "Recurring Subscription"
-          const description = `Same ${classSession?.classType.name || "class"} slot every ${intervalCount} ${interval}${intervalCount > 1 ? "s" : ""}.`
-
-          await upsertClientRecurringBookingPlan({
-            studioId: studio.id,
-            clientId: client.id,
-            classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
-            teacherName: classSession
-              ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
-              : "Assigned Teacher",
-            locationName: classSession?.location.name || "Studio",
-            pricePerCycle: unitAmount / 100,
-            currency: subscription.currency || studio.stripeCurrency || "usd",
-            stripeSubscriptionId: subscription.id,
-            nextChargeAt:
-              typeof currentPeriodEnd === "number"
-                ? new Date(currentPeriodEnd * 1000)
-                : null,
-            title,
-            description,
-          })
         }
       } catch (stripeSyncError) {
         console.error("Failed to sync class subscriptions:", stripeSyncError)
@@ -157,7 +200,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-
 
 
 

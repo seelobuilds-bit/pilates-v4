@@ -105,6 +105,8 @@ Required scope:
 
 Response:
 
+`bookingFlowConfig` is normalized and includes the complete live offer arrays; the examples below are abbreviated for readability.
+
 ```json
 {
   "data": {
@@ -112,7 +114,24 @@ Response:
     "name": "Reformed",
     "subdomain": "reformed-ukauseed1",
     "primaryColor": "#111111",
-    "currency": "gbp"
+    "currency": "gbp",
+    "bookingFlowConfig": {
+      "normal": {
+        "enabledModes": ["single", "recurring", "pack"],
+        "defaultMode": "single",
+        "defaultSelection": { "mode": "single", "offerId": "single-drop-in" },
+        "singleOffers": [],
+        "subscriptionOffers": [],
+        "packOffers": []
+      },
+      "vault": {
+        "enabled": true,
+        "headline": "Train Beyond The Studio",
+        "showSubscriptionPlans": true,
+        "showBundles": true,
+        "showCourses": true
+      }
+    }
   }
 }
 ```
@@ -129,6 +148,8 @@ Query params:
 - `active` optional, defaults to `true`
 
 Response:
+
+`bookingFlowConfig` is the effective class checkout flow after applying any class-type override to the studio defaults.
 
 ```json
 {
@@ -162,6 +183,8 @@ Query params:
 - `search` optional, matches first name, last name, or email
 
 Response:
+
+Nested `classType.bookingFlowConfig` is the effective checkout flow for that session's class type.
 
 ```json
 {
@@ -209,6 +232,14 @@ Response:
       "capacity": 10,
       "price": 17,
       "isActive": true,
+      "bookingFlowConfig": {
+        "enabledModes": ["single", "recurring", "pack"],
+        "defaultMode": "single",
+        "defaultSelection": { "mode": "single", "offerId": "single-drop-in" },
+        "singleOffers": [],
+        "subscriptionOffers": [],
+        "packOffers": []
+      },
       "createdAt": "...",
       "updatedAt": "..."
     }
@@ -251,7 +282,15 @@ Response:
         "id": "class_type_id",
         "name": "Reformer Beginner",
         "duration": 60,
-        "price": 17
+        "price": 17,
+        "bookingFlowConfig": {
+          "enabledModes": ["single", "recurring", "pack"],
+          "defaultMode": "single",
+          "defaultSelection": { "mode": "single", "offerId": "single-drop-in" },
+          "singleOffers": [],
+          "subscriptionOffers": [],
+          "packOffers": []
+        }
       },
       "teacher": {
         "id": "teacher_id",

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 // Helper to ensure teacher/admin has access to community chats
@@ -149,6 +150,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Chat not found" }, { status: 404 })
     }
 
+    const disabledResponse = await requireStudioFeatureGate(plan.studioId, "communityEnabled", "Community")
+    if (disabledResponse) return disabledResponse
+
     // Check if user is a subscriber
     const subscriptionConditions = []
     if (session.user.teacherId) {
@@ -278,6 +282,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Chat not available" }, { status: 400 })
     }
 
+    const disabledResponse = await requireStudioFeatureGate(plan.studioId, "communityEnabled", "Community")
+    if (disabledResponse) return disabledResponse
+
     // Check subscription
     const subscriptionConditions = []
     if (session.user.teacherId) {
@@ -354,7 +361,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
 
 
 

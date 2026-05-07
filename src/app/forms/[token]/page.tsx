@@ -55,6 +55,10 @@ type FormRequestResponse = {
       submittedAt: string | null
       signedAt: string | null
     } | null
+    evidence: {
+      hash: string
+      generatedAt: string | null
+    } | null
   }
 }
 
@@ -214,12 +218,20 @@ export default function PublicFormPage({
             }}
           >
             <div className="flex items-center gap-3">
-              <div
-                className="flex h-11 w-11 items-center justify-center rounded-2xl"
-                style={{ backgroundColor: brandShades[100], color: brandShades[700] }}
-              >
-                <ShieldCheck className="h-5 w-5" />
-              </div>
+              {request.studio.logoUrl ? (
+                <img
+                  src={request.studio.logoUrl}
+                  alt={`${request.studio.name} logo`}
+                  className="h-11 w-11 rounded-2xl object-cover"
+                />
+              ) : (
+                <div
+                  className="flex h-11 w-11 items-center justify-center rounded-2xl"
+                  style={{ backgroundColor: brandShades[100], color: brandShades[700] }}
+                >
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+              )}
               <div>
                 <p className="text-sm font-medium uppercase tracking-[0.18em] text-slate-400">{request.studio.name}</p>
                 <h1 className="text-2xl text-slate-900" style={{ fontFamily: displayFontFamily }}>{title}</h1>
@@ -234,8 +246,19 @@ export default function PublicFormPage({
             ) : null}
 
             {completed ? (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-sm text-emerald-800">
-                This form has already been submitted and is attached to the client profile.
+              <div
+                className="rounded-2xl border px-4 py-4 text-sm"
+                style={{ borderColor: brandShades[200], backgroundColor: brandShades[50], color: brandShades[800] }}
+              >
+                <p className="font-medium">This form has already been submitted and attached to the client profile.</p>
+                <div className="mt-2 space-y-1 text-xs" style={{ color: brandShades[700] }}>
+                  {request.submission?.signedAt ? (
+                    <p>Signed: {new Date(request.submission.signedAt).toLocaleString()}</p>
+                  ) : null}
+                  {request.evidence?.hash ? (
+                    <p className="break-all">Evidence ID: {request.evidence.hash}</p>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 

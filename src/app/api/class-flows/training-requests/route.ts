@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { isClassFlowsFeatureEnabled } from "@/lib/class-flows/access"
 import { getSession } from "@/lib/session"
 
 const CLASS_FLOW_REQUEST_TYPE = "class-flow-request"
@@ -60,6 +61,15 @@ function encodeAdminNotes(meta: RequestMeta, plain: string | null | undefined) {
 
 function formatScheduledWindow(start: Date, end: Date) {
   return `${start.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} - ${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+}
+
+function parseCalendarDate(value: unknown) {
+  if (!value) return null
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-").map(Number)
+    return new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0))
+  }
+  return new Date(String(value))
 }
 
 function getExistingInternalBlockedIds(meta: RequestMeta) {
@@ -462,6 +472,10 @@ export async function GET() {
   }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const [trainingRequests, serviceRequests] = await Promise.all([
       db.trainingRequest.findMany({
         where: {
@@ -532,6 +546,10 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const body = await request.json()
     const {
       title,
@@ -562,7 +580,7 @@ export async function POST(request: NextRequest) {
     const normalizedRequestKind: RequestKind =
       requestKind === "CLASS_FLOW" ? "CLASS_FLOW" : requestKind === "SERVICE" ? "SERVICE" : "TRAINING"
     const normalizedRequestSource: RequestSource =
-      requestSource === "OWNER" || (session.user.role === "OWNER" && requestSource !== "TEACHER")
+      session.user.role === "OWNER" && requestSource !== "TEACHER"
         ? "OWNER"
         : "TEACHER"
     const normalizedTitle = typeof title === "string" ? title.trim() : ""
@@ -589,6 +607,9 @@ export async function POST(request: NextRequest) {
         normalizedServiceType === "SOFTWARE_TRAINING"
           ? await validateModuleContentId(session.user.studioId, moduleContentId)
           : null
+      if (normalizedServiceType === "SOFTWARE_TRAINING" && !validatedModule) {
+        return NextResponse.json({ error: "Select the module this software training is for" }, { status: 400 })
+      }
       const requesterTeacherId = await resolveRequesterTeacherId({
         studioId: session.user.studioId,
         sessionTeacherId: session.user.teacherId,
@@ -603,9 +624,9 @@ export async function POST(request: NextRequest) {
           description: normalizedDescription,
           serviceLabel:
             typeof serviceLabel === "string" && serviceLabel.trim() ? serviceLabel.trim() : null,
-          preferredDate1: preferredDate1 ? new Date(preferredDate1) : null,
-          preferredDate2: preferredDate2 ? new Date(preferredDate2) : null,
-          preferredDate3: preferredDate3 ? new Date(preferredDate3) : null,
+          preferredDate1: parseCalendarDate(preferredDate1),
+          preferredDate2: parseCalendarDate(preferredDate2),
+          preferredDate3: parseCalendarDate(preferredDate3),
           scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
           scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
           contactName: normalizedContactName,
@@ -683,9 +704,9 @@ export async function POST(request: NextRequest) {
         title: normalizedTitle,
         description: normalizedDescription,
         trainingType: normalizedTrainingType,
-        preferredDate1: preferredDate1 ? new Date(preferredDate1) : null,
-        preferredDate2: preferredDate2 ? new Date(preferredDate2) : null,
-        preferredDate3: preferredDate3 ? new Date(preferredDate3) : null,
+        preferredDate1: parseCalendarDate(preferredDate1),
+        preferredDate2: parseCalendarDate(preferredDate2),
+        preferredDate3: parseCalendarDate(preferredDate3),
         contactName: normalizedContactName,
         contactEmail: normalizedContactEmail,
         contactPhone,
@@ -768,6 +789,10 @@ export async function PATCH(request: NextRequest) {
   }
 
   try {
+    if (!(await isClassFlowsFeatureEnabled(session.user.studioId))) {
+      return NextResponse.json({ error: "Class flows are not available" }, { status: 404 })
+    }
+
     const body = await request.json()
     const {
       id,
@@ -797,7 +822,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Request id and status are required" }, { status: 400 })
     }
 
-    if (requestRecordType === "SERVICE_REQUEST") {
+    if (requestRecordType === "SERVICE_REQUEST" || !requestRecordType) {
       const currentService = await db.studioServiceRequest.findFirst({
         where: { id, studioId: session.user.studioId },
         include: {
@@ -822,55 +847,57 @@ export async function PATCH(request: NextRequest) {
         },
       })
 
-      if (!currentService) {
+      if (!currentService && requestRecordType === "SERVICE_REQUEST") {
         return NextResponse.json({ error: "Service request not found" }, { status: 404 })
       }
 
-      const nextStart = scheduledStart ? new Date(scheduledStart) : currentService.scheduledStart
-      const nextEnd = scheduledEnd ? new Date(scheduledEnd) : currentService.scheduledEnd
-      if (nextStart && nextEnd && nextEnd <= nextStart) {
-        return NextResponse.json({ error: "Scheduled end must be after scheduled start" }, { status: 400 })
-      }
+      if (currentService) {
+        const nextStart = scheduledStart ? new Date(scheduledStart) : currentService.scheduledStart
+        const nextEnd = scheduledEnd ? new Date(scheduledEnd) : currentService.scheduledEnd
+        if (nextStart && nextEnd && nextEnd <= nextStart) {
+          return NextResponse.json({ error: "Scheduled end must be after scheduled start" }, { status: 400 })
+        }
 
-      const updatedService = await db.studioServiceRequest.update({
-        where: { id: currentService.id },
-        data: {
-          status,
-          adminNotes: typeof adminNotes === "string" ? adminNotes.trim() || null : currentService.adminNotes,
-          ...(scheduledStart ? { scheduledStart: nextStart } : {}),
-          ...(scheduledEnd ? { scheduledEnd: nextEnd } : {}),
-        },
-        include: {
-          requesterTeacher: {
-            include: {
-              user: {
-                select: { firstName: true, lastName: true, email: true },
+        const updatedService = await db.studioServiceRequest.update({
+          where: { id: currentService.id },
+          data: {
+            status,
+            adminNotes: typeof adminNotes === "string" ? adminNotes.trim() || null : currentService.adminNotes,
+            ...(scheduledStart ? { scheduledStart: nextStart } : {}),
+            ...(scheduledEnd ? { scheduledEnd: nextEnd } : {}),
+          },
+          include: {
+            requesterTeacher: {
+              include: {
+                user: {
+                  select: { firstName: true, lastName: true, email: true },
+                },
               },
             },
-          },
-          moduleContent: {
-            select: {
-              id: true,
-              title: true,
-              category: {
-                select: {
-                  name: true,
+            moduleContent: {
+              select: {
+                id: true,
+                title: true,
+                category: {
+                  select: {
+                    name: true,
+                  },
                 },
               },
             },
           },
-        },
-      })
+        })
 
-      return NextResponse.json({
-        ...normalizeServiceRequest(updatedService),
-        action:
-          status === "SCHEDULED"
-            ? { type: "SERVICE_SCHEDULED" as const, destination: "/studio/class-flows" }
-            : status === "APPROVED"
-              ? { type: "SERVICE_APPROVED" as const, destination: "/studio/class-flows" }
-              : null,
-      })
+        return NextResponse.json({
+          ...normalizeServiceRequest(updatedService),
+          action:
+            status === "SCHEDULED"
+              ? { type: "SERVICE_SCHEDULED" as const, destination: "/studio/class-flows" }
+              : status === "APPROVED"
+                ? { type: "SERVICE_APPROVED" as const, destination: "/studio/class-flows" }
+                : null,
+        })
+      }
     }
 
     const current = await db.trainingRequest.findFirst({

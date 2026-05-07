@@ -9,6 +9,7 @@ import {
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
+import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 
 export async function DELETE(
@@ -91,7 +92,9 @@ export async function DELETE(
     let lateFeePercent = 0
     let message = ""
     let refundReference: string | null = null
-    let refundStatus: "NONE" | "PROCESSED" | "ALREADY_REFUNDED" = "NONE"
+    let refundStatus: "NONE" | "PROCESSED" | "ALREADY_REFUNDED" | "CREDIT_RESTORED" | "CREDIT_FORFEITED" = "NONE"
+    const isCreditBooking = !booking.paymentId && !booking.payment && (booking.paidAmount || 0) > 0
+    let shouldRestoreCredit = false
 
     if (policy.type === "FREE") {
       cancellationType = "FREE"
@@ -111,7 +114,21 @@ export async function DELETE(
       message = `Cancellation within ${nonRefundableCancellationHours} hours of class. No refund available.`
     }
 
-    if (refundAmount > 0) {
+    if (isCreditBooking) {
+      if (policy.type === "FREE") {
+        shouldRestoreCredit = true
+        refundAmount = 0
+        refundStatus = "CREDIT_RESTORED"
+        message = "Booking cancelled successfully. Your class credit has been restored."
+      } else {
+        refundAmount = 0
+        refundStatus = "CREDIT_FORFEITED"
+        message =
+          policy.type === "LATE"
+            ? "Late cancellation. The class credit used for this booking will not be restored."
+            : `Cancellation within ${nonRefundableCancellationHours} hours of class. The class credit used for this booking will not be restored.`
+      }
+    } else if (refundAmount > 0) {
       if (!booking.payment || !booking.paymentId) {
         return NextResponse.json(
           { error: "Unable to process refund automatically for this booking (missing payment record)." },
@@ -123,7 +140,8 @@ export async function DELETE(
         refundStatus = "ALREADY_REFUNDED"
         refundAmount = booking.payment.refundedAmount ?? refundAmount
       } else {
-        if (!studio.stripeAccountId || !booking.payment.stripePaymentIntentId) {
+        const connectedAccountId = booking.payment.stripeConnectedAccountId || studio.stripeAccountId
+        if (!connectedAccountId || !booking.payment.stripePaymentIntentId) {
           return NextResponse.json(
             { error: "Unable to process refund automatically for this booking." },
             { status: 400 }
@@ -138,7 +156,7 @@ export async function DELETE(
               payment_intent: booking.payment.stripePaymentIntentId,
               amount: refundAmountCents,
             },
-            { stripeAccount: studio.stripeAccountId }
+            { stripeAccount: connectedAccountId }
           )
 
           const refundedAmountDollars = (refund.amount || refundAmountCents) / 100
@@ -150,6 +168,7 @@ export async function DELETE(
             data: {
               status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
               stripeRefundId: refund.id,
+              stripeConnectedAccountId: connectedAccountId,
               refundedAmount: refundedAmountDollars,
               refundedAt: new Date(),
               failureMessage: null,
@@ -187,32 +206,47 @@ export async function DELETE(
       `nonRefundableWindowHours=${nonRefundableCancellationHours}`,
       `refundStatus=${refundStatus}`,
       `refundAmount=${refundAmount.toFixed(2)}`,
+      isCreditBooking ? "creditBooking=true" : null,
       refundReference ? `stripeRefundId=${refundReference}` : null,
     ]
       .filter(Boolean)
       .join("; ")
 
-    // Update booking status
-    const updatedBooking = await db.booking.update({
-      where: { id: booking.id },
-      data: { 
-        status: "CANCELLED",
-        cancelledAt: new Date(),
-        cancellationReason: cancellationAudit,
-        notes: booking.notes
-          ? `${booking.notes}\n[${new Date().toISOString()}] ${cancellationAudit}`
-          : `[${new Date().toISOString()}] ${cancellationAudit}`,
-      },
-      include: {
-        client: true,
-        classSession: {
-          include: {
-            classType: true,
-            teacher: { include: { user: true } },
-            location: true
+    const updatedBooking = await db.$transaction(async (tx) => {
+      const nextBooking = await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          cancellationReason: cancellationAudit,
+          notes: booking.notes
+            ? `${booking.notes}\n[${new Date().toISOString()}] ${cancellationAudit}`
+            : `[${new Date().toISOString()}] ${cancellationAudit}`,
+        },
+        include: {
+          client: true,
+          classSession: {
+            include: {
+              classType: true,
+              teacher: { include: { user: true } },
+              location: true
+            }
           }
         }
+      })
+
+      if (shouldRestoreCredit) {
+        await tx.client.update({
+          where: { id: booking.clientId },
+          data: {
+            credits: {
+              increment: 1,
+            },
+          },
+        })
       }
+
+      return nextBooking
     })
 
     // Send cancellation confirmation email (don't await)
@@ -254,7 +288,11 @@ export async function DELETE(
         startTime: promoted.classSession.startTime,
         timeZone: promoted.classSession.timezone || promoted.classSession.location.timezone || undefined,
         position: promoted.position,
-        claimUrl: `https://${subdomain}.thecurrent.app/book?claim=${promoted.id}`,
+        claimUrl: buildWaitlistClaimUrl({
+          subdomain,
+          waitlistId: promoted.id,
+          requestOrigin: request.nextUrl.origin,
+        }),
         expiresAt: promoted.expiresAt!,
       }).catch(err => console.error('Failed to send waitlist notification:', err))
     }

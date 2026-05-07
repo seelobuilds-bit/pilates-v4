@@ -170,10 +170,13 @@ function getCustomPeriodRange(period: string) {
   return { startDate, endDate }
 }
 
-function buildReportsQuery(period: string, locationId?: string) {
+function buildReportsQuery(period: string, locationId?: string, currency?: string) {
   const params = new URLSearchParams()
   if (locationId && locationId !== "all") {
     params.set("locationId", locationId)
+  }
+  if (currency && currency !== "all") {
+    params.set("currency", currency)
   }
   if (period === "today") {
     const today = toLocalDateInputValue(new Date())
@@ -209,6 +212,7 @@ export default function ReportsPage() {
   const [customEndDate, setCustomEndDate] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [currency, setCurrency] = useState("usd")
+  const [currencyOptions, setCurrencyOptions] = useState<Array<{ value: string; label: string }>>([])
   const [reportData, setReportData] = useState(defaultData)
   const [selectedMetric, setSelectedMetric] = useState<ReportMetricDrilldownKey | null>(null)
   const [instructorSort, setInstructorSort] = useState<{
@@ -251,7 +255,7 @@ export default function ReportsPage() {
       if (isManual) setRefreshing(true)
 
       try {
-        const query = buildReportsQuery(requestedPeriod, requestedLocationId)
+        const query = buildReportsQuery(requestedPeriod, requestedLocationId, currency)
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/studio/reports?${query}${query ? "&" : ""}rid=${fetchId}&attempt=${attempt}`, {
             signal: options?.signal,
@@ -520,10 +524,21 @@ export default function ReportsPage() {
   useEffect(() => {
     const fetchCurrency = async () => {
       try {
-        const res = await fetch('/api/studio/settings')
-        if (!res.ok) return
-        const data = await res.json()
-        setCurrency((data.stripeCurrency || 'usd').toLowerCase())
+        const [settingsRes, accountsRes] = await Promise.all([
+          fetch('/api/studio/settings'),
+          fetch('/api/studio/stripe/accounts'),
+        ])
+        const settingsData = settingsRes.ok ? await settingsRes.json() : null
+        const defaultCurrency = String(settingsData?.stripeCurrency || 'usd').toLowerCase()
+        const accountData = accountsRes.ok ? await accountsRes.json() : null
+        const accountCurrencies = Array.isArray(accountData?.accounts)
+          ? accountData.accounts
+              .filter((account: { disabledAt?: string | null; currency?: string | null }) => !account.disabledAt && account.currency)
+              .map((account: { currency: string }) => account.currency.toLowerCase())
+          : []
+        const uniqueCurrencies = Array.from(new Set([defaultCurrency, ...accountCurrencies])).filter(Boolean)
+        setCurrencyOptions(uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() })))
+        setCurrency((current) => uniqueCurrencies.includes(current) ? current : defaultCurrency)
       } catch (error) {
         console.error('Failed to fetch studio currency:', error)
       }
@@ -776,6 +791,23 @@ export default function ReportsPage() {
               </SelectContent>
             </Select>
           </div>
+          {currencyOptions.length > 1 ? (
+            <div className="relative w-full sm:w-auto">
+              <Select value={currency} onValueChange={setCurrency} disabled={loadingReports}>
+                <SelectTrigger className="w-full bg-white sm:w-[150px]">
+                  <DollarSign className="mr-2 h-4 w-4 text-gray-400" />
+                  <SelectValue placeholder="Currency" />
+                </SelectTrigger>
+                <SelectContent>
+                  {currencyOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <Button 
             variant="outline" 
             size="sm" 
@@ -1424,20 +1456,20 @@ export default function ReportsPage() {
 
             <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("lateCancellationRevenueKept")}>
               <CardContent className="flex h-full flex-col p-4">
-                <p className="text-sm text-gray-500 mb-1">Late Cancellations Kept</p>
+                <p className="text-sm text-gray-500 mb-1">Non-refundable Revenue Kept</p>
                 <p className="text-2xl font-bold text-gray-900">
                   {formatCurrency(reportData.bookings.lateCancellationRevenueKept, currency)}
                 </p>
-                <p className="mt-auto pt-2 text-sm text-gray-500">Revenue retained inside the non-refundable window</p>
+                <p className="mt-auto pt-2 text-sm text-gray-500">Revenue retained from classes in the selected period</p>
               </CardContent>
             </Card>
 
             <Card className="h-full cursor-pointer border-0 shadow-sm transition-shadow hover:shadow-md" onClick={() => openMetricDrilldown("lateCancellationCount")}>
               <CardContent className="flex h-full flex-col p-4">
-                <p className="text-sm text-gray-500 mb-1">Cancellation Fill Rate</p>
+                <p className="text-sm text-gray-500 mb-1">Non-refundable Capacity Share</p>
                 <p className="text-2xl font-bold text-gray-900">{reportData.bookings.cancellationFillRate}%</p>
                 <p className="mt-auto pt-2 text-sm text-gray-500">
-                  {reportData.bookings.lateCancellationCount.toLocaleString()} non-refundable late cancellations
+                  {reportData.bookings.lateCancellationCount.toLocaleString()} non-refundable cancellations vs class capacity
                 </p>
               </CardContent>
             </Card>

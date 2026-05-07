@@ -76,7 +76,7 @@ export default function VaultEmbedPage() {
         const [studioRes, plansRes, coursesRes] = await Promise.all([
           fetch(`/api/booking/${subdomain}/data`, { cache: "no-store" }),
           fetch(`/api/booking/${subdomain}/subscription-plans`, { cache: "no-store" }),
-          fetch(`/api/vault/courses?published=true`, { cache: "no-store" }),
+          fetch(`/api/vault/courses?published=true&subdomain=${encodeURIComponent(subdomain)}`, { cache: "no-store" }),
         ])
 
         if (studioRes.ok) {

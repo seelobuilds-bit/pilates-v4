@@ -14,12 +14,16 @@ import {
 import { buildWebLeaderboardsResponsePayload } from "@/lib/leaderboards/response"
 import { buildDemoWebLeaderboardsPayload } from "@/lib/demo-leaderboards"
 import { isDemoStudioId } from "@/lib/demo-studio"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 // GET - Fetch leaderboards for studios/teachers
 export async function GET(request: NextRequest) {
   const session = await getSession()
 
   if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!session.user.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
@@ -44,6 +48,9 @@ export async function GET(request: NextRequest) {
       })
     )
   }
+
+  const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "leaderboardsEnabled", "Leaderboards")
+  if (disabledResponse) return disabledResponse
 
   try {
     if (process.env.LEADERBOARD_AUTO_CYCLE_ON_READ === "1") {
