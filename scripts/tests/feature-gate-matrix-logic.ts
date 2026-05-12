@@ -223,6 +223,7 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "socialFeature", file: "src/app/api/social-media/trending/video/route.ts", feature: "socialEnabled" },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/forms/[token]/open/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/forms/[token]/evidence/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/forms/[token]/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/forms/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/forms/[templateId]/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },

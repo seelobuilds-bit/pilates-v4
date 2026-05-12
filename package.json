@@ -16,6 +16,7 @@
     "test:cancellation:policy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cancellation-policy-logic.ts",
     "test:schedule:timezone": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/schedule-timezone-logic.ts",
     "test:client-profile:communications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-communications-logic.ts",
+    "test:forms:evidence": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-evidence-logic.ts",
     "test:smoke": "node scripts/tests/smoke-routes.mjs",
     "test:smoke:owner": "node scripts/tests/owner-flow-smoke.mjs",
     "test:smoke:mobile": "node scripts/tests/mobile-api-smoke.mjs",
