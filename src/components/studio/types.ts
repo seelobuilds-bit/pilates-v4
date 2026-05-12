@@ -123,6 +123,11 @@ export interface DashboardData {
     value: string | number
     description?: string
   }>
+  moduleAccess?: {
+    reportsEnabled: boolean
+    inboxEnabled: boolean
+    marketingEnabled: boolean
+  }
 }
 
 // Marketing Data Types
@@ -401,5 +406,4 @@ export interface CommunityData {
     messages: ChatMessage[]
   } | null
 }
-
 

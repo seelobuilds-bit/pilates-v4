@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { db } from "@/lib/db"
 import { runDbQueries } from "@/lib/db-query-mode"
 import { getSession } from "@/lib/session"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { DashboardView } from "@/components/studio"
 import type { DashboardData } from "@/components/studio"
 import { unstable_cache } from "next/cache"
@@ -549,13 +550,16 @@ export default async function StudioDashboardPage({
     return "Good evening"
   }
 
-  const snapshot = await getCachedStudioDashboardSnapshot(
-    studioId,
-    selectedRange.key,
-    selectedRange.startDateISO,
-    selectedRange.endDateISO,
-    dateOnlyISO(now)
-  )
+  const [snapshot, moduleAccess] = await Promise.all([
+    getCachedStudioDashboardSnapshot(
+      studioId,
+      selectedRange.key,
+      selectedRange.startDateISO,
+      selectedRange.endDateISO,
+      dateOnlyISO(now)
+    ),
+    getStudioModuleAccess(studioId),
+  ])
 
   const dashboardData: DashboardData = {
     ...snapshot,
@@ -581,6 +585,11 @@ export default async function StudioDashboardPage({
           return datapoint
       }
     }),
+    moduleAccess: {
+      reportsEnabled: moduleAccess.reportsEnabled,
+      inboxEnabled: moduleAccess.inboxEnabled,
+      marketingEnabled: moduleAccess.marketingEnabled,
+    },
   }
 
   return <DashboardView data={dashboardData} linkPrefix="/studio" />

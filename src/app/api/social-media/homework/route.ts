@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 // Helper to get the user identifier for homework
 function getUserIdentifier(session: { user?: { teacherId?: string; id?: string; role?: string } }) {
@@ -18,9 +19,12 @@ export async function GET() {
   const session = await getSession()
   const userIdent = getUserIdentifier(session as { user?: { teacherId?: string; id?: string; role?: string } })
 
-  if (!userIdent) {
+  if (!userIdent || !session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   try {
     // Build where clause based on user type
@@ -78,6 +82,9 @@ export async function POST(request: NextRequest) {
   if (!userIdent || !session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()
@@ -451,7 +458,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to process homework" }, { status: 500 })
   }
 }
-
 
 
 

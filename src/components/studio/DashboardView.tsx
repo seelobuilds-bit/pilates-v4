@@ -105,6 +105,11 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const now = new Date()
+  const moduleAccess = data.moduleAccess ?? {
+    reportsEnabled: true,
+    inboxEnabled: true,
+    marketingEnabled: true,
+  }
   const supportsRangeFiltering = Boolean(data.selectedRange)
   const selectedRange =
     data.selectedRange ??
@@ -117,7 +122,11 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
     }
   const isCustomRange = selectedRange.key === "custom"
   const storageKey = useMemo(() => `${STORAGE_KEY_PREFIX}:${linkPrefix}`, [linkPrefix])
-  const reportStatCardIds = useMemo(() => data.reportDatapoints.map((datapoint) => datapoint.id), [data.reportDatapoints])
+  const visibleReportDatapoints = useMemo(
+    () => (moduleAccess.reportsEnabled ? data.reportDatapoints : []),
+    [data.reportDatapoints, moduleAccess.reportsEnabled]
+  )
+  const reportStatCardIds = useMemo(() => visibleReportDatapoints.map((datapoint) => datapoint.id), [visibleReportDatapoints])
   const availableStatCardIds = useMemo<StatCardId[]>(
     () => [...DEFAULT_BASE_STAT_CARD_ORDER, ...reportStatCardIds],
     [reportStatCardIds]
@@ -310,7 +319,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
       atRiskClients: { title: "At Risk Clients", source: "dashboard" },
     }
 
-    const reportMeta = data.reportDatapoints.reduce<Record<string, { title: string; source: "reports" }>>((acc, datapoint) => {
+    const reportMeta = visibleReportDatapoints.reduce<Record<string, { title: string; source: "reports" }>>((acc, datapoint) => {
       acc[datapoint.id] = { title: datapoint.title, source: "reports" }
       return acc
     }, {})
@@ -319,11 +328,11 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
       ...baseMeta,
       ...reportMeta,
     }
-  }, [data.reportDatapoints, selectedRange.key])
+  }, [selectedRange.key, visibleReportDatapoints])
 
   const reportDatapointsById = useMemo(
-    () => new Map(data.reportDatapoints.map((datapoint) => [datapoint.id, datapoint])),
-    [data.reportDatapoints]
+    () => new Map(visibleReportDatapoints.map((datapoint) => [datapoint.id, datapoint])),
+    [visibleReportDatapoints]
   )
 
   const widgetMeta: Record<WidgetId, { title: string; className?: string }> = {
@@ -496,19 +505,21 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
       case "quickActions":
         return (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-            <Link href={`${linkPrefix}/inbox`} className="block min-w-0">
-              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
-                <CardContent className="p-4 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                    <MessageSquare className="h-5 w-5 text-blue-600" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-gray-900">Messages</p>
-                    <p className="truncate text-xs text-gray-500">View inbox</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
+            {moduleAccess.inboxEnabled && (
+              <Link href={`${linkPrefix}/inbox`} className="block min-w-0">
+                <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
+                  <CardContent className="p-4 flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
+                      <MessageSquare className="h-5 w-5 text-blue-600" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-gray-900">Messages</p>
+                      <p className="truncate text-xs text-gray-500">View inbox</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
             <Link href={`${linkPrefix}/teachers/invite`} className="block min-w-0">
               <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
                 <CardContent className="p-4 flex items-center gap-3">
@@ -522,32 +533,36 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                 </CardContent>
               </Card>
             </Link>
-            <Link href={`${linkPrefix}/marketing`} className="block min-w-0">
-              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
-                <CardContent className="p-4 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center">
-                    <Mail className="h-5 w-5 text-purple-600" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-gray-900">Marketing</p>
-                    <p className="truncate text-xs text-gray-500">Campaigns</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-            <Link href={`${linkPrefix}/reports`} className="block min-w-0">
-              <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
-                <CardContent className="p-4 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
-                    <BarChart3 className="h-5 w-5 text-emerald-600" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-gray-900">Reports</p>
-                    <p className="truncate text-xs text-gray-500">Analytics</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
+            {moduleAccess.marketingEnabled && (
+              <Link href={`${linkPrefix}/marketing`} className="block min-w-0">
+                <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
+                  <CardContent className="p-4 flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center">
+                      <Mail className="h-5 w-5 text-purple-600" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-gray-900">Marketing</p>
+                      <p className="truncate text-xs text-gray-500">Campaigns</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {moduleAccess.reportsEnabled && (
+              <Link href={`${linkPrefix}/reports`} className="block min-w-0">
+                <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
+                  <CardContent className="p-4 flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
+                      <BarChart3 className="h-5 w-5 text-emerald-600" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-gray-900">Reports</p>
+                      <p className="truncate text-xs text-gray-500">Analytics</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
             <Link href={`${linkPrefix}/settings`} className="block min-w-0">
               <Card className="border border-[#d7d2ca] shadow-sm hover:shadow-md transition-shadow cursor-pointer bg-white">
                 <CardContent className="p-4 flex items-center gap-3">

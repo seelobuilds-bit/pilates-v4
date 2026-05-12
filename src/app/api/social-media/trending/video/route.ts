@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 const ALLOWED_VIDEO_HOSTS = [
   "cdninstagram.com",
@@ -31,9 +32,12 @@ function isAllowedVideoUrl(value: string | null) {
 export async function GET(request: NextRequest) {
   const session = await getSession()
 
-  if (!session?.user) {
+  if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   const url = request.nextUrl.searchParams.get("url")
   if (!isAllowedVideoUrl(url)) {

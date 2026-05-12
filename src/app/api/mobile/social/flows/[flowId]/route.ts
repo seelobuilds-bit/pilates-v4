@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildSocialFlowScope } from "@/lib/social/access"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -60,6 +61,11 @@ async function resolveSocialSession(request: NextRequest) {
 
   if (decoded.role === "TEACHER" && !decoded.teacherId) {
     return { error: NextResponse.json({ error: "Teacher session invalid" }, { status: 401 }) } as const
+  }
+
+  const disabledResponse = await requireSocialFeatureGate(auth.studio.id)
+  if (disabledResponse) {
+    return { error: disabledResponse } as const
   }
 
   return {

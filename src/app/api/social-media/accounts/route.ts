@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { buildSocialAccountScope } from "@/lib/social/access"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 type AccountOwnerType = "STUDIO" | "TEACHER"
 
@@ -60,6 +61,9 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
+
   try {
     const accounts = await db.socialMediaAccount.findMany({
       where: {
@@ -87,6 +91,9 @@ export async function POST(request: NextRequest) {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   if (socialMode !== "SIMULATED_BETA") {
     return NextResponse.json(
@@ -159,6 +166,9 @@ export async function DELETE(request: NextRequest) {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   const searchParams = request.nextUrl.searchParams
   const accountId = searchParams.get("id")

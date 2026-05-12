@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import {
   exchangeInstagramCode,
   getSocialOauthDebugLines,
@@ -79,6 +80,11 @@ export async function GET(
   if (!session?.user?.id || session.user.id !== statePayload.userId) {
     return buildRedirectUrl(request, statePayload.returnPath, "error", "Session expired, please try again")
   }
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) {
+    return buildRedirectUrl(request, statePayload.returnPath, "error", "Social Media is not available")
+  }
+
   if (getSocialMediaMode() !== "LIVE") {
     return buildRedirectUrl(request, statePayload.returnPath, "error", "LIVE social mode is not enabled")
   }

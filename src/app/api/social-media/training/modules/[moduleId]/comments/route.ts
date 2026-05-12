@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 async function resolveCommentAccess(moduleId: string) {
   const session = await getSession()
@@ -10,6 +11,11 @@ async function resolveCommentAccess(moduleId: string) {
 
   if (session.user.role !== "OWNER" && session.user.role !== "TEACHER") {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 403 }) }
+  }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   const trainingModule = await db.socialTrainingModule.findFirst({

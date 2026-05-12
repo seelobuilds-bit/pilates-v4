@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import {
   buildAuthorizeUrl,
   createSignedSocialOauthState,
@@ -16,6 +17,9 @@ export async function GET(request: NextRequest) {
   if (!session?.user?.id || !session.user.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   if (getSocialMediaMode() !== "LIVE") {
     return NextResponse.json(

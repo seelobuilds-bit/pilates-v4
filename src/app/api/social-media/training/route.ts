@@ -1,14 +1,18 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 // GET - Fetch all training categories and modules
 export async function GET() {
   const session = await getSession()
 
-  if (!session?.user) {
+  if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   try {
     // Fetch categories with modules
@@ -105,7 +109,6 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to fetch training" }, { status: 500 })
   }
 }
-
 
 
 

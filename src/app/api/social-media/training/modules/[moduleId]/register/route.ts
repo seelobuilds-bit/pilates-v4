@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 async function resolveRegistrationAccess(moduleId: string) {
   const session = await getSession()
   if (!session?.user?.studioId) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
+  }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) {
+    return { error: disabledResponse }
   }
 
   const trainingModule = await db.socialTrainingModule.findFirst({

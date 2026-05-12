@@ -1,28 +1,29 @@
 # Plain-English Brain Dump Backlog
 
-Date: 2026-05-07
-Branch: codex/platform-launch-readiness
+Date: 2026-05-12
+Branch: staging
 
-This is the plain-English version of what is still left from the brain dump. It separates items that are truly not finished from items that exist but still need proper QA/polish.
+This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
 ## List 1: Still Needs To Be Built Or Finished
 
 ### Marketing, Growth Academy, And Social
 
-- Add a proper private “Ask Current” flow so studio owners/teachers can message us privately from Growth Academy modules.
+- Build a proper private “Ask Current” flow so studio owners/teachers can message us privately from Growth Academy modules.
 - Finish Growth Academy comments, workshops, Q&As, and 1:1 training flows so they feel intentional, not half-connected.
-- Finish Instagram/TikTok account connections, auto-DM flows, AI replies, and inspiration/social integrations on the separate social branch.
-- Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch branch.
+- Finish live Instagram/TikTok OAuth/provider testing, auto-DM production behavior, AI replies, and inspiration/social production QA. The code is in staging, but live provider credentials are still the blocker.
+- Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
 - Add a proper Klaviyo-style HTML/email editor and visual preview for email/SMS.
 - Add studio-font/studio-color previews inside email/SMS sending.
+- Align mobile marketing create/detail APIs with web multi-segment support if mobile marketing management is launch-critical.
 
 ### Reviews And Automations
 
 - Add review automation after every X completed classes.
 - Make sure review automations do not spam clients who attend multiple classes close together.
 - Store reviews against the correct client profile and teacher profile.
-- Add owner moderation settings, for example 4 stars and below require approval, 5 stars publish automatically.
-- Add “stop sending when replied” across marketing automations where applicable.
+- Add owner moderation settings, for example 4 stars and below require approval and 5 stars publish automatically.
+- Add “stop sending when replied” everywhere it is not already supported.
 
 ### Booking Flow
 
@@ -34,13 +35,13 @@ This is the plain-English version of what is still left from the brain dump. It 
 
 ### Store And Commerce
 
-- Finish public paid checkout for studio-created products if we want customer ecommerce live at launch.
+- Finish public paid checkout for studio-created products if customer ecommerce is launch-critical.
 - Add product inventory editing after creation.
 - Add booking add-ons directly inside the booking flow, for example “add coffee after class”.
 - Add drinks/matcha/coffee add-ons with studio-custom text in embed settings.
 - Add third-party brand/vendor stock workflows.
 - Add store revenue into reporting.
-- Build true native Tap to Pay using Stripe Terminal/Tap to Pay SDK. Current code records pending/manual tap-to-pay style payments, but it is not real native card-present collection yet.
+- Build true native Tap to Pay using Stripe Terminal/Tap to Pay SDK. Current code is not real native card-present collection.
 
 ### Reporting
 
@@ -61,12 +62,13 @@ This is the plain-English version of what is still left from the brain dump. It 
 
 ### Forms And Waivers
 
-- Generate actual signed PDF artifacts, not only signed online records/links.
-- Attach/store signed PDFs and make resend-copy work with the generated signed copy.
+- Generate sealed signed PDF artifacts, not only signed online records/links.
+- Attach/store signed PDFs in durable object storage and make resend-copy send the generated signed copy.
 - Add expanded legal evidence export/verification.
-- Add audit events for sent/opened/signed/resent/deleted forms with provider IDs.
+- Add append-only audit events for sent/opened/signed/resent/deleted forms with provider IDs.
+- Add rate limiting, CSRF/origin hardening, and abuse protection on public form signing endpoints.
 - Add more form-builder field types and conditional fields.
-- Make sure the Wave 7 SQL files are applied before any staging/prod deploy. The local QA found missing columns for signed evidence and request-linked submissions until these SQL files were applied.
+- Convert standalone Wave 7 SQL into the deployment process or keep the SQL rollout checklist strictly followed before deploys.
 
 ### Native Apps And Release Operations
 
@@ -84,37 +86,50 @@ This is the plain-English version of what is still left from the brain dump. It 
 - Finish mobile parity for all first-class web features.
 - Remove submenu scrollbars where possible without breaking small screens.
 - Continue visual polish for dropdown overlays/date pickers so studio color is used consistently.
+- Add demo-specific feature visibility controls separately from the live studio feature visibility controls.
 
 ## List 2: Exists Now, But Still Needs Full QA Or Polish
 
+### Feature Visibility / HQ Toggles
+
+- Global and studio-level feature gates exist for major modules.
+- Local runtime checks passed for global forms off, studio marketing off, and studio social off.
+- The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 71 route/helper checks.
+- Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.
+- Demo-specific visibility remains a separate future control set.
+
 ### Multi-Stripe Accounts
 
-- The local connected-account Stripe payment, webhook success, refund webhook, and booking confirmation flow passed.
+- The local connected-account Stripe payment, webhook success, refund webhook, booking confirmation flow, and `pnpm test:multi-stripe-routing` passed.
 - Still needs staging/prod webhook setup and staging/prod verification with public webhook URLs.
 - Still needs a real multi-location, multi-account studio QA where location A routes to account A and location B routes to account B.
 
 ### Forms And Waivers
 
 - Templates, requests, signing page, signed evidence, resend-copy routes, and profile attribution exist.
-- Local API lifecycle passed for creating, opening, signing, immutable snapshots, and deleting the template while the signed request remained available.
-- Still needs manual browser QA for the modal/form-builder typing experience and the public signing page visuals.
-- Still needs real email delivery QA through Resend/notify domains.
+- Browser modal typing/save passed through `/studio/settings/forms`.
+- Local lifecycle passed for creating, opening, signing, immutable snapshots, and deleting the template while the signed request remained available.
+- Live Resend delivery from `subdomain@notify.thecurrent.app` still needs staging/prod inbox verification.
+- The current evidence record is useful, but not yet court-grade until sealed PDFs/object-store/audit/export hardening is added.
 
 ### Store
 
 - Studio-created products, custom products, profile purchases, store APIs, mobile store APIs, and currency fixes exist.
-- Still needs full customer ecommerce checkout QA if public store checkout is launch-critical.
+- User said store is okay for now, so deeper commerce expansion is deferred.
+- Still needs full customer ecommerce checkout QA if public store checkout becomes launch-critical.
 - Staff charge/card-on-file flows need more live test coverage with saved payment methods.
 
 ### Class Flows And Training
 
 - Class flow categories/content and teacher contribution controls exist.
-- Still needs manual QA for owner vs teacher permissions, teacher UI matching owner UI, category creation, content creation, and disabled setting hiding teacher contribution UI.
+- API QA passed: disabled teacher contribution blocks category/content creation, enabled allows teacher category/content creation, disabling blocks again.
+- Still needs browser UI QA that teacher UI feels identical enough to studio admin UI and the category button/content placement is correct.
 
 ### Marketing Segments And Automations
 
 - Segment APIs/UI and automation form attachments exist.
-- Still needs manual QA for campaign editing, segment selection, multiple segments, stop conditions, and form/waiver automation sends.
+- API QA passed for preview, two segment creation, campaign create/detail/edit, automation create/detail/edit, and stop-condition fields.
+- Still needs browser UI QA and real send/delivery QA.
 
 ### Inbox And Messaging
 
@@ -127,13 +142,9 @@ This is the plain-English version of what is still left from the brain dump. It 
 - Authenticated local reporting regression passed after fixing a booking-status total mismatch.
 - Still needs manual UX QA and accuracy checks against known datasets.
 
-### Feature Visibility / HQ Toggles
-
-- Global and studio-level feature gates exist for major modules.
-- Still needs manual QA to verify every disabled feature disappears from studio, teacher, client/mobile navigation and direct URL access.
-
 ### Native Apps
 
 - React Native/Expo typecheck/lint passed.
 - Swift package and iOS simulator app build passed.
-- Still needs real-device testing, app-store archive/signing, Android build, and app submission checks.
+- Authenticated mobile API smoke passed for owner, teacher, and client.
+- Still needs real-device testing, app-store archive/signing, Android build, push notification checks, and app submission checks.

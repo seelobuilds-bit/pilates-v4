@@ -4,6 +4,7 @@ import { buildSocialAccountScope } from "@/lib/social/access"
 import { sendLiveSocialMessage } from "@/lib/social/live-messaging"
 import { getSession } from "@/lib/session"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 const publicAccountSelect = {
   id: true,
@@ -39,6 +40,9 @@ export async function GET(request: NextRequest) {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   const searchParams = request.nextUrl.searchParams
   const accountId = searchParams.get("accountId")
@@ -141,6 +145,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
+
   try {
     const body = await request.json()
     const { accountId, platformUserId, platformUsername, content } = body
@@ -214,6 +221,9 @@ export async function PATCH(request: NextRequest) {
   if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()

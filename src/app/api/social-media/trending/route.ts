@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getFallbackTrendingContent } from "@/lib/social/inspiration-fallback"
 import { getSocialMediaMode } from "@/lib/social-media-mode"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 const COUNTRY_TOKEN_MAP: Record<string, string[]> = {
   "United Kingdom": ["uk", "unitedkingdom", "britain", "england", "london", "scotland", "wales"],
@@ -155,9 +156,12 @@ function inferLanguagesFromContent(items: Array<{ caption: string | null }>) {
 export async function GET(request: NextRequest) {
   const session = await getSession()
 
-  if (!session?.user) {
+  if (!session?.user?.studioId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   try {
     const socialMode = getSocialMediaMode()
@@ -440,7 +444,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to add trending content" }, { status: 500 })
   }
 }
-
 
 
 

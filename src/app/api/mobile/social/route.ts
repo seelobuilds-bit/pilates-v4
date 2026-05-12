@@ -2,6 +2,7 @@ import { MessageDirection } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildSocialAccountScope, buildSocialTrackingScope } from "@/lib/social/access"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -40,6 +41,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Social workspace is available for teacher and studio owner accounts only" }, { status: 403 })
     }
     const studio = auth.studio
+    const disabledResponse = await requireSocialFeatureGate(studio.id)
+    if (disabledResponse) return disabledResponse
+
     const studioSummary = toMobileStudioSummary(studio)
 
     const search = String(request.nextUrl.searchParams.get("search") || "").trim()

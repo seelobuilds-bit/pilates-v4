@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
 
 // POST - Update training progress
 export async function POST(request: NextRequest) {
   const session = await getSession()
 
-  if (!session?.user?.teacherId) {
+  if (!session?.user?.teacherId || !session.user.studioId) {
     return NextResponse.json({ error: "Unauthorized - Teachers only" }, { status: 401 })
   }
+
+  const disabledResponse = await requireSocialFeatureGate(session.user.studioId)
+  if (disabledResponse) return disabledResponse
 
   try {
     const body = await request.json()
@@ -45,7 +49,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update progress" }, { status: 500 })
   }
 }
-
 
 
 

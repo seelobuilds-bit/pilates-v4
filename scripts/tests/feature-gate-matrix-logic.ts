@@ -13,6 +13,7 @@ type FeatureKey =
   | "storeEnabled"
   | "leaderboardsEnabled"
   | "vaultEnabled"
+  | "socialEnabled"
   | "formsEnabled"
 
 type DashboardGuardExpectation = {
@@ -49,7 +50,17 @@ type HelperGateExpectation = {
   status: 403 | 404
 }
 
-type ApiGateExpectation = RequireStudioGateExpectation | ModuleAccessGateExpectation | HelperGateExpectation
+type SocialFeatureGateExpectation = {
+  feature: "socialEnabled"
+  file: string
+  mode: "socialFeature"
+}
+
+type ApiGateExpectation =
+  | RequireStudioGateExpectation
+  | ModuleAccessGateExpectation
+  | HelperGateExpectation
+  | SocialFeatureGateExpectation
 
 const repoRoot = process.cwd()
 const sourceCache = new Map<string, string>()
@@ -65,6 +76,7 @@ const featureKeys: FeatureKey[] = [
   "storeEnabled",
   "leaderboardsEnabled",
   "vaultEnabled",
+  "socialEnabled",
   "formsEnabled",
 ]
 
@@ -77,6 +89,7 @@ const studioFeatureGateKeys: FeatureKey[] = [
   "storeEnabled",
   "leaderboardsEnabled",
   "vaultEnabled",
+  "socialEnabled",
   "formsEnabled",
 ]
 
@@ -85,6 +98,7 @@ const dashboardGuards: DashboardGuardExpectation[] = [
   { route: "src/app/(dashboard)/studio/community/layout.tsx", feature: "communityEnabled" },
   { route: "src/app/(dashboard)/studio/leaderboards/layout.tsx", feature: "leaderboardsEnabled" },
   { route: "src/app/(dashboard)/studio/marketing/layout.tsx", feature: "marketingEnabled" },
+  { route: "src/app/(dashboard)/studio/marketing/social/layout.tsx", feature: "socialEnabled" },
   { route: "src/app/(dashboard)/studio/reports/layout.tsx", feature: "reportsEnabled" },
   { route: "src/app/(dashboard)/studio/settings/forms/layout.tsx", feature: "formsEnabled" },
   { route: "src/app/(dashboard)/studio/store/layout.tsx", feature: "storeEnabled" },
@@ -94,6 +108,7 @@ const dashboardGuards: DashboardGuardExpectation[] = [
   { route: "src/app/(dashboard)/teacher/inbox/layout.tsx", feature: "teacherInboxEnabled" },
   { route: "src/app/(dashboard)/teacher/leaderboards/layout.tsx", feature: "leaderboardsEnabled" },
   { route: "src/app/(dashboard)/teacher/reports/layout.tsx", feature: "teacherReportsEnabled" },
+  { route: "src/app/(dashboard)/teacher/social/layout.tsx", feature: "socialEnabled" },
   { route: "src/app/(dashboard)/teacher/vault/layout.tsx", feature: "vaultEnabled" },
 ]
 
@@ -111,6 +126,7 @@ const workspaceLinks: WorkspaceLinkExpectation[] = [
   { role: "teacher", id: "teacher-inbox", route: "/(app)/inbox", feature: "teacherInboxEnabled" },
   { role: "teacher", id: "teacher-community", route: "/(app)/community", feature: "communityEnabled" },
   { role: "teacher", id: "teacher-leaderboards", route: "/(app)/leaderboards", feature: "leaderboardsEnabled" },
+  { role: "teacher", id: "teacher-social", route: "/(app)/social", feature: "socialEnabled" },
   { role: "teacher", id: "teacher-vault", route: "/(app)/vault", feature: "vaultEnabled" },
 ]
 
@@ -170,6 +186,24 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/vault/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/vault/courses/[courseId]/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/client-vault/route.ts", feature: "vaultEnabled", label: "Vault" },
+
+  { mode: "socialFeature", file: "src/app/api/mobile/social/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/mobile/social/flows/[flowId]/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/accounts/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/flows/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/flows/[flowId]/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/homework/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/messages/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/oauth/callback/[platform]/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/oauth/start/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/providers/status/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/tracking/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/training/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/training/modules/[moduleId]/comments/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/training/modules/[moduleId]/register/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/training/progress/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/trending/route.ts", feature: "socialEnabled" },
+  { mode: "socialFeature", file: "src/app/api/social-media/trending/video/route.ts", feature: "socialEnabled" },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/forms/[token]/open/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/forms/[token]/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
@@ -253,6 +287,12 @@ function assertApiGates() {
       } else {
         assertIncludes(gate.file, `status: ${gate.status}`, `${gate.file} returns ${gate.status} when ${gate.feature} is disabled`)
       }
+      continue
+    }
+
+    if (gate.mode === "socialFeature") {
+      assertIncludes(gate.file, "requireSocialFeatureGate", `${gate.file} uses the social feature gate`)
+      assertIncludes("src/lib/social/feature-gate.ts", "moduleAccess.socialEnabled", "social feature gate resolves socialEnabled")
       continue
     }
 
