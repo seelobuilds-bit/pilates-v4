@@ -54,6 +54,14 @@ Latest local QA commands/checks that passed:
 - Swift feature-gated workspace/navigation pass: `swift build` in `ios-swift/CurrentNativeFoundation` and `xcodebuild ... CurrentNativeApp ... iphonesimulator`
 - `pnpm test:schedule:timezone` for studio-local date filtering, Dublin DST boundaries, and invalid date-only input
 - `pnpm test:cancellation:policy` for free/late/no-refund windows and credit restore/forfeit outcomes
+- `pnpm test:waitlist:notifications` for waitlist email/SMS/chat reachability decisions
+- `pnpm test:client-profile:communications` and `pnpm test:inbox:conversations` for profile/thread messaging behavior
+- `pnpm test:forms:evidence` for immutable form evidence/hash/export behavior
+- `pnpm test:automation:review`, `pnpm test:teacher-reviews`, and review request cron config checks
+- `pnpm test:support-conversations` and `pnpm test:growth-academy:registration`
+- `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
+- `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
+- Leaderboard ordering/query/presentation/response/score tests
 
 ## HQ / Admin
 
@@ -101,7 +109,7 @@ Latest local QA commands/checks that passed:
 | Studio/teacher/mobile date filtering | PASS/PARTIAL | `pnpm test:schedule:timezone` + `pnpm typecheck` | Date-only filters now resolve in the studio/location timezone, including Dublin DST boundaries. Needs browser role QA against real schedule data. |
 | Teacher schedule | PARTIAL | Desktop/mobile route render + API tests | Date selector and note alert need manual QA. |
 | Class types | PARTIAL | Routes build | Needs browser create/edit/pill styling/currency QA. |
-| Waitlist | PARTIAL | Logic coverage exists | Needs browser/mobile join/claim/cancel QA. |
+| Waitlist | PASS/PARTIAL | `pnpm test:waitlist:notifications` + cancellation route wiring | Notification settings now control email/SMS/chat reachability, and cancellation paths promote the queue. Needs browser/mobile join/claim/expiry QA with real delivery. |
 | Cancellation-triggered waitlist promotion | PASS/PARTIAL | Mobile/web route wiring + policy tests | Web already promoted waitlist; mobile cancellation now also processes the waitlist queue and sends the claim notification. Needs end-to-end client waitlist QA. |
 | Generic note alert | PARTIAL | Schedule alert logic coverage exists | Needs UI QA. |
 
@@ -112,7 +120,7 @@ Latest local QA commands/checks that passed:
 | Client list/profile | PARTIAL | Desktop/mobile client list render + API tests | Needs deeper profile create/edit/comms QA. |
 | Structured client notes | PARTIAL | Components/routes exist | Needs create/edit/author/timestamp QA. |
 | Bookings and commerce tabs | PARTIAL | UI exists | Needs manual layout QA for show more and no duplicate content. |
-| Client communications tab | TODO/PARTIAL | Some messaging routes exist | Needs true chat-thread send/reply from profile. |
+| Client communications tab | PASS/PARTIAL | `pnpm test:client-profile:communications` + inbox tests | Profile actions open the intended shared client thread and can send through chat/email/SMS helpers. Needs browser read/unread and real inbound reply QA. |
 | Client subscriptions/rebilling | PARTIAL | Routes/data exist | Needs profile QA and Stripe subscription QA. |
 
 ## Marketing / Automations / Segments
@@ -123,8 +131,8 @@ Latest local QA commands/checks that passed:
 | Segments | PASS/PARTIAL | Segment preview + two segment create + selection in campaign/automation | API path passed. Needs browser UI sweep. |
 | Automations | PASS/PARTIAL | API create/detail/edit with multiple segments and stop conditions | Needs real trigger/send/stop-condition delivery QA. |
 | Form/waiver automation attachment | PARTIAL | Routes exist | Needs full automation send/sign QA. |
-| Mobile marketing segment parity | PARTIAL/TODO | Explorer found mobile create/detail parity gap | Web is verified; mobile marketing create/detail should be aligned before relying on mobile marketing management. |
-| Review automation after X classes | TODO | Not complete | Future work. |
+| Mobile marketing segment parity | PASS/PARTIAL | `pnpm test:mobile-marketing:segments` + mobile typecheck/lint | Mobile marketing create/detail payloads now preserve multi-segment selections and stop conditions. Needs device UI QA if mobile marketing management is launch-critical. |
+| Review automation after X classes | PASS/PARTIAL | `pnpm test:automation:review` + scheduled cron config | Review-request resync cron and milestone logic have local coverage. Needs staging cron/provider delivery QA. |
 | Klaviyo-style editor | TODO | Not complete | Future work. |
 
 ## Forms / Waivers
@@ -135,7 +143,7 @@ Latest local QA commands/checks that passed:
 | Template edit/delete | PASS | API lifecycle QA | Sent/signed request snapshot stayed immutable after template edit/delete. |
 | Send form request | PASS/PARTIAL | API request send | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>`. Live Resend inbox delivery still needs staging/prod verification. |
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
-| Signed evidence | PASS/PARTIAL | Evidence hash generated; duplicate signing blocked | Good beta evidence record, but not yet legal-grade artifact storage. |
+| Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, export payload, duplicate-sign lock, and signed-record immutability have local coverage. Needs sealed PDF/object storage for legal-grade completion. |
 | Signed PDF artifact | TODO | Not complete | Future work. |
 | Legal/audit hardening | TODO | Not complete | Need sealed PDF/object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and verification/export endpoint. |
 | Resend signed copy | PARTIAL | Route exists | Needs email delivery QA. |
@@ -149,7 +157,8 @@ Latest local QA commands/checks that passed:
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
 | Public store | PARTIAL | Routes build | Needs checkout/payment QA if launch-critical. |
 | Store currency handling | PARTIAL/PASS | Type/build and previous route checks | Needs manual currency audit. |
-| Product inventory editing | TODO | Not complete | Future work. |
+| Product inventory editing | PASS/PARTIAL | `pnpm test:store:inventory` | Create/edit/archive/publish/inventory validation has local logic coverage. Needs browser and live payment checkout QA. |
+| Store stock reservations | PASS/PARTIAL | `pnpm test:store:inventory-reservations` | Public checkout/staff purchase reservation logic decrements/restores stock and handles out-of-stock after post-decrement DB state. Needs full payment-path QA. |
 | Booking add-ons | TODO | Not complete | Future work. |
 
 ## Reporting / Analytics / Leaderboards
@@ -160,7 +169,7 @@ Latest local QA commands/checks that passed:
 | Mobile reports | PASS/PARTIAL | Mobile smoke owner/teacher/client reports passed | Accuracy still needs dataset checks. |
 | Reporting currency filter | PARTIAL | Code exists | Needs multi-currency studio QA. |
 | Report drilldowns | TODO/PARTIAL | Existing UI not final | User already flagged visual quality; defer for reporting redesign. |
-| Leaderboards | PARTIAL | Tests/routes exist | Banner visual QA remains. |
+| Leaderboards | PASS/PARTIAL | query/response/presentation/score tests | Entry ordering is stable by rank, score, then id; banner visual QA remains. |
 | Website analytics/Clarity | PARTIAL | Routes/build | Need deployed heatmap verification. |
 
 ## Class Flows / Training / Growth Academy / Social
@@ -170,8 +179,8 @@ Latest local QA commands/checks that passed:
 | Studio class flows | PARTIAL | Desktop/mobile route render + API shape smoke | Needs browser category/content QA. |
 | Teacher class flow contribution | PASS/PARTIAL | API toggle test off/on/off | Disabled blocks teacher create; enabled lets teacher create category/content through admin-equivalent APIs. Needs visual UI sweep. |
 | Training requests | PARTIAL | Routes/components exist | Needs request/schedule QA. |
-| Growth Academy live event registration | PARTIAL | Routes exist | Needs browser QA. |
-| Private Ask Current | TODO/PARTIAL | Needs product completion | Future work. |
+| Growth Academy live event registration | PASS/PARTIAL | `pnpm test:growth-academy:registration` | Capacity, duplicate registration, and owner/studio attribution edges have local coverage. Needs browser/provider notification QA. |
+| Private Ask Current | PASS/PARTIAL | `pnpm test:support-conversations` | Studio support conversations now gate existing threads by owner/studio access. Needs browser UX and Current staff workflow QA. |
 | Social inspiration integration | PASS/PARTIAL | Social/inspiration commits are already in staging; social gates tested | Live provider/OAuth QA is blocked by missing Instagram/TikTok env vars locally. |
 
 ## Inbox / Communications

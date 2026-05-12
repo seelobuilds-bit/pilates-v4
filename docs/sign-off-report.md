@@ -24,6 +24,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
 - Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
 - Cluster B cancellation work started: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging.
+- Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
 
 ## Validation Results
 
@@ -47,6 +48,20 @@ This is not an unconditional production sign-off. Production still requires prov
 - Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
 - `pnpm test:schedule:timezone`: pass.
 - `pnpm test:cancellation:policy`: pass.
+- `pnpm test:waitlist:notifications`: pass.
+- `pnpm test:client-profile:communications`: pass.
+- `pnpm test:inbox:conversations`: pass.
+- `pnpm test:forms:evidence`: pass.
+- `pnpm test:automation:review`: pass.
+- `pnpm test:teacher-reviews`: pass.
+- `pnpm test:support-conversations`: pass.
+- `pnpm test:growth-academy:registration`: pass.
+- `pnpm test:store:inventory`: pass.
+- `pnpm test:store:inventory-reservations`: pass.
+- `pnpm test:mobile-invoice-gates`: pass.
+- `pnpm test:mobile-marketing:segments`: pass.
+- `pnpm test:smoke:mobile:auth-routing`: pass.
+- Leaderboard query/response/presentation/score tests: pass.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
@@ -55,7 +70,7 @@ This is not an unconditional production sign-off. Production still requires prov
 ## Known Gaps / Risks
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
-- Platform-completion work has started on cluster branch `codex/platform-completion-safety-sql-rls`; this branch is not a production sign-off or main-merge approval.
+- Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete.
 - The new read-only SQL/RLS verifier passes against the currently configured database, but it still needs to be run explicitly against staging and production connection URLs before final rollout.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.

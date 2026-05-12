@@ -9,21 +9,21 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Marketing, Growth Academy, And Social
 
-- Build a proper private “Ask Current” flow so studio owners/teachers can message us privately from Growth Academy modules.
+- Polish and browser-QA the private “Ask Current” flow; access gating now has local coverage, but Current staff workflow and notification QA still need staging checks.
 - Finish Growth Academy comments, workshops, Q&As, and 1:1 training flows so they feel intentional, not half-connected.
 - Finish live Instagram/TikTok OAuth/provider testing, auto-DM production behavior, AI replies, and inspiration/social production QA. The code is in staging, but live provider credentials are still the blocker.
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
 - Add a proper Klaviyo-style HTML/email editor and visual preview for email/SMS.
 - Add studio-font/studio-color previews inside email/SMS sending.
-- Align mobile marketing create/detail APIs with web multi-segment support if mobile marketing management is launch-critical.
+- Device-QA mobile marketing multi-segment create/detail behavior if mobile marketing management is launch-critical; API parity now has local coverage.
 
 ### Reviews And Automations
 
-- Add review automation after every X completed classes.
-- Make sure review automations do not spam clients who attend multiple classes close together.
-- Store reviews against the correct client profile and teacher profile.
+- Staging-QA review automation after every X completed classes; local milestone/resync logic now exists.
+- Verify review automations do not spam clients who attend multiple classes close together in deployed cron/provider conditions.
+- Verify reviews store against the correct client profile and teacher profile with real staging data.
 - Add owner moderation settings, for example 4 stars and below require approval and 5 stars publish automatically.
-- Add “stop sending when replied” everywhere it is not already supported.
+- Staging-QA “stop sending when replied/booked” with real delivery and pending job cancellation.
 
 ### Booking Flow
 
@@ -38,8 +38,8 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Store And Commerce
 
 - Finish public paid checkout for studio-created products if customer ecommerce is launch-critical.
-- Add product inventory editing after creation.
-- Browser/API QA store stock reservation for public storefront orders, staff card-on-file purchases, staff in-studio pending purchases, and post-restock stock-state edges.
+- Browser-QA product inventory editing after creation; local inventory logic coverage now exists.
+- Staging/payment QA store stock reservation for public storefront orders, staff card-on-file purchases, staff in-studio pending purchases, and post-restock stock-state edges.
 - Add booking add-ons directly inside the booking flow, for example “add coffee after class”.
 - Add drinks/matcha/coffee add-ons with studio-custom text in embed settings.
 - Add third-party brand/vendor stock workflows.
