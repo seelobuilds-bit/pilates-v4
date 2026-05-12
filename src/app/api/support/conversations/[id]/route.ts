@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import { shouldGateGrowthAcademySupportConversation } from "@/lib/support-conversation-logic"
 
 // GET - Get a single conversation with all messages
 export async function GET(
@@ -27,6 +29,11 @@ export async function GET(
 
     if (!conversation) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
+    }
+
+    if (shouldGateGrowthAcademySupportConversation(conversation.category)) {
+      const disabledResponse = await requireSocialFeatureGate(conversation.studioId)
+      if (disabledResponse) return disabledResponse
     }
 
     // Check authorization
@@ -111,6 +118,20 @@ export async function PATCH(
       return NextResponse.json({ error: "Only HQ can update conversation status" }, { status: 403 })
     }
 
+    const existingConversation = await db.supportConversation.findUnique({
+      where: { id },
+      select: { category: true, studioId: true },
+    })
+
+    if (!existingConversation) {
+      return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
+    }
+
+    if (shouldGateGrowthAcademySupportConversation(existingConversation.category)) {
+      const disabledResponse = await requireSocialFeatureGate(existingConversation.studioId)
+      if (disabledResponse) return disabledResponse
+    }
+
     const updateData: Record<string, unknown> = {}
     if (status) updateData.status = status
     if (priority) updateData.priority = priority
@@ -152,7 +173,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update conversation" }, { status: 500 })
   }
 }
-
 
 
 

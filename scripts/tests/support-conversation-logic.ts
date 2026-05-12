@@ -5,6 +5,7 @@ import {
   normalizeSupportCategory,
   normalizeSupportText,
   resolveGrowthAcademySupportAccess,
+  shouldGateGrowthAcademySupportConversation,
 } from "../../src/lib/support-conversation-logic"
 
 assert.equal(normalizeSupportText("  Hello Current  ", 20), "Hello Current")
@@ -16,6 +17,9 @@ assert.equal(normalizeSupportCategory("billing question"), "billing_question")
 assert.equal(normalizeSupportCategory(""), null)
 assert.equal(isGrowthAcademySupportCategory(GROWTH_ACADEMY_SUPPORT_CATEGORY), true)
 assert.equal(isGrowthAcademySupportCategory("billing"), false)
+assert.equal(shouldGateGrowthAcademySupportConversation("growth_academy"), true)
+assert.equal(shouldGateGrowthAcademySupportConversation(" Growth Academy "), true)
+assert.equal(shouldGateGrowthAcademySupportConversation("billing"), false)
 
 assert.deepEqual(
   resolveGrowthAcademySupportAccess({ role: "OWNER", studioId: "studio_1" }),

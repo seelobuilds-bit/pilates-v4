@@ -7,6 +7,7 @@ import {
   normalizeSupportCategory,
   normalizeSupportText,
   resolveGrowthAcademySupportAccess,
+  shouldGateGrowthAcademySupportConversation,
 } from "@/lib/support-conversation-logic"
 
 // GET - List conversations for the current user
@@ -58,7 +59,20 @@ export async function GET() {
       })
     }
 
-    return NextResponse.json({ conversations })
+    const visibleConversations = []
+    for (const conversation of conversations) {
+      if (!shouldGateGrowthAcademySupportConversation(conversation.category)) {
+        visibleConversations.push(conversation)
+        continue
+      }
+
+      const disabledResponse = await requireSocialFeatureGate(conversation.studioId)
+      if (!disabledResponse) {
+        visibleConversations.push(conversation)
+      }
+    }
+
+    return NextResponse.json({ conversations: visibleConversations })
   } catch (error) {
     console.error("Failed to fetch conversations:", error)
     return NextResponse.json({ error: "Failed to fetch conversations" }, { status: 500 })
@@ -136,7 +150,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to create conversation" }, { status: 500 })
   }
 }
-
 
 
 

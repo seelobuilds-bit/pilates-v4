@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import { shouldGateGrowthAcademySupportConversation } from "@/lib/support-conversation-logic"
 
 // POST - Send a new message in a conversation
 export async function POST(
@@ -32,6 +34,11 @@ export async function POST(
 
     if (!conversation) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
+    }
+
+    if (shouldGateGrowthAcademySupportConversation(conversation.category)) {
+      const disabledResponse = await requireSocialFeatureGate(conversation.studioId)
+      if (disabledResponse) return disabledResponse
     }
 
     // Check authorization
@@ -95,7 +102,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
 
 
 

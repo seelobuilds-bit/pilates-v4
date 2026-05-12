@@ -15,6 +15,10 @@ export function isGrowthAcademySupportCategory(category: string | null | undefin
   return category === GROWTH_ACADEMY_SUPPORT_CATEGORY
 }
 
+export function shouldGateGrowthAcademySupportConversation(category: string | null | undefined) {
+  return isGrowthAcademySupportCategory(normalizeSupportCategory(category))
+}
+
 export function resolveGrowthAcademySupportAccess(input: {
   role: string | null | undefined
   studioId?: string | null

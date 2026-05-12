@@ -159,7 +159,7 @@ Latest local QA commands/checks that passed:
 | Teacher class flow contribution | PASS/PARTIAL | API toggle test off/on/off | Disabled blocks teacher create; enabled lets teacher create category/content through admin-equivalent APIs. Needs visual UI sweep. |
 | Training requests | PARTIAL | Routes/components exist | Needs request/schedule QA. |
 | Growth Academy live event registration | PARTIAL | Routes exist | Needs browser QA. |
-| Private Ask Current | PASS/PARTIAL | `pnpm test:support-conversations` + `pnpm test:feature-gates` | Growth Academy support conversations are owner/teacher-only, require an active studio/teacher profile, and respect the social feature gate. Needs browser QA for create/thread/reply from studio, teacher, and HQ support views. |
+| Private Ask Current | PASS/PARTIAL | `pnpm test:support-conversations` + `pnpm test:feature-gates` | Growth Academy support conversations are owner/teacher-only, require an active studio/teacher profile, and respect the social feature gate for create, list, read, reply, and HQ status updates. Needs browser QA for create/thread/reply from studio, teacher, and HQ support views. |
 | Social inspiration integration | PASS/PARTIAL | Social/inspiration commits are already in staging; social gates tested | Live provider/OAuth QA is blocked by missing Instagram/TikTok env vars locally. |
 
 ## Inbox / Communications

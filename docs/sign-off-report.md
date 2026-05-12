@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Private Ask Current now uses feature-gated support conversations for Growth Academy, limited to studio owners and teachers with an active studio/teacher context.
+- Private Ask Current now uses feature-gated support conversations for Growth Academy, limited to studio owners and teachers with an active studio/teacher context, and existing threads are also gated on list/read/reply/status-update paths.
 
 ## Validation Results
 

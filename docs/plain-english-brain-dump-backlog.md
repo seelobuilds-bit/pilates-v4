@@ -9,7 +9,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Marketing, Growth Academy, And Social
 
-- Finish browser/HQ QA for private “Ask Current” threads. The Growth Academy support API now creates feature-gated owner/teacher-only private conversations; remaining work is end-to-end browser QA for create, open, reply, unread state, and HQ support response behavior.
+- Finish browser/HQ QA for private “Ask Current” threads. The Growth Academy support API now creates owner/teacher-only private conversations and applies the social feature gate to create, list, open, reply, and HQ status updates; remaining work is end-to-end browser QA for create, open, reply, unread state, and HQ support response behavior.
 - Finish Growth Academy comments, workshops, Q&As, and 1:1 training flows so they feel intentional, not half-connected.
 - Finish live Instagram/TikTok OAuth/provider testing, auto-DM production behavior, AI replies, and inspiration/social production QA. The code is in staging, but live provider credentials are still the blocker.
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
