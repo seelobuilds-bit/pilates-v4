@@ -21,6 +21,14 @@ export function resolveTeacherReviewStatus(params: {
   return TeacherReviewStatus.SUBMITTED
 }
 
+export function getTeacherReviewSubmissionBlock(status: TeacherReviewStatus) {
+  if (status === TeacherReviewStatus.REQUESTED) return null
+  if (status === TeacherReviewStatus.SUBMITTED) {
+    return "This review has already been submitted and is waiting for moderation"
+  }
+  return "This review has already been handled"
+}
+
 export function formatTeacherReview(input: {
   client: { firstName: string; lastName: string }
   rating: number | null

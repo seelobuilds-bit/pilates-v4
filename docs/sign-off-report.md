@@ -2,7 +2,7 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-review-token-lock`
 Commit: latest `origin/staging` at time of review
 
 ## Summary
@@ -18,12 +18,14 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Public teacher review tokens now block resubmission once a review is submitted, approved, or rejected.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
 - `pnpm lint`: pass with 0 errors and 50 existing warnings.
 - `pnpm build`: pass.
+- `pnpm test:teacher-reviews`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.

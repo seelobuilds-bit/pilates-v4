@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { TeacherReviewStatus } from "@prisma/client"
 import { db } from "@/lib/db"
-import { resolveTeacherReviewStatus } from "@/lib/teacher-reviews"
+import { getTeacherReviewSubmissionBlock, resolveTeacherReviewStatus } from "@/lib/teacher-reviews"
 
 export async function GET(
   _request: NextRequest,
@@ -127,8 +127,9 @@ export async function POST(
       return NextResponse.json({ error: "Review request not found" }, { status: 404 })
     }
 
-    if (review.status === TeacherReviewStatus.APPROVED || review.status === TeacherReviewStatus.REJECTED) {
-      return NextResponse.json({ error: "This review has already been handled" }, { status: 400 })
+    const submissionBlock = getTeacherReviewSubmissionBlock(review.status)
+    if (submissionBlock) {
+      return NextResponse.json({ error: submissionBlock }, { status: 400 })
     }
 
     const nextStatus = resolveTeacherReviewStatus({

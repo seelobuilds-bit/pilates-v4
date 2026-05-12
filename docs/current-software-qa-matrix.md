@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-review-token-lock`
 
 Status meanings:
 
@@ -31,6 +31,7 @@ Latest local QA commands/checks that passed:
 - `pnpm typecheck`
 - `pnpm lint` with warnings only
 - `pnpm build`
+- `pnpm test:teacher-reviews`
 - Draft PR #184 Vercel preview: pass
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
@@ -112,6 +113,7 @@ Latest local QA commands/checks that passed:
 | Form/waiver automation attachment | PARTIAL | Routes exist | Needs full automation send/sign QA. |
 | Mobile marketing segment parity | PARTIAL/TODO | Explorer found mobile create/detail parity gap | Web is verified; mobile marketing create/detail should be aligned before relying on mobile marketing management. |
 | Review automation after X classes | TODO | Not complete | Future work. |
+| Review token resubmission guard | PASS | `pnpm test:teacher-reviews`, `pnpm typecheck`, `pnpm build` | Public review tokens can now submit only from `REQUESTED`; `SUBMITTED`, `APPROVED`, and `REJECTED` reviews cannot be overwritten by token reuse. |
 | Klaviyo-style editor | TODO | Not complete | Future work. |
 
 ## Forms / Waivers
