@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { normalizeStockQuantityInput } from "@/lib/store/inventory"
 import { formatCurrency } from "@/lib/utils"
 import {
   ShoppingBag,
@@ -48,6 +49,7 @@ interface Product {
   subcategory: string | null
   brandName?: string | null
   isThirdPartyBrand?: boolean
+  createdByStudioId?: string | null
   baseCost: number
   suggestedRetail: number
   images: string[]
@@ -176,6 +178,7 @@ export default function StudioStorePage() {
   const [showCustomProduct, setShowCustomProduct] = useState(false)
   const [savingCustomProduct, setSavingCustomProduct] = useState(false)
   const [savingEmbedProductId, setSavingEmbedProductId] = useState<string | null>(null)
+  const [savingInventoryProductId, setSavingInventoryProductId] = useState<string | null>(null)
   
   // Settings form
   const [storeSettings, setStoreSettings] = useState({
@@ -305,6 +308,11 @@ export default function StudioStorePage() {
   async function saveCustomProduct() {
     setSavingCustomProduct(true)
     try {
+      const normalizedStockQuantity = normalizeStockQuantityInput(customProductForm.stockQuantity)
+      if (!normalizedStockQuantity.ok) {
+        throw new Error(normalizedStockQuantity.error)
+      }
+
       const res = await fetch("/api/store/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -319,8 +327,7 @@ export default function StudioStorePage() {
           price: Number(customProductForm.price) || 0,
           compareAtPrice: customProductForm.compareAtPrice ? Number(customProductForm.compareAtPrice) : null,
           inStock: customProductForm.inStock,
-          stockQuantity:
-            customProductForm.stockQuantity === "" ? null : Number(customProductForm.stockQuantity),
+          stockQuantity: normalizedStockQuantity.quantity,
           showOnBookingEmbed: customProductForm.showOnBookingEmbed,
           bookingEmbedLabel: customProductForm.bookingEmbedLabel || null,
           customTitle: customProductForm.name,
@@ -387,6 +394,97 @@ export default function StudioStorePage() {
       alert(err instanceof Error ? err.message : "Failed to update booking add-on")
     }
     setSavingEmbedProductId(null)
+  }
+
+  function updateInventoryDraft(studioProductId: string, variantId: string, stockQuantity: string) {
+    const normalizedStockQuantity = normalizeStockQuantityInput(stockQuantity)
+    if (!normalizedStockQuantity.ok) return
+
+    setStore((prev) =>
+      prev
+        ? {
+            ...prev,
+            products: prev.products.map((product) =>
+              product.id === studioProductId
+                ? {
+                    ...product,
+                    variants: product.variants.map((studioVariant) =>
+                      studioVariant.variant.id === variantId
+                        ? {
+                            ...studioVariant,
+                            variant: {
+                              ...studioVariant.variant,
+                              stockQuantity: normalizedStockQuantity.quantity,
+                              inStock:
+                                normalizedStockQuantity.quantity === null
+                                  ? studioVariant.variant.inStock
+                                  : normalizedStockQuantity.quantity > 0,
+                            },
+                          }
+                        : studioVariant
+                    ),
+                    product: {
+                      ...product.product,
+                      inStock: product.variants.some((studioVariant) =>
+                        studioVariant.variant.id === variantId
+                          ? normalizedStockQuantity.quantity === null
+                            ? studioVariant.variant.inStock
+                            : normalizedStockQuantity.quantity > 0
+                          : studioVariant.variant.inStock
+                      ),
+                    },
+                  }
+                : product
+            ),
+          }
+        : prev
+    )
+  }
+
+  async function saveInventoryProduct(studioProductId: string, variantId: string, stockQuantity: string) {
+    const normalizedStockQuantity = normalizeStockQuantityInput(stockQuantity)
+    if (!normalizedStockQuantity.ok) {
+      alert(normalizedStockQuantity.error)
+      await fetchData()
+      return
+    }
+
+    setSavingInventoryProductId(studioProductId)
+    try {
+      const res = await fetch("/api/store/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studioProductId,
+          variantInventory: [
+            {
+              variantId,
+              stockQuantity: normalizedStockQuantity.quantity,
+            },
+          ],
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to update inventory")
+      }
+
+      const updated = await res.json()
+      setStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              products: prev.products.map((product) => (product.id === studioProductId ? updated : product)),
+            }
+          : prev
+      )
+    } catch (err) {
+      console.error("Failed to update inventory:", err)
+      alert(err instanceof Error ? err.message : "Failed to update inventory")
+      await fetchData()
+    }
+    setSavingInventoryProductId(null)
   }
 
   async function saveTiktokConnection() {
@@ -796,6 +894,40 @@ export default function StudioStorePage() {
                         </>
                       )}
                     </div>
+
+                    {sp.product.createdByStudioId && (
+                      <div className="mb-4 rounded-xl border border-slate-200 bg-white p-3">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-medium text-slate-900">Inventory</p>
+                            <p className="text-xs text-slate-500">Leave blank for manual/unlimited stock.</p>
+                          </div>
+                          {savingInventoryProductId === sp.id && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                        </div>
+                        <div className="space-y-2">
+                          {sp.variants.map((studioVariant) => (
+                            <div key={studioVariant.variant.id} className="grid grid-cols-[minmax(0,1fr)_96px] items-center gap-3">
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-medium text-slate-700">{studioVariant.variant.name}</p>
+                                <p className="text-xs text-slate-500">
+                                  {studioVariant.variant.inStock ? "Available" : "Out of stock"}
+                                </p>
+                              </div>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={1}
+                                value={studioVariant.variant.stockQuantity ?? ""}
+                                onChange={(event) => updateInventoryDraft(sp.id, studioVariant.variant.id, event.target.value)}
+                                onBlur={(event) => void saveInventoryProduct(sp.id, studioVariant.variant.id, event.target.value)}
+                                disabled={savingInventoryProductId === sp.id}
+                                aria-label={`Stock for ${studioVariant.variant.name}`}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
                       <div className="flex items-start justify-between gap-3">
