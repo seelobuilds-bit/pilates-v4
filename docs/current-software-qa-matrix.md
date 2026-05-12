@@ -23,7 +23,7 @@ Status meanings:
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |
 | iOS app simulator build | PASS | `xcodebuild ... CurrentNativeApp ... iphonesimulator` | Passed after Xcode fix. |
-| Swift tests | BLOCKED | `swift test` | No Swift test target exists yet. |
+| Swift tests | PASS/PARTIAL | `swift test` | Native feature availability decoding and role tab gating now have Swift unit coverage. Device QA still pending. |
 
 Latest local QA commands/checks that passed:
 
@@ -179,7 +179,7 @@ Latest local QA commands/checks that passed:
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
 | Swift app compile quality | PASS | `swift build`, `xcodebuild ... iphonesimulator` | Native foundation and simulator app build after feature flag parity/navigation gate updates. |
-| Swift feature-gated navigation | PASS/PARTIAL | `swift build`, simulator build | Swift decodes all bootstrap feature flags and hides owner/teacher/client tabs for disabled reports, inbox, vault, class flows, social/community, and leaderboards. Needs simulator/device visual QA. |
+| Swift feature-gated navigation | PASS/PARTIAL | `swift test`, `swift build`, simulator build | Swift decodes all bootstrap feature flags with backwards-compatible defaults for newly added flags and hides owner/teacher/client tabs for disabled reports, inbox, vault, class flows, social/community, and leaderboards. Needs simulator/device visual QA. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |
 | Push notifications | BLOCKED | Needs device/provider credentials | Not done. |

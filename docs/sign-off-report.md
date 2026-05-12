@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Swift native feature availability now matches the bootstrap payload and role tabs hide disabled modules before simulator/device QA.
+- Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
 
 ## Validation Results
 
@@ -27,6 +27,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
+- `swift test` in `ios-swift/CurrentNativeFoundation`: pass.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `xcodebuild -scheme CurrentNativeApp ... -destination 'generic/platform=iOS Simulator' build`: pass.
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.

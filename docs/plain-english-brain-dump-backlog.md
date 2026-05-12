@@ -78,7 +78,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
-- Run simulator/device QA for Swift feature-gated tabs after the native FeatureAvailability parity update.
+- Run simulator/device QA for Swift feature-gated tabs after the native FeatureAvailability parity and backwards-compatible decoding update.
 
 ### General Platform
 
@@ -146,6 +146,6 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Native Apps
 
 - React Native/Expo typecheck/lint passed.
-- Swift package and iOS simulator app build passed.
+- Swift package tests, Swift package build, and iOS simulator app build passed.
 - Authenticated mobile API smoke passed for owner, teacher, and client.
 - Still needs real-device testing, app-store archive/signing, Android build, push notification checks, and app submission checks.

@@ -165,6 +165,45 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
     public let teacherInboxEnabled: Bool
     public let teacherReportsEnabled: Bool
 
+    enum CodingKeys: String, CodingKey {
+        case invoicesEnabled
+        case employeesEnabled
+        case timeOffEnabled
+        case marketingEnabled
+        case inboxEnabled
+        case reportsEnabled
+        case classFlowsEnabled
+        case communityEnabled
+        case vaultEnabled
+        case storeEnabled
+        case leaderboardsEnabled
+        case socialEnabled
+        case formsEnabled
+        case teacherInboxEnabled
+        case teacherReportsEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            invoicesEnabled: try container.decode(Bool.self, forKey: .invoicesEnabled),
+            employeesEnabled: try container.decode(Bool.self, forKey: .employeesEnabled),
+            timeOffEnabled: try container.decode(Bool.self, forKey: .timeOffEnabled),
+            marketingEnabled: try container.decode(Bool.self, forKey: .marketingEnabled),
+            inboxEnabled: try container.decodeIfPresent(Bool.self, forKey: .inboxEnabled) ?? true,
+            reportsEnabled: try container.decodeIfPresent(Bool.self, forKey: .reportsEnabled) ?? true,
+            classFlowsEnabled: try container.decodeIfPresent(Bool.self, forKey: .classFlowsEnabled) ?? true,
+            communityEnabled: try container.decodeIfPresent(Bool.self, forKey: .communityEnabled) ?? true,
+            vaultEnabled: try container.decode(Bool.self, forKey: .vaultEnabled),
+            storeEnabled: try container.decode(Bool.self, forKey: .storeEnabled),
+            leaderboardsEnabled: try container.decode(Bool.self, forKey: .leaderboardsEnabled),
+            socialEnabled: try container.decodeIfPresent(Bool.self, forKey: .socialEnabled) ?? true,
+            formsEnabled: try container.decodeIfPresent(Bool.self, forKey: .formsEnabled) ?? true,
+            teacherInboxEnabled: try container.decodeIfPresent(Bool.self, forKey: .teacherInboxEnabled) ?? true,
+            teacherReportsEnabled: try container.decodeIfPresent(Bool.self, forKey: .teacherReportsEnabled) ?? true
+        )
+    }
+
     public init(
         invoicesEnabled: Bool,
         employeesEnabled: Bool,

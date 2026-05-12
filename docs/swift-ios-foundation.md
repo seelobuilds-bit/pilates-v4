@@ -158,7 +158,9 @@ This must remain server-driven so updates do not require per-studio code forks.
 Current implementation note:
 
 - `FeatureAvailability` mirrors the full app bootstrap feature payload, including inbox, reports, class flows, community, social, and forms.
+- Newly added feature flags decode with backwards-compatible defaults so older cached/bootstrap payloads do not crash the native shell.
 - Swift root tabs are feature-aware for owner reports/inbox, teacher Growth Academy/class flows, client vault/inbox, and leaderboard workspace links.
+- `swift test` covers legacy feature payload decoding and owner/teacher/client tab hiding for disabled modules.
 - Remaining QA: simulator and physical iPhone checks with disabled modules in HQ/studio feature visibility.
 
 ## Recommended onboarding/build flow
