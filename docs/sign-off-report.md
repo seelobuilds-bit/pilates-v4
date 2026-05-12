@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Expo post-login/deep-link routing and push notification routing now respect role and feature visibility before navigating to reports, inbox, class flows, store, vault, marketing, social, community, and leaderboards.
+- Expo post-login/deep-link routing, authenticated direct app routes, and push notification routing now respect role and feature visibility before navigating to reports, inbox, class flows, store, vault, marketing, social, community, and leaderboards.
 
 ## Validation Results
 

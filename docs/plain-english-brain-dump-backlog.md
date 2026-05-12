@@ -77,7 +77,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add CI lane for iOS builds.
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
-- Real-device QA feature-gated Expo deep links and push taps after the route-gate update.
+- Real-device QA feature-gated Expo post-login deep links, authenticated direct routes, and push taps after the route-gate update.
 - Add more native screens where the app still hands off to web.
 
 ### General Platform

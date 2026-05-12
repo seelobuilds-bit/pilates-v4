@@ -3,7 +3,7 @@ import * as Notifications from "expo-notifications"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, View } from "react-native"
 import { AuthProvider, useAuth } from "@/src/context/auth-context"
-import { isAllowedAppRoute, parseRequestedAppRoute, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
+import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
 import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
 
@@ -42,6 +42,14 @@ function RootNavigator() {
       setPostLoginRoute(null)
       setPendingPushRoute(null)
       router.replace(target as never)
+      return
+    }
+
+    if (user && !inAuthGroup) {
+      const redirectTarget = resolveActiveAppRouteRedirect(segments, routeContext)
+      if (redirectTarget) {
+        router.replace(redirectTarget as never)
+      }
     }
   }, [loading, pendingPushRoute, postLoginRoute, requestedAppRoute, routeContext, router, segments, user])
 

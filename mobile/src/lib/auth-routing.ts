@@ -109,6 +109,20 @@ export function parseRequestedAppRoute(segments: string[], context?: RouteVisibi
   return "/(app)"
 }
 
+export function resolveActiveAppRouteRedirect(segments: string[], context?: RouteVisibilityContext): AppRoute | null {
+  if (segments[0] !== "(app)") return null
+
+  const section = segments[1]
+  if (!section || section === "index") return null
+
+  const candidate = `/(app)/${section}`
+  if (isAllowedAppRoute(candidate) && isVisibleAppRoute(candidate, context)) {
+    return null
+  }
+
+  return "/(app)"
+}
+
 export function resolvePostLoginRoute(params: {
   pendingPushRoute: AppRoute | null
   postLoginRoute: AppRoute | null

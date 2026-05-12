@@ -178,7 +178,7 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
-| React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client, route smoke | Deep links and push routes now respect role/feature gates before routing into disabled modules. Good API coverage, not device UI. |
+| React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client, route smoke | Post-login deep links, authenticated direct app routes, and push routes now respect role/feature gates before routing into disabled modules. Good API coverage, not device UI. |
 | Swift app compile quality | PASS | simulator build | Passed. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |

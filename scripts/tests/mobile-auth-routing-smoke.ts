@@ -1,4 +1,4 @@
-import { isAllowedAppRoute, isVisibleAppRoute, parseRequestedAppRoute, resolvePostLoginRoute } from "../../mobile/src/lib/auth-routing"
+import { isAllowedAppRoute, isVisibleAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute } from "../../mobile/src/lib/auth-routing"
 import type { MobileStudioAppFeatures } from "../../mobile/src/types/mobile"
 
 let passed = 0
@@ -60,6 +60,19 @@ assertEqual(
   parseRequestedAppRoute(["(app)", "reports"], { role: "OWNER", features: allFeaturesOff }),
   "/(app)"
 )
+assertEqual(
+  "active disabled direct app route redirects home",
+  resolveActiveAppRouteRedirect(["(app)", "reports"], { role: "OWNER", features: allFeaturesOff }),
+  "/(app)"
+)
+assertEqual(
+  "active visible direct app route stays put",
+  resolveActiveAppRouteRedirect(["(app)", "reports"], { role: "OWNER", features: allFeaturesOn }),
+  null
+)
+assertEqual("active unknown direct app route redirects home", resolveActiveAppRouteRedirect(["(app)", "unknown"]), "/(app)")
+assertEqual("active home route does not redirect", resolveActiveAppRouteRedirect(["(app)", "index"]), null)
+assertEqual("auth route does not redirect as app route", resolveActiveAppRouteRedirect(["(auth)", "login"]), null)
 assertEqual(
   "teacher report route uses teacher report flag",
   isVisibleAppRoute("/(app)/reports", { role: "TEACHER", features: { ...allFeaturesOff, teacherReportsEnabled: true } }),
