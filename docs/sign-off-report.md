@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Review-request automations now have a dedicated cron/HQ resync path for active milestone automations, backed by local milestone logic coverage.
+- Review-request automations now have a dedicated Vercel cron/HQ resync path for active milestone automations, backed by local milestone logic coverage.
 
 ## Validation Results
 
@@ -43,7 +43,7 @@ This is not an unconditional production sign-off. Production still requires prov
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
-- Review-request automation milestone logic is locally tested, but the cron route still needs deployed scheduling and real delivery QA.
+- Review-request automation milestone logic is locally tested and scheduled in `vercel.json`, but the deployed cron run and real delivery still need staging/provider QA.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.

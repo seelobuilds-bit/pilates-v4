@@ -19,7 +19,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Reviews And Automations
 
-- Run deployed QA for review automation after every X completed classes. The local automation logic now has a package test and a cron/HQ resync route for active review-request automations, but delivery still needs staging/provider verification.
+- Run deployed QA for review automation after every X completed classes. The local automation logic now has a package test, a Vercel-scheduled cron/HQ resync route for active review-request automations, and still needs staging/provider delivery verification.
 - Make sure review automations do not spam clients who attend multiple classes close together.
 - Store reviews against the correct client profile and teacher profile.
 - Add owner moderation settings, for example 4 stars and below require approval and 5 stars publish automatically.
