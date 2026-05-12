@@ -32,7 +32,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Studio, teacher, public booking, and mobile schedule date filters now use studio/location local days with automated DST coverage; still do a browser sweep against real schedule data before treating timezone consistency as fully complete.
 - Mobile cancellations now follow the same free/late/no-refund policy outcome as web, including credit restore/forfeit, waitlist promotion, and an in-app outcome message; still verify with real client bookings, Stripe refunds, and waitlist emails on staging.
 - Keep improving credit communication so clients understand exactly what credits they have and what will be charged.
-- Complete waitlist UX polish across web and mobile.
+- Complete waitlist UX polish across web and mobile; channel reachability rules now have focused local coverage, but real email/SMS/chat delivery still needs provider QA.
 - Fully QA check-in flows and operational day-of-class behavior.
 
 ### Store And Commerce

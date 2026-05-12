@@ -4,7 +4,7 @@ const WAITLIST_HOLD_HOURS = 2
 
 type DbLike = PrismaClient | Prisma.TransactionClient
 
-function canReachWaitlistClient(
+export function canReachWaitlistClient(
   appConfig: {
     waitlistEmailEnabled?: boolean | null
     waitlistSmsEnabled?: boolean | null
