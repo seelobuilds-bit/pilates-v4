@@ -200,6 +200,14 @@ export default function TeacherInboxPage() {
       if (res.ok) {
         const data = await res.json()
         setConversationMessages(data.messages || [])
+        setConversations((current) =>
+          current.map((conversation) =>
+            conversation.clientId === clientId ? { ...conversation, unreadCount: 0 } : conversation
+          )
+        )
+        setSelectedConversation((current) =>
+          current?.clientId === clientId ? { ...current, unreadCount: 0 } : current
+        )
       }
     } catch (err) {
       console.error("Failed to fetch messages:", err)
@@ -1417,5 +1425,4 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
-
 
