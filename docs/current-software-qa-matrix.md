@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch codex/platform-completion-growth-private-ask-current
 
 Status meanings:
 
@@ -36,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
+- `pnpm test:support-conversations`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
 - Headless forms UI create/save typing test through `/studio/settings/forms`
@@ -64,7 +65,7 @@ Latest local QA commands/checks that passed:
 | Owner login | PASS | Mobile API smoke owner login + authenticated route smoke | Web rendered owner pages passed via session cookie. |
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
-| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers forms, marketing, social, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
+| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers forms, marketing, social, Growth Academy support, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
 | Demo account isolation | PARTIAL | Build/code present | Needs regression QA for previous demo-account takeover issue. Demo-specific visibility controls are still separate future work. |
 
 ## Booking / Payments / Stripe
@@ -158,7 +159,7 @@ Latest local QA commands/checks that passed:
 | Teacher class flow contribution | PASS/PARTIAL | API toggle test off/on/off | Disabled blocks teacher create; enabled lets teacher create category/content through admin-equivalent APIs. Needs visual UI sweep. |
 | Training requests | PARTIAL | Routes/components exist | Needs request/schedule QA. |
 | Growth Academy live event registration | PARTIAL | Routes exist | Needs browser QA. |
-| Private Ask Current | TODO/PARTIAL | Needs product completion | Future work. |
+| Private Ask Current | PASS/PARTIAL | `pnpm test:support-conversations` + `pnpm test:feature-gates` | Growth Academy support conversations are owner/teacher-only, require an active studio/teacher profile, and respect the social feature gate. Needs browser QA for create/thread/reply from studio, teacher, and HQ support views. |
 | Social inspiration integration | PASS/PARTIAL | Social/inspiration commits are already in staging; social gates tested | Live provider/OAuth QA is blocked by missing Instagram/TikTok env vars locally. |
 
 ## Inbox / Communications

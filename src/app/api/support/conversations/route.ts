@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import {
+  isGrowthAcademySupportCategory,
+  normalizeSupportCategory,
+  normalizeSupportText,
+  resolveGrowthAcademySupportAccess,
+} from "@/lib/support-conversation-logic"
 
 // GET - List conversations for the current user
 export async function GET() {
@@ -67,21 +74,40 @@ export async function POST(request: Request) {
     }
 
     const { role, id: userId, teacherId, studioId } = session.user
-    const { subject, message, category } = await request.json()
+    const body = await request.json().catch(() => null)
+    const subject = normalizeSupportText(body?.subject, 160)
+    const message = normalizeSupportText(body?.message, 5000)
+    const category = normalizeSupportCategory(body?.category)
 
     if (!subject || !message) {
       return NextResponse.json({ error: "Subject and message are required" }, { status: 400 })
     }
 
+    if (role === "TEACHER" && !teacherId) {
+      return NextResponse.json({ error: "Teacher support requires an active teacher profile" }, { status: 403 })
+    }
+
+    if (isGrowthAcademySupportCategory(category)) {
+      const access = resolveGrowthAcademySupportAccess({ role, studioId, teacherId })
+      if (!access.allowed) {
+        return NextResponse.json({ error: access.message }, { status: 403 })
+      }
+
+      const disabledResponse = await requireSocialFeatureGate(studioId!)
+      if (disabledResponse) {
+        return disabledResponse
+      }
+    }
+
     // Determine sender info
     const senderType = role === "TEACHER" ? "teacher" : "user"
-    const senderName = `${session.user.firstName} ${session.user.lastName}`
+    const senderName = `${session.user.firstName || ""} ${session.user.lastName || ""}`.trim() || "Current user"
 
     // Create conversation with initial message
     const conversation = await db.supportConversation.create({
       data: {
         subject,
-        category,
+        category: category || undefined,
         userId: role !== "TEACHER" ? userId : undefined,
         teacherId: role === "TEACHER" ? teacherId : undefined,
         studioId: studioId || undefined,
@@ -110,7 +136,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to create conversation" }, { status: 500 })
   }
 }
-
 
 
 

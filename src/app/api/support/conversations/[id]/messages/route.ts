@@ -21,6 +21,10 @@ export async function POST(
       return NextResponse.json({ error: "Message content is required" }, { status: 400 })
     }
 
+    if (role === "TEACHER" && !teacherId) {
+      return NextResponse.json({ error: "Teacher support requires an active teacher profile" }, { status: 403 })
+    }
+
     // Verify conversation exists and user has access
     const conversation = await db.supportConversation.findUnique({
       where: { id: conversationId }
@@ -43,7 +47,7 @@ export async function POST(
 
     // Determine sender info
     const senderType = role === "HQ_ADMIN" ? "hq" : (role === "TEACHER" ? "teacher" : "user")
-    const senderName = `${session.user.firstName} ${session.user.lastName}`
+    const senderName = `${session.user.firstName || ""} ${session.user.lastName || ""}`.trim() || "Current user"
     const senderId = role === "HQ_ADMIN" ? userId : (role === "TEACHER" ? teacherId! : userId)
 
     // Create the message
@@ -91,7 +95,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
 
 
 

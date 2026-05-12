@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch codex/platform-completion-growth-private-ask-current
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -9,7 +9,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Marketing, Growth Academy, And Social
 
-- Build a proper private “Ask Current” flow so studio owners/teachers can message us privately from Growth Academy modules.
+- Finish browser/HQ QA for private “Ask Current” threads. The Growth Academy support API now creates feature-gated owner/teacher-only private conversations; remaining work is end-to-end browser QA for create, open, reply, unread state, and HQ support response behavior.
 - Finish Growth Academy comments, workshops, Q&As, and 1:1 training flows so they feel intentional, not half-connected.
 - Finish live Instagram/TikTok OAuth/provider testing, auto-DM production behavior, AI replies, and inspiration/social production QA. The code is in staging, but live provider credentials are still the blocker.
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
@@ -94,7 +94,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Global and studio-level feature gates exist for major modules.
 - Local runtime checks passed for global forms off, studio marketing off, and studio social off.
-- The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 71 route/helper checks.
+- The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 72 route/helper checks.
 - Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.
 - Demo-specific visibility remains a separate future control set.
 
