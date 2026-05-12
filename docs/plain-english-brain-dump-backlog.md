@@ -68,7 +68,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add append-only audit events for sent/opened/signed/resent/deleted forms with provider IDs.
 - Add rate limiting, CSRF/origin hardening, and abuse protection on public form signing endpoints.
 - Add more form-builder field types and conditional fields.
-- Convert standalone Wave 7 SQL into the deployment process or keep the SQL rollout checklist strictly followed before deploys.
+- Keep running the read-only SQL/RLS verifier against each staging/prod database before deploys; it now checks standalone SQL expectations and public-table RLS coverage, but it does not replace human rollout approval.
 
 ### Native Apps And Release Operations
 
@@ -109,6 +109,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Multi-Stripe Accounts
 
 - The local connected-account Stripe payment, webhook success, refund webhook, booking confirmation flow, and `pnpm test:multi-stripe-routing` passed.
+- The SQL/RLS verifier now checks multi-Stripe tables, account-scoped columns, and the key account foreign key in the currently configured database.
 - Still needs staging/prod webhook setup and staging/prod verification with public webhook URLs.
 - Still needs a real multi-location, multi-account studio QA where location A routes to account A and location B routes to account B.
 

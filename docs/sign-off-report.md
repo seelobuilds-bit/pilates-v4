@@ -21,11 +21,14 @@ This is not an unconditional production sign-off. Production still requires prov
 - Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change.
 - HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
 - Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
+- Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
 - `pnpm lint`: pass with 0 errors and 50 existing warnings.
+- `pnpm exec prisma validate`: pass.
+- `pnpm db:verify:sql-rls`: pass; 20 SQL files, 60 schema expectations, 0 of 118 public tables with RLS disabled.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
 - `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
@@ -39,8 +42,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms browser/API lifecycle QA passed locally.
 - Class-flow teacher contribution off/on/off API QA passed locally.
 - Marketing multi-segment campaign/automation API QA passed locally.
-- Current configured database RLS check: 118 public tables, 0 public tables with RLS disabled.
-- Current configured database schema check: `StudioStripeAccount` exists and critical form snapshot/evidence columns are present.
+- Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
