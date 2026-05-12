@@ -19,8 +19,10 @@ import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import {
   AUTOMATION_MESSAGE_SUCCESS_STATUSES,
+  CANCELLABLE_AUTOMATION_JOB_STATUSES,
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
+  shouldCancelPendingAutomationJobForReply,
 } from "./automation-job-logic"
 
 export {
@@ -31,7 +33,6 @@ export {
 } from "./automation-job-logic"
 
 const ACTIVE_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
-const CANCELLABLE_JOB_STATUSES = ["PENDING", "PROCESSING"] as const
 const DAY_IN_MS = 24 * 60 * 60 * 1000
 const MAX_AUTOMATION_JOB_ATTEMPTS = 5
 const STALE_PROCESSING_JOB_MS = 15 * 60 * 1000
@@ -380,7 +381,7 @@ async function cancelPendingJobsForTrigger(params: {
       studioId: params.studioId,
       clientId: params.clientId,
       trigger: params.trigger,
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
     },
     data: {
       status: "CANCELLED",
@@ -1123,7 +1124,7 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
       studioId,
       clientId,
       trigger: "REVIEW_REQUEST",
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
       ...(desiredIdempotencyKeys.length > 0
         ? {
             idempotencyKey: { notIn: desiredIdempotencyKeys },
@@ -1211,7 +1212,7 @@ export async function cancelPendingAutomationJobsForBooking(bookingId: string, r
   const result = await db.automationJob.updateMany({
     where: {
       bookingId,
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
       trigger: { in: ["BOOKING_CONFIRMED", "CLASS_REMINDER", "CLASS_FOLLOWUP", "REVIEW_REQUEST"] },
     },
     data: {
@@ -1228,11 +1229,93 @@ export async function cancelPendingAutomationJobsForAutomation(automationId: str
   const result = await db.automationJob.updateMany({
     where: {
       automationId,
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
     },
     data: {
       status: "CANCELLED",
       cancelledAt: new Date(),
+      skippedReason: reason,
+    },
+  })
+
+  return result.count
+}
+
+export async function cancelPendingAutomationJobsForReply(params: {
+  studioId: string
+  clientId: string
+  replyToJobId?: string | null
+  reason?: string
+}) {
+  const now = new Date()
+  const reason = params.reason || "Stopped because client replied"
+
+  const repliedJobs = params.replyToJobId
+    ? await db.automationJob.findMany({
+        where: {
+          id: params.replyToJobId,
+          studioId: params.studioId,
+          clientId: params.clientId,
+          sentAt: { not: null },
+        },
+        include: {
+          automation: {
+            select: { body: true },
+          },
+        },
+      })
+    : await db.automationJob.findMany({
+        where: {
+          studioId: params.studioId,
+          clientId: params.clientId,
+          sentAt: { not: null, lte: now },
+        },
+        include: {
+          automation: {
+            select: { body: true },
+          },
+        },
+        orderBy: { sentAt: "desc" },
+        take: 25,
+      })
+
+  if (repliedJobs.length === 0) return 0
+
+  const candidates = await db.automationJob.findMany({
+    where: {
+      studioId: params.studioId,
+      clientId: params.clientId,
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+    },
+    include: {
+      automation: {
+        select: { body: true },
+      },
+    },
+  })
+
+  const cancellableIds = candidates
+    .filter((candidate) =>
+      repliedJobs.some((repliedJob) =>
+        shouldCancelPendingAutomationJobForReply({
+          candidate,
+          repliedJob,
+        })
+      )
+    )
+    .map((job) => job.id)
+
+  if (cancellableIds.length === 0) return 0
+
+  const result = await db.automationJob.updateMany({
+    where: {
+      id: { in: cancellableIds },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+    },
+    data: {
+      status: "CANCELLED",
+      cancelledAt: now,
+      processedAt: now,
       skippedReason: reason,
     },
   })
@@ -1272,7 +1355,7 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
         where: {
           automationId,
           trigger: "REVIEW_REQUEST",
-          status: { in: [...CANCELLABLE_JOB_STATUSES] },
+          status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
         },
         select: { clientId: true },
         distinct: ["clientId"],
