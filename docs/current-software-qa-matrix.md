@@ -18,7 +18,7 @@ Status meanings:
 | SQL/RLS verifier | PASS | `pnpm db:verify:sql-rls` | Read-only verifier checked 20 standalone SQL files, representative schema expectations, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the currently configured database. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
-| Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; existing warnings remain. |
+| Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 48 existing warnings remain on the integrated branch. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
@@ -36,7 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 Vercel preview: pass
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
-- `pnpm test:feature-gates`
+- `pnpm test:feature-gates` on the integration branch: 13 feature keys, 16 dashboard route guards, 17 mobile links, 96 API route/helper checks
 - `pnpm db:verify:sql-rls` on `codex/platform-completion-safety-sql-rls`
 - `pnpm test:multi-stripe-routing`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
@@ -62,6 +62,9 @@ Latest local QA commands/checks that passed:
 - `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
 - `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
 - Leaderboard ordering/query/presentation/response/score tests
+- `pnpm test:smoke:reporting` logic suite passed; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
+- `pnpm test:booking` reached local `http://localhost:3000` but skipped full assertions because default tenant `zenith` was not present.
+- `pnpm test:smoke:mobile` reached local `http://localhost:3000`, passed invalid-token rejection, and skipped role flows because mobile credentials/subdomain env vars were not provided.
 
 ## HQ / Admin
 
@@ -82,7 +85,7 @@ Latest local QA commands/checks that passed:
 | Owner login | PASS | Mobile API smoke owner login + authenticated route smoke | Web rendered owner pages passed via session cookie. |
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
-| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers 92 local route/helper checks, including forms, marketing, social, store, vault, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
+| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Integrated matrix now covers 13 feature keys, 16 dashboard route guards, 17 mobile links, and 96 local route/helper checks, including forms, marketing, social, store, vault, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
 | Demo account isolation | PARTIAL | Build/code present | Needs regression QA for previous demo-account takeover issue. Demo-specific visibility controls are still separate future work. |
 
 ## Booking / Payments / Stripe

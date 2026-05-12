@@ -29,9 +29,9 @@ This is not an unconditional production sign-off. Production still requires prov
 ## Validation Results
 
 - `pnpm typecheck`: pass.
-- `pnpm lint`: pass with 0 errors and 50 existing warnings.
+- `pnpm lint`: pass with 0 errors and 48 existing warnings.
 - `pnpm exec prisma validate`: pass.
-- `pnpm db:verify:sql-rls`: pass; 20 SQL files, 60 schema expectations, 0 of 118 public tables with RLS disabled.
+- `pnpm db:verify:sql-rls`: pass; 20 SQL files checked, 118 public tables checked, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
 - `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
@@ -62,6 +62,12 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:mobile-marketing:segments`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - Leaderboard query/response/presentation/score tests: pass.
+- `pnpm test:smoke:reporting`: logic suite pass; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
+- `pnpm test:booking`: local app reachable; full booking/payment/subscription assertions skipped because default tenant `zenith` was not present.
+- `pnpm test:smoke:mobile`: local app reachable; invalid-token rejection passed and role flows skipped because credentials/subdomain env vars were not provided.
+- `pnpm --dir mobile typecheck`: pass.
+- `pnpm --dir mobile lint`: pass.
+- `git diff --check`: pass.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
