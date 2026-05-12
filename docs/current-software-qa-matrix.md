@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: codex/platform-completion-sql-rls-verifier
 
 Status meanings:
 
@@ -15,6 +15,7 @@ Status meanings:
 | Area | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
+| SQL/RLS verifier | PASS | `pnpm db:verify:sql-rls` | Read-only verifier checked 20 standalone SQL files, 60 schema expectations, and found 0 of 118 public tables with RLS disabled in the currently configured database. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
 | Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; existing warnings remain. |
@@ -28,6 +29,7 @@ Status meanings:
 Latest local QA commands/checks that passed:
 
 - `pnpm exec prisma validate`
+- `pnpm db:verify:sql-rls`
 - `pnpm typecheck`
 - `pnpm lint` with warnings only
 - `pnpm build`

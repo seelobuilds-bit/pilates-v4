@@ -22,12 +22,12 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_social_flow_event_platform_event_id.sql`
 
 ## Verified in the current configured database
-- `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount` and related columns are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
-- RLS check on 2026-05-12 found 118 public tables and 0 public tables with RLS disabled in the database currently configured by `.env.local`.
+- `pnpm db:verify:sql-rls` on 2026-05-12 checked 20 standalone SQL files, 60 representative schema expectations, and found 118 public tables with 0 public tables missing RLS in the database currently configured by `.env.local`.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
-2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_multi_stripe_accounts.sql` for multi-Stripe.
+2. Run `pnpm db:verify:sql-rls` against the target database URL and confirm every required SQL expectation is present, especially `add_multi_stripe_accounts.sql` for multi-Stripe.
 3. Re-check homepage demo embed, Growth Academy event registration, review flow, booking timezone rendering, marketing segment targeting, Wave 5 class flows/training, Wave 6 store/commerce, Wave 7 forms/waivers, and social inspiration flows.
 4. Merge `staging` into `main`.
 5. Verify production endpoints that depend on schema updates.

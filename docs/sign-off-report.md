@@ -2,8 +2,8 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
-Commit: latest `origin/staging` at time of review
+Branch: codex/platform-completion-sql-rls-verifier
+Commit: SQL/RLS verifier branch
 
 ## Summary
 
@@ -18,11 +18,14 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
 - `pnpm lint`: pass with 0 errors and 50 existing warnings.
+- `pnpm exec prisma validate`: pass.
+- `pnpm db:verify:sql-rls`: pass; 20 SQL files, 60 schema expectations, 0 of 118 public tables with RLS disabled.
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
@@ -31,8 +34,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms browser/API lifecycle QA passed locally.
 - Class-flow teacher contribution off/on/off API QA passed locally.
 - Marketing multi-segment campaign/automation API QA passed locally.
-- Current configured database RLS check: 118 public tables, 0 public tables with RLS disabled.
-- Current configured database schema check: `StudioStripeAccount` exists and critical form snapshot/evidence columns are present.
+- Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
