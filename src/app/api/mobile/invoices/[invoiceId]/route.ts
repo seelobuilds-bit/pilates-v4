@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { getMobileInvoicesFeatureBlock } from "@/lib/mobile-invoice-access"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 type InvoiceLineItem = {
   description?: string
@@ -58,6 +60,12 @@ export async function GET(
     }
 
     const studio = auth.studio
+    const moduleAccess = await getStudioModuleAccess(studio.id)
+    const featureBlock = getMobileInvoicesFeatureBlock(moduleAccess)
+    if (featureBlock) {
+      return NextResponse.json({ error: featureBlock.error }, { status: featureBlock.status })
+    }
+
     const studioSummary = toMobileStudioSummary(studio)
 
     const { invoiceId } = await params

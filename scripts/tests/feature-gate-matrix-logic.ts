@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
 type FeatureKey =
+  | "invoicesEnabled"
   | "classFlowsEnabled"
   | "reportsEnabled"
   | "teacherReportsEnabled"
@@ -66,6 +67,7 @@ const repoRoot = process.cwd()
 const sourceCache = new Map<string, string>()
 
 const featureKeys: FeatureKey[] = [
+  "invoicesEnabled",
   "classFlowsEnabled",
   "reportsEnabled",
   "teacherReportsEnabled",
@@ -113,6 +115,7 @@ const dashboardGuards: DashboardGuardExpectation[] = [
 ]
 
 const workspaceLinks: WorkspaceLinkExpectation[] = [
+  { role: "owner", id: "owner-invoices", route: "/(app)/invoices", feature: "invoicesEnabled" },
   { role: "owner", id: "owner-reports", route: "/(app)/reports", feature: "reportsEnabled" },
   { role: "owner", id: "owner-inbox", route: "/(app)/inbox", feature: "inboxEnabled" },
   { role: "owner", id: "owner-class-flows", route: "/(app)/class-flows", feature: "classFlowsEnabled" },
@@ -121,6 +124,7 @@ const workspaceLinks: WorkspaceLinkExpectation[] = [
   { role: "owner", id: "owner-leaderboards", route: "/(app)/leaderboards", feature: "leaderboardsEnabled" },
   { role: "owner", id: "owner-store", route: "/(app)/store", feature: "storeEnabled" },
   { role: "owner", id: "owner-vault", route: "/(app)/vault", feature: "vaultEnabled" },
+  { role: "teacher", id: "teacher-invoices", route: "/(app)/invoices", feature: "invoicesEnabled" },
   { role: "teacher", id: "teacher-reports", route: "/(app)/reports", feature: "teacherReportsEnabled" },
   { role: "teacher", id: "teacher-class-flows", route: "/(app)/class-flows", feature: "classFlowsEnabled" },
   { role: "teacher", id: "teacher-inbox", route: "/(app)/inbox", feature: "teacherInboxEnabled" },
@@ -158,6 +162,9 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "moduleAccess", file: "src/app/api/mobile/inbox/thread/route.ts", feature: "teacherInboxEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/teacher/inbox/route.ts", feature: "teacherInboxEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/teacher/messages/bulk/route.ts", feature: "teacherInboxEnabled", status: 403 },
+
+  { mode: "helper", file: "src/app/api/mobile/invoices/route.ts", helper: "getMobileInvoicesFeatureBlock", feature: "invoicesEnabled", status: 404 },
+  { mode: "helper", file: "src/app/api/mobile/invoices/[invoiceId]/route.ts", helper: "getMobileInvoicesFeatureBlock", feature: "invoicesEnabled", status: 404 },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/[automationId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
@@ -307,6 +314,9 @@ function assertApiGates() {
       assertIncludes(gate.file, gate.helper, `${gate.file} uses ${gate.helper}`)
       if (gate.file === "src/lib/class-flows/access.ts") {
         assertIncludes(gate.file, `modules.${gate.feature}`, `${gate.helper} resolves ${gate.feature}`)
+      } else if (gate.helper === "getMobileInvoicesFeatureBlock") {
+        assertIncludes("src/lib/mobile-invoice-access.ts", `moduleAccess.${gate.feature}`, `${gate.helper} resolves ${gate.feature}`)
+        assertIncludes("src/lib/mobile-invoice-access.ts", `status: ${gate.status}`, `${gate.helper} returns ${gate.status} when ${gate.feature} is disabled`)
       } else {
         assertIncludes(gate.file, `status: ${gate.status}`, `${gate.file} returns ${gate.status} when ${gate.feature} is disabled`)
       }
