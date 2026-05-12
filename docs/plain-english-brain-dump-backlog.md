@@ -10,7 +10,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Marketing, Growth Academy, And Social
 
 - Build a proper private “Ask Current” flow so studio owners/teachers can message us privately from Growth Academy modules.
-- Finish Growth Academy comments, workshops, Q&As, and 1:1 training flows so they feel intentional, not half-connected. Live event registration capacity is now transaction-hardened locally, but still needs browser/staging/concurrent QA and attendance/export validation.
+- Finish Growth Academy comments, workshops, Q&As, and 1:1 training flows so they feel intentional, not half-connected. Live event registration capacity is now transaction-hardened locally, treats zero-capacity events as closed, and handles duplicate-submit conflicts idempotently, but still needs browser/staging/concurrent QA and attendance/export validation.
 - Finish live Instagram/TikTok OAuth/provider testing, auto-DM production behavior, AI replies, and inspiration/social production QA. The code is in staging, but live provider credentials are still the blocker.
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
 - Add a proper Klaviyo-style HTML/email editor and visual preview for email/SMS.

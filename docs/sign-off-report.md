@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Growth Academy live event registration now rechecks capacity inside a serializable transaction before creating registrations, and returns a retry response for transaction conflicts.
+- Growth Academy live event registration now rechecks capacity inside a serializable transaction before creating registrations, treats zero-capacity events as closed, handles duplicate-submit conflicts idempotently, and returns a retry response for transaction conflicts.
 
 ## Validation Results
 

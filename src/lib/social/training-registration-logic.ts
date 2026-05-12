@@ -2,7 +2,8 @@ export function isSocialTrainingModuleAtCapacity(input: {
   maxAttendees: number | null
   registrationCount: number
 }) {
-  return Boolean(input.maxAttendees && input.registrationCount >= input.maxAttendees)
+  if (input.maxAttendees === null) return false
+  return input.registrationCount >= Math.max(0, input.maxAttendees)
 }
 
 export class SocialTrainingEventFullError extends Error {

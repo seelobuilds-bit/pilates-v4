@@ -8,6 +8,12 @@ assert.equal(
 )
 
 assert.equal(
+  isSocialTrainingModuleAtCapacity({ maxAttendees: 0, registrationCount: 0 }),
+  true,
+  "zero-capacity events are closed"
+)
+
+assert.equal(
   isSocialTrainingModuleAtCapacity({ maxAttendees: 10, registrationCount: 9 }),
   false,
   "events remain open while below capacity"

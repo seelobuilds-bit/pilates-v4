@@ -158,7 +158,7 @@ Latest local QA commands/checks that passed:
 | Studio class flows | PARTIAL | Desktop/mobile route render + API shape smoke | Needs browser category/content QA. |
 | Teacher class flow contribution | PASS/PARTIAL | API toggle test off/on/off | Disabled blocks teacher create; enabled lets teacher create category/content through admin-equivalent APIs. Needs visual UI sweep. |
 | Training requests | PARTIAL | Routes/components exist | Needs request/schedule QA. |
-| Growth Academy live event registration | PASS/PARTIAL | `pnpm test:growth-academy:registration` + route transaction hardening | Capacity is rechecked inside a serializable transaction before creating registrations, and concurrent transaction conflicts return a retry response. Still needs browser, staging, and true concurrent registration QA. |
+| Growth Academy live event registration | PASS/PARTIAL | `pnpm test:growth-academy:registration` + route transaction hardening | Capacity is rechecked inside a serializable transaction before creating registrations, zero-capacity events are treated as closed, duplicate-submit unique conflicts are idempotent, and concurrent transaction conflicts return a retry response. Still needs browser, staging, and true concurrent registration QA. |
 | Private Ask Current | TODO/PARTIAL | Needs product completion | Future work. |
 | Social inspiration integration | PASS/PARTIAL | Social/inspiration commits are already in staging; social gates tested | Live provider/OAuth QA is blocked by missing Instagram/TikTok env vars locally. |
 

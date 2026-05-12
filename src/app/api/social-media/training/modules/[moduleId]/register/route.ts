@@ -152,6 +152,12 @@ export async function POST(
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
       return NextResponse.json({ error: "Registration changed while you were signing up. Please try again." }, { status: 409 })
     }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const registrationCount = await db.socialEventRegistration.count({
+        where: { moduleId: auth.module.id },
+      })
+      return NextResponse.json({ success: true, registered: true, registrationCount })
+    }
     console.error("Failed to register for training module:", error)
     return NextResponse.json({ error: "Failed to register" }, { status: 500 })
   }
