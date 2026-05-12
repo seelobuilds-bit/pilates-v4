@@ -65,6 +65,8 @@ Latest local QA commands/checks that passed:
 - `pnpm test:smoke:reporting` logic suite passed; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
 - `pnpm test:booking` reached local `http://localhost:3000` but skipped full assertions because default tenant `zenith` was not present.
 - `pnpm test:smoke:mobile` reached local `http://localhost:3000`, passed invalid-token rejection, and skipped role flows because mobile credentials/subdomain env vars were not provided.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` workflow passed on 2026-05-12.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: Vercel preview passed on 2026-05-12.
 
 ## HQ / Admin
 

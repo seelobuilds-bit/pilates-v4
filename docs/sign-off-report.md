@@ -68,9 +68,12 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm --dir mobile typecheck`: pass.
 - `pnpm --dir mobile lint`: pass.
 - `git diff --check`: pass.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` workflow passed.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` and Vercel preview passed before provider/device QA.
 - iOS native smoke workflow is added, but still needs a GitHub PR run before it can be counted as green CI evidence.
 
 ## Known Gaps / Risks
