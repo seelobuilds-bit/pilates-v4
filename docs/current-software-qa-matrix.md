@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: codex/platform-completion-client-profile-chat
 
 Status meanings:
 
@@ -36,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
+- `pnpm test:client-profile:communications`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
 - Headless forms UI create/save typing test through `/studio/settings/forms`
@@ -99,7 +100,7 @@ Latest local QA commands/checks that passed:
 | Client list/profile | PARTIAL | Desktop/mobile client list render + API tests | Needs deeper profile create/edit/comms QA. |
 | Structured client notes | PARTIAL | Components/routes exist | Needs create/edit/author/timestamp QA. |
 | Bookings and commerce tabs | PARTIAL | UI exists | Needs manual layout QA for show more and no duplicate content. |
-| Client communications tab | TODO/PARTIAL | Some messaging routes exist | Needs true chat-thread send/reply from profile. |
+| Client communications tab | PASS/PARTIAL | Shared thread UI + `pnpm test:client-profile:communications` | Profile sends chat/email/SMS into the shared inbox thread and now only clears inbound unread state when the Communications tab opens. Needs real inbound provider reply QA. |
 | Client subscriptions/rebilling | PARTIAL | Routes/data exist | Needs profile QA and Stripe subscription QA. |
 
 ## Marketing / Automations / Segments
@@ -165,7 +166,7 @@ Latest local QA commands/checks that passed:
 
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
-| Studio inbox | PARTIAL | Owner route render + mobile inbox API | Needs send/receive/browser QA. |
+| Studio inbox | PARTIAL | Owner route render + mobile inbox API + profile-thread guard | Needs send/receive/browser QA. |
 | Teacher inbox | PARTIAL | Teacher route render + mobile inbox API | Needs disabled setting and send preset QA. |
 | Client inbox/mobile inbox | PARTIAL | Mobile smoke passed inbox endpoints | Needs real message delivery/reply QA. |
 | Email replies | BLOCKED/PARTIAL | Needs provider/inbound webhook QA | Need verify reply routing to studio inbox. |

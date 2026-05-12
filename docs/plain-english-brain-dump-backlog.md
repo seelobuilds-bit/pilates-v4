@@ -56,7 +56,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Client Profiles And Communications
 
-- Turn the client profile communications tab into the actual client chat thread with send/reply from the profile.
+- Client profile communications now uses the shared inbox thread and sends chat/email/SMS from the profile; real inbound provider reply QA is still required.
 - Continue tightening client profile layout for bookings, commerce, subscriptions, and payment history.
 - Audit every client profile money display for the correct currency.
 
@@ -134,7 +134,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Inbox And Messaging
 
 - Studio, teacher, client/mobile inbox routes and feature gates exist.
-- Still needs manual QA for actual send/receive behavior, replies, teacher inbox disable behavior, and client profile communication tab.
+- Still needs manual QA for actual send/receive behavior, provider replies, and teacher inbox disable behavior. Client profile thread behavior now has local regression coverage for opening the Communications tab before clearing unread state.
 
 ### Reporting
 

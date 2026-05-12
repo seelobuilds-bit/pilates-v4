@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test:authz": "node scripts/tests/authz-boundaries.mjs",
     "test:booking": "TEST_BOOKING_SUBDOMAIN=${TEST_BOOKING_SUBDOMAIN:-zenith} node scripts/tests/booking-payment-subscription.mjs",
+    "test:client-profile:communications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-communications-logic.ts",
     "test:smoke": "node scripts/tests/smoke-routes.mjs",
     "test:smoke:owner": "node scripts/tests/owner-flow-smoke.mjs",
     "test:smoke:mobile": "node scripts/tests/mobile-api-smoke.mjs",
