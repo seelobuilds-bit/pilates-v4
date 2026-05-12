@@ -65,6 +65,7 @@ export default function ScheduleSessionDetailScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const resolvedSessionId = useMemo(() => String(sessionId || "").trim(), [sessionId])
   const resolvedSubdomain = useMemo(
@@ -117,6 +118,7 @@ export default function ScheduleSessionDetailScreen() {
     if (!token || !data?.session?.id) return
     setActionLoading(true)
     setError(null)
+    setNotice(null)
     try {
       if (isPaidClass) {
         if (!resolvedSubdomain) {
@@ -142,9 +144,11 @@ export default function ScheduleSessionDetailScreen() {
     if (!token || !data?.clientBooking?.id) return
     setActionLoading(true)
     setError(null)
+    setNotice(null)
     try {
-      await mobileApi.cancelBooking(token, data.clientBooking.id)
+      const result = await mobileApi.cancelBooking(token, data.clientBooking.id)
       await loadDetail(true)
+      setNotice(result.message || "Booking cancelled.")
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to cancel booking"
       setError(message)
@@ -190,6 +194,7 @@ export default function ScheduleSessionDetailScreen() {
       </View>
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {notice ? <Text style={styles.successText}>{notice}</Text> : null}
 
       {loading && !data ? (
         <View style={styles.emptyCard}>
@@ -390,5 +395,9 @@ const styles = StyleSheet.create({
   },
   errorText: {
     color: mobileTheme.colors.danger,
+  },
+  successText: {
+    color: mobileTheme.colors.success,
+    fontWeight: "700",
   },
 })

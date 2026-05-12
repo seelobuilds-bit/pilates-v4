@@ -79,7 +79,7 @@ Latest local QA commands/checks that passed:
 | Stripe success webhook | PASS | Signed local webhook to `/api/webhooks/stripe` | Payment updated to `SUCCEEDED`. |
 | Confirm-payment booking creation | PASS | Real API call after payment success | Booking became `CONFIRMED`. |
 | Stripe refund webhook | PASS | Real refund + signed webhook | Payment became `REFUNDED`; booking became `CANCELLED`. |
-| Cancellation policy outcomes | PASS/PARTIAL | `pnpm test:cancellation:policy` + `pnpm typecheck` | Web and mobile cancellation routes now share policy semantics; mobile now withholds credits inside late/no-refund windows and promotes waitlist after cancellation. Needs real Stripe refund/provider QA. |
+| Cancellation policy outcomes | PASS/PARTIAL | `pnpm test:cancellation:policy` + web/mobile typecheck/lint | Web and mobile cancellation routes now share policy semantics; mobile now withholds credits inside late/no-refund windows, promotes waitlist after cancellation, and shows the policy outcome message in-app. Needs real Stripe refund/provider QA. |
 | Multi-Stripe routing helper | PASS | `pnpm test:multi-stripe-routing` | Pure routing coverage passed. |
 | Multi-location multi-account live QA | BLOCKED | Need test studio with two connected accounts/locations | Not yet manually verified against two real connected accounts. |
 | Staging/prod webhooks | BLOCKED | Need public deployed endpoints and Stripe dashboard secrets | Local webhook passed; deployed webhook must be configured per environment. |

@@ -589,7 +589,17 @@ export const mobileApi = {
   },
 
   cancelBooking(token: string, bookingId: string) {
-    return request<{ success: boolean; bookingId?: string; status?: string }>("/api/mobile/schedule/cancel", {
+    return request<{
+      success: boolean
+      bookingId?: string
+      status?: string
+      creditRestored?: boolean
+      cancellationType?: "FREE" | "LATE" | "NO_REFUND"
+      refundAmount?: number
+      refundStatus?: string
+      message?: string
+      waitlistNotified?: boolean
+    }>("/api/mobile/schedule/cancel", {
       method: "POST",
       token,
       body: JSON.stringify({ bookingId }),
