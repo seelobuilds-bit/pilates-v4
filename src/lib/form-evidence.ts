@@ -35,6 +35,37 @@ export function verifySignedFormEvidenceHash(evidence: unknown, expectedHash: st
   }
 }
 
+export function resolveSignedFormEvidenceVerificationInput(input: unknown) {
+  const root = asRecord(input)
+  const verification = asRecord(root.verification)
+  const expectedHash =
+    stringValue(root.expectedHash) ||
+    stringValue(root.signedEvidenceHash) ||
+    stringValue(root.evidenceHash) ||
+    stringValue(verification.expectedHash) ||
+    null
+  const evidence = Object.prototype.hasOwnProperty.call(root, "evidence")
+    ? root.evidence
+    : Object.fromEntries(
+        Object.entries(root).filter(
+          ([key]) => !["expectedHash", "signedEvidenceHash", "evidenceHash", "verification"].includes(key)
+        )
+      )
+
+  return {
+    evidence,
+    expectedHash,
+  }
+}
+
+export function verifySignedFormEvidenceInput(input: unknown) {
+  const { evidence, expectedHash } = resolveSignedFormEvidenceVerificationInput(input)
+  return {
+    evidence,
+    verification: verifySignedFormEvidenceHash(evidence, expectedHash),
+  }
+}
+
 export function buildSignedFormEvidenceHeaders() {
   return {
     "Cache-Control": "private, no-store, max-age=0",

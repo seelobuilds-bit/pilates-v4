@@ -149,9 +149,9 @@ Latest local QA commands/checks that passed:
 | Template edit/delete | PASS | API lifecycle QA | Sent/signed request snapshot stayed immutable after template edit/delete. |
 | Send form request | PASS/PARTIAL | API request send | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>`. Live Resend inbox delivery still needs staging/prod verification. |
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
-| Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, duplicate-sign lock, and signed-record immutability have local coverage. Needs durable object storage for legal-grade completion. |
+| Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, standalone verification, duplicate-sign lock, and signed-record immutability have local coverage. Needs durable object storage for legal-grade completion. |
 | Signed PDF artifact | PASS/PARTIAL | `GET /api/forms/[token]/evidence?format=pdf` + `pnpm test:forms:evidence` | Generates an on-demand evidence PDF with the evidence hash. Needs durable storage and real resend delivery QA. |
-| Legal/audit hardening | PARTIAL | Evidence hash + JSON/PDF export + `pnpm test:forms:audit` | Sent/opened/signed/signed-copy/evidence-export audit event recording is implemented with additive SQL pending rollout. Still need durable object-store artifact, rate limiting/CSRF/origin controls, external verification workflow, and live resend delivery QA. |
+| Legal/audit hardening | PARTIAL | Evidence hash + JSON/PDF export + verifier + `pnpm test:forms:audit` | Sent/opened/signed/signed-copy/evidence-export audit event recording and standalone evidence verification are implemented with additive SQL pending rollout. Still need durable object-store artifact, rate limiting/CSRF/origin controls, and live resend delivery QA. |
 | Resend signed copy | PARTIAL | Route exists; signed-copy email includes evidence PDF link | Needs live email delivery QA. |
 
 ## Store / Commerce

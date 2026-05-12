@@ -4,8 +4,10 @@ import {
   buildSignedFormEvidenceHash,
   buildSignedFormEvidencePdf,
   buildSignedFormPdfHeaders,
+  resolveSignedFormEvidenceVerificationInput,
   stableJsonStringify,
   verifySignedFormEvidenceHash,
+  verifySignedFormEvidenceInput,
 } from "../../src/lib/form-evidence"
 
 function run() {
@@ -57,6 +59,21 @@ function run() {
   const missing = verifySignedFormEvidenceHash(evidenceA, null)
   assert.equal(missing.verified, false)
   assert.equal(missing.actualHash, null)
+
+  const exportedWrapper = {
+    verification: { expectedHash },
+    evidence: evidenceB,
+  }
+  const wrapperInput = resolveSignedFormEvidenceVerificationInput(exportedWrapper)
+  assert.deepEqual(wrapperInput.evidence, evidenceB)
+  assert.equal(wrapperInput.expectedHash, expectedHash)
+  assert.equal(verifySignedFormEvidenceInput(exportedWrapper).verification.verified, true)
+
+  const rawInput = verifySignedFormEvidenceInput({
+    expectedHash,
+    ...evidenceA,
+  })
+  assert.equal(rawInput.verification.verified, true)
 
   const headers = buildSignedFormEvidenceHeaders()
   assert.equal(headers["Cache-Control"], "private, no-store, max-age=0")
