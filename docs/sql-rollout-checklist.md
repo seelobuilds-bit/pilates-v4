@@ -24,6 +24,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 ## Verified in the current configured database
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount` and related columns are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - RLS check on 2026-05-12 found 118 public tables and 0 public tables with RLS disabled in the database currently configured by `.env.local`.
+- The forms evidence export hardening on `codex/platform-completion-forms-waivers` uses existing `ClientFormRequest.signedEvidenceJson`, `signedEvidenceHash`, and `signedCopyGeneratedAt` columns; no new SQL file is required for that slice.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.

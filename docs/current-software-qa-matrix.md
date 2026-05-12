@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-forms-waivers`
 
 Status meanings:
 
@@ -35,6 +35,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
+- `pnpm test:forms:evidence`
 - `pnpm test:multi-stripe-routing`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
@@ -64,7 +65,7 @@ Latest local QA commands/checks that passed:
 | Owner login | PASS | Mobile API smoke owner login + authenticated route smoke | Web rendered owner pages passed via session cookie. |
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
-| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers forms, marketing, social, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
+| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers forms, marketing, social, dashboard links, mobile bootstrap, signed evidence export, and direct routes. Manual visual checks still useful. |
 | Demo account isolation | PARTIAL | Build/code present | Needs regression QA for previous demo-account takeover issue. Demo-specific visibility controls are still separate future work. |
 
 ## Booking / Payments / Stripe
@@ -122,9 +123,9 @@ Latest local QA commands/checks that passed:
 | Template edit/delete | PASS | API lifecycle QA | Sent/signed request snapshot stayed immutable after template edit/delete. |
 | Send form request | PASS/PARTIAL | API request send | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>`. Live Resend inbox delivery still needs staging/prod verification. |
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
-| Signed evidence | PASS/PARTIAL | Evidence hash generated; duplicate signing blocked | Good beta evidence record, but not yet legal-grade artifact storage. |
+| Signed evidence | PASS/PARTIAL | Evidence hash generated; duplicate signing blocked; `pnpm test:forms:evidence` | Signed evidence now has a deterministic hash verifier and token-based export endpoint. Still not complete legal-grade artifact storage. |
 | Signed PDF artifact | TODO | Not complete | Future work. |
-| Legal/audit hardening | TODO | Not complete | Need sealed PDF/object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and verification/export endpoint. |
+| Legal/audit hardening | PARTIAL | Hash verification/export endpoint + deterministic hash tests | Verification/export path exists. Still needs sealed PDF/object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and provider delivery QA. |
 | Resend signed copy | PARTIAL | Route exists | Needs email delivery QA. |
 
 ## Store / Commerce

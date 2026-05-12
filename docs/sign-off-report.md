@@ -2,7 +2,7 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-forms-waivers`
 Commit: latest `origin/staging` at time of review
 
 ## Summary
@@ -18,6 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Forms signed evidence now has deterministic hash verification, a token-based evidence export endpoint, and feature-gate matrix coverage.
 
 ## Validation Results
 
@@ -25,6 +26,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm lint`: pass with 0 errors and 50 existing warnings.
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
+- `pnpm test:forms:evidence`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.
 - Runtime feature-gate checks: global forms off, studio marketing off, and studio social off passed.
@@ -42,7 +44,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
-- Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
+- Forms are functional for beta signing and now include signed evidence hash verification/export. They are not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and provider-backed delivery evidence are added.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
 

@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from "crypto"
+import { randomUUID } from "crypto"
 import { sendSMS } from "@/lib/communications"
 import { getStudioFromAddress, sendPlatformEmail, sendStudioEmail } from "@/lib/email"
 import { db } from "@/lib/db"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+export { buildSignedFormEvidenceHash } from "@/lib/form-evidence"
 
 export type FormDeliveryChannel = "EMAIL" | "SMS" | "MANUAL"
 
@@ -50,23 +51,6 @@ export type FormStudioDeliveryRecord = {
 
 export function buildPublicFormUrl(baseUrl: string, token: string) {
   return new URL(`/forms/${token}`, baseUrl).toString()
-}
-
-function stableJsonStringify(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => stableJsonStringify(entry)).join(",")}]`
-  }
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJsonStringify((value as Record<string, unknown>)[key])}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value)
-}
-
-export function buildSignedFormEvidenceHash(evidence: unknown) {
-  return createHash("sha256").update(stableJsonStringify(evidence)).digest("hex")
 }
 
 export function resolveFormContact(studio: FormStudioDeliveryRecord, template: FormTemplateDeliveryRecord) {

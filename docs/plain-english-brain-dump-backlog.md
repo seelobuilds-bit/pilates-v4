@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-forms-waivers`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -64,7 +64,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Generate sealed signed PDF artifacts, not only signed online records/links.
 - Attach/store signed PDFs in durable object storage and make resend-copy send the generated signed copy.
-- Add expanded legal evidence export/verification.
+- Expand legal evidence beyond the new hash verification/export endpoint into a full admin export/review flow.
 - Add append-only audit events for sent/opened/signed/resent/deleted forms with provider IDs.
 - Add rate limiting, CSRF/origin hardening, and abuse protection on public form signing endpoints.
 - Add more form-builder field types and conditional fields.
@@ -94,7 +94,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Global and studio-level feature gates exist for major modules.
 - Local runtime checks passed for global forms off, studio marketing off, and studio social off.
-- The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 71 route/helper checks.
+- The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 72 route/helper checks.
 - Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.
 - Demo-specific visibility remains a separate future control set.
 
@@ -109,8 +109,9 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Templates, requests, signing page, signed evidence, resend-copy routes, and profile attribution exist.
 - Browser modal typing/save passed through `/studio/settings/forms`.
 - Local lifecycle passed for creating, opening, signing, immutable snapshots, and deleting the template while the signed request remained available.
+- Signed evidence now has deterministic hash verification and a token-based evidence export endpoint covered by local logic tests.
 - Live Resend delivery from `subdomain@notify.thecurrent.app` still needs staging/prod inbox verification.
-- The current evidence record is useful, but not yet court-grade until sealed PDFs/object-store/audit/export hardening is added.
+- The current evidence record is useful, but not yet court-grade until sealed PDFs/object-store artifact storage, append-only audit logs, and provider-backed delivery evidence are added.
 
 ### Store
 
