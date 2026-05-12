@@ -19,6 +19,7 @@ Status meanings:
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
 | Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; existing warnings remain. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
+| SQL/RLS verifier | PASS | `pnpm db:verify:sql-rls` | Added on `codex/platform-completion-safety-sql-rls`; current configured DB has 20 standalone SQL files checked, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |
@@ -35,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
+- `pnpm db:verify:sql-rls` on `codex/platform-completion-safety-sql-rls`
 - `pnpm test:multi-stripe-routing`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
@@ -64,7 +66,7 @@ Latest local QA commands/checks that passed:
 | Owner login | PASS | Mobile API smoke owner login + authenticated route smoke | Web rendered owner pages passed via session cookie. |
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
-| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers forms, marketing, social, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
+| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers 92 local route/helper checks, including forms, marketing, social, store, vault, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
 | Demo account isolation | PARTIAL | Build/code present | Needs regression QA for previous demo-account takeover issue. Demo-specific visibility controls are still separate future work. |
 
 ## Booking / Payments / Stripe

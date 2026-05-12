@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { summarizeVaultEnrollments } from "@/lib/vault/analytics"
 
@@ -26,6 +27,23 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    if (courseId) {
+      const course = await db.vaultCourse.findUnique({
+        where: { id: courseId },
+        select: { studioId: true },
+      })
+
+      if (!course) {
+        return NextResponse.json({ error: "Course not found" }, { status: 404 })
+      }
+
+      const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+      if (disabledResponse) return disabledResponse
+    } else if (session.user.studioId) {
+      const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
+      if (disabledResponse) return disabledResponse
+    }
+
     // Build where clause
     const where: Record<string, unknown> = {}
 
@@ -119,6 +137,9 @@ export async function POST(request: NextRequest) {
     if (!course) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
 
     if (!course.isPublished) {
       return NextResponse.json({ error: "Course is not available" }, { status: 400 })
@@ -259,6 +280,9 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Enrollment not found" }, { status: 404 })
     }
 
+    const disabledResponse = await requireStudioFeatureGate(enrollment.course.studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
     // Mark lesson as complete
     if (action === "completeLesson" && lessonId) {
       await db.vaultProgress.upsert({
@@ -347,7 +371,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update enrollment" }, { status: 500 })
   }
 }
-
 
 
 

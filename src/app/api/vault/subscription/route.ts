@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 // GET - Fetch all subscription plans for the studio
@@ -14,6 +15,9 @@ export async function GET(request: NextRequest) {
     if (!studioId) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
 
     // Build query
     const where: Record<string, unknown> = { studioId }
@@ -81,6 +85,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
     const body = await request.json()
     const {
       audience, // Required: STUDIO_OWNERS, TEACHERS, or CLIENTS
@@ -193,6 +200,9 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "Subscription plan not available" }, { status: 400 })
       }
 
+      const disabledResponse = await requireStudioFeatureGate(plan.studioId, "vaultEnabled", "Vault")
+      if (disabledResponse) return disabledResponse
+
       // Calculate period dates
       const now = new Date()
       const periodEnd = new Date(now)
@@ -239,6 +249,9 @@ export async function PATCH(request: NextRequest) {
 
     // Toggle course subscription inclusion (studio admin only)
     if (courseId && session.user.studioId) {
+      const disabledResponse = await requireStudioFeatureGate(session.user.studioId, "vaultEnabled", "Vault")
+      if (disabledResponse) return disabledResponse
+
       const course = await db.vaultCourse.update({
         where: { id: courseId },
         data: { includeInSubscription }
@@ -253,7 +266,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update" }, { status: 500 })
   }
 }
-
 
 
 

@@ -40,6 +40,8 @@ This is not an unconditional production sign-off. Production still requires prov
 ## Known Gaps / Risks
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
+- Platform-completion work has started on cluster branch `codex/platform-completion-safety-sql-rls`; this branch is not a production sign-off or main-merge approval.
+- The new read-only SQL/RLS verifier passes against the currently configured database, but it still needs to be run explicitly against staging and production connection URLs before final rollout.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
