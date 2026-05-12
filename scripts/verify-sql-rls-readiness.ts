@@ -40,8 +40,8 @@ function loadEnvFile(filePath: string) {
   }
 }
 
-loadEnvFile(path.join(repoRoot, ".env"))
 loadEnvFile(path.join(repoRoot, ".env.local"))
+loadEnvFile(path.join(repoRoot, ".env"))
 
 const databaseUrl = process.env.SQL_RLS_DATABASE_URL || process.env.DIRECT_URL || process.env.DATABASE_URL
 

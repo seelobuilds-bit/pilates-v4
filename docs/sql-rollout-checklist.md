@@ -24,7 +24,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 ## Verified in the current configured database
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount` and related columns are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - RLS check on 2026-05-12 found 118 public tables and 0 public tables with RLS disabled in the database currently configured by `.env.local`.
-- Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. The current configured database passed on 2026-05-12 with 20 standalone SQL files checked, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
+- Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`. The current configured database passed on 2026-05-12 with 20 standalone SQL files checked, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
