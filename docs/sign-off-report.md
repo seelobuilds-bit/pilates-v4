@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Multi-Stripe customer scoping was hardened so pack auto-renew uses the connected-account customer mapping for the account being charged and new connected-account customers no longer overwrite the legacy client field.
+- Multi-Stripe customer scoping was hardened so pack auto-renew and charge creation use the connected-account customer mapping for the account being charged, new connected-account customers no longer overwrite the legacy client field, and the dashboard no longer labels a legacy customer as universally charge-ready.
 
 ## Validation Results
 

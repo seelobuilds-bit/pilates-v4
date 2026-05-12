@@ -128,4 +128,15 @@ assert.equal(
   "legacy client customer IDs must not be reused for a different connected account"
 )
 
+assert.equal(
+  resolveAccountScopedStripeCustomerId({
+    mappedCustomerId: null,
+    legacyCustomerId: "cus_legacy",
+    connectedAccountId: "acct_location_b",
+    legacyStudioStripeAccountId: null,
+  }),
+  null,
+  "callers must pass the legacy studio Stripe account before a legacy customer can be reused"
+)
+
 console.log("Multi-Stripe routing logic passed")

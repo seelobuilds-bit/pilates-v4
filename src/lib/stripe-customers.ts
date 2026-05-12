@@ -1,10 +1,13 @@
 import Stripe from "stripe"
 import { db } from "@/lib/db"
+import { resolveAccountScopedStripeCustomerId } from "./stripe-customer-logic"
+
 export { resolveAccountScopedStripeCustomerId } from "./stripe-customer-logic"
 
 type ConnectedCustomerInput = {
   stripe: Stripe
   stripeAccountId: string
+  legacyStudioStripeAccountId?: string | null
   client: {
     id: string
     email: string
@@ -25,20 +28,24 @@ function isMissingCustomerError(error: unknown) {
 export async function ensureStripeCustomerForConnectedAccount({
   stripe,
   stripeAccountId,
+  legacyStudioStripeAccountId,
   client,
 }: ConnectedCustomerInput) {
-  let stripeCustomerId =
-    (
-      await db.clientStripeCustomer.findUnique({
-        where: {
-          clientId_stripeConnectedAccountId: {
-            clientId: client.id,
-            stripeConnectedAccountId: stripeAccountId,
-          },
-        },
-        select: { stripeCustomerId: true },
-      })
-    )?.stripeCustomerId || client.stripeCustomerId
+  const mappedCustomer = await db.clientStripeCustomer.findUnique({
+    where: {
+      clientId_stripeConnectedAccountId: {
+        clientId: client.id,
+        stripeConnectedAccountId: stripeAccountId,
+      },
+    },
+    select: { stripeCustomerId: true },
+  })
+  let stripeCustomerId = resolveAccountScopedStripeCustomerId({
+    mappedCustomerId: mappedCustomer?.stripeCustomerId,
+    legacyCustomerId: client.stripeCustomerId,
+    connectedAccountId: stripeAccountId,
+    legacyStudioStripeAccountId,
+  })
 
   if (stripeCustomerId) {
     try {

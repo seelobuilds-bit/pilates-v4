@@ -544,6 +544,7 @@ export async function POST(
         const customerId = await ensureStripeCustomerForConnectedAccount({
           stripe,
           stripeAccountId,
+          legacyStudioStripeAccountId: access.studio.stripeAccountId,
           client: access.client,
         })
 
