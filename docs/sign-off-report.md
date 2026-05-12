@@ -2,8 +2,8 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
-Commit: latest `origin/staging` at time of review
+Branch: codex/platform-completion-app-package-artifacts
+Commit: app package artifact readiness branch
 
 ## Summary
 
@@ -18,11 +18,14 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
 - `pnpm lint`: pass with 0 errors and 50 existing warnings.
+- `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
+- `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
@@ -44,6 +47,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
+- HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
 
 ## Sign-Off Decision

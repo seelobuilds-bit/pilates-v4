@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: codex/platform-completion-app-package-artifacts
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -78,6 +78,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
+- Run the enriched HQ app package prep flow against a real launch studio and attach the generated app-package summary to the studio release packet.
 
 ### General Platform
 
@@ -97,6 +98,12 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 71 route/helper checks.
 - Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.
 - Demo-specific visibility remains a separate future control set.
+
+### HQ Onboarding And App Packages
+
+- The HQ onboarding manifest now includes app package validation errors, planned artifact status, release checklist links, payment readiness, and copyable operator commands.
+- The local app prep runner now creates `releases/<studio>/app-package-prep-summary.json` on real runs so generated artifacts and remaining blockers can be audited.
+- Current validation covered manifest export for the demo studio and dry-run app prep; real launch packaging still needs operator-run artifact generation, EAS/native builds, and device QA.
 
 ### Multi-Stripe Accounts
 
