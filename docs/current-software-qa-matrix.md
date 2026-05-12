@@ -15,7 +15,7 @@ Status meanings:
 | Area | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
-| SQL/RLS verifier | PASS | `pnpm db:verify:sql-rls` | Read-only verifier checked 20 standalone SQL files, representative schema expectations, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the currently configured database. |
+| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the currently configured database. The new form audit-event SQL is intentionally reported as a pending additive rollout until applied to staging/prod. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
 | Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 48 existing warnings remain on the integrated branch. |
@@ -57,6 +57,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:waitlist:notifications` for waitlist email/SMS/chat reachability decisions
 - `pnpm test:client-profile:communications` and `pnpm test:inbox:conversations` for profile/thread messaging behavior
 - `pnpm test:forms:evidence` for immutable form evidence/hash/export behavior
+- `pnpm test:forms:audit` for form audit event type/metadata/open-event logic
 - `pnpm test:automation:review`, `pnpm test:teacher-reviews`, and review request cron config checks
 - `pnpm test:support-conversations` and `pnpm test:growth-academy:registration`
 - `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
@@ -150,7 +151,7 @@ Latest local QA commands/checks that passed:
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
 | Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, duplicate-sign lock, and signed-record immutability have local coverage. Needs durable object storage for legal-grade completion. |
 | Signed PDF artifact | PASS/PARTIAL | `GET /api/forms/[token]/evidence?format=pdf` + `pnpm test:forms:evidence` | Generates an on-demand evidence PDF with the evidence hash. Needs durable storage and real resend delivery QA. |
-| Legal/audit hardening | PARTIAL/TODO | Evidence hash + JSON/PDF export | Need durable object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and external verification workflow. |
+| Legal/audit hardening | PARTIAL | Evidence hash + JSON/PDF export + `pnpm test:forms:audit` | Sent/opened/signed/signed-copy/evidence-export audit event recording is implemented with additive SQL pending rollout. Still need durable object-store artifact, rate limiting/CSRF/origin controls, external verification workflow, and live resend delivery QA. |
 | Resend signed copy | PARTIAL | Route exists; signed-copy email includes evidence PDF link | Needs live email delivery QA. |
 
 ## Store / Commerce

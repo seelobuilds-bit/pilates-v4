@@ -3,6 +3,7 @@ import { sendSMS } from "@/lib/communications"
 import { getStudioFromAddress, sendPlatformEmail, sendStudioEmail } from "@/lib/email"
 import { db } from "@/lib/db"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { recordClientFormAuditEvent } from "@/lib/client-form-audit"
 export { buildSignedFormEvidenceHash } from "@/lib/form-evidence"
 
 export type FormDeliveryChannel = "EMAIL" | "SMS" | "MANUAL"
@@ -268,6 +269,24 @@ export async function createClientFormRequest(params: {
       throw new Error(smsResult.error || "Failed to send form SMS")
     }
   }
+
+  await recordClientFormAuditEvent({
+    type: "REQUEST_SENT",
+    studioId: studio.id,
+    clientId: client.id,
+    templateId: template.id,
+    requestId: created.id,
+    actorUserId: initiatedByUserId || null,
+    metadata: {
+      deliveryChannel,
+      notificationSent: sendNotification,
+      subject: created.subject,
+      sentFromEmail: created.sentFromEmail,
+      recipientEmail: created.recipientEmail,
+      recipientPhone: created.recipientPhone,
+      expiresAt: created.expiresAt?.toISOString() || null,
+    },
+  })
 
   return { created, publicUrl }
 }

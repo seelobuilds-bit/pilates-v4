@@ -6,6 +6,7 @@ import {
   buildSignedFormPdfHeaders,
   verifySignedFormEvidenceHash,
 } from "@/lib/form-evidence"
+import { extractFormAuditRequestMeta, recordClientFormAuditEvent } from "@/lib/client-form-audit"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function GET(
@@ -24,6 +25,8 @@ export async function GET(
         signedEvidenceJson: true,
         signedCopyGeneratedAt: true,
         studioId: true,
+        clientId: true,
+        templateId: true,
         client: {
           select: {
             id: true,
@@ -54,6 +57,21 @@ export async function GET(
     const format = new URL(request.url).searchParams.get("format")
     if (format === "pdf") {
       const pdf = buildSignedFormEvidencePdf(formRequest.signedEvidenceJson, formRequest.signedEvidenceHash)
+      const { ipAddress, userAgent } = extractFormAuditRequestMeta(request)
+      await recordClientFormAuditEvent({
+        type: "EVIDENCE_EXPORTED",
+        studioId: formRequest.studioId,
+        clientId: formRequest.clientId,
+        templateId: formRequest.templateId,
+        requestId: formRequest.id,
+        ipAddress,
+        userAgent,
+        metadata: {
+          format: "pdf",
+          verified: verification.verified,
+          signedEvidenceHash: formRequest.signedEvidenceHash,
+        },
+      })
       return new NextResponse(
         new Uint8Array(pdf),
         {
@@ -61,6 +79,22 @@ export async function GET(
         }
       )
     }
+
+    const { ipAddress, userAgent } = extractFormAuditRequestMeta(request)
+    await recordClientFormAuditEvent({
+      type: "EVIDENCE_EXPORTED",
+      studioId: formRequest.studioId,
+      clientId: formRequest.clientId,
+      templateId: formRequest.templateId,
+      requestId: formRequest.id,
+      ipAddress,
+      userAgent,
+      metadata: {
+        format: "json",
+        verified: verification.verified,
+        signedEvidenceHash: formRequest.signedEvidenceHash,
+      },
+    })
 
     return NextResponse.json(
       {

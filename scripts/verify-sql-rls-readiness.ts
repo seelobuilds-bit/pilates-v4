@@ -13,6 +13,8 @@ type Probe =
 type SqlReadinessCheck = {
   sqlFile: string
   probes: Probe[]
+  required?: boolean
+  pendingReason?: string
 }
 
 const repoRoot = process.cwd()
@@ -190,6 +192,18 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_client_form_audit_events.sql",
+    required: false,
+    pendingReason: "Apply this additive table before treating signed form audit evidence as complete.",
+    probes: [
+      { kind: "table", table: "ClientFormAuditEvent" },
+      { kind: "column", table: "ClientFormAuditEvent", column: "metadataJson" },
+      { kind: "column", table: "ClientFormAuditEvent", column: "requestId" },
+      { kind: "index", name: "ClientFormAuditEvent_requestId_createdAt_idx" },
+      { kind: "constraint", name: "ClientFormAuditEvent_requestId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_studio_feature_visibility_config.sql",
     probes: [{ kind: "column", table: "StudioAppConfig", column: "featureVisibilityConfig" }],
   },
@@ -350,6 +364,7 @@ async function verifyFlaggedGrants() {
 
 async function main() {
   const failures: string[] = []
+  const pending: string[] = []
 
   for (const check of readinessChecks) {
     const absoluteSqlPath = path.join(repoRoot, check.sqlFile)
@@ -360,7 +375,11 @@ async function main() {
 
     for (const probe of check.probes) {
       const ok = await probeExists(probe)
-      if (!ok) failures.push(`${check.sqlFile}: missing ${describeProbe(probe)}`)
+      if (!ok) {
+        const message = `${check.sqlFile}: missing ${describeProbe(probe)}`
+        if (check.required === false) pending.push(message)
+        else failures.push(message)
+      }
     }
   }
 
@@ -381,8 +400,14 @@ async function main() {
     process.exit(1)
   }
 
-  console.log(`SQL/RLS readiness verification passed.`)
+  console.log(`SQL/RLS readiness verification passed for required rollout checks.`)
   console.log(`- standalone SQL files checked: ${readinessChecks.length}`)
+  if (pending.length > 0) {
+    console.log(`- pending additive rollout checks: ${pending.length}`)
+    for (const item of pending) console.log(`  - ${item}`)
+    const pendingReasons = readinessChecks.flatMap((check) => check.required === false && check.pendingReason ? [check.pendingReason] : [])
+    for (const reason of pendingReasons) console.log(`  - ${reason}`)
+  }
   console.log(`- public tables checked for RLS: ${rls.total}`)
   console.log(`- public tables with RLS disabled: ${rls.disabled}`)
   console.log(`- flagged anon/authenticated grants: ${flaggedGrantCount}`)

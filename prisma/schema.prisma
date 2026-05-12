@@ -3653,6 +3653,27 @@ model ClientFormRequest {
   @@index([templateId, status])
 }
 
+model ClientFormAuditEvent {
+  id                String   @id @default(cuid())
+  type              String
+  metadataJson      Json?
+  ipAddress         String?
+  userAgent         String?  @db.Text
+  createdAt         DateTime @default(now())
+
+  studioId          String
+  clientId          String?
+  templateId        String?
+  requestId         String
+  actorUserId       String?
+
+  @@index([studioId, createdAt])
+  @@index([clientId, createdAt])
+  @@index([templateId, createdAt])
+  @@index([requestId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
 enum OrderFulfillmentMethod {
   SHIPPING
   IN_STUDIO

@@ -68,7 +68,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Attach/store generated signed evidence PDFs in durable object storage; on-demand PDF export now exists, but storage is not yet durable.
 - Make resend-copy delivery prove the generated PDF link reaches the client in real email.
 - Add expanded external legal evidence verification beyond the current JSON/PDF evidence hash export.
-- Add append-only audit events for sent/opened/signed/resent/deleted forms with provider IDs.
+- Roll out `add_client_form_audit_events.sql` to staging/prod, then staging-QA append-only form audit events for sent/opened/signed/resent/evidence-exported forms with provider IDs where available.
 - Add rate limiting, CSRF/origin hardening, and abuse protection on public form signing endpoints.
 - Add more form-builder field types and conditional fields.
 - Keep running the read-only SQL/RLS verifier against each staging/prod database before deploys; it now checks standalone SQL expectations and public-table RLS coverage, but it does not replace human rollout approval.
@@ -101,7 +101,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Local runtime checks passed for global forms off, studio marketing off, and studio social off.
 - The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 92 route/helper checks on `codex/platform-completion-safety-sql-rls`.
 - Direct Vault module, enrollment, subscription-plan, and mobile/client-vault APIs have been added to feature-gate coverage on `codex/platform-completion-safety-sql-rls`.
-- A read-only SQL/RLS verifier now checks required standalone SQL schema effects plus public-table RLS and flagged anon/authenticated grants with `pnpm db:verify:sql-rls`.
+- A read-only SQL/RLS verifier now checks required standalone SQL schema effects plus public-table RLS and flagged anon/authenticated grants with `pnpm db:verify:sql-rls`; it also reports the new form audit-event SQL as a pending additive rollout until the table is applied.
 - Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.
 - Demo-specific visibility remains a separate future control set.
 
@@ -124,7 +124,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser modal typing/save passed through `/studio/settings/forms`.
 - Local lifecycle passed for creating, opening, signing, immutable snapshots, and deleting the template while the signed request remained available.
 - Live Resend delivery from `subdomain@notify.thecurrent.app` still needs staging/prod inbox verification.
-- The current evidence record now has JSON and generated PDF export, but is not court-grade until durable object storage, append-only audit logs, and external verification hardening are added.
+- The current evidence record now has JSON/generated PDF export and app-level append-only audit event writes. It is not court-grade until audit SQL is rolled out, generated PDFs are stored durably, provider delivery is verified, and external verification hardening is added.
 
 ### Store
 

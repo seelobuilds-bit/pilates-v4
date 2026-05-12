@@ -26,13 +26,14 @@ This is not an unconditional production sign-off. Production still requires prov
 - Cluster B cancellation work started: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging.
 - Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
 - Forms evidence now includes an on-demand signed evidence PDF export and signed-copy emails include the evidence PDF link; durable storage/live email delivery remain blockers.
+- Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
 - `pnpm lint`: pass with 0 errors and 48 existing warnings.
 - `pnpm exec prisma validate`: pass.
-- `pnpm db:verify:sql-rls`: pass; 20 SQL files checked, 118 public tables checked, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants.
+- `pnpm db:verify:sql-rls`: pass for required rollout checks; 21 SQL files checked, 118 public tables checked, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants, and `add_client_form_audit_events.sql` reported as pending additive rollout.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
 - `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
@@ -53,6 +54,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:client-profile:communications`: pass.
 - `pnpm test:inbox:conversations`: pass.
 - `pnpm test:forms:evidence`: pass.
+- `pnpm test:forms:audit`: pass.
 - `pnpm test:automation:review`: pass.
 - `pnpm test:teacher-reviews`: pass.
 - `pnpm test:support-conversations`: pass.
@@ -86,7 +88,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
-- Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
+- Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, form audit SQL rollout, rate limiting/CSRF/origin hardening, and an external verification workflow are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { buildEmptyAnswers, normalizeFormSchema } from "@/components/clients/client-forms-shared"
+import { extractFormAuditRequestMeta, recordClientFormAuditEvent } from "@/lib/client-form-audit"
 import { buildSignedFormEvidenceHash, sendSignedCopy } from "@/lib/client-forms"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
@@ -25,13 +26,6 @@ function getSignedDateValue(date: Date, timezone?: string | null) {
       day: "2-digit",
     }).format(date)
   }
-}
-
-function getRequestMeta(request: Request) {
-  const forwardedFor = request.headers.get("x-forwarded-for") || request.headers.get("cf-connecting-ip") || ""
-  const ipAddress = forwardedFor.split(",")[0]?.trim() || null
-  const userAgent = request.headers.get("user-agent")?.trim() || null
-  return { ipAddress, userAgent }
 }
 
 function serializeRequest(request: {
@@ -350,7 +344,7 @@ export async function POST(
           },
         })
 
-    const { ipAddress, userAgent } = getRequestMeta(request)
+    const { ipAddress, userAgent } = extractFormAuditRequestMeta(request)
     const signedEvidenceGeneratedAt = new Date()
     const signedEvidence = {
       version: 1,
@@ -409,6 +403,22 @@ export async function POST(
       },
     })
 
+    await recordClientFormAuditEvent({
+      type: "REQUEST_SIGNED",
+      studioId: formRequest.studioId,
+      clientId: formRequest.clientId,
+      templateId: formRequest.templateId,
+      requestId: formRequest.id,
+      ipAddress,
+      userAgent,
+      metadata: {
+        submissionId: submission.id,
+        signedEvidenceHash,
+        signedAt: signedAt?.toISOString() || null,
+        completedAt: submittedAt.toISOString(),
+      },
+    })
+
     const signedCopyResult = await sendSignedCopy({
       studio: formRequest.studio,
       client: {
@@ -433,6 +443,19 @@ export async function POST(
     })
     if (!signedCopyResult.sent) {
       console.error("Signed form copy delivery failed:", signedCopyResult.errors)
+    } else {
+      await recordClientFormAuditEvent({
+        type: "SIGNED_COPY_SENT",
+        studioId: formRequest.studioId,
+        clientId: formRequest.clientId,
+        templateId: formRequest.templateId,
+        requestId: formRequest.id,
+        metadata: {
+          copyUrl: signedCopyResult.copyUrl,
+          pdfUrl: signedCopyResult.pdfUrl,
+          automatic: true,
+        },
+      })
     }
 
     return NextResponse.json({

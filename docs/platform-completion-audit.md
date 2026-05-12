@@ -21,7 +21,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Preserve unrelated branches/worktrees | Worktrees remain separate; no deletion/cleanup of `codex/preview-homepage` or `feature/nyp-custom-embed-theme`. | PASS |
 | Preserve unrelated untracked file | `/Users/charlie/Development/pilates-v4/figma-instagram-grid.js` remains untracked and untouched. | PASS |
 | Integrate cluster branches | All local `codex/platform-completion-*` cluster branches are ancestors of `codex/platform-completion-integration`. | PASS |
-| CI on integration PR | PR #185 GitHub `quality` passed on current head `f618e22f`. | PASS |
+| CI on integration PR | PR #185 GitHub `quality` passed on head `13f9afba`; this audit-log slice still needs a new PR run after push. | PARTIAL |
 | Vercel preview | PR #185 Vercel preview passed: `https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app`. | PASS |
 | Preview unauthenticated smoke | `TEST_BASE_URL=preview pnpm test:smoke` passed; mobile invalid-token check passed; booking/reporting deeper checks skipped without tenant/cookies. | PARTIAL |
 
@@ -45,13 +45,13 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Command or gate | Result | Notes |
 | --- | --- | --- |
 | `pnpm exec prisma validate` | PASS | Local integrated branch. |
-| `pnpm db:verify:sql-rls` | PASS | 20 SQL files, 118 public tables, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants against currently configured DB. Needs explicit staging/prod URLs. |
+| `pnpm db:verify:sql-rls` | PASS/PARTIAL | Required rollout checks pass; 21 SQL files, 118 public tables, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants. New form audit-event SQL is reported as pending additive rollout. Needs explicit staging/prod URLs. |
 | `pnpm test:feature-gates` | PASS | 13 feature keys, 16 dashboard guards, 17 mobile links, 96 route/helper checks. |
 | `pnpm test:multi-stripe-routing` | PASS | Logic coverage; not a substitute for two real connected Stripe accounts. |
 | Reporting regression suite | PASS/PARTIAL | Logic suite and CI steps passed; authenticated browser/API tail skipped without cookies. |
 | Mobile smoke suite | PASS/PARTIAL | Route/auth logic passed; preview role flows skipped without mobile credentials/subdomain env vars. |
 | Booking/payment/subscription tests | PARTIAL | Local/preview app reachable; full assertions skipped because default tenant `zenith` was absent. |
-| Forms lifecycle/evidence tests | PASS/PARTIAL | Local form evidence/hash/signing immutability and on-demand evidence PDF export passed; durable object storage remains TODO. |
+| Forms lifecycle/evidence tests | PASS/PARTIAL | Local form evidence/hash/signing immutability, on-demand evidence PDF export, and form audit metadata logic passed; audit SQL rollout and durable object storage remain TODO. |
 | Marketing/automation tests | PASS/PARTIAL | Local review automation and mobile segment tests passed; live delivery/reply stop behavior still needs providers. |
 | Store/payment tests | PASS/PARTIAL | Inventory and reservation tests passed; live payment checkout/receipts still need Stripe/provider QA. |
 | `pnpm typecheck` | PASS | Local and PR #185 CI. |
@@ -69,10 +69,10 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Phase | Prompt requirement | Evidence | Status |
 | --- | --- | --- | --- |
 | 1 | HQ/studio/demo feature visibility and direct route/API/mobile coverage | Feature-gate matrix expanded to 96 route/helper checks; SQL/RLS verifier added. Demo-specific visibility still documented as separate future control set. | PARTIAL |
-| 1 | SQL/RLS verifier, standalone SQL, public table RLS | `pnpm db:verify:sql-rls` passes current configured DB; staging/prod URLs still need explicit runs. | PARTIAL |
+| 1 | SQL/RLS verifier, standalone SQL, public table RLS | `pnpm db:verify:sql-rls` passes required checks for the current configured DB and reports new form audit-event SQL as pending; staging/prod URLs still need explicit runs. | PARTIAL |
 | 2 | Booking flow settings, timezone consistency, waitlist, credits, cancellation | Timezone, cancellation, waitlist notification, and mobile cancellation logic covered locally. Browser, email/SMS, Stripe refund, and credit UX staging QA remain. | PARTIAL |
 | 3 | Clients, profiles, inbox, communications | Client profile thread targeting and inbox formatting tests pass. Real inbound replies, unread browser behavior, and provider delivery remain. | PARTIAL |
-| 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash, JSON export, generated PDF export, and signed-copy PDF link local coverage exists. Durable object storage, append-only audit, external verification, and live resend delivery remain incomplete. | PARTIAL |
+| 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash, JSON export, generated PDF export, signed-copy PDF link, and app-level audit event writes exist. Audit SQL rollout, durable object storage, external verification, and live resend delivery remain incomplete. | PARTIAL |
 | 5 | Marketing, reviews, Growth Academy, social | Multi-segment/mobile segment, review automation logic, support conversations, and registration tests pass. Live email/SMS delivery, replies, provider OAuth/webhooks, TikTok Shop remain blocked/TODO. | PARTIAL |
 | 6 | Store, commerce, products, payments, currency, Tap to Pay | Product/inventory/reservation logic implemented and tested. Public checkout/payment success/failure, receipts, stock through live payment, and native Tap to Pay remain blocked/TODO. | PARTIAL |
 | 7 | Multi-Stripe accounts and routing | Account-scoped customer logic and routing tests pass. Needs two real connected test accounts, deployed webhook reconciliation, and reports/mobile verification. | PARTIAL |
