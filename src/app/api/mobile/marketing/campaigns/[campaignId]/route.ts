@@ -95,6 +95,13 @@ export async function GET(
             name: true,
           },
         },
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         location: {
           select: {
             id: true,
@@ -171,6 +178,12 @@ export async function GET(
         createdAt: campaign.createdAt.toISOString(),
         updatedAt: campaign.updatedAt.toISOString(),
         segment: campaign.segment,
+        segments:
+          campaign.targetSegments.length > 0
+            ? campaign.targetSegments.map((target) => target.segment)
+            : campaign.segment
+              ? [campaign.segment]
+              : [],
         location: campaign.location,
         template: campaign.template,
       },

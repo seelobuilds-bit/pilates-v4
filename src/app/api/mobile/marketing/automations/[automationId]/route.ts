@@ -104,6 +104,19 @@ export async function GET(
             name: true,
           },
         },
+        segment: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        targetSegments: {
+          include: {
+            segment: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         template: {
           select: {
             id: true,
@@ -198,6 +211,13 @@ export async function GET(
         totalClicked: automation.totalClicked,
         createdAt: automation.createdAt.toISOString(),
         updatedAt: automation.updatedAt.toISOString(),
+        segment: automation.segment,
+        segments:
+          automation.targetSegments.length > 0
+            ? automation.targetSegments.map((target) => target.segment)
+            : automation.segment
+              ? [automation.segment]
+              : [],
         location: automation.location,
         template: automation.template,
       },

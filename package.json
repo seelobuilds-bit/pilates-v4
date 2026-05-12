@@ -100,6 +100,7 @@
     "test:class-flows:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/class-flow-response-logic.ts",
     "test:website-marketing:analytics": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-marketing-analytics-logic.ts",
     "test:website-analytics:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-analytics-response-logic.ts",
+    "test:mobile-marketing:segments": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-marketing-segments-logic.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
     "test:multi-stripe-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/multi-stripe-routing-logic.ts"
   },

@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch codex/platform-completion-mobile-marketing-segments
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -15,7 +15,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
 - Add a proper Klaviyo-style HTML/email editor and visual preview for email/SMS.
 - Add studio-font/studio-color previews inside email/SMS sending.
-- Align mobile marketing create/detail APIs with web multi-segment support if mobile marketing management is launch-critical.
+- Browser/mobile UI QA mobile marketing multi-segment management. The mobile campaign/automation APIs now accept and return multi-segment targeting like web, but still need real-device UI and delivery validation.
 
 ### Reviews And Automations
 
