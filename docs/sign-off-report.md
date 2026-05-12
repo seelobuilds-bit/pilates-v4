@@ -20,6 +20,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
 - Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change.
 - HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
+- Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
 
 ## Validation Results
 
@@ -30,6 +31,9 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
+- `swift test` in `ios-swift/CurrentNativeFoundation`: pass.
+- `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
+- `xcodebuild -scheme CurrentNativeApp ... -destination 'generic/platform=iOS Simulator' build`: pass.
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.
 - Runtime feature-gate checks: global forms off, studio marketing off, and studio social off passed.
 - Forms browser/API lifecycle QA passed locally.

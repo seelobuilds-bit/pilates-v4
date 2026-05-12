@@ -32,9 +32,15 @@ public struct SwiftUIAppShell: View {
             employeesEnabled: false,
             timeOffEnabled: true,
             marketingEnabled: true,
+            inboxEnabled: true,
+            reportsEnabled: true,
+            classFlowsEnabled: true,
+            communityEnabled: true,
             vaultEnabled: true,
             storeEnabled: false,
             leaderboardsEnabled: true,
+            socialEnabled: true,
+            formsEnabled: true,
             teacherInboxEnabled: true,
             teacherReportsEnabled: true
         ),
@@ -52,12 +58,12 @@ public struct SwiftUIAppShell: View {
         self.appMetadata = appMetadata
         self.appLinks = appLinks
         self.onSignOut = onSignOut
-        let tabs = RoleWorkspaceFactory.make(role: role).tabs
+        let tabs = RoleWorkspaceFactory.make(role: role, features: features).tabs
         _selectedTab = State(initialValue: tabs.first ?? .workspace)
     }
 
     public var body: some View {
-        let workspace = RoleWorkspaceFactory.make(role: role)
+        let workspace = RoleWorkspaceFactory.make(role: role, features: features)
         let metadata = RoleTabMetadataFactory.metadata(for: workspace)
 
         TabView(selection: $selectedTab) {

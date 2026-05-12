@@ -153,20 +153,71 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
     public let employeesEnabled: Bool
     public let timeOffEnabled: Bool
     public let marketingEnabled: Bool
+    public let inboxEnabled: Bool
+    public let reportsEnabled: Bool
+    public let classFlowsEnabled: Bool
+    public let communityEnabled: Bool
     public let vaultEnabled: Bool
     public let storeEnabled: Bool
     public let leaderboardsEnabled: Bool
+    public let socialEnabled: Bool
+    public let formsEnabled: Bool
     public let teacherInboxEnabled: Bool
     public let teacherReportsEnabled: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case invoicesEnabled
+        case employeesEnabled
+        case timeOffEnabled
+        case marketingEnabled
+        case inboxEnabled
+        case reportsEnabled
+        case classFlowsEnabled
+        case communityEnabled
+        case vaultEnabled
+        case storeEnabled
+        case leaderboardsEnabled
+        case socialEnabled
+        case formsEnabled
+        case teacherInboxEnabled
+        case teacherReportsEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            invoicesEnabled: try container.decode(Bool.self, forKey: .invoicesEnabled),
+            employeesEnabled: try container.decode(Bool.self, forKey: .employeesEnabled),
+            timeOffEnabled: try container.decode(Bool.self, forKey: .timeOffEnabled),
+            marketingEnabled: try container.decode(Bool.self, forKey: .marketingEnabled),
+            inboxEnabled: try container.decodeIfPresent(Bool.self, forKey: .inboxEnabled) ?? true,
+            reportsEnabled: try container.decodeIfPresent(Bool.self, forKey: .reportsEnabled) ?? true,
+            classFlowsEnabled: try container.decodeIfPresent(Bool.self, forKey: .classFlowsEnabled) ?? true,
+            communityEnabled: try container.decodeIfPresent(Bool.self, forKey: .communityEnabled) ?? true,
+            vaultEnabled: try container.decode(Bool.self, forKey: .vaultEnabled),
+            storeEnabled: try container.decode(Bool.self, forKey: .storeEnabled),
+            leaderboardsEnabled: try container.decode(Bool.self, forKey: .leaderboardsEnabled),
+            socialEnabled: try container.decodeIfPresent(Bool.self, forKey: .socialEnabled) ?? true,
+            formsEnabled: try container.decodeIfPresent(Bool.self, forKey: .formsEnabled) ?? true,
+            teacherInboxEnabled: try container.decodeIfPresent(Bool.self, forKey: .teacherInboxEnabled) ?? true,
+            teacherReportsEnabled: try container.decodeIfPresent(Bool.self, forKey: .teacherReportsEnabled) ?? true
+        )
+    }
 
     public init(
         invoicesEnabled: Bool,
         employeesEnabled: Bool,
         timeOffEnabled: Bool,
         marketingEnabled: Bool,
+        inboxEnabled: Bool = true,
+        reportsEnabled: Bool = true,
+        classFlowsEnabled: Bool = true,
+        communityEnabled: Bool = true,
         vaultEnabled: Bool,
         storeEnabled: Bool,
         leaderboardsEnabled: Bool,
+        socialEnabled: Bool = true,
+        formsEnabled: Bool = true,
         teacherInboxEnabled: Bool = true,
         teacherReportsEnabled: Bool = true
     ) {
@@ -174,9 +225,15 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
         self.employeesEnabled = employeesEnabled
         self.timeOffEnabled = timeOffEnabled
         self.marketingEnabled = marketingEnabled
+        self.inboxEnabled = inboxEnabled
+        self.reportsEnabled = reportsEnabled
+        self.classFlowsEnabled = classFlowsEnabled
+        self.communityEnabled = communityEnabled
         self.vaultEnabled = vaultEnabled
         self.storeEnabled = storeEnabled
         self.leaderboardsEnabled = leaderboardsEnabled
+        self.socialEnabled = socialEnabled
+        self.formsEnabled = formsEnabled
         self.teacherInboxEnabled = teacherInboxEnabled
         self.teacherReportsEnabled = teacherReportsEnabled
     }

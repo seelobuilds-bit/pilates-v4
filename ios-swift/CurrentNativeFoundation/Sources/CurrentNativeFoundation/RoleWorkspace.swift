@@ -31,13 +31,52 @@ public struct RoleWorkspace: Equatable, Sendable {
 
 public enum RoleWorkspaceFactory {
     public static func make(role: AppRole) -> RoleWorkspace {
+        make(
+            role: role,
+            features: FeatureAvailability(
+                invoicesEnabled: true,
+                employeesEnabled: false,
+                timeOffEnabled: true,
+                marketingEnabled: true,
+                vaultEnabled: true,
+                storeEnabled: false,
+                leaderboardsEnabled: true
+            )
+        )
+    }
+
+    public static func make(role: AppRole, features: FeatureAvailability) -> RoleWorkspace {
         switch role {
         case .owner:
-            return RoleWorkspace(role: role, tabs: [.schedule, .reports, .inbox, .workspace, .profile])
+            var tabs: [RootTab] = [.schedule]
+            if features.reportsEnabled {
+                tabs.append(.reports)
+            }
+            if features.inboxEnabled {
+                tabs.append(.inbox)
+            }
+            tabs.append(contentsOf: [.workspace, .profile])
+            return RoleWorkspace(role: role, tabs: tabs)
         case .teacher:
-            return RoleWorkspace(role: role, tabs: [.schedule, .growthAcademy, .classFlows, .workspace, .profile])
+            var tabs: [RootTab] = [.schedule]
+            if features.socialEnabled || features.communityEnabled {
+                tabs.append(.growthAcademy)
+            }
+            if features.classFlowsEnabled {
+                tabs.append(.classFlows)
+            }
+            tabs.append(contentsOf: [.workspace, .profile])
+            return RoleWorkspace(role: role, tabs: tabs)
         case .client:
-            return RoleWorkspace(role: role, tabs: [.bookings, .vault, .inbox, .plans, .profile])
+            var tabs: [RootTab] = [.bookings]
+            if features.vaultEnabled {
+                tabs.append(.vault)
+            }
+            if features.inboxEnabled {
+                tabs.append(.inbox)
+            }
+            tabs.append(contentsOf: [.plans, .profile])
+            return RoleWorkspace(role: role, tabs: tabs)
         }
     }
 }

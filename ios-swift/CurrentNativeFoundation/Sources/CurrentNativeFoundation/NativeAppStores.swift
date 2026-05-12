@@ -56,9 +56,15 @@ public final class StudioAppConfigStore: ObservableObject {
             employeesEnabled: false,
             timeOffEnabled: true,
             marketingEnabled: true,
+            inboxEnabled: true,
+            reportsEnabled: true,
+            classFlowsEnabled: true,
+            communityEnabled: true,
             vaultEnabled: true,
             storeEnabled: false,
             leaderboardsEnabled: true,
+            socialEnabled: true,
+            formsEnabled: true,
             teacherInboxEnabled: true,
             teacherReportsEnabled: true
         )

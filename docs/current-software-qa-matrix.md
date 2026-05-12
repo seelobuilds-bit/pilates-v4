@@ -23,7 +23,7 @@ Status meanings:
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |
 | iOS app simulator build | PASS | `xcodebuild ... CurrentNativeApp ... iphonesimulator` | Passed after Xcode fix. |
-| Swift tests | BLOCKED | `swift test` | No Swift test target exists yet. |
+| Swift tests | PASS/PARTIAL | `swift test` | Native feature availability decoding and role tab gating now have Swift unit coverage. Device QA still pending. |
 
 Latest local QA commands/checks that passed:
 
@@ -47,6 +47,8 @@ Latest local QA commands/checks that passed:
 - Native iOS CI workflow added: `.github/workflows/ios-native-smoke.yml`
 - HQ app package manifest artifact/validation pass: `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`
 - HQ app package prep dry-run: `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`
+- Swift test pass: `swift test` in `ios-swift/CurrentNativeFoundation`
+- Swift feature-gated workspace/navigation pass: `swift build` in `ios-swift/CurrentNativeFoundation` and `xcodebuild ... CurrentNativeApp ... iphonesimulator`
 
 ## HQ / Admin
 
@@ -180,7 +182,8 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
-| Swift app compile quality | PASS | simulator build + native iOS CI workflow | Local build passed; `.github/workflows/ios-native-smoke.yml` now runs Swift package build and CurrentNativeApp simulator build on PRs that touch iOS files. |
+| Swift app compile quality | PASS | `swift build`, `xcodebuild ... iphonesimulator`, native iOS CI workflow | Native foundation and simulator app build passed after feature flag parity/navigation gate updates; `.github/workflows/ios-native-smoke.yml` now runs Swift package build and CurrentNativeApp simulator build on PRs that touch iOS files. |
+| Swift feature-gated navigation | PASS/PARTIAL | `swift test`, `swift build`, simulator build | Swift decodes all bootstrap feature flags with backwards-compatible defaults for newly added flags and hides owner/teacher/client tabs for disabled reports, inbox, vault, class flows, social/community, and leaderboards. Needs simulator/device visual QA. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |
 | Push notifications | BLOCKED | Needs device/provider credentials | Not done. |
