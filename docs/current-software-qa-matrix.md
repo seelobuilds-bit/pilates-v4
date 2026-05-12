@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-multi-stripe-customers`
 
 Status meanings:
 
@@ -78,6 +78,7 @@ Latest local QA commands/checks that passed:
 | Confirm-payment booking creation | PASS | Real API call after payment success | Booking became `CONFIRMED`. |
 | Stripe refund webhook | PASS | Real refund + signed webhook | Payment became `REFUNDED`; booking became `CANCELLED`. |
 | Multi-Stripe routing helper | PASS | `pnpm test:multi-stripe-routing` | Pure routing coverage passed. |
+| Account-scoped Stripe customers | PASS/PARTIAL | `pnpm test:multi-stripe-routing`, `pnpm typecheck`, `pnpm build` | Pack auto-renew now resolves the customer for the same connected account being charged, and new connected-account customers no longer overwrite the legacy client customer field. Needs live two-account payment QA. |
 | Multi-location multi-account live QA | BLOCKED | Need test studio with two connected accounts/locations | Not yet manually verified against two real connected accounts. |
 | Staging/prod webhooks | BLOCKED | Need public deployed endpoints and Stripe dashboard secrets | Local webhook passed; deployed webhook must be configured per environment. |
 | Native Tap to Pay | TODO | Needs Stripe Terminal/Tap to Pay SDK | Current implementation is not true native Tap to Pay. |

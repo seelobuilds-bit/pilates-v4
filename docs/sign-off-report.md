@@ -2,7 +2,7 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-multi-stripe-customers`
 Commit: latest `origin/staging` at time of review
 
 ## Summary
@@ -18,6 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Multi-Stripe customer scoping was hardened so pack auto-renew uses the connected-account customer mapping for the account being charged and new connected-account customers no longer overwrite the legacy client field.
 
 ## Validation Results
 
@@ -41,7 +42,7 @@ This is not an unconditional production sign-off. Production still requires prov
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
-- Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
+- Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification; the latest local hardening only covers account-scoped customer selection.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.

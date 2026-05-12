@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { resolveStripeAccountFromStudio } from "../../src/lib/studio-stripe-accounts"
+import { resolveAccountScopedStripeCustomerId } from "../../src/lib/stripe-customer-logic"
 
 const baseStudio = {
   id: "studio_1",
@@ -93,5 +94,38 @@ const activeAccount = (overrides: Partial<NonNullable<Parameters<typeof resolveS
   assert.equal(resolved.currency, "eur")
   assert.equal(resolved.source, "none")
 }
+
+assert.equal(
+  resolveAccountScopedStripeCustomerId({
+    mappedCustomerId: "cus_connected_a",
+    legacyCustomerId: "cus_legacy",
+    connectedAccountId: "acct_a",
+    legacyStudioStripeAccountId: "acct_legacy",
+  }),
+  "cus_connected_a",
+  "connected-account customer mappings take precedence over the legacy client customer field"
+)
+
+assert.equal(
+  resolveAccountScopedStripeCustomerId({
+    mappedCustomerId: null,
+    legacyCustomerId: "cus_legacy",
+    connectedAccountId: "acct_legacy",
+    legacyStudioStripeAccountId: "acct_legacy",
+  }),
+  "cus_legacy",
+  "legacy customer IDs remain valid for the legacy studio Stripe account"
+)
+
+assert.equal(
+  resolveAccountScopedStripeCustomerId({
+    mappedCustomerId: null,
+    legacyCustomerId: "cus_wrong_account",
+    connectedAccountId: "acct_location_b",
+    legacyStudioStripeAccountId: "acct_legacy",
+  }),
+  null,
+  "legacy client customer IDs must not be reused for a different connected account"
+)
 
 console.log("Multi-Stripe routing logic passed")

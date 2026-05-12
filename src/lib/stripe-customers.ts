@@ -1,5 +1,6 @@
 import Stripe from "stripe"
 import { db } from "@/lib/db"
+export { resolveAccountScopedStripeCustomerId } from "./stripe-customer-logic"
 
 type ConnectedCustomerInput = {
   stripe: Stripe
@@ -89,29 +90,23 @@ export async function ensureStripeCustomerForConnectedAccount({
 
   stripeCustomerId = customer.id
 
-  await db.$transaction([
-    db.clientStripeCustomer.upsert({
-      where: {
-        clientId_stripeConnectedAccountId: {
-          clientId: client.id,
-          stripeConnectedAccountId: stripeAccountId,
-        },
-      },
-      create: {
+  await db.clientStripeCustomer.upsert({
+    where: {
+      clientId_stripeConnectedAccountId: {
         clientId: client.id,
-        studioId: client.studioId,
         stripeConnectedAccountId: stripeAccountId,
-        stripeCustomerId,
       },
-      update: {
-        stripeCustomerId,
-      },
-    }),
-    db.client.update({
-      where: { id: client.id },
-      data: { stripeCustomerId },
-    }),
-  ])
+    },
+    create: {
+      clientId: client.id,
+      studioId: client.studioId,
+      stripeConnectedAccountId: stripeAccountId,
+      stripeCustomerId,
+    },
+    update: {
+      stripeCustomerId,
+    },
+  })
 
   return stripeCustomerId
 }

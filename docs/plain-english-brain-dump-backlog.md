@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-multi-stripe-customers`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -101,6 +101,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Multi-Stripe Accounts
 
 - The local connected-account Stripe payment, webhook success, refund webhook, booking confirmation flow, and `pnpm test:multi-stripe-routing` passed.
+- Account-scoped customer selection for class-pack auto-renew is hardened locally: connected-account customers no longer overwrite the legacy client customer field, and auto-renew uses the mapping for the account it is charging.
 - Still needs staging/prod webhook setup and staging/prod verification with public webhook URLs.
 - Still needs a real multi-location, multi-account studio QA where location A routes to account A and location B routes to account B.
 
