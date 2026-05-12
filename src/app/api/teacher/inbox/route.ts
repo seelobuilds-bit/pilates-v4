@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { buildTeacherInboxConversation } from "@/lib/inbox-conversation-format"
 import { loadInboxConversationSummaries, markInboundMessagesOpened } from "@/lib/inbox-conversations"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getSession } from "@/lib/session"
@@ -31,6 +32,7 @@ export async function GET(request: Request) {
       // Verify this client has booked the teacher's classes
       const hasBooking = await db.booking.findFirst({
         where: {
+          studioId,
           clientId,
           classSession: {
             teacherId
@@ -43,8 +45,8 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
 
-      const client = await db.client.findUnique({
-        where: { id: clientId },
+      const client = await db.client.findFirst({
+        where: { id: clientId, studioId },
         select: {
           id: true,
           studioId: true,
@@ -145,15 +147,7 @@ export async function GET(request: Request) {
 
     const conversations = clients.map((client) => {
       const summary = summaryByClientId.get(client.id)
-      return {
-        clientId: client.id,
-        clientName: `${client.firstName} ${client.lastName}`,
-        clientEmail: client.email,
-        clientPhone: client.phone,
-        lastMessage: summary?.lastMessage || null,
-        unreadCount: 0, // kept intentionally for teacher UI behavior
-        totalMessages: summary?.messageCount || 0,
-      }
+      return buildTeacherInboxConversation(client, summary)
     })
 
     // Sort by last message date (most recent first), then by those with messages
@@ -172,8 +166,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Failed to fetch inbox" }, { status: 500 })
   }
 }
-
-
 
 
 

@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-clients-comms`
 
 Status meanings:
 
@@ -44,6 +44,7 @@ Latest local QA commands/checks that passed:
 - Marketing segments API test: preview, create two segments, campaign create/detail/edit with multiple segments, automation create/detail/edit with multiple segments and stop conditions
 - Stripe local QA from launch-readiness pass: connected-account PaymentIntent, signed local success webhook, booking confirmation, refund webhook, multi-Stripe routing helper
 - Native launch-readiness pass: React Native typecheck/lint, Swift build, iOS simulator build
+- `pnpm test:inbox:conversations` for teacher inbox unread-count mapping
 
 ## HQ / Admin
 
@@ -99,7 +100,7 @@ Latest local QA commands/checks that passed:
 | Client list/profile | PARTIAL | Desktop/mobile client list render + API tests | Needs deeper profile create/edit/comms QA. |
 | Structured client notes | PARTIAL | Components/routes exist | Needs create/edit/author/timestamp QA. |
 | Bookings and commerce tabs | PARTIAL | UI exists | Needs manual layout QA for show more and no duplicate content. |
-| Client communications tab | TODO/PARTIAL | Some messaging routes exist | Needs true chat-thread send/reply from profile. |
+| Client communications tab | PARTIAL | Studio profile thread routes/UI exist | Profile send/thread surface exists and marks inbound messages read for owners; needs browser send/reply QA with real provider replies. |
 | Client subscriptions/rebilling | PARTIAL | Routes/data exist | Needs profile QA and Stripe subscription QA. |
 
 ## Marketing / Automations / Segments
@@ -166,7 +167,7 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Studio inbox | PARTIAL | Owner route render + mobile inbox API | Needs send/receive/browser QA. |
-| Teacher inbox | PARTIAL | Teacher route render + mobile inbox API | Needs disabled setting and send preset QA. |
+| Teacher inbox | PASS/PARTIAL | `pnpm test:inbox:conversations` + `pnpm typecheck` | Teacher inbox now returns unread counts from shared inbox summaries and clears inbound unread state when a thread is opened. Needs browser QA for disabled setting and quick-message UX. |
 | Client inbox/mobile inbox | PARTIAL | Mobile smoke passed inbox endpoints | Needs real message delivery/reply QA. |
 | Email replies | BLOCKED/PARTIAL | Needs provider/inbound webhook QA | Need verify reply routing to studio inbox. |
 | SMS/voice | BLOCKED/PARTIAL | Twilio env/provider needed | Needs live provider QA. |
