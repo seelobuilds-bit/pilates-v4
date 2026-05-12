@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import { shouldGateGrowthAcademySupportConversation } from "@/lib/support-conversation-logic"
 
 // POST - Send a new message in a conversation
 export async function POST(
@@ -21,6 +23,10 @@ export async function POST(
       return NextResponse.json({ error: "Message content is required" }, { status: 400 })
     }
 
+    if (role === "TEACHER" && !teacherId) {
+      return NextResponse.json({ error: "Teacher support requires an active teacher profile" }, { status: 403 })
+    }
+
     // Verify conversation exists and user has access
     const conversation = await db.supportConversation.findUnique({
       where: { id: conversationId }
@@ -28,6 +34,11 @@ export async function POST(
 
     if (!conversation) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
+    }
+
+    if (shouldGateGrowthAcademySupportConversation(conversation.category)) {
+      const disabledResponse = await requireSocialFeatureGate(conversation.studioId)
+      if (disabledResponse) return disabledResponse
     }
 
     // Check authorization
@@ -43,7 +54,7 @@ export async function POST(
 
     // Determine sender info
     const senderType = role === "HQ_ADMIN" ? "hq" : (role === "TEACHER" ? "teacher" : "user")
-    const senderName = `${session.user.firstName} ${session.user.lastName}`
+    const senderName = `${session.user.firstName || ""} ${session.user.lastName || ""}`.trim() || "Current user"
     const senderId = role === "HQ_ADMIN" ? userId : (role === "TEACHER" ? teacherId! : userId)
 
     // Create the message
@@ -91,8 +102,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to send message" }, { status: 500 })
   }
 }
-
-
 
 
 
