@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch codex/platform-completion-store-inventory-editing
 
 Status meanings:
 
@@ -36,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
+- `pnpm test:store:inventory`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
 - Headless forms UI create/save typing test through `/studio/settings/forms`
@@ -136,7 +137,7 @@ Latest local QA commands/checks that passed:
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
 | Public store | PARTIAL | Routes build | Needs checkout/payment QA if launch-critical. |
 | Store currency handling | PARTIAL/PASS | Type/build and previous route checks | Needs manual currency audit. |
-| Product inventory editing | TODO | Not complete | Future work. |
+| Product inventory editing | PASS/PARTIAL | `pnpm test:store:inventory` + build/typecheck | Studio-created products now have owner-editable variant stock on the store dashboard, with API protection against editing shared catalog inventory. Needs browser QA and purchase/decrement QA with real store flows. |
 | Booking add-ons | TODO | Not complete | Future work. |
 
 ## Reporting / Analytics / Leaderboards
