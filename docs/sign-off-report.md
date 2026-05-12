@@ -3,7 +3,7 @@
 Date: 2026-05-12
 Project: Pilates v4
 Branch: staging
-Commit: d298c09
+Commit: latest `origin/staging` at time of review
 
 ## Summary
 
