@@ -1,6 +1,25 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+
+async function requireOwnedVaultCourse(courseId: string, studioId: string) {
+  const course = await db.vaultCourse.findFirst({
+    where: { id: courseId, studioId },
+    select: { studioId: true },
+  })
+
+  if (!course) {
+    return { ok: false as const, response: NextResponse.json({ error: "Course not found" }, { status: 404 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+  if (disabledResponse) {
+    return { ok: false as const, response: disabledResponse }
+  }
+
+  return { ok: true as const }
+}
 
 // POST - Create a new lesson
 export async function POST(
@@ -15,17 +34,8 @@ export async function POST(
   }
 
   try {
-    // Verify course ownership
-    const course = await db.vaultCourse.findFirst({
-      where: {
-        id: courseId,
-        studioId: session.user.studioId
-      }
-    })
-
-    if (!course) {
-      return NextResponse.json({ error: "Course not found" }, { status: 404 })
-    }
+    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    if (!access.ok) return access.response
 
     const body = await request.json()
     const {
@@ -94,8 +104,10 @@ export async function POST(
 
 // PATCH - Update lesson or reorder
 export async function PATCH(
-  request: NextRequest
+  request: NextRequest,
+  { params }: { params: Promise<{ courseId: string; moduleId: string }> }
 ) {
+  const { courseId } = await params
   const session = await getSession()
 
   if (!session?.user?.studioId) {
@@ -103,6 +115,9 @@ export async function PATCH(
   }
 
   try {
+    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    if (!access.ok) return access.response
+
     const body = await request.json()
     
     // If lessonOrders is provided, reorder lessons
@@ -183,7 +198,11 @@ export async function PATCH(
 }
 
 // DELETE - Delete a lesson
-export async function DELETE(request: NextRequest) {
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ courseId: string; moduleId: string }> }
+) {
+  const { courseId } = await params
   const session = await getSession()
   const { searchParams } = new URL(request.url)
   const lessonId = searchParams.get("lessonId")
@@ -197,6 +216,9 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
+    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    if (!access.ok) return access.response
+
     await db.vaultLesson.delete({
       where: { id: lessonId }
     })
@@ -207,7 +229,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete lesson" }, { status: 500 })
   }
 }
-
 
 
 

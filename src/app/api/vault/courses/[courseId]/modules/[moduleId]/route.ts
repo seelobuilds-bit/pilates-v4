@@ -1,15 +1,34 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 const VALID_SUBSCRIPTION_AUDIENCES = new Set(["STUDIO_OWNERS", "TEACHERS", "CLIENTS", "ALL"])
+
+async function requireOwnedVaultCourse(courseId: string, studioId: string) {
+  const course = await db.vaultCourse.findFirst({
+    where: { id: courseId, studioId },
+    select: { studioId: true },
+  })
+
+  if (!course) {
+    return { ok: false as const, response: NextResponse.json({ error: "Course not found" }, { status: 404 }) }
+  }
+
+  const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+  if (disabledResponse) {
+    return { ok: false as const, response: disabledResponse }
+  }
+
+  return { ok: true as const }
+}
 
 // PATCH - Update a module
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ courseId: string; moduleId: string }> }
 ) {
-  const { moduleId } = await params
+  const { courseId, moduleId } = await params
   const session = await getSession()
 
   if (!session?.user?.studioId) {
@@ -17,6 +36,9 @@ export async function PATCH(
   }
 
   try {
+    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    if (!access.ok) return access.response
+
     const body = await request.json()
     const { title, description, dripDelay, isPublished, subscriptionAudience } = body
     const resolvedSubscriptionAudience = VALID_SUBSCRIPTION_AUDIENCES.has(subscriptionAudience)
@@ -51,7 +73,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ courseId: string; moduleId: string }> }
 ) {
-  const { moduleId } = await params
+  const { courseId, moduleId } = await params
   const session = await getSession()
 
   if (!session?.user?.studioId) {
@@ -59,6 +81,9 @@ export async function DELETE(
   }
 
   try {
+    const access = await requireOwnedVaultCourse(courseId, session.user.studioId)
+    if (!access.ok) return access.response
+
     await db.vaultModule.delete({
       where: { id: moduleId }
     })
@@ -69,7 +94,6 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete module" }, { status: 500 })
   }
 }
-
 
 
 

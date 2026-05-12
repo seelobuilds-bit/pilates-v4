@@ -160,10 +160,15 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "moduleAccess", file: "src/app/api/teacher/messages/bulk/route.ts", feature: "teacherInboxEnabled", status: 403 },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/[automationId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/[campaignId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/[segmentId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/segments/preview/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/marketing/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/marketing/campaigns/[campaignId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/marketing/automations/[automationId]/route.ts", feature: "marketingEnabled", label: "Marketing" },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/booking/[subdomain]/community-chat/route.ts", feature: "communityEnabled", label: "Community" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/community/route.ts", feature: "communityEnabled", label: "Community" },
@@ -171,10 +176,14 @@ const apiGates: ApiGateExpectation[] = [
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/store/route.ts", feature: "storeEnabled", label: "Store" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/store/catalog/route.ts", feature: "storeEnabled", label: "Store" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/store/affiliates/route.ts", feature: "storeEnabled", label: "Store" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/store/connections/route.ts", feature: "storeEnabled", label: "Store" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/store/products/route.ts", feature: "storeEnabled", label: "Store" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/booking/[subdomain]/store/route.ts", feature: "storeEnabled", label: "Store" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/booking/[subdomain]/store/checkout/route.ts", feature: "storeEnabled", label: "Store" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/store/route.ts", feature: "storeEnabled", label: "Store" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/store/affiliates/route.ts", feature: "storeEnabled", label: "Store" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/store/affiliates/[affiliateLinkId]/route.ts", feature: "storeEnabled", label: "Store" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/store/products/[studioProductId]/route.ts", feature: "storeEnabled", label: "Store" },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/leaderboards/route.ts", feature: "leaderboardsEnabled", label: "Leaderboards" },
@@ -183,9 +192,17 @@ const apiGates: ApiGateExpectation[] = [
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/modules/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/modules/[moduleId]/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/vault/courses/[courseId]/modules/[moduleId]/lessons/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/vault/enrollments/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/vault/subscription/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/booking/[subdomain]/subscription-plans/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/vault/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/vault/courses/[courseId]/route.ts", feature: "vaultEnabled", label: "Vault" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/client-vault/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/client-vault/[courseId]/route.ts", feature: "vaultEnabled", label: "Vault" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/mobile/client-vault/[courseId]/progress/route.ts", feature: "vaultEnabled", label: "Vault" },
 
   { mode: "socialFeature", file: "src/app/api/mobile/social/route.ts", feature: "socialEnabled" },
   { mode: "socialFeature", file: "src/app/api/mobile/social/flows/[flowId]/route.ts", feature: "socialEnabled" },
@@ -210,6 +227,10 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/forms/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/forms/[templateId]/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/clients/[clientId]/forms/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/clients/[clientId]/forms/[templateId]/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/clients/[clientId]/forms/[templateId]/request/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/clients/[clientId]/forms/[templateId]/resend-copy/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
+  { mode: "requireStudioFeatureGate", file: "src/app/api/studio/clients/[clientId]/forms/[templateId]/submission/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/teacher/clients/[clientId]/forms/route.ts", feature: "formsEnabled", label: "Forms & Waivers" },
 ]
 

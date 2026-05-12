@@ -1,315 +1,397 @@
+import { existsSync, readFileSync } from "node:fs"
+import path from "node:path"
 import { PrismaClient } from "@prisma/client"
 
-type Check = {
-  label: string
-  run: (prisma: PrismaClient) => Promise<boolean>
+type Probe =
+  | { kind: "table"; table: string }
+  | { kind: "column"; table: string; column: string }
+  | { kind: "enum"; name: string }
+  | { kind: "enumValue"; name: string; value: string }
+  | { kind: "index"; name: string }
+  | { kind: "constraint"; name: string }
+
+type SqlReadinessCheck = {
+  sqlFile: string
+  probes: Probe[]
 }
 
-type SqlRequirement = {
-  file: string
-  purpose: string
-  checks: Check[]
-}
+const repoRoot = process.cwd()
 
-type CheckResult = {
-  file: string
-  purpose: string
-  label: string
-  ok: boolean
-}
+function loadEnvFile(filePath: string) {
+  if (!existsSync(filePath)) return
 
-const prisma = new PrismaClient()
+  const source = readFileSync(filePath, "utf8")
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith("#")) continue
 
-function boolFromRow(row: unknown): boolean {
-  const value = Array.isArray(row) ? row[0]?.exists : null
-  return value === true || value === "true"
-}
+    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
+    if (!match) continue
 
-async function exists(prismaClient: PrismaClient, sql: string): Promise<boolean> {
-  const rows = await prismaClient.$queryRawUnsafe<Array<{ exists: boolean }>>(sql)
-  return boolFromRow(rows)
-}
+    const [, key, rawValue] = match
+    if (process.env[key] !== undefined) continue
 
-function table(tableName: string): Check {
-  return {
-    label: `table public."${tableName}" exists`,
-    run: (client) =>
-      exists(
-        client,
-        `SELECT EXISTS (
-          SELECT 1
-          FROM information_schema.tables
-          WHERE table_schema = 'public'
-            AND table_name = '${tableName}'
-        )`,
-      ),
+    const value = rawValue
+      .trim()
+      .replace(/^(['"])(.*)\1$/, "$2")
+      .replace(/\\n/g, "\n")
+
+    process.env[key] = value
   }
 }
 
-function column(tableName: string, columnName: string): Check {
-  return {
-    label: `column public."${tableName}"."${columnName}" exists`,
-    run: (client) =>
-      exists(
-        client,
-        `SELECT EXISTS (
-          SELECT 1
-          FROM information_schema.columns
-          WHERE table_schema = 'public'
-            AND table_name = '${tableName}'
-            AND column_name = '${columnName}'
-        )`,
-      ),
-  }
+loadEnvFile(path.join(repoRoot, ".env.local"))
+loadEnvFile(path.join(repoRoot, ".env"))
+
+const databaseUrl = process.env.SQL_RLS_DATABASE_URL || process.env.DIRECT_URL || process.env.DATABASE_URL
+
+if (!databaseUrl) {
+  console.error("Missing database URL. Set SQL_RLS_DATABASE_URL, DIRECT_URL, or DATABASE_URL.")
+  process.exit(1)
 }
 
-function enumType(typeName: string): Check {
-  return {
-    label: `enum type "${typeName}" exists`,
-    run: (client) =>
-      exists(
-        client,
-        `SELECT EXISTS (
-          SELECT 1
-          FROM pg_type
-          WHERE typname = '${typeName}'
-        )`,
-      ),
-  }
-}
+const prisma = new PrismaClient({
+  datasources: {
+    db: {
+      url: databaseUrl,
+    },
+  },
+})
 
-function index(indexName: string): Check {
-  return {
-    label: `index "${indexName}" exists`,
-    run: (client) =>
-      exists(
-        client,
-        `SELECT EXISTS (
-          SELECT 1
-          FROM pg_class
-          WHERE relkind = 'i'
-            AND relname = '${indexName}'
-        )`,
-      ),
-  }
-}
-
-function constraint(constraintName: string): Check {
-  return {
-    label: `constraint "${constraintName}" exists`,
-    run: (client) =>
-      exists(
-        client,
-        `SELECT EXISTS (
-          SELECT 1
-          FROM pg_constraint
-          WHERE conname = '${constraintName}'
-        )`,
-      ),
-  }
-}
-
-const requirements: SqlRequirement[] = [
+const readinessChecks: SqlReadinessCheck[] = [
   {
-    file: "prisma/sql/add_wave2_client_notes_and_cancellation_window.sql",
-    purpose: "structured client notes and cancellation policy window",
-    checks: [column("Studio", "nonRefundableCancellationHours"), table("ClientNote"), index("ClientNote_studioId_clientId_createdAt_idx")],
-  },
-  {
-    file: "prisma/sql/add_wave3_booking_flow_config.sql",
-    purpose: "booking flow configuration",
-    checks: [column("StudioAppConfig", "bookingFlowConfig"), column("ClassType", "bookingFlowConfig")],
-  },
-  {
-    file: "prisma/sql/add_wave4_growth_reviews.sql",
-    purpose: "growth comments and teacher reviews",
-    checks: [enumType("TeacherReviewStatus"), table("TeacherReview"), table("SocialTrainingModuleComment")],
-  },
-  {
-    file: "prisma/sql/add_automation_jobs.sql",
-    purpose: "automation job queue",
-    checks: [enumType("AutomationJobStatus"), table("AutomationJob"), column("AutomationJob", "dispatchProviderMessageId")],
-  },
-  {
-    file: "prisma/sql/add_studio_location_session_timezones.sql",
-    purpose: "studio/location/session timezone rendering",
-    checks: [column("Studio", "timezone"), column("Location", "timezone"), column("ClassSession", "timezone")],
-  },
-  {
-    file: "prisma/sql/add_owner_social_event_registrations.sql",
-    purpose: "owner social event registration attribution",
-    checks: [column("SocialEventRegistration", "userId"), index("SocialEventRegistration_userId_createdAt_idx")],
-  },
-  {
-    file: "prisma/sql/add_automation_segment_targeting.sql",
-    purpose: "legacy single-segment automation targeting",
-    checks: [column("Automation", "segmentId"), index("Automation_segmentId_idx")],
-  },
-  {
-    file: "prisma/sql/add_multi_segment_targets.sql",
-    purpose: "campaign and automation multi-segment targeting",
-    checks: [table("CampaignSegmentTarget"), table("AutomationSegmentTarget")],
-  },
-  {
-    file: "prisma/sql/add_waves5_6_7_foundation.sql",
-    purpose: "Wave 5 class flows, Wave 6 commerce, Wave 7 forms foundation",
-    checks: [
-      enumType("PaymentOrigin"),
-      enumType("PaymentCollectionMethod"),
-      table("StudioServiceRequest"),
-      table("StudioStoreConnection"),
-      table("StudioStoreAffiliateLink"),
-      table("ClientFormTemplate"),
-      table("ClientFormSubmission"),
-      column("Payment", "origin"),
-      column("ClassFlowContent", "createdByTeacherId"),
-      column("StudioAppConfig", "teacherClassFlowContributionEnabled"),
+    sqlFile: "prisma/sql/add_wave2_client_notes_and_cancellation_window.sql",
+    probes: [
+      { kind: "column", table: "Studio", column: "nonRefundableCancellationHours" },
+      { kind: "table", table: "ClientNote" },
+      { kind: "column", table: "ClientNote", column: "editedByUserId" },
     ],
   },
   {
-    file: "prisma/sql/add_store_custom_products_and_embed_offers.sql",
-    purpose: "studio-created products and booking add-on offer flags",
-    checks: [column("Product", "createdByStudioId"), column("StudioProduct", "showOnBookingEmbed"), column("StudioProduct", "bookingEmbedLabel")],
-  },
-  {
-    file: "prisma/sql/add_wave6_7_forms_and_client_purchases.sql",
-    purpose: "client form requests and attributed store purchases",
-    checks: [enumType("ClientFormRequestStatus"), enumType("OrderFulfillmentMethod"), table("ClientFormRequest"), column("MerchOrder", "paymentId")],
-  },
-  {
-    file: "prisma/sql/add_forms_contact_and_automation_links.sql",
-    purpose: "form contact metadata and automation-linked form sending",
-    checks: [column("ClientFormTemplate", "contactEmail"), column("Automation", "formTemplateId"), index("Automation_formTemplateId_idx")],
-  },
-  {
-    file: "prisma/sql/add_forms_template_content.sql",
-    purpose: "full waiver/contract template body content",
-    checks: [column("ClientFormTemplate", "content")],
-  },
-  {
-    file: "prisma/sql/add_wave7_form_snapshots_and_soft_delete.sql",
-    purpose: "immutable form request snapshots and soft-deleted templates",
-    checks: [column("ClientFormTemplate", "deletedAt"), column("ClientFormRequest", "snapshotSchemaJson"), column("ClientFormRequest", "signedUserAgent")],
-  },
-  {
-    file: "prisma/sql/add_studio_feature_visibility_config.sql",
-    purpose: "per-studio feature visibility",
-    checks: [column("StudioAppConfig", "featureVisibilityConfig")],
-  },
-  {
-    file: "prisma/sql/add_platform_feature_visibility_config.sql",
-    purpose: "HQ global feature visibility",
-    checks: [column("PlatformSetting", "featureVisibilityConfig")],
-  },
-  {
-    file: "prisma/sql/add_social_flow_event_platform_event_id.sql",
-    purpose: "social provider webhook deduplication",
-    checks: [column("SocialMediaFlowEvent", "platformEventId")],
-  },
-  {
-    file: "prisma/sql/add_multi_stripe_accounts.sql",
-    purpose: "multi-location/currency connected Stripe accounts",
-    checks: [
-      column("Studio", "multiStripeAccountsEnabled"),
-      enumType("StudioStripeAccountStatus"),
-      table("StudioStripeAccount"),
-      table("ClientStripeCustomer"),
-      column("Payment", "stripeConnectedAccountId"),
-      column("ClientBookingPlan", "stripeConnectedAccountId"),
-      column("VaultSubscriber", "stripeConnectedAccountId"),
-      constraint("StudioStripeAccount_studioId_fkey"),
+    sqlFile: "prisma/sql/add_wave3_booking_flow_config.sql",
+    probes: [
+      { kind: "column", table: "StudioAppConfig", column: "bookingFlowConfig" },
+      { kind: "column", table: "ClassType", column: "bookingFlowConfig" },
     ],
   },
   {
-    file: "prisma/sql/add_teacher_module_toggles.sql",
-    purpose: "owner-controlled teacher inbox/report visibility",
-    checks: [column("Studio", "teacherInboxEnabled"), column("Studio", "teacherReportsEnabled")],
+    sqlFile: "prisma/sql/add_wave4_growth_reviews.sql",
+    probes: [
+      { kind: "enumValue", name: "AutomationTrigger", value: "REVIEW_REQUEST" },
+      { kind: "enum", name: "TeacherReviewStatus" },
+      { kind: "column", table: "StudioAppConfig", column: "reviewAutoPublishMinRating" },
+      { kind: "column", table: "Automation", column: "reviewRequestFrequency" },
+      { kind: "table", table: "TeacherReview" },
+    ],
   },
   {
-    file: "prisma/sql/add_waitlist_notification_channels.sql",
-    purpose: "waitlist email/SMS/chat notification channel controls",
-    checks: [column("StudioAppConfig", "waitlistEmailEnabled"), column("StudioAppConfig", "waitlistSmsEnabled"), column("StudioAppConfig", "waitlistChatEnabled")],
+    sqlFile: "prisma/sql/add_automation_jobs.sql",
+    probes: [
+      { kind: "enum", name: "AutomationJobStatus" },
+      { kind: "table", table: "AutomationJob" },
+      { kind: "table", table: "AutomationStep" },
+      { kind: "column", table: "AutomationJob", column: "stopOnBooking" },
+      { kind: "index", name: "AutomationJob_status_runAt_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_studio_location_session_timezones.sql",
+    probes: [
+      { kind: "column", table: "Studio", column: "timezone" },
+      { kind: "column", table: "Location", column: "timezone" },
+      { kind: "column", table: "ClassSession", column: "timezone" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_owner_social_event_registrations.sql",
+    probes: [
+      { kind: "column", table: "SocialEventRegistration", column: "userId" },
+      { kind: "index", name: "SocialEventRegistration_userId_createdAt_idx" },
+      { kind: "constraint", name: "SocialEventRegistration_userId_fkey" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_automation_segment_targeting.sql",
+    probes: [
+      { kind: "column", table: "Automation", column: "segmentId" },
+      { kind: "index", name: "Automation_segmentId_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_multi_segment_targets.sql",
+    probes: [
+      { kind: "table", table: "CampaignSegmentTarget" },
+      { kind: "table", table: "AutomationSegmentTarget" },
+      { kind: "index", name: "CampaignSegmentTarget_segmentId_idx" },
+      { kind: "index", name: "AutomationSegmentTarget_segmentId_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_waves5_6_7_foundation.sql",
+    probes: [
+      { kind: "enum", name: "PaymentOrigin" },
+      { kind: "enum", name: "PaymentCollectionMethod" },
+      { kind: "enumValue", name: "ProductCategory", value: "DRINKS" },
+      { kind: "column", table: "ClassFlowContent", column: "createdByTeacherId" },
+      { kind: "column", table: "ClassFlowContent", column: "inspirationTimestampSeconds" },
+      { kind: "column", table: "Payment", column: "cardPresent" },
+      { kind: "column", table: "Payment", column: "origin" },
+      { kind: "column", table: "Product", column: "isThirdPartyBrand" },
+      { kind: "column", table: "StudioAppConfig", column: "teacherClassFlowContributionEnabled" },
+      { kind: "column", table: "StudioStore", column: "showOnBookingEmbed" },
+      { kind: "table", table: "StudioServiceRequest" },
+      { kind: "table", table: "SocialTrainingModuleComment" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_store_custom_products_and_embed_offers.sql",
+    probes: [
+      { kind: "column", table: "Product", column: "createdByStudioId" },
+      { kind: "column", table: "StudioProduct", column: "showOnBookingEmbed" },
+      { kind: "column", table: "StudioProduct", column: "bookingEmbedLabel" },
+      { kind: "index", name: "Product_createdByStudioId_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_wave6_7_forms_and_client_purchases.sql",
+    probes: [
+      { kind: "enum", name: "ClientFormRequestStatus" },
+      { kind: "enum", name: "ClientFormDeliveryChannel" },
+      { kind: "enum", name: "OrderFulfillmentMethod" },
+      { kind: "column", table: "MerchOrder", column: "fulfillmentMethod" },
+      { kind: "column", table: "MerchOrder", column: "initiatedByUserId" },
+      { kind: "column", table: "MerchOrder", column: "paymentId" },
+      { kind: "table", table: "ClientFormRequest" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_forms_contact_and_automation_links.sql",
+    probes: [
+      { kind: "column", table: "ClientFormTemplate", column: "contactName" },
+      { kind: "column", table: "ClientFormTemplate", column: "contactEmail" },
+      { kind: "column", table: "ClientFormTemplate", column: "contactPhone" },
+      { kind: "column", table: "Automation", column: "formTemplateId" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_forms_template_content.sql",
+    probes: [{ kind: "column", table: "ClientFormTemplate", column: "content" }],
+  },
+  {
+    sqlFile: "prisma/sql/add_wave7_form_snapshots_and_soft_delete.sql",
+    probes: [
+      { kind: "column", table: "ClientFormTemplate", column: "deletedAt" },
+      { kind: "column", table: "ClientFormRequest", column: "snapshotTitle" },
+      { kind: "column", table: "ClientFormRequest", column: "snapshotSchemaJson" },
+      { kind: "column", table: "ClientFormRequest", column: "recipientEmail" },
+      { kind: "column", table: "ClientFormRequest", column: "sentFromEmail" },
+      { kind: "column", table: "ClientFormRequest", column: "signedIpAddress" },
+      { kind: "index", name: "ClientFormTemplate_studioId_deletedAt_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_studio_feature_visibility_config.sql",
+    probes: [{ kind: "column", table: "StudioAppConfig", column: "featureVisibilityConfig" }],
+  },
+  {
+    sqlFile: "prisma/sql/add_platform_feature_visibility_config.sql",
+    probes: [{ kind: "column", table: "PlatformSetting", column: "featureVisibilityConfig" }],
+  },
+  {
+    sqlFile: "prisma/sql/add_social_flow_event_platform_event_id.sql",
+    probes: [
+      { kind: "column", table: "SocialMediaFlowEvent", column: "platformEventId" },
+      { kind: "index", name: "SocialMediaFlowEvent_platformEventId_key" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_multi_stripe_accounts.sql",
+    probes: [
+      { kind: "column", table: "Studio", column: "multiStripeAccountsEnabled" },
+      { kind: "enum", name: "StudioStripeAccountStatus" },
+      { kind: "table", table: "StudioStripeAccount" },
+      { kind: "table", table: "ClientStripeCustomer" },
+      { kind: "column", table: "Payment", column: "stripeConnectedAccountId" },
+      { kind: "column", table: "ClientBookingPlan", column: "stripeConnectedAccountId" },
+      { kind: "column", table: "VaultSubscriber", column: "stripeConnectedAccountId" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_teacher_module_toggles.sql",
+    probes: [
+      { kind: "column", table: "Studio", column: "teacherInboxEnabled" },
+      { kind: "column", table: "Studio", column: "teacherReportsEnabled" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_waitlist_notification_channels.sql",
+    probes: [
+      { kind: "column", table: "StudioAppConfig", column: "waitlistEmailEnabled" },
+      { kind: "column", table: "StudioAppConfig", column: "waitlistSmsEnabled" },
+      { kind: "column", table: "StudioAppConfig", column: "waitlistChatEnabled" },
+    ],
   },
 ]
 
-async function getRlsSummary() {
-  const rows = await prisma.$queryRawUnsafe<Array<{ total: bigint; disabled: bigint }>>(
-    `SELECT
-      COUNT(*)::bigint AS total,
-      COUNT(*) FILTER (WHERE c.relrowsecurity = false)::bigint AS disabled
-    FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public'
-      AND c.relkind IN ('r', 'p')`,
-  )
-  const row = rows[0]
-  return {
-    total: Number(row?.total ?? 0),
-    disabled: Number(row?.disabled ?? 0),
+const flaggedGrantTables = [
+  "PublicApiKey",
+  "StudioTypographyConfig",
+  "StudioAppConfig",
+  "StudioBrandingConfig",
+  "MobilePushDevice",
+  "StudioOnboardingConfig",
+  "StudioTimeOffPolicyOverride",
+  "TimeOffPolicy",
+  "TimeOffRequest",
+  "TimeOffBalance",
+  "ClassSwapRequest",
+  "ClientBookingPlan",
+  "PlatformSetting",
+]
+
+function describeProbe(probe: Probe) {
+  if (probe.kind === "table") return `table ${probe.table}`
+  if (probe.kind === "column") return `column ${probe.table}.${probe.column}`
+  if (probe.kind === "enum") return `enum ${probe.name}`
+  if (probe.kind === "enumValue") return `enum value ${probe.name}.${probe.value}`
+  if (probe.kind === "index") return `index ${probe.name}`
+  return `constraint ${probe.name}`
+}
+
+async function probeExists(probe: Probe) {
+  if (probe.kind === "table") {
+    const regclass = `public."${probe.table}"`
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass(${regclass}) IS NOT NULL AS ok`
+    return rows[0]?.ok === true
   }
+
+  if (probe.kind === "column") {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = ${probe.table}
+          AND column_name = ${probe.column}
+      ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  if (probe.kind === "enum") {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM pg_type
+        WHERE typname = ${probe.name}
+      ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  if (probe.kind === "enumValue") {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM pg_enum e
+        JOIN pg_type t ON t.oid = e.enumtypid
+        WHERE t.typname = ${probe.name}
+          AND e.enumlabel = ${probe.value}
+      ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  if (probe.kind === "index") {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND indexname = ${probe.name}
+      ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1
+      FROM pg_constraint
+      WHERE conname = ${probe.name}
+    ) AS ok
+  `
+  return rows[0]?.ok === true
+}
+
+async function verifyRls() {
+  const rows = await prisma.$queryRaw<{ total: bigint; disabled: bigint }[]>`
+    SELECT
+      COUNT(*)::bigint AS total,
+      COUNT(*) FILTER (WHERE NOT rowsecurity)::bigint AS disabled
+    FROM pg_tables
+    WHERE schemaname = 'public'
+  `
+  const total = Number(rows[0]?.total ?? 0)
+  const disabled = Number(rows[0]?.disabled ?? 0)
+  return { total, disabled }
+}
+
+async function verifyFlaggedGrants() {
+  const rows = await prisma.$queryRaw<{ count: bigint }[]>`
+    SELECT COUNT(*)::bigint AS count
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND grantee IN ('anon', 'authenticated')
+      AND table_name = ANY(${flaggedGrantTables})
+  `
+  return Number(rows[0]?.count ?? 0)
 }
 
 async function main() {
-  const json = process.argv.includes("--json")
-  const results: CheckResult[] = []
+  const failures: string[] = []
 
-  for (const requirement of requirements) {
-    for (const check of requirement.checks) {
-      results.push({
-        file: requirement.file,
-        purpose: requirement.purpose,
-        label: check.label,
-        ok: await check.run(prisma),
-      })
+  for (const check of readinessChecks) {
+    const absoluteSqlPath = path.join(repoRoot, check.sqlFile)
+    if (!existsSync(absoluteSqlPath)) {
+      failures.push(`${check.sqlFile}: SQL file is missing from the repo`)
+      continue
+    }
+
+    for (const probe of check.probes) {
+      const ok = await probeExists(probe)
+      if (!ok) failures.push(`${check.sqlFile}: missing ${describeProbe(probe)}`)
     }
   }
 
-  const rls = await getRlsSummary()
-  const failed = results.filter((result) => !result.ok)
-  const ok = failed.length === 0 && rls.disabled === 0
-  const summary = {
-    ok,
-    checkedSqlFiles: requirements.length,
-    checkedExpectations: results.length,
-    rls,
-    failed,
-    results,
+  const rls = await verifyRls()
+  if (rls.disabled > 0) {
+    failures.push(`RLS disabled on ${rls.disabled} public table(s) out of ${rls.total}`)
   }
 
-  if (json) {
-    console.log(JSON.stringify(summary, null, 2))
-  } else {
-    console.log(`SQL/RLS readiness verifier`)
-    console.log(`- SQL files checked: ${summary.checkedSqlFiles}`)
-    console.log(`- Schema expectations checked: ${summary.checkedExpectations}`)
-    console.log(`- Public tables with RLS disabled: ${rls.disabled} of ${rls.total}`)
-
-    if (failed.length > 0) {
-      console.error("\nMissing schema expectations:")
-      for (const result of failed) {
-        console.error(`- ${result.file}: ${result.label}`)
-      }
-    }
-
-    if (rls.disabled > 0) {
-      console.error(`\nRLS verification failed: ${rls.disabled} public table(s) have RLS disabled.`)
-    }
-
-    if (ok) {
-      console.log("\nPASS: required SQL expectations are present and all public tables have RLS enabled.")
-    }
+  const flaggedGrantCount = await verifyFlaggedGrants()
+  if (flaggedGrantCount > 0) {
+    failures.push(`Found ${flaggedGrantCount} anon/authenticated grant(s) on flagged public tables`)
   }
 
-  if (!ok) {
-    process.exitCode = 1
+  if (failures.length > 0) {
+    console.error("SQL/RLS readiness verification failed:")
+    for (const failure of failures) console.error(`- ${failure}`)
+    await prisma.$disconnect()
+    process.exit(1)
   }
+
+  console.log(`SQL/RLS readiness verification passed.`)
+  console.log(`- standalone SQL files checked: ${readinessChecks.length}`)
+  console.log(`- public tables checked for RLS: ${rls.total}`)
+  console.log(`- public tables with RLS disabled: ${rls.disabled}`)
+  console.log(`- flagged anon/authenticated grants: ${flaggedGrantCount}`)
+
+  await prisma.$disconnect()
 }
 
-main()
-  .catch((error) => {
-    console.error(error)
-    process.exitCode = 1
-  })
-  .finally(async () => {
-    await prisma.$disconnect()
-  })
+main().catch(async (error) => {
+  console.error(error)
+  await prisma.$disconnect()
+  process.exit(1)
+})

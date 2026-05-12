@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 
 const VALID_SUBSCRIPTION_AUDIENCES = new Set(["STUDIO_OWNERS", "TEACHERS", "CLIENTS", "ALL"])
@@ -12,6 +13,18 @@ export async function GET(
   const { courseId } = await params
 
   try {
+    const course = await db.vaultCourse.findUnique({
+      where: { id: courseId },
+      select: { studioId: true },
+    })
+
+    if (!course) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 })
+    }
+
+    const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
     const modules = await db.vaultModule.findMany({
       where: { courseId },
       orderBy: { order: "asc" },
@@ -57,6 +70,9 @@ export async function POST(
       return NextResponse.json({ error: "Course not found" }, { status: 404 })
     }
 
+    const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
     const body = await request.json()
     const { title, description, dripDelay, subscriptionAudience } = body
     const resolvedSubscriptionAudience = VALID_SUBSCRIPTION_AUDIENCES.has(subscriptionAudience)
@@ -95,7 +111,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ courseId: string }> }
 ) {
-  await params
+  const { courseId } = await params
   const session = await getSession()
 
   if (!session?.user?.studioId) {
@@ -103,6 +119,21 @@ export async function PATCH(
   }
 
   try {
+    const course = await db.vaultCourse.findFirst({
+      where: {
+        id: courseId,
+        studioId: session.user.studioId,
+      },
+      select: { studioId: true },
+    })
+
+    if (!course) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 })
+    }
+
+    const disabledResponse = await requireStudioFeatureGate(course.studioId, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
+
     const body = await request.json()
     const { moduleOrders } = body // Array of { id, order }
 
@@ -122,7 +153,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to reorder modules" }, { status: 500 })
   }
 }
-
 
 
 
