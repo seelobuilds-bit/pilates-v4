@@ -4,6 +4,7 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 
@@ -367,6 +368,7 @@ export async function POST(
       include: {
         product: {
           select: {
+            id: true,
             name: true,
             inStock: true,
           },
@@ -377,6 +379,7 @@ export async function POST(
             variant: {
               select: {
                 id: true,
+                productId: true,
                 name: true,
                 inStock: true,
                 stockQuantity: true,
@@ -426,8 +429,19 @@ export async function POST(
     const orderNumber = buildOrderNumber()
     const orderPaymentStatus = collectionMethod === "CARD_ON_FILE" ? "processing" : "pending"
     const orderStatus = collectionMethod === "CARD_ON_FILE" ? "PROCESSING" : "PENDING"
-    const stockTrackedVariant =
-      selectedVariant && selectedVariant.variant.stockQuantity !== null ? selectedVariant : null
+    const stockReservations = buildStockReservations(
+      selectedVariant
+        ? [
+            {
+              variantId: selectedVariant.variant.id,
+              productId: selectedVariant.variant.productId || storeProduct.product.id,
+              variantName: selectedVariant.variant.name,
+              quantity,
+              stockQuantity: selectedVariant.variant.stockQuantity,
+            },
+          ]
+        : []
+    )
 
     if (collectionMethod === "CARD_ON_FILE") {
       try {
@@ -444,22 +458,7 @@ export async function POST(
     }
 
     const orderResult = await db.$transaction(async (tx) => {
-      if (collectionMethod === "CARD_ON_FILE" && stockTrackedVariant) {
-        const reserved = await tx.productVariant.updateMany({
-          where: {
-            id: stockTrackedVariant.variant.id,
-            stockQuantity: { gte: quantity },
-          },
-          data: {
-            stockQuantity: { decrement: quantity },
-            ...(stockTrackedVariant.variant.stockQuantity === quantity ? { inStock: false } : {}),
-          },
-        })
-
-        if (reserved.count !== 1) {
-          throw new Error(`Only ${stockTrackedVariant.variant.stockQuantity} ${stockTrackedVariant.variant.name} available`)
-        }
-      }
+      await reserveVariantStock(tx, stockReservations)
 
       const createdOrder = await tx.merchOrder.create({
         data: {
@@ -618,14 +617,8 @@ export async function POST(
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to charge client account"
-        if (stockTrackedVariant) {
-          await db.productVariant.update({
-            where: { id: stockTrackedVariant.variant.id },
-            data: {
-              stockQuantity: { increment: quantity },
-              inStock: true,
-            },
-          })
+        if (stockReservations.length > 0) {
+          await restoreVariantStock(db, stockReservations)
         }
         await db.payment.update({
           where: { id: orderResult.payment.id },
