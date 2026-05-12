@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Platform completion Cluster C started: teacher inbox unread counts now flow from shared inbox summaries instead of being forced to zero, and teacher thread access is scoped to the active studio.
+- Platform completion Cluster C started: teacher inbox unread counts now flow from shared inbox summaries instead of being forced to zero, clear immediately when opened, and teacher thread access is scoped to the active studio.
 
 ## Validation Results
 

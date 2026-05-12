@@ -167,7 +167,7 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Studio inbox | PARTIAL | Owner route render + mobile inbox API | Needs send/receive/browser QA. |
-| Teacher inbox | PASS/PARTIAL | `pnpm test:inbox:conversations` + `pnpm typecheck` | Teacher inbox now returns unread counts from shared inbox summaries and clears inbound unread state when a thread is opened. Needs browser QA for disabled setting and quick-message UX. |
+| Teacher inbox | PASS/PARTIAL | `pnpm test:inbox:conversations` + `pnpm typecheck` | Teacher inbox now returns unread counts from shared inbox summaries and immediately clears the thread badge when opened. Needs browser QA for disabled setting and quick-message UX. |
 | Client inbox/mobile inbox | PARTIAL | Mobile smoke passed inbox endpoints | Needs real message delivery/reply QA. |
 | Email replies | BLOCKED/PARTIAL | Needs provider/inbound webhook QA | Need verify reply routing to studio inbox. |
 | SMS/voice | BLOCKED/PARTIAL | Twilio env/provider needed | Needs live provider QA. |

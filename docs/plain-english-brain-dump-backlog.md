@@ -134,7 +134,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Inbox And Messaging
 
 - Studio, teacher, client/mobile inbox routes and feature gates exist.
-- Teacher inbox unread counts now use the shared inbox unread summary and clear when a thread is opened.
+- Teacher inbox unread counts now use the shared inbox unread summary and clear immediately when a thread is opened.
 - Still needs manual QA for actual send/receive behavior, provider replies, teacher inbox disable behavior, and client profile communication tab.
 
 ### Reporting
