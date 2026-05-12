@@ -31,6 +31,9 @@ Latest local QA commands/checks that passed:
 - `pnpm typecheck`
 - `pnpm lint` with warnings only
 - `pnpm build`
+- Draft PR #184 Vercel preview: pass
+- Draft PR #184 GitHub `quality` workflow: pass
+- Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped

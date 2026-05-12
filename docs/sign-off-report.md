@@ -7,9 +7,9 @@ Commit: latest `origin/staging` at time of review
 
 ## Summary
 
-Release is **conditionally ready for staging review** based on current local verification and pushed `origin/staging` state.
+Release is **conditionally ready for main merge review** based on local verification, pushed `origin/staging` state, draft PR validation, and green Vercel/GitHub checks.
 
-This is not an unconditional production sign-off. Production still requires deployed environment checks, provider/webhook verification, and explicit confirmation that the target database has every required SQL file applied.
+This is not an unconditional production sign-off. Production still requires provider/webhook verification and explicit confirmation that the target production database has every required SQL file applied.
 
 ## Completed Remediation Scope
 
@@ -33,11 +33,13 @@ This is not an unconditional production sign-off. Production still requires depl
 - Marketing multi-segment campaign/automation API QA passed locally.
 - Current configured database RLS check: 118 public tables, 0 public tables with RLS disabled.
 - Current configured database schema check: `StudioStripeAccount` exists and critical form snapshot/evidence columns are present.
+- Draft PR #184 from `staging` to `main`: Vercel preview passed.
+- Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
+- Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
 
 ## Known Gaps / Risks
 
-- Vercel CLI is linked but not authenticated locally, so deployed staging preview verification could not be performed from this machine.
-- GitHub Actions CI does not run on `staging`; it only runs on `main`, `master`, and pull requests.
+- GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
@@ -46,12 +48,12 @@ This is not an unconditional production sign-off. Production still requires depl
 
 ## Sign-Off Decision
 
-- **Conditional Go for staging branch review**:
+- **Conditional Go for main merge review**:
   - `origin/staging` contains the latest launch-readiness cleanup.
+  - Draft PR #184 has green Vercel and GitHub checks.
   - Local validation is green for the launch-readiness fixes listed above.
-  - Human/deployed QA should now focus on the items marked `PARTIAL`, `BLOCKED`, or `TODO` in `/Users/charlie/Development/pilates-v4/docs/current-software-qa-matrix.md`.
+  - Human QA should now focus on the items marked `PARTIAL`, `BLOCKED`, or `TODO` in `/Users/charlie/Development/pilates-v4/docs/current-software-qa-matrix.md`.
 
-- **Not yet unconditional Go for production**:
-  - Verify staging deployment once Vercel access/token is available.
-  - Verify production SQL/RLS against the actual production database before merge/deploy.
-  - Verify Stripe, Resend, Twilio, and social provider flows in the deployed environment.
+- **Not yet unconditional Go for production operations**:
+  - Verify production SQL/RLS against the actual production database before production deploy if new SQL-dependent code is promoted.
+  - Verify Stripe, Resend, Twilio, and social provider flows in the deployed production environment.
