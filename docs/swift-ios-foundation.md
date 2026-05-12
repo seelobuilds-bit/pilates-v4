@@ -155,6 +155,12 @@ Loaded from backend:
 
 This must remain server-driven so updates do not require per-studio code forks.
 
+Current implementation note:
+
+- `FeatureAvailability` mirrors the full app bootstrap feature payload, including inbox, reports, class flows, community, social, and forms.
+- Swift root tabs are feature-aware for owner reports/inbox, teacher Growth Academy/class flows, client vault/inbox, and leaderboard workspace links.
+- Remaining QA: simulator and physical iPhone checks with disabled modules in HQ/studio feature visibility.
+
 ## Recommended onboarding/build flow
 
 1. HQ creates studio

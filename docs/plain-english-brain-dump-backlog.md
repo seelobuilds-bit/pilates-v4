@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-swift-feature-gates`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -78,6 +78,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
+- Run simulator/device QA for Swift feature-gated tabs after the native FeatureAvailability parity update.
 
 ### General Platform
 

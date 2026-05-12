@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-swift-feature-gates`
 
 Status meanings:
 
@@ -44,6 +44,7 @@ Latest local QA commands/checks that passed:
 - Marketing segments API test: preview, create two segments, campaign create/detail/edit with multiple segments, automation create/detail/edit with multiple segments and stop conditions
 - Stripe local QA from launch-readiness pass: connected-account PaymentIntent, signed local success webhook, booking confirmation, refund webhook, multi-Stripe routing helper
 - Native launch-readiness pass: React Native typecheck/lint, Swift build, iOS simulator build
+- Swift feature-gated workspace/navigation pass: `swift build` in `ios-swift/CurrentNativeFoundation` and `xcodebuild ... CurrentNativeApp ... iphonesimulator`
 
 ## HQ / Admin
 
@@ -177,7 +178,8 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
-| Swift app compile quality | PASS | simulator build | Passed. |
+| Swift app compile quality | PASS | `swift build`, `xcodebuild ... iphonesimulator` | Native foundation and simulator app build after feature flag parity/navigation gate updates. |
+| Swift feature-gated navigation | PASS/PARTIAL | `swift build`, simulator build | Swift decodes all bootstrap feature flags and hides owner/teacher/client tabs for disabled reports, inbox, vault, class flows, social/community, and leaderboards. Needs simulator/device visual QA. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |
 | Push notifications | BLOCKED | Needs device/provider credentials | Not done. |

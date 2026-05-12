@@ -41,7 +41,9 @@ public enum NativeWorkspaceFactory {
             if features.teacherInboxEnabled {
                 modules.append(.init(id: "teacher-inbox", title: "Inbox", subtitle: "Your messages", systemImage: "bubble.left.and.bubble.right.fill"))
             }
-            modules.append(.init(id: "leaderboards", title: "Leaderboards", subtitle: "See how you're doing", systemImage: "trophy.fill"))
+            if features.leaderboardsEnabled {
+                modules.append(.init(id: "leaderboards", title: "Leaderboards", subtitle: "See how you're doing", systemImage: "trophy.fill"))
+            }
             if features.vaultEnabled {
                 modules.append(.init(id: "teacher-vault", title: "Vault", subtitle: "Courses and resources", systemImage: "rectangle.stack.fill"))
             }

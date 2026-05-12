@@ -153,9 +153,15 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
     public let employeesEnabled: Bool
     public let timeOffEnabled: Bool
     public let marketingEnabled: Bool
+    public let inboxEnabled: Bool
+    public let reportsEnabled: Bool
+    public let classFlowsEnabled: Bool
+    public let communityEnabled: Bool
     public let vaultEnabled: Bool
     public let storeEnabled: Bool
     public let leaderboardsEnabled: Bool
+    public let socialEnabled: Bool
+    public let formsEnabled: Bool
     public let teacherInboxEnabled: Bool
     public let teacherReportsEnabled: Bool
 
@@ -164,9 +170,15 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
         employeesEnabled: Bool,
         timeOffEnabled: Bool,
         marketingEnabled: Bool,
+        inboxEnabled: Bool = true,
+        reportsEnabled: Bool = true,
+        classFlowsEnabled: Bool = true,
+        communityEnabled: Bool = true,
         vaultEnabled: Bool,
         storeEnabled: Bool,
         leaderboardsEnabled: Bool,
+        socialEnabled: Bool = true,
+        formsEnabled: Bool = true,
         teacherInboxEnabled: Bool = true,
         teacherReportsEnabled: Bool = true
     ) {
@@ -174,9 +186,15 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
         self.employeesEnabled = employeesEnabled
         self.timeOffEnabled = timeOffEnabled
         self.marketingEnabled = marketingEnabled
+        self.inboxEnabled = inboxEnabled
+        self.reportsEnabled = reportsEnabled
+        self.classFlowsEnabled = classFlowsEnabled
+        self.communityEnabled = communityEnabled
         self.vaultEnabled = vaultEnabled
         self.storeEnabled = storeEnabled
         self.leaderboardsEnabled = leaderboardsEnabled
+        self.socialEnabled = socialEnabled
+        self.formsEnabled = formsEnabled
         self.teacherInboxEnabled = teacherInboxEnabled
         self.teacherReportsEnabled = teacherReportsEnabled
     }
