@@ -137,7 +137,7 @@ Latest local QA commands/checks that passed:
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
 | Public store | PARTIAL | Routes build | Needs checkout/payment QA if launch-critical. |
 | Store currency handling | PARTIAL/PASS | Type/build and previous route checks | Needs manual currency audit. |
-| Product inventory editing | PASS/PARTIAL | `pnpm test:store:inventory` + build/typecheck | Studio-created products now have owner-editable variant stock on the store dashboard, with API protection against editing shared catalog inventory. Needs browser QA and purchase/decrement QA with real store flows. |
+| Product inventory editing | PASS/PARTIAL | `pnpm test:store:inventory` + build/typecheck | Studio-created products now have owner-editable variant stock on the store dashboard, with API protection against editing shared catalog inventory, invalid stock input rejection, and atomic product/inventory updates. Needs browser QA and purchase/decrement QA with real store flows. |
 | Booking add-ons | TODO | Not complete | Future work. |
 
 ## Reporting / Analytics / Leaderboards

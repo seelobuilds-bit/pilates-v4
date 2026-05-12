@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Store inventory editing is now available for studio-created products and protected from mutating shared catalog stock.
+- Store inventory editing is now available for studio-created products, protected from mutating shared catalog stock, and hardened so invalid stock drafts cannot silently become unlimited inventory.
 
 ## Validation Results
 

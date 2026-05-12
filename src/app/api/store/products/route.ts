@@ -304,76 +304,76 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const updated = await db.studioProduct.update({
-      where: { id: studioProductId },
-      data: {
-        ...(price !== undefined && { price }),
-        ...(compareAtPrice !== undefined && { compareAtPrice }),
-        ...(hasCustomLogo !== undefined && { hasCustomLogo }),
-        ...(logoUrl !== undefined && { logoUrl }),
-        ...(logoPlacement !== undefined && { logoPlacement }),
-        ...(customTitle !== undefined && { customTitle }),
-        ...(customDescription !== undefined && { customDescription }),
-        ...(showOnBookingEmbed !== undefined && { showOnBookingEmbed: Boolean(showOnBookingEmbed) }),
-        ...(bookingEmbedLabel !== undefined && {
-          bookingEmbedLabel: typeof bookingEmbedLabel === "string" ? bookingEmbedLabel.trim() || null : null,
-        }),
-        ...(isActive !== undefined && { isActive }),
-        ...(displayOrder !== undefined && { displayOrder })
-      },
-      include: {
-        product: {
-          include: { variants: true }
-        },
-        variants: {
-          include: { variant: true }
-        }
-      }
-    })
-
-    for (const update of inventoryUpdates) {
-      const variant = variantById.get(update.variantId)!
-      const normalizedStock = normalizeStockQuantityInput(update.stockQuantity)
-      if (!normalizedStock.ok) continue
-      await db.productVariant.update({
-        where: { id: update.variantId },
+    const refreshed = await db.$transaction(async (tx) => {
+      const updated = await tx.studioProduct.update({
+        where: { id: studioProductId },
         data: {
-          stockQuantity: normalizedStock.quantity,
-          inStock: resolveInStockFromQuantity({
-            quantity: normalizedStock.quantity,
-            requestedInStock: update.inStock,
-            currentInStock: variant.inStock,
+          ...(price !== undefined && { price }),
+          ...(compareAtPrice !== undefined && { compareAtPrice }),
+          ...(hasCustomLogo !== undefined && { hasCustomLogo }),
+          ...(logoUrl !== undefined && { logoUrl }),
+          ...(logoPlacement !== undefined && { logoPlacement }),
+          ...(customTitle !== undefined && { customTitle }),
+          ...(customDescription !== undefined && { customDescription }),
+          ...(showOnBookingEmbed !== undefined && { showOnBookingEmbed: Boolean(showOnBookingEmbed) }),
+          ...(bookingEmbedLabel !== undefined && {
+            bookingEmbedLabel: typeof bookingEmbedLabel === "string" ? bookingEmbedLabel.trim() || null : null,
           }),
+          ...(isActive !== undefined && { isActive }),
+          ...(displayOrder !== undefined && { displayOrder })
         },
+        include: {
+          product: {
+            include: { variants: true }
+          },
+          variants: {
+            include: { variant: true }
+          }
+        }
       })
-    }
 
-    if (inventoryUpdates.length > 0) {
-      const variants = await db.productVariant.findMany({
+      for (const update of inventoryUpdates) {
+        const variant = variantById.get(update.variantId)!
+        const normalizedStock = normalizeStockQuantityInput(update.stockQuantity)
+        if (!normalizedStock.ok) continue
+        await tx.productVariant.update({
+          where: { id: update.variantId },
+          data: {
+            stockQuantity: normalizedStock.quantity,
+            inStock: resolveInStockFromQuantity({
+              quantity: normalizedStock.quantity,
+              requestedInStock: update.inStock,
+              currentInStock: variant.inStock,
+            }),
+          },
+        })
+      }
+
+      if (inventoryUpdates.length === 0) return updated
+
+      const variants = await tx.productVariant.findMany({
         where: { productId: studioProduct.product.id },
         select: { inStock: true },
       })
-      await db.product.update({
+      await tx.product.update({
         where: { id: studioProduct.product.id },
         data: {
           inStock: variants.some((variant) => variant.inStock),
         },
       })
-    }
 
-    const refreshed = inventoryUpdates.length > 0
-      ? await db.studioProduct.findUnique({
-          where: { id: studioProductId },
-          include: {
-            product: {
-              include: { variants: true },
-            },
-            variants: {
-              include: { variant: true },
-            },
+      return tx.studioProduct.findUnique({
+        where: { id: studioProductId },
+        include: {
+          product: {
+            include: { variants: true },
           },
-        })
-      : updated
+          variants: {
+            include: { variant: true },
+          },
+        },
+      })
+    })
 
     return NextResponse.json(refreshed)
   } catch (error) {
@@ -421,7 +421,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })
   }
 }
-
 
 
 

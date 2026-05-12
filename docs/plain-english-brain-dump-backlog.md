@@ -36,7 +36,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Store And Commerce
 
 - Finish public paid checkout for studio-created products if customer ecommerce is launch-critical.
-- Browser QA product inventory editing after creation. Studio-created products now have editable stock on the store dashboard and protected API updates; remaining work is browser QA plus real purchase/decrement checks.
+- Browser QA product inventory editing after creation. Studio-created products now have editable stock on the store dashboard, protected API updates, invalid stock input rejection, and atomic stock/product updates; remaining work is browser QA plus real purchase/decrement checks.
 - Add booking add-ons directly inside the booking flow, for example “add coffee after class”.
 - Add drinks/matcha/coffee add-ons with studio-custom text in embed settings.
 - Add third-party brand/vendor stock workflows.

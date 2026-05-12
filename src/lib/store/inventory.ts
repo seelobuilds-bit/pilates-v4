@@ -3,6 +3,10 @@ export function normalizeStockQuantityInput(value: unknown) {
     return { ok: true as const, quantity: null }
   }
 
+  if (typeof value === "string" && value.trim() === "") {
+    return { ok: true as const, quantity: null }
+  }
+
   const quantity = Number(value)
   if (!Number.isInteger(quantity) || quantity < 0) {
     return { ok: false as const, error: "Stock quantity must be a whole number of 0 or more" }

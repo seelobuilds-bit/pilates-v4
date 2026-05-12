@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { normalizeStockQuantityInput } from "@/lib/store/inventory"
 import { formatCurrency } from "@/lib/utils"
 import {
   ShoppingBag,
@@ -307,6 +308,11 @@ export default function StudioStorePage() {
   async function saveCustomProduct() {
     setSavingCustomProduct(true)
     try {
+      const normalizedStockQuantity = normalizeStockQuantityInput(customProductForm.stockQuantity)
+      if (!normalizedStockQuantity.ok) {
+        throw new Error(normalizedStockQuantity.error)
+      }
+
       const res = await fetch("/api/store/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -321,8 +327,7 @@ export default function StudioStorePage() {
           price: Number(customProductForm.price) || 0,
           compareAtPrice: customProductForm.compareAtPrice ? Number(customProductForm.compareAtPrice) : null,
           inStock: customProductForm.inStock,
-          stockQuantity:
-            customProductForm.stockQuantity === "" ? null : Number(customProductForm.stockQuantity),
+          stockQuantity: normalizedStockQuantity.quantity,
           showOnBookingEmbed: customProductForm.showOnBookingEmbed,
           bookingEmbedLabel: customProductForm.bookingEmbedLabel || null,
           customTitle: customProductForm.name,
@@ -392,6 +397,9 @@ export default function StudioStorePage() {
   }
 
   function updateInventoryDraft(studioProductId: string, variantId: string, stockQuantity: string) {
+    const normalizedStockQuantity = normalizeStockQuantityInput(stockQuantity)
+    if (!normalizedStockQuantity.ok) return
+
     setStore((prev) =>
       prev
         ? {
@@ -406,8 +414,11 @@ export default function StudioStorePage() {
                             ...studioVariant,
                             variant: {
                               ...studioVariant.variant,
-                              stockQuantity: stockQuantity.trim() === "" ? null : Number(stockQuantity),
-                              inStock: stockQuantity.trim() === "" ? studioVariant.variant.inStock : Number(stockQuantity) > 0,
+                              stockQuantity: normalizedStockQuantity.quantity,
+                              inStock:
+                                normalizedStockQuantity.quantity === null
+                                  ? studioVariant.variant.inStock
+                                  : normalizedStockQuantity.quantity > 0,
                             },
                           }
                         : studioVariant
@@ -416,7 +427,9 @@ export default function StudioStorePage() {
                       ...product.product,
                       inStock: product.variants.some((studioVariant) =>
                         studioVariant.variant.id === variantId
-                          ? stockQuantity.trim() === "" ? studioVariant.variant.inStock : Number(stockQuantity) > 0
+                          ? normalizedStockQuantity.quantity === null
+                            ? studioVariant.variant.inStock
+                            : normalizedStockQuantity.quantity > 0
                           : studioVariant.variant.inStock
                       ),
                     },
@@ -429,6 +442,13 @@ export default function StudioStorePage() {
   }
 
   async function saveInventoryProduct(studioProductId: string, variantId: string, stockQuantity: string) {
+    const normalizedStockQuantity = normalizeStockQuantityInput(stockQuantity)
+    if (!normalizedStockQuantity.ok) {
+      alert(normalizedStockQuantity.error)
+      await fetchData()
+      return
+    }
+
     setSavingInventoryProductId(studioProductId)
     try {
       const res = await fetch("/api/store/products", {
@@ -439,7 +459,7 @@ export default function StudioStorePage() {
           variantInventory: [
             {
               variantId,
-              stockQuantity: stockQuantity.trim() === "" ? null : Number(stockQuantity),
+              stockQuantity: normalizedStockQuantity.quantity,
             },
           ],
         }),
