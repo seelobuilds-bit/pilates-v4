@@ -2,8 +2,8 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
-Commit: latest `origin/staging` at time of review
+Branch: staging / active cluster branch `codex/platform-completion-ios-ci-smoke`
+Commit: latest `origin/staging` plus active iOS native CI smoke cluster
 
 ## Summary
 
@@ -18,6 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change.
 
 ## Validation Results
 
@@ -36,6 +37,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
+- iOS native smoke workflow is added, but still needs a GitHub PR run before it can be counted as green CI evidence.
 
 ## Known Gaps / Risks
 

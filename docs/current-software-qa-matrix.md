@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-ios-ci-smoke`
 
 Status meanings:
 
@@ -44,6 +44,7 @@ Latest local QA commands/checks that passed:
 - Marketing segments API test: preview, create two segments, campaign create/detail/edit with multiple segments, automation create/detail/edit with multiple segments and stop conditions
 - Stripe local QA from launch-readiness pass: connected-account PaymentIntent, signed local success webhook, booking confirmation, refund webhook, multi-Stripe routing helper
 - Native launch-readiness pass: React Native typecheck/lint, Swift build, iOS simulator build
+- Native iOS CI workflow added: `.github/workflows/ios-native-smoke.yml`
 
 ## HQ / Admin
 
@@ -177,7 +178,7 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
-| Swift app compile quality | PASS | simulator build | Passed. |
+| Swift app compile quality | PASS | simulator build + native iOS CI workflow | Local build passed; `.github/workflows/ios-native-smoke.yml` now runs Swift package build and CurrentNativeApp simulator build on PRs that touch iOS files. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |
 | Push notifications | BLOCKED | Needs device/provider credentials | Not done. |
