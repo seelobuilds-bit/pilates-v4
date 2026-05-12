@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-ios-ci-smoke`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -74,7 +74,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Add full EAS build automation and binary upload automation for React Native/Android.
 - Add App Store Connect and Play Console submission automation.
-- Add CI lane for iOS builds.
+- Run the new iOS native CI workflow on a PR and keep it green.
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
