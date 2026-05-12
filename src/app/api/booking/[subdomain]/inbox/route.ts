@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
 
 export async function GET(
   request: NextRequest,
@@ -157,6 +158,16 @@ export async function POST(
       },
       select: { id: true },
     })
+
+    try {
+      await cancelPendingAutomationJobsForReply({
+        studioId: studio.id,
+        clientId: client.id,
+        reason: "Stopped because client replied in chat",
+      })
+    } catch (automationError) {
+      console.error("Client web inbox automation cancellation failed:", automationError)
+    }
 
     try {
       const teachers = await db.teacher.findMany({

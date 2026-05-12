@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-marketing-reply-stops`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -23,7 +23,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Make sure review automations do not spam clients who attend multiple classes close together.
 - Store reviews against the correct client profile and teacher profile.
 - Add owner moderation settings, for example 4 stars and below require approval and 5 stars publish automatically.
-- Add “stop sending when replied” everywhere it is not already supported.
+- Finish live-provider QA for “stop sending when replied,” especially Resend inbound replies and any future Twilio inbound SMS reply route. The local app now cancels pending stop-on-reply follow-ups for inbound email, client web chat, and mobile chat.
 
 ### Booking Flow
 
@@ -129,7 +129,8 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Segment APIs/UI and automation form attachments exist.
 - API QA passed for preview, two segment creation, campaign create/detail/edit, automation create/detail/edit, and stop-condition fields.
-- Still needs browser UI QA and real send/delivery QA.
+- Pending stop-on-reply follow-up jobs are now cancelled immediately after inbound email, client web chat, or mobile chat replies when the automation run is marked stop-on-reply.
+- Still needs browser UI QA and real send/delivery/reply QA with Resend and SMS providers.
 
 ### Inbox And Messaging
 

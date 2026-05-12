@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { headers } from "next/headers"
 import { Webhook } from "svix"
 import { getSession } from "@/lib/session"
+import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
 
 // GET - Test endpoint to verify webhook is reachable
 export async function GET() {
@@ -421,6 +422,21 @@ export async function POST(request: NextRequest) {
           clientId: client.id
         }
       })
+
+      if (parsed.messageId) {
+        try {
+          const cancelledJobs = await cancelPendingAutomationJobsForReply({
+            studioId: parsed.studioId,
+            clientId: client.id,
+            replyToJobId: parsed.messageId,
+          })
+          if (cancelledJobs > 0) {
+            console.log("[Inbound Email] Cancelled pending automation jobs after client reply:", cancelledJobs)
+          }
+        } catch (automationError) {
+          console.error("[Inbound Email] Failed to cancel pending automation jobs after reply:", automationError)
+        }
+      }
       
       console.log("[Inbound Email] Created studio message from client:", client.email)
       

@@ -4,6 +4,7 @@ import { sendEmail, sendSMS } from "@/lib/communications"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
 
 export async function POST(request: NextRequest) {
   try {
@@ -88,6 +89,16 @@ export async function POST(request: NextRequest) {
         },
         select: { id: true },
       })
+
+      try {
+        await cancelPendingAutomationJobsForReply({
+          studioId: studio.id,
+          clientId: client.id,
+          reason: "Stopped because client replied in mobile chat",
+        })
+      } catch (automationError) {
+        console.error("Mobile inbox automation cancellation failed:", automationError)
+      }
 
       try {
         const recipientUserIds = Array.from(

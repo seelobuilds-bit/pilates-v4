@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-marketing-reply-stops`
 
 Status meanings:
 
@@ -31,6 +31,7 @@ Latest local QA commands/checks that passed:
 - `pnpm typecheck`
 - `pnpm lint` with warnings only
 - `pnpm build`
+- `pnpm test:automation:review`
 - Draft PR #184 Vercel preview: pass
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
@@ -108,7 +109,7 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | Campaigns | PASS/PARTIAL | API create/detail/edit with multiple segments | Web API path passed. Needs real send QA. |
 | Segments | PASS/PARTIAL | Segment preview + two segment create + selection in campaign/automation | API path passed. Needs browser UI sweep. |
-| Automations | PASS/PARTIAL | API create/detail/edit with multiple segments and stop conditions | Needs real trigger/send/stop-condition delivery QA. |
+| Automations | PASS/PARTIAL | API create/detail/edit with multiple segments and stop conditions; `pnpm test:automation:review` | Client replies now cancel later pending jobs for the same stop-on-reply automation run across inbound email, client web chat, and mobile chat. Needs real trigger/send/provider delivery QA. |
 | Form/waiver automation attachment | PARTIAL | Routes exist | Needs full automation send/sign QA. |
 | Mobile marketing segment parity | PARTIAL/TODO | Explorer found mobile create/detail parity gap | Web is verified; mobile marketing create/detail should be aligned before relying on mobile marketing management. |
 | Review automation after X classes | TODO | Not complete | Future work. |
@@ -168,7 +169,7 @@ Latest local QA commands/checks that passed:
 | Studio inbox | PARTIAL | Owner route render + mobile inbox API | Needs send/receive/browser QA. |
 | Teacher inbox | PARTIAL | Teacher route render + mobile inbox API | Needs disabled setting and send preset QA. |
 | Client inbox/mobile inbox | PARTIAL | Mobile smoke passed inbox endpoints | Needs real message delivery/reply QA. |
-| Email replies | BLOCKED/PARTIAL | Needs provider/inbound webhook QA | Need verify reply routing to studio inbox. |
+| Email replies | PASS/PARTIAL | Inbound webhook route builds; reply cancellation logic covered by `pnpm test:automation:review` | Client replies through the inbound email webhook now cancel pending stop-on-reply automation jobs. Live Resend delivery/inbound QA still required. |
 | SMS/voice | BLOCKED/PARTIAL | Twilio env/provider needed | Needs live provider QA. |
 
 ## Native Mobile Apps
