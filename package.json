@@ -109,6 +109,7 @@
     "test:support-conversations": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/support-conversation-logic.ts",
     "test:growth-academy:registration": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/growth-academy-registration-logic.ts",
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
+    "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
     "test:multi-stripe-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/multi-stripe-routing-logic.ts"
   },

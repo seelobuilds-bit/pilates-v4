@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { TeacherReviewStatus } from "@prisma/client"
 import { db } from "@/lib/db"
-import { resolveTeacherReviewStatus } from "@/lib/teacher-reviews"
+import {
+  buildTeacherReviewSubmitWhere,
+  getTeacherReviewSubmissionBlock,
+  resolveTeacherReviewStatus,
+} from "@/lib/teacher-reviews"
 
 export async function GET(
   _request: NextRequest,
@@ -127,8 +131,9 @@ export async function POST(
       return NextResponse.json({ error: "Review request not found" }, { status: 404 })
     }
 
-    if (review.status === TeacherReviewStatus.APPROVED || review.status === TeacherReviewStatus.REJECTED) {
-      return NextResponse.json({ error: "This review has already been handled" }, { status: 400 })
+    const submissionBlock = getTeacherReviewSubmissionBlock(review.status)
+    if (submissionBlock) {
+      return NextResponse.json({ error: submissionBlock }, { status: 400 })
     }
 
     const nextStatus = resolveTeacherReviewStatus({
@@ -137,8 +142,8 @@ export async function POST(
     })
 
     const now = new Date()
-    const updated = await db.teacherReview.update({
-      where: { id: review.id },
+    const submitted = await db.teacherReview.updateMany({
+      where: buildTeacherReviewSubmitWhere(review.id),
       data: {
         rating,
         comment: comment || null,
@@ -152,8 +157,19 @@ export async function POST(
           : {
               approvedAt: null,
               publishedAt: null,
-            }),
+          }),
       },
+    })
+
+    if (submitted.count === 0) {
+      return NextResponse.json(
+        { error: "This review has already been submitted and is waiting for moderation" },
+        { status: 400 }
+      )
+    }
+
+    const updated = await db.teacherReview.findUniqueOrThrow({
+      where: { id: review.id },
       select: {
         id: true,
         status: true,
