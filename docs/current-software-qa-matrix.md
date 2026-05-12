@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: codex/platform-completion-waitlist-notification-settings
 
 Status meanings:
 
@@ -36,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
+- `pnpm test:waitlist:notifications`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
 - Headless forms UI create/save typing test through `/studio/settings/forms`
@@ -89,7 +90,7 @@ Latest local QA commands/checks that passed:
 | Studio schedule | PARTIAL | Desktop/mobile route render + API tests | Needs browser create/edit/cancel/check-in QA. |
 | Teacher schedule | PARTIAL | Desktop/mobile route render + API tests | Date selector and note alert need manual QA. |
 | Class types | PARTIAL | Routes build | Needs browser create/edit/pill styling/currency QA. |
-| Waitlist | PARTIAL | Logic coverage exists | Needs browser/mobile join/claim/cancel QA. |
+| Waitlist | PARTIAL | Logic coverage exists + `pnpm test:waitlist:notifications` | Notification channel reachability rules now have focused coverage. Needs browser/mobile join/claim/cancel QA and real email/SMS/chat delivery checks. |
 | Generic note alert | PARTIAL | Schedule alert logic coverage exists | Needs UI QA. |
 
 ## Clients / Profiles

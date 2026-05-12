@@ -30,7 +30,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Build a dedicated booking-flow settings area for single purchases, subscriptions, class packs, vault/course purchases, and course embeds.
 - Add a separate vault/course booking embed flow.
 - Keep improving credit communication so clients understand exactly what credits they have and what will be charged.
-- Complete waitlist UX polish across web and mobile.
+- Complete waitlist UX polish across web and mobile; channel reachability rules now have focused local coverage, but real email/SMS/chat delivery still needs provider QA.
 - Fully QA check-in flows and operational day-of-class behavior.
 
 ### Store And Commerce

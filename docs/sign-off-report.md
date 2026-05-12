@@ -2,8 +2,8 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
-Commit: latest `origin/staging` at time of review
+Branch: codex/platform-completion-waitlist-notification-settings
+Commit: waitlist notification settings coverage branch
 
 ## Summary
 
@@ -18,6 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Waitlist notification channel reachability now has focused local coverage for email, SMS, and internal chat settings.
 
 ## Validation Results
 
@@ -26,6 +27,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
+- `pnpm test:waitlist:notifications`: pass.
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.
 - Runtime feature-gate checks: global forms off, studio marketing off, and studio social off passed.
 - Forms browser/API lifecycle QA passed locally.
@@ -42,6 +44,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
+- Waitlist promotion still needs browser/mobile join/claim/cancel QA and real email/SMS/chat provider delivery checks.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
