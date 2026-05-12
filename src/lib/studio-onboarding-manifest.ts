@@ -129,6 +129,11 @@ export type StudioOnboardingManifest = {
   }
   appPackageRequirements: {
     ready: boolean
+    validationErrors: Array<{
+      key: string
+      label: string
+      message: string
+    }>
     required: Array<{
       key: string
       label: string
@@ -148,6 +153,21 @@ export type StudioOnboardingManifest = {
       prepareAppsDryRun: string
       prepareApps: string
     }
+    artifacts: Array<{
+      key: string
+      label: string
+      path: string
+      status: "planned"
+      required: boolean
+      generatedBy: string
+      description: string
+    }>
+    releaseChecklistLinks: Array<{
+      key: string
+      label: string
+      path: string
+      description: string
+    }>
   }
   migration: {
     mode: "migration"
@@ -245,6 +265,121 @@ export function buildStudioOnboardingManifest(args: {
     ...item,
     ready: Boolean(item.value),
   }))
+  const manifestPath = `releases/${studio.subdomain}/studio-onboarding-manifest.json`
+  const prepareAppsCommand = `pnpm onboarding:apps -- --manifest ${manifestPath}`
+  const appPackageArtifacts = [
+    {
+      key: "manifest",
+      label: "Canonical onboarding manifest",
+      path: manifestPath,
+      status: "planned" as const,
+      required: true,
+      generatedBy: "pnpm onboarding:manifest",
+      description: "The shared studio package manifest consumed by React Native and Swift prep scripts.",
+    },
+    {
+      key: "expoEnv",
+      label: "Expo env variant",
+      path: `.env.studio.${studio.subdomain}`,
+      status: "planned" as const,
+      required: true,
+      generatedBy: "pnpm onboarding:apps",
+      description: "Studio-scoped React Native environment values for private app builds.",
+    },
+    {
+      key: "reactReleaseChecklist",
+      label: "React Native release checklist",
+      path: `releases/${studio.subdomain}/release-checklist.md`,
+      status: "planned" as const,
+      required: true,
+      generatedBy: "pnpm onboarding:apps",
+      description: "Operator checklist for mobile variant metadata, QA, and distribution readiness.",
+    },
+    {
+      key: "swiftRuntimePlist",
+      label: "Swift runtime plist",
+      path: `ios-swift/releases/${studio.subdomain}/StudioNativeConfig.plist`,
+      status: "planned" as const,
+      required: true,
+      generatedBy: "pnpm onboarding:apps",
+      description: "Native iOS runtime configuration with base URL, studio slug, and app display name.",
+    },
+    {
+      key: "swiftBuildConfig",
+      label: "Swift build xcconfig",
+      path: `ios-swift/releases/${studio.subdomain}/StudioNativeBuild.xcconfig`,
+      status: "planned" as const,
+      required: true,
+      generatedBy: "pnpm onboarding:apps",
+      description: "Native iOS bundle identifier and display-name build settings.",
+    },
+    {
+      key: "mobileReleaseBrief",
+      label: "Unified mobile release brief",
+      path: `releases/${studio.subdomain}/mobile-release-brief.md`,
+      status: "planned" as const,
+      required: true,
+      generatedBy: "pnpm onboarding:apps",
+      description: "Human-readable release package summary for Current staff and studio stakeholders.",
+    },
+    {
+      key: "assetManifest",
+      label: "App asset manifest",
+      path: `releases/${studio.subdomain}/app-assets/app-assets-manifest.json`,
+      status: "planned" as const,
+      required: false,
+      generatedBy: "pnpm onboarding:apps",
+      description: "Downloaded icon and splash source asset locations when source URLs are configured.",
+    },
+    {
+      key: "prepSummary",
+      label: "App prep summary",
+      path: `releases/${studio.subdomain}/app-package-prep-summary.json`,
+      status: "planned" as const,
+      required: true,
+      generatedBy: "pnpm onboarding:apps",
+      description: "Machine-readable summary of generated artifacts and remaining validation issues.",
+    },
+  ]
+  const appPackageValidationErrors = requiredPackageItems
+    .filter((item) => !item.ready)
+    .map((item) => ({
+      key: item.key,
+      label: item.label,
+      message: `${item.label} is required before app package prep can be treated as ready.`,
+    }))
+  const releaseChecklistLinks = [
+    {
+      key: "generatedChecklist",
+      label: "Generated release checklist",
+      path: `releases/${studio.subdomain}/release-checklist.md`,
+      description: "Studio-specific checklist produced by the app prep runner.",
+    },
+    {
+      key: "releaseBrief",
+      label: "Mobile release brief",
+      path: `releases/${studio.subdomain}/mobile-release-brief.md`,
+      description: "Generated package summary including branding, links, payment readiness, and next ops steps.",
+    },
+    {
+      key: "privateAppsGuide",
+      label: "Private apps guide",
+      path: "docs/mobile-private-apps.md",
+      description: "Internal process for preparing private iOS and Android app packages.",
+    },
+    {
+      key: "releaseRunbook",
+      label: "Private release runbook",
+      path: "docs/mobile-private-release-runbook.md",
+      description: "Operational runbook for app build, QA, and release handoff.",
+    },
+    {
+      key: "complianceChecklist",
+      label: "Mobile compliance checklist",
+      path: "docs/mobile-compliance-checklist.md",
+      description: "Compliance checklist for support, privacy, terms, account deletion, and review notes.",
+    },
+  ]
   const paymentAccounts = (studio.stripeAccounts || []).map((account) => ({
     id: account.id,
     label: account.label,
@@ -296,13 +431,16 @@ export function buildStudioOnboardingManifest(args: {
     },
     appPackageRequirements: {
       ready: requiredPackageItems.every((item) => item.ready),
+      validationErrors: appPackageValidationErrors,
       required: requiredPackageItems,
       recommended: recommendedPackageItems,
       commands: {
         exportManifest: `pnpm onboarding:manifest -- --studioId ${studio.id}`,
-        prepareAppsDryRun: `pnpm onboarding:apps -- --manifest releases/${studio.subdomain}/studio-onboarding-manifest.json --dry-run`,
-        prepareApps: `pnpm onboarding:apps -- --manifest releases/${studio.subdomain}/studio-onboarding-manifest.json`,
+        prepareAppsDryRun: `${prepareAppsCommand} --dry-run`,
+        prepareApps: prepareAppsCommand,
       },
+      artifacts: appPackageArtifacts,
+      releaseChecklistLinks,
     },
     migration: {
       mode: "migration",

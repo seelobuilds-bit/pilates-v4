@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging / active cluster branch `codex/platform-completion-ios-ci-smoke`
+Branch: codex/platform-completion-integration
 
 Status meanings:
 
@@ -45,6 +45,8 @@ Latest local QA commands/checks that passed:
 - Stripe local QA from launch-readiness pass: connected-account PaymentIntent, signed local success webhook, booking confirmation, refund webhook, multi-Stripe routing helper
 - Native launch-readiness pass: React Native typecheck/lint, Swift build, iOS simulator build
 - Native iOS CI workflow added: `.github/workflows/ios-native-smoke.yml`
+- HQ app package manifest artifact/validation pass: `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`
+- HQ app package prep dry-run: `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`
 
 ## HQ / Admin
 
@@ -54,7 +56,7 @@ Latest local QA commands/checks that passed:
 | HQ studios list/detail | PARTIAL | Routes build | Needs manual create/update/onboarding QA. |
 | HQ global feature toggles | PASS/PARTIAL | Runtime gate checks + feature-gate matrix | Forms global off blocked web API and mobile bootstrap. Still needs full manual browser sweep for every module. |
 | HQ studio-specific feature toggles | PASS/PARTIAL | Runtime gate checks + feature-gate matrix | Marketing and social studio-off checks passed. Still needs manual browser sweep for every role. |
-| HQ onboarding manifest | PASS | Manifest export + `pnpm onboarding:apps --dry-run` | Dry-run passed for current demo in launch-readiness QA. |
+| HQ onboarding manifest/app package readiness | PASS | Manifest export + `pnpm onboarding:apps --dry-run` | Manifest now exposes app package validation errors, planned artifacts, release checklist links, payment readiness, and operator commands. Prep runner writes an app package summary JSON on real runs. |
 | HQ multi-Stripe account setup API | PARTIAL | Route/build/routing logic | Needs browser/API QA creating two real test connected accounts. |
 | HQ sales/leads/demo requests | PARTIAL | Routes build + previous demo request checks | Needs deployed production check when ads are running. |
 

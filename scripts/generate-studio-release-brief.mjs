@@ -41,6 +41,15 @@ const assetsManifestPath = path.join(process.cwd(), "releases", slug, "app-asset
 const hasAssetsManifest = fs.existsSync(assetsManifestPath)
 const assets = hasAssetsManifest ? loadJson(assetsManifestPath) : null
 const dryRun = hasFlag("dry-run")
+const validationErrors = Array.isArray(manifest?.appPackageRequirements?.validationErrors)
+  ? manifest.appPackageRequirements.validationErrors
+  : []
+const artifacts = Array.isArray(manifest?.appPackageRequirements?.artifacts)
+  ? manifest.appPackageRequirements.artifacts
+  : []
+const releaseChecklistLinks = Array.isArray(manifest?.appPackageRequirements?.releaseChecklistLinks)
+  ? manifest.appPackageRequirements.releaseChecklistLinks
+  : []
 
 const content = `# ${manifest?.appRelease?.appDisplayName || manifest?.studio?.name || slug} Mobile Release Brief
 
@@ -101,6 +110,25 @@ ${Array.isArray(manifest?.payments?.accounts) && manifest.payments.accounts.leng
 - iOS build config: ${path.join(process.cwd(), "ios-swift", "releases", slug, "StudioNativeBuild.xcconfig")}
 ${assets ? `- App icon source asset: ${assets?.icon?.localPath || "<missing>"}
 - Splash source asset: ${assets?.splash?.localPath || "<missing>"}` : "- App source assets: run `pnpm onboarding:app-assets -- --manifest ...` to materialize them"}
+- App prep summary: ${path.join(process.cwd(), "releases", slug, "app-package-prep-summary.json")}
+
+## App Package Validation
+
+${validationErrors.length
+  ? validationErrors.map((error) => `- ${error.label || error.key}: ${error.message}`).join("\n")
+  : "- Required app package inputs are ready."}
+
+## Expected Artifacts
+
+${artifacts.length
+  ? artifacts.map((artifact) => `- ${artifact.label}: ${artifact.path} / ${artifact.required ? "required" : "optional"} / ${artifact.status}`).join("\n")
+  : "- No artifact plan was included in the manifest."}
+
+## Checklist Links
+
+${releaseChecklistLinks.length
+  ? releaseChecklistLinks.map((link) => `- ${link.label}: ${link.path}`).join("\n")
+  : "- No checklist links were included in the manifest."}
 
 ## Next Ops Steps
 
