@@ -57,7 +57,15 @@ assert.equal(enriched[0].currentPeriod?.totalEntries, 55)
 assert.equal(enriched[0].currentPeriod?.entries.length, 1)
 assert.equal(enriched[0].currentPeriod?.entries[0].participant?.name, "Studio One")
 assert.equal(enriched[1].currentPeriod, null)
-assert.deepEqual(resolveLeaderboardEntryOrderBy(true), [{ rank: "asc" }, { score: "desc" }])
-assert.deepEqual(resolveLeaderboardEntryOrderBy(false), [{ rank: "asc" }, { score: "asc" }])
+assert.deepEqual(resolveLeaderboardEntryOrderBy(true), [
+  { rank: { sort: "asc", nulls: "last" } },
+  { score: "desc" },
+  { id: "asc" },
+])
+assert.deepEqual(resolveLeaderboardEntryOrderBy(false), [
+  { rank: { sort: "asc", nulls: "last" } },
+  { score: "asc" },
+  { id: "asc" },
+])
 
 console.log("Leaderboard query logic passed")

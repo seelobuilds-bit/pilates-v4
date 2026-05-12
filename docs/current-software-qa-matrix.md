@@ -148,7 +148,7 @@ Latest local QA commands/checks that passed:
 | Mobile reports | PASS/PARTIAL | Mobile smoke owner/teacher/client reports passed | Accuracy still needs dataset checks. |
 | Reporting currency filter | PARTIAL | Code exists | Needs multi-currency studio QA. |
 | Report drilldowns | TODO/PARTIAL | Existing UI not final | User already flagged visual quality; defer for reporting redesign. |
-| Leaderboards | PASS/PARTIAL | `pnpm test:leaderboards:query`, route/build checks | Lower-is-better leaderboards now share rank/score ordering between web/shared lists and mobile detail. Banner visual QA remains. |
+| Leaderboards | PASS/PARTIAL | `pnpm test:leaderboards:query`, route/build checks | Lower-is-better leaderboards now share null-last rank/score ordering between web/shared lists and mobile detail. Banner visual QA remains. |
 | Website analytics/Clarity | PARTIAL | Routes/build | Need deployed heatmap verification. |
 
 ## Class Flows / Training / Growth Academy / Social

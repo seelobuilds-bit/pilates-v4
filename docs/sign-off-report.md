@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Shared leaderboard list ordering now uses the same rank/score direction helper as mobile detail, so lower-is-better boards no longer slice their top entries by highest score.
+- Shared leaderboard list ordering now uses the same null-last rank and score-direction helper as mobile detail, so lower-is-better boards no longer slice their top entries by highest score or surface unranked entries above real ranks.
 
 ## Validation Results
 

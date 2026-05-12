@@ -53,7 +53,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add non-refundable cancellation revenue and cancellation fill-rate reporting.
 - Add include/exclude refunds option in revenue.
 - Investigate any inflated app reporting values, especially “today” showing unexpectedly high numbers.
-- Browser QA leaderboard lower-is-better ordering and banner readability after the shared rank/score ordering fix.
+- Browser QA leaderboard lower-is-better ordering, unranked-entry placement, and banner readability after the shared rank/score ordering fix.
 
 ### Client Profiles And Communications
 
