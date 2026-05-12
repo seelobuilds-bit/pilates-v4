@@ -3,7 +3,12 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import crypto from "crypto"
 import { buildStudioScheduleWhere, fetchStudioScheduleClasses } from "@/lib/studio-read-models"
-import { getDatePartsInTimeZone, resolveLocationTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
+import {
+  getDatePartsInTimeZone,
+  resolveLocationTimeZone,
+  resolveStudioTimeZone,
+  zonedDateTimeToUtc,
+} from "@/lib/timezone"
 
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -17,6 +22,14 @@ export async function GET(request: NextRequest) {
   const endDate = searchParams.get('end')
   const recurringGroupId = searchParams.get('recurringGroupId')
   const futureOnly = searchParams.get('futureOnly') === 'true'
+  const studio = await db.studio.findUnique({
+    where: { id: session.user.studioId },
+    select: { timezone: true, country: true },
+  })
+  const studioTimeZone = resolveStudioTimeZone({
+    studioTimeZone: studio?.timezone,
+    country: studio?.country,
+  })
 
   const whereClause = buildStudioScheduleWhere({
     studioId: session.user.studioId,
@@ -25,6 +38,7 @@ export async function GET(request: NextRequest) {
     recurringGroupId,
     futureOnly,
     applyGlobalFutureOnly: false,
+    timeZone: studioTimeZone,
   })
   const classes = await fetchStudioScheduleClasses(whereClause)
 

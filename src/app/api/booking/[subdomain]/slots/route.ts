@@ -3,6 +3,13 @@ import { db } from "@/lib/db"
 import { sendWaitlistNotificationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
+import {
+  getZonedDayRangeUtc,
+  isDateOnly,
+  resolveLocationTimeZone,
+  resolveStudioTimeZone,
+  zonedDateTimeToUtc,
+} from "@/lib/timezone"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
@@ -30,6 +37,27 @@ export async function GET(
     const teacherId = searchParams.get("teacherId")
     const date = searchParams.get("date")
     const classSessionId = searchParams.get("classSessionId")
+
+    if (date && !isDateOnly(date)) {
+      return NextResponse.json({ error: "Invalid date. Use YYYY-MM-DD." }, { status: 400 })
+    }
+
+    const studioTimeZone = resolveStudioTimeZone({
+      studioTimeZone: studio.timezone,
+      country: studio.country,
+    })
+    const selectedLocation = locationId
+      ? await db.location.findFirst({
+          where: { id: locationId, studioId: studio.id },
+          select: { timezone: true },
+        })
+      : null
+    const slotTimeZone = resolveLocationTimeZone({
+      locationTimeZone: selectedLocation?.timezone,
+      studioTimeZone,
+      country: studio.country,
+    })
+    const selectedDayRange = date ? getZonedDayRangeUtc(date, slotTimeZone) : null
 
     const sessions = classSessionId
       ? await db.classSession.findMany({
@@ -72,10 +100,7 @@ export async function GET(
           where: {
             studioId: studio.id,
             startTime: date
-              ? {
-                  gte: new Date(`${date}T00:00:00`),
-                  lte: new Date(`${date}T23:59:59`),
-                }
+              ? { gte: selectedDayRange!.start, lte: selectedDayRange!.end }
               : { gte: new Date() },
             ...(locationId ? { locationId } : {}),
             ...(classTypeId ? { classTypeId } : {}),
@@ -136,8 +161,11 @@ export async function GET(
           { hour: 19, minute: 0 },
         ]
         const syntheticSlots = demoTimes.map((t, i) => {
-          const start = new Date(`${date}T00:00:00`)
-          start.setHours(t.hour, t.minute, 0, 0)
+          const start = zonedDateTimeToUtc({
+            date,
+            time: `${t.hour.toString().padStart(2, "0")}:${t.minute.toString().padStart(2, "0")}`,
+            timeZone: slotTimeZone,
+          })
           const end = new Date(start.getTime() + (classType.duration || 55) * 60 * 1000)
           return {
             id: `demo-synthetic-${date}-${i}`,

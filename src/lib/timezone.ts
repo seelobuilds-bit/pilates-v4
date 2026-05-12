@@ -208,3 +208,102 @@ export function getDatePartsInTimeZone(date: Date | string, timeZone: string) {
     time: `${parts.hour.toString().padStart(2, "0")}:${parts.minute.toString().padStart(2, "0")}`,
   }
 }
+
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+function shiftDateOnly(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12, 0, 0, 0))
+  return `${shifted.getUTCFullYear()}-${(shifted.getUTCMonth() + 1)
+    .toString()
+    .padStart(2, "0")}-${shifted.getUTCDate().toString().padStart(2, "0")}`
+}
+
+export function isDateOnly(value: string | null | undefined): value is string {
+  if (typeof value !== "string" || !DATE_ONLY_PATTERN.test(value)) {
+    return false
+  }
+  const [year, month, day] = value.split("-").map(Number)
+  const parsed = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0))
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  )
+}
+
+export function getZonedDayRangeUtc(date: string, timeZone: string) {
+  if (!isDateOnly(date)) {
+    throw new Error(`Expected YYYY-MM-DD date, received: ${date}`)
+  }
+
+  const start = zonedDateTimeToUtc({ date, time: "00:00", timeZone })
+  const nextDayStart = zonedDateTimeToUtc({
+    date: shiftDateOnly(date, 1),
+    time: "00:00",
+    timeZone,
+  })
+
+  return {
+    start,
+    end: new Date(nextDayStart.getTime() - 1),
+  }
+}
+
+export function getZonedDateFilterRangeUtc(params: {
+  startDate?: string | null
+  endDate?: string | null
+  timeZone: string
+}) {
+  const range: { gte?: Date; lte?: Date } = {}
+
+  if (params.startDate) {
+    if (isDateOnly(params.startDate)) {
+      range.gte = getZonedDayRangeUtc(params.startDate, params.timeZone).start
+    } else if (!DATE_ONLY_PATTERN.test(params.startDate)) {
+      range.gte = new Date(params.startDate)
+    }
+  }
+
+  if (params.endDate) {
+    if (isDateOnly(params.endDate)) {
+      range.lte = getZonedDayRangeUtc(params.endDate, params.timeZone).end
+    } else if (!DATE_ONLY_PATTERN.test(params.endDate)) {
+      range.lte = new Date(params.endDate)
+    }
+  }
+
+  if (range.gte && Number.isNaN(range.gte.getTime())) {
+    delete range.gte
+  }
+  if (range.lte && Number.isNaN(range.lte.getTime())) {
+    delete range.lte
+  }
+
+  return range
+}
+
+export function getZonedWeekRangeUtc(params: {
+  date: string
+  timeZone: string
+  weekOffset?: number
+}) {
+  if (!isDateOnly(params.date)) {
+    throw new Error(`Expected YYYY-MM-DD date, received: ${params.date}`)
+  }
+
+  const [year, month, day] = params.date.split("-").map(Number)
+  const dayOfWeek = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0)).getUTCDay()
+  const offsetDays = -dayOfWeek + (params.weekOffset || 0) * 7
+  const weekStartDate = shiftDateOnly(params.date, offsetDays)
+  const weekEndDate = shiftDateOnly(weekStartDate, 6)
+  const start = getZonedDayRangeUtc(weekStartDate, params.timeZone).start
+  const end = getZonedDayRangeUtc(weekEndDate, params.timeZone).end
+
+  return {
+    start,
+    end,
+    startDate: weekStartDate,
+    endDate: weekEndDate,
+  }
+}

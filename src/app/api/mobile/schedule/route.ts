@@ -2,9 +2,24 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 
-function parseDateOrFallback(value: string | null, fallback: Date) {
+const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+function parseDateOrFallback(value: string | null, fallback: Date, timeZone: string) {
   if (!value) return fallback
+  const range = getZonedDateFilterRangeUtc({ startDate: value, timeZone })
+  if (range.gte) return range.gte
+  if (DATE_ONLY_INPUT_PATTERN.test(value)) return fallback
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed
+}
+
+function parseEndDateOrFallback(value: string | null, fallback: Date, timeZone: string) {
+  if (!value) return fallback
+  const range = getZonedDateFilterRangeUtc({ endDate: value, timeZone })
+  if (range.lte) return range.lte
+  if (DATE_ONLY_INPUT_PATTERN.test(value)) return fallback
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? fallback : parsed
 }
@@ -59,11 +74,15 @@ export async function GET(request: NextRequest) {
     const decoded = auth.decoded
     const studio = auth.studio
     const studioSummary = toMobileStudioSummary(studio)
+    const studioTimeZone = resolveStudioTimeZone({
+      studioTimeZone: studio.timezone,
+      country: studio.country,
+    })
 
-    const from = parseDateOrFallback(request.nextUrl.searchParams.get("from"), new Date())
+    const from = parseDateOrFallback(request.nextUrl.searchParams.get("from"), new Date(), studioTimeZone)
     const defaultTo = new Date(from)
     defaultTo.setDate(defaultTo.getDate() + 14)
-    const to = parseDateOrFallback(request.nextUrl.searchParams.get("to"), defaultTo)
+    const to = parseEndDateOrFallback(request.nextUrl.searchParams.get("to"), defaultTo, studioTimeZone)
     const mode = request.nextUrl.searchParams.get("mode") || "booked"
 
     if (to < from) {

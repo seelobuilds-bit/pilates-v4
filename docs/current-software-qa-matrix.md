@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-booking-schedule`
 
 Status meanings:
 
@@ -44,6 +44,7 @@ Latest local QA commands/checks that passed:
 - Marketing segments API test: preview, create two segments, campaign create/detail/edit with multiple segments, automation create/detail/edit with multiple segments and stop conditions
 - Stripe local QA from launch-readiness pass: connected-account PaymentIntent, signed local success webhook, booking confirmation, refund webhook, multi-Stripe routing helper
 - Native launch-readiness pass: React Native typecheck/lint, Swift build, iOS simulator build
+- `pnpm test:schedule:timezone` for studio-local date filtering, Dublin DST boundaries, and invalid date-only input
 
 ## HQ / Admin
 
@@ -87,6 +88,7 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Studio schedule | PARTIAL | Desktop/mobile route render + API tests | Needs browser create/edit/cancel/check-in QA. |
+| Studio/teacher/mobile date filtering | PASS/PARTIAL | `pnpm test:schedule:timezone` + `pnpm typecheck` | Date-only filters now resolve in the studio/location timezone, including Dublin DST boundaries. Needs browser role QA against real schedule data. |
 | Teacher schedule | PARTIAL | Desktop/mobile route render + API tests | Date selector and note alert need manual QA. |
 | Class types | PARTIAL | Routes build | Needs browser create/edit/pill styling/currency QA. |
 | Waitlist | PARTIAL | Logic coverage exists | Needs browser/mobile join/claim/cancel QA. |
