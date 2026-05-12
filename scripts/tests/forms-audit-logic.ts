@@ -11,6 +11,7 @@ assert.deepEqual(CLIENT_FORM_AUDIT_EVENT_TYPES, [
   "REQUEST_SIGNED",
   "SIGNED_COPY_SENT",
   "EVIDENCE_EXPORTED",
+  "EVIDENCE_PDF_STORED",
 ])
 
 assert.equal(shouldRecordClientFormOpenedEvent(null), true)

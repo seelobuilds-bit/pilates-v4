@@ -124,7 +124,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser modal typing/save passed through `/studio/settings/forms`.
 - Local lifecycle passed for creating, opening, signing, immutable snapshots, and deleting the template while the signed request remained available.
 - Live Resend delivery from `subdomain@notify.thecurrent.app` still needs staging/prod inbox verification.
-- The current evidence record now has JSON/generated PDF export, standalone hash verification, same-origin/throttled public POST guards, and app-level append-only audit event writes. It is not court-grade until audit SQL is rolled out, generated PDFs are stored durably, and provider delivery is verified.
+- The current evidence record now has JSON/generated PDF export, standalone hash verification, same-origin/throttled public POST guards, app-level append-only audit event writes, and private signed-PDF artifact upload attempts when Supabase storage is configured. It is not court-grade until audit SQL is rolled out and live storage/provider delivery is verified.
 
 ### Store
 

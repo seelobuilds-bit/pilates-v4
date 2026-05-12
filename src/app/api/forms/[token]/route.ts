@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { buildEmptyAnswers, normalizeFormSchema } from "@/components/clients/client-forms-shared"
 import { extractFormAuditRequestMeta, recordClientFormAuditEvent } from "@/lib/client-form-audit"
 import { buildSignedFormEvidenceHash, sendSignedCopy } from "@/lib/client-forms"
+import { storeSignedFormEvidencePdf } from "@/lib/form-evidence-storage"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { buildPublicRateLimitKey, checkPublicRateLimit, isSameOriginPost } from "@/lib/public-request-security"
 
@@ -437,6 +438,31 @@ export async function POST(
         completedAt: submittedAt.toISOString(),
       },
     })
+
+    const pdfArtifact = await storeSignedFormEvidencePdf({
+      studioId: formRequest.studioId,
+      requestId: formRequest.id,
+      evidenceHash: signedEvidenceHash,
+      evidence: signedEvidence,
+    })
+    if (pdfArtifact.stored) {
+      await recordClientFormAuditEvent({
+        type: "EVIDENCE_PDF_STORED",
+        studioId: formRequest.studioId,
+        clientId: formRequest.clientId,
+        templateId: formRequest.templateId,
+        requestId: formRequest.id,
+        metadata: {
+          bucket: pdfArtifact.bucket,
+          path: pdfArtifact.path,
+          url: pdfArtifact.url,
+          alreadyExisted: pdfArtifact.alreadyExisted,
+          signedEvidenceHash,
+        },
+      })
+    } else {
+      console.warn("Signed form evidence PDF was not stored durably:", pdfArtifact.error)
+    }
 
     const signedCopyResult = await sendSignedCopy({
       studio: formRequest.studio,
