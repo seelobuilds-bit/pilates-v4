@@ -29,6 +29,13 @@ export function getTeacherReviewSubmissionBlock(status: TeacherReviewStatus) {
   return "This review has already been handled"
 }
 
+export function buildTeacherReviewSubmitWhere(id: string) {
+  return {
+    id,
+    status: TeacherReviewStatus.REQUESTED,
+  }
+}
+
 export function formatTeacherReview(input: {
   client: { firstName: string; lastName: string }
   rating: number | null

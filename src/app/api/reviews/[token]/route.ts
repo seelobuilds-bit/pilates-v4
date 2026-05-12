@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { TeacherReviewStatus } from "@prisma/client"
 import { db } from "@/lib/db"
-import { getTeacherReviewSubmissionBlock, resolveTeacherReviewStatus } from "@/lib/teacher-reviews"
+import {
+  buildTeacherReviewSubmitWhere,
+  getTeacherReviewSubmissionBlock,
+  resolveTeacherReviewStatus,
+} from "@/lib/teacher-reviews"
 
 export async function GET(
   _request: NextRequest,
@@ -138,8 +142,8 @@ export async function POST(
     })
 
     const now = new Date()
-    const updated = await db.teacherReview.update({
-      where: { id: review.id },
+    const submitted = await db.teacherReview.updateMany({
+      where: buildTeacherReviewSubmitWhere(review.id),
       data: {
         rating,
         comment: comment || null,
@@ -153,8 +157,19 @@ export async function POST(
           : {
               approvedAt: null,
               publishedAt: null,
-            }),
+          }),
       },
+    })
+
+    if (submitted.count === 0) {
+      return NextResponse.json(
+        { error: "This review has already been submitted and is waiting for moderation" },
+        { status: 400 }
+      )
+    }
+
+    const updated = await db.teacherReview.findUniqueOrThrow({
+      where: { id: review.id },
       select: {
         id: true,
         status: true,

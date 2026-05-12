@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { TeacherReviewStatus } from "@prisma/client"
 import {
+  buildTeacherReviewSubmitWhere,
   getTeacherReviewSubmissionBlock,
   resolveTeacherReviewStatus,
 } from "../../src/lib/teacher-reviews"
@@ -39,6 +40,12 @@ assert.equal(
   resolveTeacherReviewStatus({ rating: 4, autoPublishThreshold: 5 }),
   TeacherReviewStatus.SUBMITTED,
   "ratings below the auto-publish threshold wait for moderation"
+)
+
+assert.deepEqual(
+  buildTeacherReviewSubmitWhere("review_1"),
+  { id: "review_1", status: TeacherReviewStatus.REQUESTED },
+  "review token submissions update only rows that are still requested"
 )
 
 console.log("Teacher review submission logic passed")

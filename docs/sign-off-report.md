@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Public teacher review tokens now block resubmission once a review is submitted, approved, or rejected.
+- Public teacher review tokens now block resubmission once a review is submitted, approved, or rejected, with the write conditioned on the review still being `REQUESTED`.
 
 ## Validation Results
 

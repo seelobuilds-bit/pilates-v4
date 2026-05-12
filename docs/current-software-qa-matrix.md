@@ -113,7 +113,7 @@ Latest local QA commands/checks that passed:
 | Form/waiver automation attachment | PARTIAL | Routes exist | Needs full automation send/sign QA. |
 | Mobile marketing segment parity | PARTIAL/TODO | Explorer found mobile create/detail parity gap | Web is verified; mobile marketing create/detail should be aligned before relying on mobile marketing management. |
 | Review automation after X classes | TODO | Not complete | Future work. |
-| Review token resubmission guard | PASS | `pnpm test:teacher-reviews`, `pnpm typecheck`, `pnpm build` | Public review tokens can now submit only from `REQUESTED`; `SUBMITTED`, `APPROVED`, and `REJECTED` reviews cannot be overwritten by token reuse. |
+| Review token resubmission guard | PASS | `pnpm test:teacher-reviews`, `pnpm typecheck`, `pnpm build` | Public review tokens can now submit only from `REQUESTED`; `SUBMITTED`, `APPROVED`, and `REJECTED` reviews cannot be overwritten by token reuse, and the update is conditional on the row still being requested. |
 | Klaviyo-style editor | TODO | Not complete | Future work. |
 
 ## Forms / Waivers

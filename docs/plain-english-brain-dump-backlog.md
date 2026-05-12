@@ -23,7 +23,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Make sure review automations do not spam clients who attend multiple classes close together.
 - Store reviews against the correct client profile and teacher profile.
 - Add owner moderation settings, for example 4 stars and below require approval and 5 stars publish automatically.
-- Public review tokens now block resubmission after the first submit, including moderation-pending reviews.
+- Public review tokens now block resubmission after the first submit, including moderation-pending reviews, with a conditional database update so concurrent reuse cannot overwrite the first submission.
 - Add “stop sending when replied” everywhere it is not already supported.
 
 ### Booking Flow
