@@ -1391,6 +1391,49 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
   return total
 }
 
+export async function resyncReviewRequestAutomationJobs(options: {
+  studioId?: string | null
+  limit?: number
+} = {}) {
+  const limit = Math.min(Math.max(Math.round(options.limit ?? 50), 1), 200)
+  const automations = await db.automation.findMany({
+    where: {
+      status: "ACTIVE",
+      trigger: "REVIEW_REQUEST",
+      ...(options.studioId ? { studioId: options.studioId } : {}),
+    },
+    select: {
+      id: true,
+      studioId: true,
+      name: true,
+    },
+    orderBy: {
+      updatedAt: "desc",
+    },
+    take: limit,
+  })
+
+  let queuedJobs = 0
+  const results: Array<{ automationId: string; studioId: string; name: string; queuedJobs: number }> = []
+
+  for (const automation of automations) {
+    const count = await syncAutomationJobsForAutomation(automation.id)
+    queuedJobs += count
+    results.push({
+      automationId: automation.id,
+      studioId: automation.studioId,
+      name: automation.name,
+      queuedJobs: count,
+    })
+  }
+
+  return {
+    automationCount: automations.length,
+    queuedJobs,
+    results,
+  }
+}
+
 async function shouldSkipForBooking(job: AutomationJob) {
   if (!job.stopOnBooking || !supportsStopOnBooking(job.trigger)) {
     return false

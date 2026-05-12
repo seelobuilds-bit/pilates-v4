@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch codex/platform-completion-review-automation-milestones
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -19,7 +19,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Reviews And Automations
 
-- Add review automation after every X completed classes.
+- Run deployed QA for review automation after every X completed classes. The local automation logic now has a package test and a cron/HQ resync route for active review-request automations, but delivery still needs staging/provider verification.
 - Make sure review automations do not spam clients who attend multiple classes close together.
 - Store reviews against the correct client profile and teacher profile.
 - Add owner moderation settings, for example 4 stars and below require approval and 5 stars publish automatically.

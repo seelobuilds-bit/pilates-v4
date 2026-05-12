@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch codex/platform-completion-review-automation-milestones
 
 Status meanings:
 
@@ -36,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
+- `pnpm test:automation:review`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
 - Headless forms UI create/save typing test through `/studio/settings/forms`
@@ -111,7 +112,7 @@ Latest local QA commands/checks that passed:
 | Automations | PASS/PARTIAL | API create/detail/edit with multiple segments and stop conditions | Needs real trigger/send/stop-condition delivery QA. |
 | Form/waiver automation attachment | PARTIAL | Routes exist | Needs full automation send/sign QA. |
 | Mobile marketing segment parity | PARTIAL/TODO | Explorer found mobile create/detail parity gap | Web is verified; mobile marketing create/detail should be aligned before relying on mobile marketing management. |
-| Review automation after X classes | TODO | Not complete | Future work. |
+| Review automation after X classes | PASS/PARTIAL | `pnpm test:automation:review` + `/api/cron/review-requests` build coverage | Milestone logic counts completed classes per client/teacher/frequency, creates review requests through automation jobs, and now has a cron/HQ resync path for active review automations. Needs deployed cron scheduling and real email/SMS delivery QA. |
 | Klaviyo-style editor | TODO | Not complete | Future work. |
 
 ## Forms / Waivers
