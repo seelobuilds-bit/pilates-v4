@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { buildStockReservations } from "../../src/lib/store/inventory-reservations"
+import { buildStockReservations, reserveVariantStock } from "../../src/lib/store/inventory-reservations"
 
 function testAggregatesDuplicateVariants() {
   const reservations = buildStockReservations([
@@ -51,9 +51,63 @@ function testSkipsUntrackedInventory() {
   )
 }
 
-testAggregatesDuplicateVariants()
-testRejectsOversellAfterAggregation()
-testRejectsInvalidQuantities()
-testSkipsUntrackedInventory()
+async function testReserveDoesNotMarkRestockedVariantOutOfStock() {
+  const calls: Array<{ where: unknown; data: unknown }> = []
+  const fakeDb = {
+    productVariant: {
+      updateMany: async (args: { where: unknown; data: unknown }) => {
+        calls.push(args)
+        return { count: 1 }
+      },
+      findMany: async () => [{ inStock: true }],
+    },
+    product: {
+      update: async () => ({}),
+    },
+  }
 
-console.log("store-inventory-reservations-logic passed")
+  await reserveVariantStock(fakeDb as never, [
+    {
+      variantId: "variant-a",
+      productId: "product-a",
+      variantName: "Small",
+      quantity: 2,
+      availableQuantity: 2,
+    },
+  ])
+
+  assert.deepEqual(calls, [
+    {
+      where: {
+        id: "variant-a",
+        inStock: true,
+        stockQuantity: { gte: 2 },
+      },
+      data: {
+        stockQuantity: { decrement: 2 },
+      },
+    },
+    {
+      where: {
+        id: "variant-a",
+        stockQuantity: { lte: 0 },
+      },
+      data: { inStock: false },
+    },
+  ])
+}
+
+async function main() {
+  testAggregatesDuplicateVariants()
+  testRejectsOversellAfterAggregation()
+  testRejectsInvalidQuantities()
+  testSkipsUntrackedInventory()
+  await testReserveDoesNotMarkRestockedVariantOutOfStock()
+
+  console.log("store-inventory-reservations-logic passed")
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

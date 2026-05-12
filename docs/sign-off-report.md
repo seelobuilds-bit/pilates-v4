@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Store inventory reservation logic now aggregates duplicate variant requests, blocks oversell, decrements tracked variant stock for public storefront pending orders and staff profile purchases, refreshes parent product availability, and restores stock after failed card-on-file staff charges.
+- Store inventory reservation logic now aggregates duplicate variant requests, blocks oversell, decrements tracked variant stock for public storefront pending orders and staff profile purchases, marks variants out of stock from post-decrement database state, refreshes parent product availability, and restores stock after failed card-on-file staff charges.
 
 ## Validation Results
 

@@ -137,7 +137,7 @@ Latest local QA commands/checks that passed:
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
 | Public store | PARTIAL | Routes build | Needs checkout/payment QA if launch-critical. |
 | Store currency handling | PARTIAL/PASS | Type/build and previous route checks | Needs manual currency audit. |
-| Store stock reservation/decrement | PASS/PARTIAL | `pnpm test:store:inventory-reservations`, `pnpm typecheck` | Public storefront pending orders and staff profile purchases now atomically reserve tracked variant stock and refresh parent product availability. Needs browser/API checkout QA and provider payment QA. |
+| Store stock reservation/decrement | PASS/PARTIAL | `pnpm test:store:inventory-reservations`, `pnpm typecheck` | Public storefront pending orders and staff profile purchases now atomically reserve tracked variant stock, mark variants out of stock from post-decrement database state, and refresh parent product availability. Needs browser/API checkout QA and provider payment QA. |
 | Product inventory editing | TODO | Not complete | Future work. |
 | Booking add-ons | TODO | Not complete | Future work. |
 

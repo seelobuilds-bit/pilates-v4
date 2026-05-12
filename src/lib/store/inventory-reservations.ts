@@ -76,13 +76,20 @@ export async function reserveVariantStock(dbClient: DbLike, reservations: StockR
       },
       data: {
         stockQuantity: { decrement: reservation.quantity },
-        ...(reservation.availableQuantity === reservation.quantity ? { inStock: false } : {}),
       },
     })
 
     if (reserved.count !== 1) {
       throw new Error(`Only ${reservation.availableQuantity} ${reservation.variantName} available`)
     }
+
+    await dbClient.productVariant.updateMany({
+      where: {
+        id: reservation.variantId,
+        stockQuantity: { lte: 0 },
+      },
+      data: { inStock: false },
+    })
   }
 
   await refreshProductStockStates(
