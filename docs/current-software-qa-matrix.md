@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-mobile-invoice-gates`
 
 Status meanings:
 
@@ -64,7 +64,7 @@ Latest local QA commands/checks that passed:
 | Owner login | PASS | Mobile API smoke owner login + authenticated route smoke | Web rendered owner pages passed via session cookie. |
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
-| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers forms, marketing, social, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
+| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Matrix now covers forms, marketing, social, invoices, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
 | Demo account isolation | PARTIAL | Build/code present | Needs regression QA for previous demo-account takeover issue. Demo-specific visibility controls are still separate future work. |
 
 ## Booking / Payments / Stripe
@@ -177,6 +177,7 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
+| React Native invoice gates | PASS | `pnpm test:feature-gates`, `pnpm typecheck`, `pnpm build` | Mobile invoice list/detail APIs now enforce `invoicesEnabled`, matching the mobile workspace link visibility gate. |
 | Swift app compile quality | PASS | simulator build | Passed. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |

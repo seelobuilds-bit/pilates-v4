@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-mobile-invoice-gates`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -94,7 +94,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Global and studio-level feature gates exist for major modules.
 - Local runtime checks passed for global forms off, studio marketing off, and studio social off.
-- The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 71 route/helper checks.
+- The automated feature-gate matrix now checks 13 feature keys, 16 dashboard route guards, 17 mobile links, and 73 route/helper checks, including direct mobile invoice API gates.
 - Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.
 - Demo-specific visibility remains a separate future control set.
 
@@ -147,4 +147,5 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - React Native/Expo typecheck/lint passed.
 - Swift package and iOS simulator app build passed.
 - Authenticated mobile API smoke passed for owner, teacher, and client.
+- Mobile invoice list/detail APIs now enforce `invoicesEnabled`, matching the hidden workspace link behavior.
 - Still needs real-device testing, app-store archive/signing, Android build, push notification checks, and app submission checks.

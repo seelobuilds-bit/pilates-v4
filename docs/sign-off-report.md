@@ -2,7 +2,7 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-mobile-invoice-gates`
 Commit: latest `origin/staging` at time of review
 
 ## Summary
@@ -18,6 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Mobile invoice list/detail APIs now enforce `invoicesEnabled` direct-access gates, and the feature-gate matrix covers the invoice mobile links and APIs.
 
 ## Validation Results
 
