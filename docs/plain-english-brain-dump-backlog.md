@@ -109,7 +109,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Templates, requests, signing page, signed evidence, resend-copy routes, and profile attribution exist.
 - Browser modal typing/save passed through `/studio/settings/forms`.
 - Local lifecycle passed for creating, opening, signing, immutable snapshots, and deleting the template while the signed request remained available.
-- Signed evidence now has deterministic hash verification and a token-based evidence export endpoint covered by local logic tests.
+- Signed evidence now has deterministic hash verification and a token-based evidence export endpoint covered by local logic tests, including private/no-store/noindex download headers.
 - Live Resend delivery from `subdomain@notify.thecurrent.app` still needs staging/prod inbox verification.
 - The current evidence record is useful, but not yet court-grade until sealed PDFs/object-store artifact storage, append-only audit logs, and provider-backed delivery evidence are added.
 

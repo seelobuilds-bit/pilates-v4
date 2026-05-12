@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { verifySignedFormEvidenceHash } from "@/lib/form-evidence"
+import { buildSignedFormEvidenceHeaders, verifySignedFormEvidenceHash } from "@/lib/form-evidence"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function GET(
@@ -57,9 +57,7 @@ export async function GET(
         evidence: formRequest.signedEvidenceJson,
       },
       {
-        headers: {
-          "Cache-Control": "no-store",
-        },
+        headers: buildSignedFormEvidenceHeaders(),
       }
     )
   } catch (error) {

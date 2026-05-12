@@ -123,9 +123,9 @@ Latest local QA commands/checks that passed:
 | Template edit/delete | PASS | API lifecycle QA | Sent/signed request snapshot stayed immutable after template edit/delete. |
 | Send form request | PASS/PARTIAL | API request send | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>`. Live Resend inbox delivery still needs staging/prod verification. |
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
-| Signed evidence | PASS/PARTIAL | Evidence hash generated; duplicate signing blocked; `pnpm test:forms:evidence` | Signed evidence now has a deterministic hash verifier and token-based export endpoint. Still not complete legal-grade artifact storage. |
+| Signed evidence | PASS/PARTIAL | Evidence hash generated; duplicate signing blocked; `pnpm test:forms:evidence` | Signed evidence now has a deterministic hash verifier and token-based export endpoint with private/no-store/noindex download headers. Still not complete legal-grade artifact storage. |
 | Signed PDF artifact | TODO | Not complete | Future work. |
-| Legal/audit hardening | PARTIAL | Hash verification/export endpoint + deterministic hash tests | Verification/export path exists. Still needs sealed PDF/object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and provider delivery QA. |
+| Legal/audit hardening | PARTIAL | Hash verification/export endpoint + deterministic hash/header tests | Verification/export path exists and uses non-cacheable, non-indexable attachment headers. Still needs sealed PDF/object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and provider delivery QA. |
 | Resend signed copy | PARTIAL | Route exists | Needs email delivery QA. |
 
 ## Store / Commerce

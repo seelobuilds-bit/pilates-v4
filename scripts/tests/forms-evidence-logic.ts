@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import {
+  buildSignedFormEvidenceHeaders,
   buildSignedFormEvidenceHash,
   stableJsonStringify,
   verifySignedFormEvidenceHash,
@@ -54,6 +55,12 @@ function run() {
   const missing = verifySignedFormEvidenceHash(evidenceA, null)
   assert.equal(missing.verified, false)
   assert.equal(missing.actualHash, null)
+
+  const headers = buildSignedFormEvidenceHeaders()
+  assert.equal(headers["Cache-Control"], "private, no-store, max-age=0")
+  assert.match(headers["Content-Disposition"], /signed-form-evidence\.json/)
+  assert.equal(headers["X-Content-Type-Options"], "nosniff")
+  assert.equal(headers["X-Robots-Tag"], "noindex, noarchive")
 
   console.log("Forms evidence logic passed")
 }

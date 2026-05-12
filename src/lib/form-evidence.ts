@@ -33,3 +33,12 @@ export function verifySignedFormEvidenceHash(evidence: unknown, expectedHash: st
     expectedHash,
   }
 }
+
+export function buildSignedFormEvidenceHeaders() {
+  return {
+    "Cache-Control": "private, no-store, max-age=0",
+    "Content-Disposition": "attachment; filename=\"signed-form-evidence.json\"",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, noarchive",
+  }
+}
