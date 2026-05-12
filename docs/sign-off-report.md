@@ -1,6 +1,6 @@
 # Release Sign-Off Report
 
-Date: 2026-05-12
+Date: 2026-05-13
 Project: Pilates v4
 Branch: codex/platform-completion-integration
 Commit: latest `origin/staging` plus integrated platform-completion clusters
@@ -25,8 +25,9 @@ This is not an unconditional production sign-off. Production still requires prov
 - Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
 - Cluster B cancellation work started: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging.
 - Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
-- Forms evidence now includes an on-demand signed evidence PDF export and signed-copy emails include the evidence PDF link; durable storage/live email delivery remain blockers.
+- Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
+- React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store direct routing is blocked until a true native storefront exists.
 
 ## Validation Results
 
@@ -64,6 +65,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:mobile-invoice-gates`: pass.
 - `pnpm test:mobile-marketing:segments`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
+- `pnpm test:smoke:mobile:routing`: pass.
 - Leaderboard query/response/presentation/score tests: pass.
 - `pnpm test:smoke:reporting`: logic suite pass; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
 - `pnpm test:booking`: local app reachable; full booking/payment/subscription assertions skipped because default tenant `zenith` was not present.
@@ -90,6 +92,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
+- Native client Store is still not implemented as a first-class app storefront; public web store remains the available client store surface until a native checkout/storefront slice is built and provider-tested.
 - HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
 

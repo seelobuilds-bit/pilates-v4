@@ -1630,6 +1630,29 @@ export interface MobileVaultResponse {
   }
 }
 
+export interface MobileClientVaultCourseSummary {
+  id: string
+  title: string
+  slug: string
+  subtitle: string | null
+  category: string | null
+  thumbnailUrl: string | null
+  updatedAt: string
+  moduleCount: number
+  progressPercent: number
+}
+
+export interface MobileClientVaultResponse {
+  role: "CLIENT"
+  studio: StudioSummary
+  stats: {
+    totalCourses: number
+    inProgressCourses: number
+    completedCourses: number
+  }
+  courses: MobileClientVaultCourseSummary[]
+}
+
 export interface MobileVaultCourseDetailResponse {
   role: "OWNER" | "TEACHER"
   studio: StudioSummary

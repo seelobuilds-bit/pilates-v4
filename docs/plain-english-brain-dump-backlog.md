@@ -65,7 +65,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Forms And Waivers
 
-- Attach/store generated signed evidence PDFs in durable object storage; on-demand PDF export now exists, but storage is not yet durable.
+- Verify generated signed evidence PDFs land in private Supabase storage on staging/prod; on-demand PDF export and app-level upload attempts now exist, but live storage needs provider QA.
 - Make resend-copy delivery prove the generated PDF link reaches the client in real email.
 - Add expanded external legal evidence verification beyond the current JSON/PDF evidence hash export.
 - Roll out `add_client_form_audit_events.sql` to staging/prod, then staging-QA append-only form audit events for sent/opened/signed/resent/evidence-exported forms with provider IDs where available.
@@ -81,6 +81,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
+- Build a true native client Store storefront/checkout; direct client Store routing is blocked in the app until the native purchase path exists.
 - Run the enriched HQ app package prep flow against a real launch studio and attach the generated app-package summary to the studio release packet.
 - Run simulator/device QA for Swift feature-gated tabs after the native FeatureAvailability parity and backwards-compatible decoding update.
 

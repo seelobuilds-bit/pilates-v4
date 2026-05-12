@@ -17,6 +17,7 @@ export type NativeAppRoute =
   | "/(app)/payments"
   | "/(app)/store"
   | "/(app)/vault"
+  | "/(app)/plans"
   | "/(app)/community"
   | "/(app)/marketing"
   | "/(app)/social"

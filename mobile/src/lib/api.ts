@@ -10,6 +10,7 @@ import type {
   MobileClientDetailResponse,
   MobileClientPlanCancelResponse,
   MobileClientPlansResponse,
+  MobileClientVaultResponse,
   MobileClientsResponse,
   MobileInboxResponse,
   MobileInboxThreadResponse,
@@ -517,6 +518,13 @@ export const mobileApi = {
     if (params?.audience) search.set("audience", params.audience)
     const path = search.size ? `/api/mobile/vault?${search.toString()}` : "/api/mobile/vault"
     return request<MobileVaultResponse>(path, {
+      method: "GET",
+      token,
+    })
+  },
+
+  clientVault(token: string) {
+    return request<MobileClientVaultResponse>("/api/mobile/client-vault", {
       method: "GET",
       token,
     })

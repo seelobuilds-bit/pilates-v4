@@ -4,7 +4,7 @@ import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
-import type { MobileVaultCourseDetailResponse } from "@/src/types/mobile"
+import type { MobileClientVaultCourseDetailResponse, MobileVaultCourseDetailResponse } from "@/src/types/mobile"
 
 function normalizeCurrencyCode(value: string | null | undefined) {
   const normalized = String(value || "").trim().toUpperCase()
@@ -48,14 +48,16 @@ export default function VaultCourseDetailScreen() {
   const { courseId } = useLocalSearchParams<{ courseId?: string }>()
   const primaryColor = getStudioPrimaryColor()
 
-  const [data, setData] = useState<MobileVaultCourseDetailResponse | null>(null)
+  const [data, setData] = useState<MobileVaultCourseDetailResponse | MobileClientVaultCourseDetailResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [updatingPublish, setUpdatingPublish] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const resolvedCourseId = useMemo(() => String(courseId || "").trim(), [courseId])
-  const currency = normalizeCurrencyCode(data?.course.currency || user?.studio.currency)
+  const currency = normalizeCurrencyCode(
+    data?.role === "OWNER" || data?.role === "TEACHER" ? data.course.currency || user?.studio.currency : user?.studio.currency
+  )
 
   const loadCourse = useCallback(
     async (isRefresh = false) => {
@@ -70,7 +72,10 @@ export default function VaultCourseDetailScreen() {
 
       setError(null)
       try {
-        const response = await mobileApi.vaultCourseDetail(token, resolvedCourseId)
+        const response =
+          user?.role === "CLIENT"
+            ? await mobileApi.clientVaultCourseDetail(token, resolvedCourseId)
+            : await mobileApi.vaultCourseDetail(token, resolvedCourseId)
         setData(response)
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to load course detail"
@@ -80,7 +85,7 @@ export default function VaultCourseDetailScreen() {
         setRefreshing(false)
       }
     },
-    [resolvedCourseId, token]
+    [resolvedCourseId, token, user?.role]
   )
 
   useEffect(() => {
@@ -88,7 +93,7 @@ export default function VaultCourseDetailScreen() {
   }, [loadCourse])
 
   const publishAction = useMemo(() => {
-    if (!data?.course || user?.role !== "OWNER") {
+    if (!data?.course || data.role === "CLIENT" || user?.role !== "OWNER") {
       return null
     }
 
@@ -103,7 +108,7 @@ export default function VaultCourseDetailScreen() {
           label: "Publish",
           hint: "Makes this course available in published listings.",
         })
-  }, [data?.course, user?.role])
+  }, [data, user?.role])
 
   const handlePublishAction = useCallback(async () => {
     if (!token || !resolvedCourseId || !publishAction) {
@@ -115,7 +120,7 @@ export default function VaultCourseDetailScreen() {
     try {
       const response = await mobileApi.vaultCoursePublish(token, resolvedCourseId, publishAction.action)
       setData((previous) => {
-        if (!previous) return previous
+        if (!previous || previous.role === "CLIENT") return previous
         return {
           ...previous,
           course: {
@@ -145,7 +150,11 @@ export default function VaultCourseDetailScreen() {
           <>
             <Text style={styles.nameText}>{data.course.title}</Text>
             <Text style={styles.metaText}>{audienceLabel(data.course.audience)} • {data.course.difficulty || "General"}</Text>
-            <Text style={styles.metaText}>{data.course.isPublished ? "Published" : "Draft"} • {data.course.isFeatured ? "Featured" : "Standard"}</Text>
+            {data.role === "CLIENT" ? (
+              <Text style={styles.metaText}>Progress {data.stats.progressPercent}% • {data.stats.completedLessons}/{data.stats.totalLessons} lessons complete</Text>
+            ) : (
+              <Text style={styles.metaText}>{data.course.isPublished ? "Published" : "Draft"} • {data.course.isFeatured ? "Featured" : "Standard"}</Text>
+            )}
             {publishAction ? (
               <View style={styles.actionWrap}>
                 <Pressable
@@ -177,42 +186,66 @@ export default function VaultCourseDetailScreen() {
             {data.course.thumbnailUrl ? <Image source={{ uri: data.course.thumbnailUrl }} style={styles.heroImage} /> : null}
             {data.course.subtitle ? <Text style={styles.metaText}>{data.course.subtitle}</Text> : null}
             <Text style={styles.metaText}>{data.course.description}</Text>
-            <Text style={styles.metaText}>
-              Pricing: {data.course.pricingType === "FREE" || data.course.price <= 0 ? "Free" : formatCurrency(data.course.price, currency)}
-            </Text>
-            {data.course.subscriptionPrice ? (
-              <Text style={styles.metaText}>Subscription: {formatCurrency(data.course.subscriptionPrice, currency)} / {data.course.subscriptionInterval || "period"}</Text>
-            ) : null}
-            <Text style={styles.metaText}>Rating: {data.course.averageRating.toFixed(1)} ({data.course.reviewCount} reviews)</Text>
-            {data.course.tags.length > 0 ? <Text style={styles.metaText}>Tags: {data.course.tags.join(", ")}</Text> : null}
-            {data.course.creator ? <Text style={styles.metaText}>Creator: {data.course.creator.firstName} {data.course.creator.lastName}</Text> : null}
-          </View>
-
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Performance</Text>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Enrollments</Text><Text style={styles.rowValue}>{data.stats.totalEnrollments}</Text></View>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Active</Text><Text style={styles.rowValue}>{data.stats.activeEnrollments}</Text></View>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Completed</Text><Text style={styles.rowValue}>{data.stats.completedEnrollments}</Text></View>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Completion Rate</Text><Text style={styles.rowValue}>{data.stats.completionRate}%</Text></View>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Average Progress</Text><Text style={styles.rowValue}>{data.stats.averageProgress}%</Text></View>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Modules</Text><Text style={styles.rowValue}>{data.stats.publishedModules}/{data.stats.totalModules}</Text></View>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Lessons</Text><Text style={styles.rowValue}>{data.stats.publishedLessons}/{data.stats.totalLessons}</Text></View>
-          </View>
-
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Instructors</Text>
-            {data.instructors.length === 0 ? (
-              <Text style={styles.metaText}>No instructors assigned.</Text>
+            {data.role === "CLIENT" ? (
+              <>
+                <Text style={styles.metaText}>Progress: {data.stats.progressPercent}%</Text>
+                {data.stats.lastAccessedAt ? <Text style={styles.metaText}>Last opened: {formatDateTime(data.stats.lastAccessedAt)}</Text> : null}
+                {data.continueLesson ? (
+                  <Text style={styles.metaText}>Continue: {data.continueLesson.moduleTitle} - {data.continueLesson.lessonTitle}</Text>
+                ) : null}
+              </>
             ) : (
-              data.instructors.map((instructor) => (
-                <View key={instructor.id} style={styles.rowBlock}>
-                  <Text style={styles.rowLabel}>{instructor.teacher.firstName} {instructor.teacher.lastName}</Text>
-                  <Text style={styles.metaText}>{instructor.role}</Text>
-                  <Text style={styles.metaText}>{instructor.teacher.email}</Text>
-                </View>
-              ))
+              <>
+                <Text style={styles.metaText}>
+                  Pricing: {data.course.pricingType === "FREE" || data.course.price <= 0 ? "Free" : formatCurrency(data.course.price, currency)}
+                </Text>
+                {data.course.subscriptionPrice ? (
+                  <Text style={styles.metaText}>Subscription: {formatCurrency(data.course.subscriptionPrice, currency)} / {data.course.subscriptionInterval || "period"}</Text>
+                ) : null}
+                <Text style={styles.metaText}>Rating: {data.course.averageRating.toFixed(1)} ({data.course.reviewCount} reviews)</Text>
+                {data.course.tags.length > 0 ? <Text style={styles.metaText}>Tags: {data.course.tags.join(", ")}</Text> : null}
+                {data.course.creator ? <Text style={styles.metaText}>Creator: {data.course.creator.firstName} {data.course.creator.lastName}</Text> : null}
+              </>
             )}
           </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>{data.role === "CLIENT" ? "Your progress" : "Performance"}</Text>
+            {data.role === "CLIENT" ? (
+              <>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Progress</Text><Text style={styles.rowValue}>{data.stats.progressPercent}%</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Lessons complete</Text><Text style={styles.rowValue}>{data.stats.completedLessons}/{data.stats.totalLessons}</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Modules</Text><Text style={styles.rowValue}>{data.stats.totalModules}</Text></View>
+              </>
+            ) : (
+              <>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Enrollments</Text><Text style={styles.rowValue}>{data.stats.totalEnrollments}</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Active</Text><Text style={styles.rowValue}>{data.stats.activeEnrollments}</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Completed</Text><Text style={styles.rowValue}>{data.stats.completedEnrollments}</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Completion Rate</Text><Text style={styles.rowValue}>{data.stats.completionRate}%</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Average Progress</Text><Text style={styles.rowValue}>{data.stats.averageProgress}%</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Modules</Text><Text style={styles.rowValue}>{data.stats.publishedModules}/{data.stats.totalModules}</Text></View>
+                <View style={styles.rowItem}><Text style={styles.rowLabel}>Lessons</Text><Text style={styles.rowValue}>{data.stats.publishedLessons}/{data.stats.totalLessons}</Text></View>
+              </>
+            )}
+          </View>
+
+          {data.role !== "CLIENT" ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>Instructors</Text>
+              {data.instructors.length === 0 ? (
+                <Text style={styles.metaText}>No instructors assigned.</Text>
+              ) : (
+                data.instructors.map((instructor) => (
+                  <View key={instructor.id} style={styles.rowBlock}>
+                    <Text style={styles.rowLabel}>{instructor.teacher.firstName} {instructor.teacher.lastName}</Text>
+                    <Text style={styles.metaText}>{instructor.role}</Text>
+                    <Text style={styles.metaText}>{instructor.teacher.email}</Text>
+                  </View>
+                ))
+              )}
+            </View>
+          ) : null}
 
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Modules</Text>
@@ -222,10 +255,20 @@ export default function VaultCourseDetailScreen() {
               data.modules.map((module) => (
                 <View key={module.id} style={styles.moduleRow}>
                   <Text style={styles.rowLabel}>{module.order + 1}. {module.title}</Text>
-                  <Text style={styles.metaText}>{module.isPublished ? "Published" : "Draft"} • {module.publishedLessons}/{module.lessonCount} lessons</Text>
-                  {module.dripDelay !== null ? <Text style={styles.metaText}>Drip delay: {module.dripDelay} days</Text> : null}
+                  {data.role === "CLIENT" ? (
+                    <Text style={styles.metaText}>{module.lessonCount} lessons</Text>
+                  ) : (
+                    <>
+                      <Text style={styles.metaText}>
+                        {"isPublished" in module && module.isPublished ? "Published" : "Draft"} • {"publishedLessons" in module ? module.publishedLessons : 0}/{module.lessonCount} lessons
+                      </Text>
+                      {"dripDelay" in module && module.dripDelay !== null ? <Text style={styles.metaText}>Drip delay: {module.dripDelay} days</Text> : null}
+                    </>
+                  )}
                   {module.lessons.slice(0, 3).map((lesson) => (
-                    <Text key={lesson.id} style={styles.lessonText}>- {lesson.title} ({lesson.contentType})</Text>
+                    <Text key={lesson.id} style={styles.lessonText}>
+                      - {lesson.title} ({lesson.contentType}){data.role === "CLIENT" && "isCompleted" in lesson && lesson.isCompleted ? " complete" : ""}
+                    </Text>
                   ))}
                   {module.lessons.length > 3 ? <Text style={styles.metaText}>+ {module.lessons.length - 3} more lessons</Text> : null}
                 </View>
@@ -233,23 +276,25 @@ export default function VaultCourseDetailScreen() {
             )}
           </View>
 
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Recent enrollments</Text>
-            {data.recentEnrollments.length === 0 ? (
-              <Text style={styles.metaText}>No enrollments yet.</Text>
-            ) : (
-              data.recentEnrollments.map((enrollment) => (
-                <View key={enrollment.id} style={styles.enrollmentRow}>
-                  <Text style={styles.rowLabel}>
-                    {enrollment.participant.firstName} {enrollment.participant.lastName} • {enrollment.participant.type}
-                  </Text>
-                  <Text style={styles.metaText}>{enrollment.status} • Progress {enrollment.progressPercent}%</Text>
-                  <Text style={styles.metaText}>Enrolled {formatDateTime(enrollment.enrolledAt)}</Text>
-                  {enrollment.paidAmount ? <Text style={styles.metaText}>Paid {formatCurrency(enrollment.paidAmount, currency)}</Text> : null}
-                </View>
-              ))
-            )}
-          </View>
+          {data.role !== "CLIENT" ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>Recent enrollments</Text>
+              {data.recentEnrollments.length === 0 ? (
+                <Text style={styles.metaText}>No enrollments yet.</Text>
+              ) : (
+                data.recentEnrollments.map((enrollment) => (
+                  <View key={enrollment.id} style={styles.enrollmentRow}>
+                    <Text style={styles.rowLabel}>
+                      {enrollment.participant.firstName} {enrollment.participant.lastName} • {enrollment.participant.type}
+                    </Text>
+                    <Text style={styles.metaText}>{enrollment.status} • Progress {enrollment.progressPercent}%</Text>
+                    <Text style={styles.metaText}>Enrolled {formatDateTime(enrollment.enrolledAt)}</Text>
+                    {enrollment.paidAmount ? <Text style={styles.metaText}>Paid {formatCurrency(enrollment.paidAmount, currency)}</Text> : null}
+                  </View>
+                ))
+              )}
+            </View>
+          ) : null}
         </>
       ) : (
         <View style={styles.emptyCard}>

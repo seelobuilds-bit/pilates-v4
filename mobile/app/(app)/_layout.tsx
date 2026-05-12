@@ -105,7 +105,11 @@ export default function AppLayout() {
         name="reports"
         options={{
           title: "Reports",
-          href: isOwner(role) && features?.reportsEnabled !== false ? undefined : null,
+          href:
+            (isOwner(role) && features?.reportsEnabled !== false) ||
+            (isTeacher(role) && features?.teacherReportsEnabled !== false)
+              ? undefined
+              : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="bar-chart" color={color} size={size} />,
         }}
       />
@@ -120,7 +124,11 @@ export default function AppLayout() {
         name="inbox"
         options={{
           title: "Inbox",
-          href: (isOwner(role) || isClient(role)) && features?.inboxEnabled !== false ? undefined : null,
+          href:
+            ((isOwner(role) || isClient(role)) && features?.inboxEnabled !== false) ||
+            (isTeacher(role) && features?.teacherInboxEnabled !== false)
+              ? undefined
+              : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="chatbubble-ellipses" color={color} size={size} />,
         }}
       />

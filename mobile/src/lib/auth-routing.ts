@@ -16,6 +16,7 @@ export type AppRoute =
   | "/(app)/payments"
   | "/(app)/store"
   | "/(app)/vault"
+  | "/(app)/plans"
   | "/(app)/community"
   | "/(app)/marketing"
   | "/(app)/social"
@@ -37,6 +38,7 @@ const APP_ROUTE_ALLOWLIST = new Set<AppRoute>([
   "/(app)/payments",
   "/(app)/store",
   "/(app)/vault",
+  "/(app)/plans",
   "/(app)/community",
   "/(app)/marketing",
   "/(app)/social",
@@ -78,8 +80,9 @@ function routeAllowedRoles(route: AppRoute): MobileRole[] | null {
   if (route === "/(app)/inbox") return ["OWNER", "TEACHER", "CLIENT"]
   if (route === "/(app)/people" || route === "/(app)/class-flows" || route === "/(app)/invoices") return ["OWNER", "TEACHER"]
   if (route === "/(app)/vault" || route === "/(app)/leaderboards") return ["OWNER", "TEACHER", "CLIENT"]
+  if (route === "/(app)/plans") return ["CLIENT"]
   if (route === "/(app)/classes" || route === "/(app)/teachers" || route === "/(app)/locations" || route === "/(app)/payments" || route === "/(app)/marketing") return ["OWNER"]
-  if (route === "/(app)/store") return ["OWNER", "CLIENT"]
+  if (route === "/(app)/store") return ["OWNER"]
   if (route === "/(app)/community" || route === "/(app)/social") return ["OWNER", "TEACHER"]
   return null
 }

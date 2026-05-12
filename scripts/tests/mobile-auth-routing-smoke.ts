@@ -51,6 +51,7 @@ const allFeaturesOff: MobileStudioAppFeatures = {
 }
 
 assertEqual("allowlist accepts inbox", isAllowedAppRoute("/(app)/inbox"), true)
+assertEqual("allowlist accepts client plans", isAllowedAppRoute("/(app)/plans"), true)
 assertEqual("allowlist rejects unknown route", isAllowedAppRoute("/(app)/unknown"), false)
 assertEqual("parse default section", parseRequestedAppRoute(["(app)", "index"]), "/(app)")
 assertEqual("parse valid section", parseRequestedAppRoute(["(app)", "reports"]), "/(app)/reports")
@@ -84,6 +85,20 @@ assertEqual(
   true
 )
 assertEqual("client cannot route to clients list", isVisibleAppRoute("/(app)/people", { role: "CLIENT", features: allFeaturesOn }), false)
+assertEqual("client can route to plans", isVisibleAppRoute("/(app)/plans", { role: "CLIENT", features: allFeaturesOn }), true)
+assertEqual("owner cannot route to client plans", isVisibleAppRoute("/(app)/plans", { role: "OWNER", features: allFeaturesOn }), false)
+assertEqual("client cannot route to native store", isVisibleAppRoute("/(app)/store", { role: "CLIENT", features: allFeaturesOn }), false)
+assertEqual("client vault route follows vault flag", isVisibleAppRoute("/(app)/vault", { role: "CLIENT", features: allFeaturesOff }), false)
+assertEqual(
+  "parse client plans direct route stays plans",
+  parseRequestedAppRoute(["(app)", "plans"], { role: "CLIENT", features: allFeaturesOn }),
+  "/(app)/plans"
+)
+assertEqual(
+  "active client plans route stays put",
+  resolveActiveAppRouteRedirect(["(app)", "plans"], { role: "CLIENT", features: allFeaturesOn }),
+  null
+)
 
 assertEqual(
   "resolve prefers push route",

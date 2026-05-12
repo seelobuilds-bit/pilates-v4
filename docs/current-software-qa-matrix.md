@@ -1,6 +1,6 @@
 # Current Software QA Matrix
 
-Date: 2026-05-12
+Date: 2026-05-13
 Branch: codex/platform-completion-integration
 
 Status meanings:
@@ -64,6 +64,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:support-conversations` and `pnpm test:growth-academy:registration`
 - `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
 - `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
+- React Native route parity pass: `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, `pnpm --dir mobile typecheck`, `pnpm --dir mobile lint`, and `pnpm typecheck` after adding client Plans route access, teacher Reports/Inbox tab visibility, and live client Vault list/detail API wiring.
 - Leaderboard ordering/query/presentation/response/score tests
 - `pnpm test:smoke:reporting` logic suite passed; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
 - `pnpm test:booking` reached local `http://localhost:3000` but skipped full assertions because default tenant `zenith` was not present.
@@ -151,7 +152,7 @@ Latest local QA commands/checks that passed:
 | Template edit/delete | PASS | API lifecycle QA | Sent/signed request snapshot stayed immutable after template edit/delete. |
 | Send form request | PASS/PARTIAL | API request send | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>`. Live Resend inbox delivery still needs staging/prod verification. |
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
-| Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, standalone verification, duplicate-sign lock, and signed-record immutability have local coverage. Needs durable object storage for legal-grade completion. |
+| Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, standalone verification, duplicate-sign lock, and signed-record immutability have local coverage. Needs live storage verification for legal-grade completion. |
 | Signed PDF artifact | PASS/PARTIAL | `GET /api/forms/[token]/evidence?format=pdf` + `pnpm test:forms:evidence` + `pnpm test:forms:evidence-storage` | Generates an on-demand evidence PDF with the evidence hash and attempts private Supabase artifact storage on signing when storage env vars are configured. Needs live storage/provider QA. |
 | Legal/audit hardening | PARTIAL | Evidence hash + JSON/PDF export + verifier + `pnpm test:forms:audit` + `pnpm test:public-request-security` | Sent/opened/signed/signed-copy/evidence-export/PDF-stored audit event recording, standalone evidence verification, same-origin POST checks, private artifact pathing, and in-memory throttling are implemented with additive SQL pending rollout. Still needs live storage and resend delivery QA. |
 | Resend signed copy | PARTIAL | Route exists; signed-copy email includes evidence PDF link | Needs live email delivery QA. |
@@ -207,6 +208,7 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
+| React Native route parity | PASS/PARTIAL | `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, mobile typecheck/lint | Client Plans now passes the root app route guard, teacher Reports/Inbox tabs respect teacher feature flags, and client Vault list/detail screens use the live client-vault APIs. Native client Store remains intentionally blocked until a true client storefront exists. |
 | Swift app compile quality | PASS | `swift build`, `xcodebuild ... iphonesimulator`, native iOS CI workflow | Native foundation and simulator app build passed after feature flag parity/navigation gate updates; `.github/workflows/ios-native-smoke.yml` now runs Swift package build and CurrentNativeApp simulator build on PRs that touch iOS files. |
 | Swift feature-gated navigation | PASS/PARTIAL | `swift test`, `swift build`, simulator build | Swift decodes all bootstrap feature flags with backwards-compatible defaults for newly added flags and hides owner/teacher/client tabs for disabled reports, inbox, vault, class flows, social/community, and leaderboards. Needs simulator/device visual QA. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
