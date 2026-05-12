@@ -145,6 +145,7 @@ export async function POST(
     const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
       stripe,
       stripeAccountId: paymentAccount.accountId!,
+      legacyStudioStripeAccountId: studio.stripeAccountId,
       client: {
         id: client.id,
         email: client.email,

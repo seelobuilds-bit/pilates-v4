@@ -698,7 +698,9 @@ export default function PaymentsPage() {
                           </p>
                           <p className="text-sm text-gray-500">{client.email}</p>
                           <p className="text-xs text-gray-500 mt-1">
-                            {client.stripeCustomerId ? "Card profile available" : "Will create Stripe customer on first charge"}
+                            {client.stripeCustomerId
+                              ? "Legacy Stripe profile available; connected accounts use account-specific customer records"
+                              : "Will create Stripe customer on first charge"}
                           </p>
                         </div>
                       ))}
