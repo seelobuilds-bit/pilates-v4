@@ -22,6 +22,8 @@ This is not an unconditional production sign-off. Production still requires prov
 - HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
 - Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
 - Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
+- Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
+- Cluster B cancellation work started: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging.
 
 ## Validation Results
 
@@ -43,6 +45,8 @@ This is not an unconditional production sign-off. Production still requires prov
 - Class-flow teacher contribution off/on/off API QA passed locally.
 - Marketing multi-segment campaign/automation API QA passed locally.
 - Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
+- `pnpm test:schedule:timezone`: pass.
+- `pnpm test:cancellation:policy`: pass.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
@@ -55,6 +59,8 @@ This is not an unconditional production sign-off. Production still requires prov
 - The new read-only SQL/RLS verifier passes against the currently configured database, but it still needs to be run explicitly against staging and production connection URLs before final rollout.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
+- Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
+- Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.

@@ -29,6 +29,8 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Build a dedicated booking-flow settings area for single purchases, subscriptions, class packs, vault/course purchases, and course embeds.
 - Add a separate vault/course booking embed flow.
+- Studio, teacher, public booking, and mobile schedule date filters now use studio/location local days with automated DST coverage; still do a browser sweep against real schedule data before treating timezone consistency as fully complete.
+- Mobile cancellations now follow the same free/late/no-refund policy outcome as web, including credit restore/forfeit, waitlist promotion, and an in-app outcome message; still verify with real client bookings, Stripe refunds, and waitlist emails on staging.
 - Keep improving credit communication so clients understand exactly what credits they have and what will be charged.
 - Complete waitlist UX polish across web and mobile.
 - Fully QA check-in flows and operational day-of-class behavior.

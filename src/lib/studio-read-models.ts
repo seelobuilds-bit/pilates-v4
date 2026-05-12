@@ -1,5 +1,7 @@
 import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
+import { getZonedDateFilterRangeUtc } from "@/lib/timezone"
+import type { StudioCountry } from "@prisma/client"
 
 export type StudioBrandingSummary = {
   id: string
@@ -7,6 +9,8 @@ export type StudioBrandingSummary = {
   subdomain: string
   primaryColor: string | null
   stripeCurrency: string | null
+  timezone?: string | null
+  country?: StudioCountry | null
 }
 
 type ScheduleFilterOptions = {
@@ -17,6 +21,7 @@ type ScheduleFilterOptions = {
   futureOnly: boolean
   applyGlobalFutureOnly: boolean
   referenceNow?: Date
+  timeZone?: string
 }
 
 export function buildStudioScheduleWhere(options: ScheduleFilterOptions) {
@@ -28,6 +33,7 @@ export function buildStudioScheduleWhere(options: ScheduleFilterOptions) {
     futureOnly,
     applyGlobalFutureOnly,
     referenceNow = new Date(),
+    timeZone = "UTC",
   } = options
 
   const whereClause: {
@@ -45,9 +51,7 @@ export function buildStudioScheduleWhere(options: ScheduleFilterOptions) {
   }
 
   if (startDate || endDate) {
-    whereClause.startTime = {}
-    if (startDate) whereClause.startTime.gte = new Date(startDate)
-    if (endDate) whereClause.startTime.lte = new Date(endDate)
+    whereClause.startTime = getZonedDateFilterRangeUtc({ startDate, endDate, timeZone })
     return whereClause
   }
 
@@ -157,6 +161,8 @@ export function fetchStudioBrandingSummary(studioId: string) {
       subdomain: true,
       primaryColor: true,
       stripeCurrency: true,
+      timezone: true,
+      country: true,
     },
   })
 }
@@ -168,5 +174,6 @@ export function toMobileStudioSummary(studio: StudioBrandingSummary) {
     subdomain: studio.subdomain,
     primaryColor: studio.primaryColor,
     currency: studio.stripeCurrency,
+    timezone: studio.timezone,
   }
 }

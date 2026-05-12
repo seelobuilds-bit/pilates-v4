@@ -169,6 +169,7 @@ export default function ScheduleScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
   const latestScheduleRequestIdRef = useRef(0)
   const pickerDraftDateRef = useRef<Date | null>(null)
@@ -238,6 +239,7 @@ export default function ScheduleScreen() {
       if (!token) return
       setActionLoadingId(classSessionId)
       setError(null)
+      setNotice(null)
       try {
         await mobileApi.bookClass(token, classSessionId)
         await loadSchedule(true)
@@ -256,9 +258,11 @@ export default function ScheduleScreen() {
       if (!token) return
       setActionLoadingId(bookingId)
       setError(null)
+      setNotice(null)
       try {
-        await mobileApi.cancelBooking(token, bookingId)
+        const result = await mobileApi.cancelBooking(token, bookingId)
         await loadSchedule(true)
+        setNotice(result.message || "Booking cancelled.")
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to cancel booking"
         setError(message)
@@ -278,6 +282,7 @@ export default function ScheduleScreen() {
 
       setActionLoadingId(classSessionId)
       setError(null)
+      setNotice(null)
       const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
       const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(classSessionId)}`
 
@@ -524,6 +529,7 @@ export default function ScheduleScreen() {
       </Modal>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       {loading && items.length === 0 ? <Text style={styles.loading}>Loading schedule...</Text> : null}
 
@@ -847,5 +853,9 @@ const styles = StyleSheet.create({
   },
   error: {
     color: mobileTheme.colors.danger,
+  },
+  notice: {
+    color: mobileTheme.colors.success,
+    fontWeight: "700",
   },
 })

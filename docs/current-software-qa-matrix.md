@@ -15,12 +15,11 @@ Status meanings:
 | Area | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
-| SQL/RLS verifier | PASS | `pnpm db:verify:sql-rls` | Read-only verifier checked 20 standalone SQL files, 60 schema expectations, and found 0 of 118 public tables with RLS disabled in the currently configured database. |
+| SQL/RLS verifier | PASS | `pnpm db:verify:sql-rls` | Read-only verifier checked 20 standalone SQL files, representative schema expectations, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the currently configured database. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
 | Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; existing warnings remain. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
-| SQL/RLS verifier | PASS | `pnpm db:verify:sql-rls` | Added on `codex/platform-completion-safety-sql-rls`; current configured DB has 20 standalone SQL files checked, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |
@@ -53,6 +52,8 @@ Latest local QA commands/checks that passed:
 - HQ app package prep dry-run: `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`
 - Swift test pass: `swift test` in `ios-swift/CurrentNativeFoundation`
 - Swift feature-gated workspace/navigation pass: `swift build` in `ios-swift/CurrentNativeFoundation` and `xcodebuild ... CurrentNativeApp ... iphonesimulator`
+- `pnpm test:schedule:timezone` for studio-local date filtering, Dublin DST boundaries, and invalid date-only input
+- `pnpm test:cancellation:policy` for free/late/no-refund windows and credit restore/forfeit outcomes
 
 ## HQ / Admin
 
@@ -86,6 +87,7 @@ Latest local QA commands/checks that passed:
 | Stripe success webhook | PASS | Signed local webhook to `/api/webhooks/stripe` | Payment updated to `SUCCEEDED`. |
 | Confirm-payment booking creation | PASS | Real API call after payment success | Booking became `CONFIRMED`. |
 | Stripe refund webhook | PASS | Real refund + signed webhook | Payment became `REFUNDED`; booking became `CANCELLED`. |
+| Cancellation policy outcomes | PASS/PARTIAL | `pnpm test:cancellation:policy` + web/mobile typecheck/lint | Web and mobile cancellation routes now share policy semantics; mobile now withholds credits inside late/no-refund windows, promotes waitlist after cancellation, and shows the policy outcome message in-app. Needs real Stripe refund/provider QA. |
 | Multi-Stripe routing helper | PASS | `pnpm test:multi-stripe-routing` | Pure routing coverage passed. |
 | Multi-location multi-account live QA | BLOCKED | Need test studio with two connected accounts/locations | Not yet manually verified against two real connected accounts. |
 | Staging/prod webhooks | BLOCKED | Need public deployed endpoints and Stripe dashboard secrets | Local webhook passed; deployed webhook must be configured per environment. |
@@ -96,9 +98,11 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Studio schedule | PARTIAL | Desktop/mobile route render + API tests | Needs browser create/edit/cancel/check-in QA. |
+| Studio/teacher/mobile date filtering | PASS/PARTIAL | `pnpm test:schedule:timezone` + `pnpm typecheck` | Date-only filters now resolve in the studio/location timezone, including Dublin DST boundaries. Needs browser role QA against real schedule data. |
 | Teacher schedule | PARTIAL | Desktop/mobile route render + API tests | Date selector and note alert need manual QA. |
 | Class types | PARTIAL | Routes build | Needs browser create/edit/pill styling/currency QA. |
 | Waitlist | PARTIAL | Logic coverage exists | Needs browser/mobile join/claim/cancel QA. |
+| Cancellation-triggered waitlist promotion | PASS/PARTIAL | Mobile/web route wiring + policy tests | Web already promoted waitlist; mobile cancellation now also processes the waitlist queue and sends the claim notification. Needs end-to-end client waitlist QA. |
 | Generic note alert | PARTIAL | Schedule alert logic coverage exists | Needs UI QA. |
 
 ## Clients / Profiles

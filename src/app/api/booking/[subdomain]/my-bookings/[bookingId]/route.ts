@@ -4,10 +4,12 @@ import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
 import { getStripe } from "@/lib/stripe"
 import {
+  type CancellationRefundStatus,
   getNonRefundableCancellationHours,
-  resolveCancellationPolicy,
+  resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
+import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
@@ -85,50 +87,30 @@ export async function DELETE(
     const nonRefundableCancellationHours = getNonRefundableCancellationHours(
       studio.nonRefundableCancellationHours
     )
-    const policy = resolveCancellationPolicy(hoursUntilClass, nonRefundableCancellationHours)
 
-    let cancellationType: "FREE" | "LATE" | "NO_REFUND"
-    let refundAmount = booking.paidAmount || 0
-    let lateFeePercent = 0
-    let message = ""
     let refundReference: string | null = null
-    let refundStatus: "NONE" | "PROCESSED" | "ALREADY_REFUNDED" | "CREDIT_RESTORED" | "CREDIT_FORFEITED" = "NONE"
     const isCreditBooking = !booking.paymentId && !booking.payment && (booking.paidAmount || 0) > 0
-    let shouldRestoreCredit = false
+    const outcome = resolveBookingCancellationOutcome({
+      hoursUntilClass,
+      nonRefundableCancellationHours,
+      paidAmount: booking.paidAmount,
+      isCreditBooking,
+    })
+    const cancellationType = outcome.cancellationType
+    let refundAmount = outcome.refundAmount
+    const lateFeePercent = outcome.lateFeePercent
+    const shouldRestoreCredit = outcome.shouldRestoreCredit
+    let refundStatus: CancellationRefundStatus = outcome.refundStatus
+    let message = outcome.message
 
-    if (policy.type === "FREE") {
-      cancellationType = "FREE"
-      message = "Booking cancelled successfully. Full refund will be processed."
-    } else if (policy.type === "LATE") {
-      cancellationType = "LATE"
-      lateFeePercent = policy.lateFeePercent
-      refundAmount = (booking.paidAmount || 0) * policy.refundMultiplier
+    if (!isCreditBooking && cancellationType === "LATE") {
       message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${formatCurrency(
         refundAmount,
         booking.payment?.currency || "usd"
       )}.`
-    } else {
-      cancellationType = "NO_REFUND"
-      refundAmount = 0
-      lateFeePercent = policy.lateFeePercent
-      message = `Cancellation within ${nonRefundableCancellationHours} hours of class. No refund available.`
     }
 
-    if (isCreditBooking) {
-      if (policy.type === "FREE") {
-        shouldRestoreCredit = true
-        refundAmount = 0
-        refundStatus = "CREDIT_RESTORED"
-        message = "Booking cancelled successfully. Your class credit has been restored."
-      } else {
-        refundAmount = 0
-        refundStatus = "CREDIT_FORFEITED"
-        message =
-          policy.type === "LATE"
-            ? "Late cancellation. The class credit used for this booking will not be restored."
-            : `Cancellation within ${nonRefundableCancellationHours} hours of class. The class credit used for this booking will not be restored.`
-      }
-    } else if (refundAmount > 0) {
+    if (refundAmount > 0) {
       if (!booking.payment || !booking.paymentId) {
         return NextResponse.json(
           { error: "Unable to process refund automatically for this booking (missing payment record)." },
@@ -150,18 +132,18 @@ export async function DELETE(
 
         try {
           const stripe = getStripe()
-          const refundAmountCents = Math.round(refundAmount * 100)
+          const refundAmountMinor = toMinorCurrencyAmount(refundAmount, booking.payment.currency)
           const refund = await stripe.refunds.create(
             {
               payment_intent: booking.payment.stripePaymentIntentId,
-              amount: refundAmountCents,
+              amount: refundAmountMinor,
             },
             { stripeAccount: connectedAccountId }
           )
 
-          const refundedAmountDollars = (refund.amount || refundAmountCents) / 100
-          const paymentAmountCents = Math.round(booking.payment.amount || 0)
-          const isFullRefund = (refund.amount || refundAmountCents) >= paymentAmountCents
+          const refundedAmount = toMajorCurrencyAmount(refund.amount || refundAmountMinor, booking.payment.currency)
+          const paymentAmountMinor = Math.round(booking.payment.amount || 0)
+          const isFullRefund = (refund.amount || refundAmountMinor) >= paymentAmountMinor
 
           await db.payment.update({
             where: { id: booking.payment.id },
@@ -169,7 +151,7 @@ export async function DELETE(
               status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
               stripeRefundId: refund.id,
               stripeConnectedAccountId: connectedAccountId,
-              refundedAmount: refundedAmountDollars,
+              refundedAmount,
               refundedAt: new Date(),
               failureMessage: null,
             },
@@ -177,7 +159,7 @@ export async function DELETE(
 
           refundReference = refund.id
           refundStatus = "PROCESSED"
-          refundAmount = refundedAmountDollars
+          refundAmount = refundedAmount
         } catch (refundError) {
           const details = refundError instanceof Error ? refundError.message : "Unknown refund error"
           if (booking.payment?.id) {
