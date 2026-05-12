@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch codex/platform-completion-growth-registration-capacity
 
 Status meanings:
 
@@ -36,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
+- `pnpm test:growth-academy:registration`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
 - Headless forms UI create/save typing test through `/studio/settings/forms`
@@ -157,7 +158,7 @@ Latest local QA commands/checks that passed:
 | Studio class flows | PARTIAL | Desktop/mobile route render + API shape smoke | Needs browser category/content QA. |
 | Teacher class flow contribution | PASS/PARTIAL | API toggle test off/on/off | Disabled blocks teacher create; enabled lets teacher create category/content through admin-equivalent APIs. Needs visual UI sweep. |
 | Training requests | PARTIAL | Routes/components exist | Needs request/schedule QA. |
-| Growth Academy live event registration | PARTIAL | Routes exist | Needs browser QA. |
+| Growth Academy live event registration | PASS/PARTIAL | `pnpm test:growth-academy:registration` + route transaction hardening | Capacity is rechecked inside a serializable transaction before creating registrations, and concurrent transaction conflicts return a retry response. Still needs browser, staging, and true concurrent registration QA. |
 | Private Ask Current | TODO/PARTIAL | Needs product completion | Future work. |
 | Social inspiration integration | PASS/PARTIAL | Social/inspiration commits are already in staging; social gates tested | Live provider/OAuth QA is blocked by missing Instagram/TikTok env vars locally. |
 
