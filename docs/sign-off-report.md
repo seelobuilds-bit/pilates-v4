@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Mobile invoice list/detail APIs now enforce `invoicesEnabled` direct-access gates, and the feature-gate matrix covers the invoice mobile links and APIs.
+- Mobile invoice list/detail APIs now enforce `invoicesEnabled` direct-access gates through a shared runtime helper, and the feature-gate matrix covers the invoice mobile links and APIs.
 
 ## Validation Results
 
@@ -26,6 +26,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm lint`: pass with 0 errors and 50 existing warnings.
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
+- `pnpm test:mobile-invoice-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.
 - Runtime feature-gate checks: global forms off, studio marketing off, and studio social off passed.

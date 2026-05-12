@@ -147,5 +147,5 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - React Native/Expo typecheck/lint passed.
 - Swift package and iOS simulator app build passed.
 - Authenticated mobile API smoke passed for owner, teacher, and client.
-- Mobile invoice list/detail APIs now enforce `invoicesEnabled`, matching the hidden workspace link behavior.
+- Mobile invoice list/detail APIs now enforce `invoicesEnabled` through a shared runtime gate helper, matching the hidden workspace link behavior.
 - Still needs real-device testing, app-store archive/signing, Android build, push notification checks, and app submission checks.

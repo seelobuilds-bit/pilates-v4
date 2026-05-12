@@ -35,6 +35,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
+- `pnpm test:mobile-invoice-gates`
 - `pnpm test:multi-stripe-routing`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
@@ -177,7 +178,7 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
-| React Native invoice gates | PASS | `pnpm test:feature-gates`, `pnpm typecheck`, `pnpm build` | Mobile invoice list/detail APIs now enforce `invoicesEnabled`, matching the mobile workspace link visibility gate. |
+| React Native invoice gates | PASS | `pnpm test:feature-gates`, `pnpm test:mobile-invoice-gates`, `pnpm typecheck`, `pnpm build` | Mobile invoice list/detail APIs now enforce `invoicesEnabled` through a shared runtime gate helper, matching the mobile workspace link visibility gate. |
 | Swift app compile quality | PASS | simulator build | Passed. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |

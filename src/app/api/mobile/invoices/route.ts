@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { InvoiceStatus, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { getMobileInvoicesFeatureBlock } from "@/lib/mobile-invoice-access"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
@@ -116,8 +117,9 @@ export async function GET(request: NextRequest) {
 
     const studio = auth.studio
     const moduleAccess = await getStudioModuleAccess(studio.id)
-    if (!moduleAccess.invoicesEnabled) {
-      return NextResponse.json({ error: "Invoices are not available" }, { status: 404 })
+    const featureBlock = getMobileInvoicesFeatureBlock(moduleAccess)
+    if (featureBlock) {
+      return NextResponse.json({ error: featureBlock.error }, { status: featureBlock.status })
     }
 
     const studioSummary = toMobileStudioSummary(studio)

@@ -163,8 +163,8 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "moduleAccess", file: "src/app/api/teacher/inbox/route.ts", feature: "teacherInboxEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/teacher/messages/bulk/route.ts", feature: "teacherInboxEnabled", status: 403 },
 
-  { mode: "moduleAccess", file: "src/app/api/mobile/invoices/route.ts", feature: "invoicesEnabled", status: 404 },
-  { mode: "moduleAccess", file: "src/app/api/mobile/invoices/[invoiceId]/route.ts", feature: "invoicesEnabled", status: 404 },
+  { mode: "helper", file: "src/app/api/mobile/invoices/route.ts", helper: "getMobileInvoicesFeatureBlock", feature: "invoicesEnabled", status: 404 },
+  { mode: "helper", file: "src/app/api/mobile/invoices/[invoiceId]/route.ts", helper: "getMobileInvoicesFeatureBlock", feature: "invoicesEnabled", status: 404 },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/automations/route.ts", feature: "marketingEnabled", label: "Marketing" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/campaigns/route.ts", feature: "marketingEnabled", label: "Marketing" },
@@ -291,6 +291,9 @@ function assertApiGates() {
       assertIncludes(gate.file, gate.helper, `${gate.file} uses ${gate.helper}`)
       if (gate.file === "src/lib/class-flows/access.ts") {
         assertIncludes(gate.file, `modules.${gate.feature}`, `${gate.helper} resolves ${gate.feature}`)
+      } else if (gate.helper === "getMobileInvoicesFeatureBlock") {
+        assertIncludes("src/lib/mobile-invoice-access.ts", `moduleAccess.${gate.feature}`, `${gate.helper} resolves ${gate.feature}`)
+        assertIncludes("src/lib/mobile-invoice-access.ts", `status: ${gate.status}`, `${gate.helper} returns ${gate.status} when ${gate.feature} is disabled`)
       } else {
         assertIncludes(gate.file, `status: ${gate.status}`, `${gate.file} returns ${gate.status} when ${gate.feature} is disabled`)
       }

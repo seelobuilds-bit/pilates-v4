@@ -101,6 +101,7 @@
     "test:website-marketing:analytics": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-marketing-analytics-logic.ts",
     "test:website-analytics:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-analytics-response-logic.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
+    "test:mobile-invoice-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-invoice-gates-logic.ts",
     "test:multi-stripe-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/multi-stripe-routing-logic.ts"
   },
   "prisma": {
