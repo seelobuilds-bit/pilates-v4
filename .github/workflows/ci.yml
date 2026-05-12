@@ -71,15 +71,19 @@ jobs:
         run: pnpm --dir mobile install --frozen-lockfile
 
       - name: Typecheck
+        timeout-minutes: 5
         run: pnpm typecheck
 
       - name: Mobile typecheck
+        timeout-minutes: 5
         run: pnpm --dir mobile typecheck
 
       - name: Lint
+        timeout-minutes: 5
         run: pnpm lint
 
       - name: Mobile lint
+        timeout-minutes: 5
         run: pnpm --dir mobile lint
 
       - name: Reporting date-range regression
@@ -140,15 +144,19 @@ jobs:
         run: pnpm test:website-marketing:analytics
 
       - name: Reporting smoke
+        timeout-minutes: 10
         run: pnpm test:smoke:reporting
 
       - name: Mobile auth-routing smoke
+        timeout-minutes: 5
         run: pnpm test:smoke:mobile:auth-routing
 
       - name: Mobile push-routing smoke
+        timeout-minutes: 5
         run: pnpm test:smoke:mobile:routing
 
       - name: Build
+        timeout-minutes: 10
         env:
           # Use direct DB for SSR/prerender during CI build to avoid pooler timeouts.
           DATABASE_URL: ${{ env.DIRECT_URL }}
