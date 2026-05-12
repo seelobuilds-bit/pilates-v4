@@ -1,5 +1,5 @@
 import { isAttendedBookingStatus } from "./attendance"
-import { isNonRefundableCancellation } from "@/lib/cancellation-policy"
+import { isNonRefundableCancellation } from "../cancellation-policy"
 import { resolveBookingRevenue } from "./revenue"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
 
