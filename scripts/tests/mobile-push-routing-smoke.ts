@@ -1,4 +1,5 @@
 import { routeFromPushPayload } from "../../mobile/src/lib/push-routing"
+import type { MobileStudioAppFeatures } from "../../mobile/src/types/mobile"
 
 let passed = 0
 let failed = 0
@@ -16,7 +17,30 @@ function assertEqual(name: string, actual: unknown, expected: unknown) {
 
 console.log("\n=== Mobile Push Routing Smoke ===")
 
+const featuresWithInboxOff: MobileStudioAppFeatures = {
+  invoicesEnabled: true,
+  employeesEnabled: true,
+  timeOffEnabled: true,
+  teacherInboxEnabled: false,
+  inboxEnabled: false,
+  teacherReportsEnabled: true,
+  classFlowsEnabled: true,
+  reportsEnabled: true,
+  marketingEnabled: true,
+  communityEnabled: true,
+  vaultEnabled: true,
+  storeEnabled: true,
+  leaderboardsEnabled: true,
+  socialEnabled: true,
+  formsEnabled: true,
+}
+
 assertEqual("inbox message route", routeFromPushPayload({ type: "mobile_inbox_message" }), "/(app)/inbox")
+assertEqual(
+  "inbox message route hidden when disabled",
+  routeFromPushPayload({ type: "mobile_inbox_message" }, { role: "OWNER", features: featuresWithInboxOff }),
+  null
+)
 assertEqual("booking created route", routeFromPushPayload({ type: "mobile_booking_created" }), "/(app)/schedule")
 assertEqual("booking reactivated route", routeFromPushPayload({ type: "mobile_booking_reactivated" }), "/(app)/schedule")
 assertEqual("booking cancelled route", routeFromPushPayload({ type: "mobile_booking_cancelled" }), "/(app)/schedule")

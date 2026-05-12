@@ -1,19 +1,31 @@
+import { isVisibleAppRoute } from "./auth-routing"
+import type { MobileRole, MobileStudioAppFeatures } from "../types/mobile"
+
 export type MobilePushRoute = "/(app)" | "/(app)/schedule" | "/(app)/inbox" | "/(app)/workspace" | "/(app)/profile"
 
-export function routeFromPushPayload(data: unknown): MobilePushRoute | null {
+type PushRouteContext = {
+  role?: MobileRole | null
+  features?: MobileStudioAppFeatures | null
+}
+
+function visiblePushRoute(route: MobilePushRoute, context?: PushRouteContext) {
+  return isVisibleAppRoute(route, context) ? route : null
+}
+
+export function routeFromPushPayload(data: unknown, context?: PushRouteContext): MobilePushRoute | null {
   if (!data || typeof data !== "object") return null
   const type = String((data as { type?: unknown }).type || "").trim().toLowerCase()
 
   if (type === "mobile_inbox_message") {
-    return "/(app)/inbox"
+    return visiblePushRoute("/(app)/inbox", context)
   }
 
   if (type === "mobile_booking_created" || type === "mobile_booking_reactivated" || type === "mobile_booking_cancelled") {
-    return "/(app)/schedule"
+    return visiblePushRoute("/(app)/schedule", context)
   }
 
   if (type === "mobile_push_test") {
-    return "/(app)/profile"
+    return visiblePushRoute("/(app)/profile", context)
   }
 
   return null

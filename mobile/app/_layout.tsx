@@ -3,20 +3,24 @@ import * as Notifications from "expo-notifications"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, View } from "react-native"
 import { AuthProvider, useAuth } from "@/src/context/auth-context"
-import { isAllowedAppRoute, parseRequestedAppRoute, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
+import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
 import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
 
 function RootNavigator() {
   const router = useRouter()
   const segments = useSegments()
-  const { loading, user } = useAuth()
+  const { bootstrap, loading, user } = useAuth()
   const themeColors = getStudioThemeColors()
   const primaryColor = getStudioPrimaryColor()
   const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(null)
   const [pendingPushRoute, setPendingPushRoute] = useState<AppRoute | null>(null)
   const handledNotificationIdRef = useRef<string | null>(null)
-  const requestedAppRoute = useMemo(() => parseRequestedAppRoute(segments), [segments])
+  const routeContext = useMemo(
+    () => ({ role: user?.role, features: bootstrap?.features }),
+    [bootstrap?.features, user?.role]
+  )
+  const requestedAppRoute = useMemo(() => parseRequestedAppRoute(segments, routeContext), [routeContext, segments])
 
   useEffect(() => {
     if (loading) return
@@ -34,12 +38,20 @@ function RootNavigator() {
     }
 
     if (user && inAuthGroup) {
-      const target = resolvePostLoginRoute({ pendingPushRoute, postLoginRoute })
+      const target = resolvePostLoginRoute({ pendingPushRoute, postLoginRoute, ...routeContext })
       setPostLoginRoute(null)
       setPendingPushRoute(null)
       router.replace(target as never)
+      return
     }
-  }, [loading, pendingPushRoute, postLoginRoute, requestedAppRoute, router, segments, user])
+
+    if (user && !inAuthGroup) {
+      const redirectTarget = resolveActiveAppRouteRedirect(segments, routeContext)
+      if (redirectTarget) {
+        router.replace(redirectTarget as never)
+      }
+    }
+  }, [loading, pendingPushRoute, postLoginRoute, requestedAppRoute, routeContext, router, segments, user])
 
   useEffect(() => {
     const firstSegment = segments[0]
@@ -49,9 +61,10 @@ function RootNavigator() {
       return
     }
 
-    router.replace(pendingPushRoute as never)
+    const target = resolvePostLoginRoute({ pendingPushRoute, postLoginRoute: null, ...routeContext })
+    router.replace(target as never)
     setPendingPushRoute(null)
-  }, [loading, pendingPushRoute, router, segments, user])
+  }, [loading, pendingPushRoute, routeContext, router, segments, user])
 
   useEffect(() => {
     configurePushPresentation()
@@ -62,7 +75,7 @@ function RootNavigator() {
       const notificationId = response.notification.request.identifier
       if (handledNotificationIdRef.current === notificationId) return
 
-      const route = routeFromPushPayload(response.notification.request.content.data)
+      const route = routeFromPushPayload(response.notification.request.content.data, routeContext)
       if (!route || !isAllowedAppRoute(route)) return
 
       handledNotificationIdRef.current = notificationId
@@ -82,7 +95,7 @@ function RootNavigator() {
     return () => {
       subscription.remove()
     }
-  }, [])
+  }, [routeContext])
 
   if (loading) {
     return (
