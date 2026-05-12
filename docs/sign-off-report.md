@@ -2,8 +2,8 @@
 
 Date: 2026-05-12
 Project: Pilates v4
-Branch: staging
-Commit: latest `origin/staging` at time of review
+Branch: staging / active cluster branch `codex/platform-completion-mobile-route-gates`
+Commit: latest `origin/staging` plus active mobile route-gate cluster
 
 ## Summary
 
@@ -18,6 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Expo post-login/deep-link routing and push notification routing now respect role and feature visibility before navigating to reports, inbox, class flows, store, vault, marketing, social, community, and leaderboards.
 
 ## Validation Results
 
@@ -26,6 +27,10 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
+- `pnpm test:smoke:mobile:auth-routing`: pass.
+- `pnpm test:smoke:mobile:routing`: pass.
+- `pnpm --dir mobile typecheck`: pass.
+- `pnpm --dir mobile lint`: pass.
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.
 - Runtime feature-gate checks: global forms off, studio marketing off, and studio social off passed.
 - Forms browser/API lifecycle QA passed locally.

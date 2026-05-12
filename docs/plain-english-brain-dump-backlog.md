@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-mobile-route-gates`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -77,6 +77,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add CI lane for iOS builds.
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
+- Real-device QA feature-gated Expo deep links and push taps after the route-gate update.
 - Add more native screens where the app still hands off to web.
 
 ### General Platform
