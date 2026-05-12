@@ -39,7 +39,6 @@ import {
   Activity,
   MessageSquare,
   Send,
-  Check,
   Ban,
   Trash2,
   ExternalLink
@@ -304,10 +303,9 @@ export default function ClientDetailPage({
         params.set("days", reportPeriod === CUSTOM_PERIOD_VALUE ? DEFAULT_REPORT_PERIOD : reportPeriod)
       }
 
-      const [res, moduleRes, messagesRes] = await Promise.all([
+      const [res, moduleRes] = await Promise.all([
         fetch(`/api/demo/clients/${resolvedParams.clientId}?${params.toString()}`),
         fetch("/api/demo/module-access"),
-        fetch(`/api/demo/messages?clientId=${resolvedParams.clientId}`),
       ])
 
       if (!res.ok) {
@@ -322,12 +320,6 @@ export default function ClientDetailPage({
       setNotes(data.notes || [])
       setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
       setCommerce(data.commerce || null)
-      if (messagesRes.ok) {
-        const messagesData = await messagesRes.json()
-        setMessages(messagesData.messages || [])
-      } else {
-        setMessages([])
-      }
       if (moduleRes.ok) {
         const moduleData = await moduleRes.json()
         setFormsEnabled(moduleData?.formsEnabled !== false)
@@ -342,6 +334,22 @@ export default function ClientDetailPage({
       setLoading(false)
     }
   }, [customEndDate, customStartDate, reportPeriod, resolvedParams.clientId])
+
+  const fetchMessages = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/demo/messages?clientId=${resolvedParams.clientId}`)
+      if (!res.ok) {
+        setMessages([])
+        return
+      }
+
+      const data = await res.json()
+      setMessages(data.messages || [])
+    } catch (error) {
+      console.error("Failed to fetch client messages:", error)
+      setMessages([])
+    }
+  }, [resolvedParams.clientId])
 
   useEffect(() => {
     void fetchClient()
@@ -363,6 +371,11 @@ export default function ClientDetailPage({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages, activeTab])
+
+  useEffect(() => {
+    if (activeTab !== "communications") return
+    void fetchMessages()
+  }, [activeTab, fetchMessages])
 
   async function adjustCredits(delta: number) {
     if (!client) return
@@ -469,7 +482,7 @@ export default function ClientDetailPage({
       setEmailSubject("")
       setMessageBody("")
       setActiveTab("communications")
-      await fetchClient()
+      await fetchMessages()
     } catch (messageError) {
       console.error("Failed to send message:", messageError)
     } finally {
