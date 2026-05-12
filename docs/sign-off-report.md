@@ -19,6 +19,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
 - Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
+- Cluster B cancellation work started: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion and cancellation email paths.
 
 ## Validation Results
 
@@ -35,6 +36,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Current configured database RLS check: 118 public tables, 0 public tables with RLS disabled.
 - Current configured database schema check: `StudioStripeAccount` exists and critical form snapshot/evidence columns are present.
 - `pnpm test:schedule:timezone`: pass.
+- `pnpm test:cancellation:policy`: pass.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
@@ -45,6 +47,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
+- Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.

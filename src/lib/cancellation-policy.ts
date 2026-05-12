@@ -2,6 +2,12 @@ export const DEFAULT_FREE_CANCELLATION_WINDOW_HOURS = 24
 export const DEFAULT_NON_REFUNDABLE_CANCELLATION_HOURS = 12
 
 export type CancellationPolicyType = "FREE" | "LATE" | "NO_REFUND"
+export type CancellationRefundStatus =
+  | "NONE"
+  | "PROCESSED"
+  | "ALREADY_REFUNDED"
+  | "CREDIT_RESTORED"
+  | "CREDIT_FORFEITED"
 
 export function getNonRefundableCancellationHours(
   value: number | null | undefined
@@ -34,6 +40,56 @@ export function resolveCancellationPolicy(hoursUntilClass: number, nonRefundable
     type: "NO_REFUND" as CancellationPolicyType,
     refundMultiplier: 0,
     lateFeePercent: 100,
+  }
+}
+
+export function resolveBookingCancellationOutcome(params: {
+  hoursUntilClass: number
+  nonRefundableCancellationHours: number
+  paidAmount: number | null | undefined
+  isCreditBooking: boolean
+  formattedRefundAmount?: string
+}) {
+  const policy = resolveCancellationPolicy(params.hoursUntilClass, params.nonRefundableCancellationHours)
+  const paidAmount = params.paidAmount || 0
+  let refundAmount = paidAmount * policy.refundMultiplier
+  let refundStatus: CancellationRefundStatus = "NONE"
+  let shouldRestoreCredit = false
+  let message = ""
+
+  if (policy.type === "FREE") {
+    message = "Booking cancelled successfully. Full refund will be processed."
+  } else if (policy.type === "LATE") {
+    message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${
+      params.formattedRefundAmount || refundAmount.toFixed(2)
+    }.`
+  } else {
+    refundAmount = 0
+    message = `Cancellation within ${params.nonRefundableCancellationHours} hours of class. No refund available.`
+  }
+
+  if (params.isCreditBooking) {
+    refundAmount = 0
+    if (policy.type === "FREE") {
+      shouldRestoreCredit = true
+      refundStatus = "CREDIT_RESTORED"
+      message = "Booking cancelled successfully. Your class credit has been restored."
+    } else {
+      refundStatus = "CREDIT_FORFEITED"
+      message =
+        policy.type === "LATE"
+          ? "Late cancellation. The class credit used for this booking will not be restored."
+          : `Cancellation within ${params.nonRefundableCancellationHours} hours of class. The class credit used for this booking will not be restored.`
+    }
+  }
+
+  return {
+    cancellationType: policy.type,
+    refundAmount,
+    refundStatus,
+    lateFeePercent: policy.lateFeePercent,
+    shouldRestoreCredit,
+    message,
   }
 }
 

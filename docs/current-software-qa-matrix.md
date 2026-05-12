@@ -45,6 +45,7 @@ Latest local QA commands/checks that passed:
 - Stripe local QA from launch-readiness pass: connected-account PaymentIntent, signed local success webhook, booking confirmation, refund webhook, multi-Stripe routing helper
 - Native launch-readiness pass: React Native typecheck/lint, Swift build, iOS simulator build
 - `pnpm test:schedule:timezone` for studio-local date filtering, Dublin DST boundaries, and invalid date-only input
+- `pnpm test:cancellation:policy` for free/late/no-refund windows and credit restore/forfeit outcomes
 
 ## HQ / Admin
 
@@ -78,6 +79,7 @@ Latest local QA commands/checks that passed:
 | Stripe success webhook | PASS | Signed local webhook to `/api/webhooks/stripe` | Payment updated to `SUCCEEDED`. |
 | Confirm-payment booking creation | PASS | Real API call after payment success | Booking became `CONFIRMED`. |
 | Stripe refund webhook | PASS | Real refund + signed webhook | Payment became `REFUNDED`; booking became `CANCELLED`. |
+| Cancellation policy outcomes | PASS/PARTIAL | `pnpm test:cancellation:policy` + `pnpm typecheck` | Web and mobile cancellation routes now share policy semantics; mobile now withholds credits inside late/no-refund windows and promotes waitlist after cancellation. Needs real Stripe refund/provider QA. |
 | Multi-Stripe routing helper | PASS | `pnpm test:multi-stripe-routing` | Pure routing coverage passed. |
 | Multi-location multi-account live QA | BLOCKED | Need test studio with two connected accounts/locations | Not yet manually verified against two real connected accounts. |
 | Staging/prod webhooks | BLOCKED | Need public deployed endpoints and Stripe dashboard secrets | Local webhook passed; deployed webhook must be configured per environment. |
@@ -92,6 +94,7 @@ Latest local QA commands/checks that passed:
 | Teacher schedule | PARTIAL | Desktop/mobile route render + API tests | Date selector and note alert need manual QA. |
 | Class types | PARTIAL | Routes build | Needs browser create/edit/pill styling/currency QA. |
 | Waitlist | PARTIAL | Logic coverage exists | Needs browser/mobile join/claim/cancel QA. |
+| Cancellation-triggered waitlist promotion | PASS/PARTIAL | Mobile/web route wiring + policy tests | Web already promoted waitlist; mobile cancellation now also processes the waitlist queue and sends the claim notification. Needs end-to-end client waitlist QA. |
 | Generic note alert | PARTIAL | Schedule alert logic coverage exists | Needs UI QA. |
 
 ## Clients / Profiles
