@@ -51,7 +51,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Reporting regression suite | PASS/PARTIAL | Logic suite and CI steps passed; authenticated browser/API tail skipped without cookies. |
 | Mobile smoke suite | PASS/PARTIAL | Route/auth logic passed; preview role flows skipped without mobile credentials/subdomain env vars. |
 | Booking/payment/subscription tests | PARTIAL | Local/preview app reachable; full assertions skipped because default tenant `zenith` was absent. |
-| Forms lifecycle/evidence tests | PASS/PARTIAL | Local form evidence/hash/signing immutability passed; sealed PDF/object storage remains TODO. |
+| Forms lifecycle/evidence tests | PASS/PARTIAL | Local form evidence/hash/signing immutability and on-demand evidence PDF export passed; durable object storage remains TODO. |
 | Marketing/automation tests | PASS/PARTIAL | Local review automation and mobile segment tests passed; live delivery/reply stop behavior still needs providers. |
 | Store/payment tests | PASS/PARTIAL | Inventory and reservation tests passed; live payment checkout/receipts still need Stripe/provider QA. |
 | `pnpm typecheck` | PASS | Local and PR #185 CI. |
@@ -72,7 +72,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | 1 | SQL/RLS verifier, standalone SQL, public table RLS | `pnpm db:verify:sql-rls` passes current configured DB; staging/prod URLs still need explicit runs. | PARTIAL |
 | 2 | Booking flow settings, timezone consistency, waitlist, credits, cancellation | Timezone, cancellation, waitlist notification, and mobile cancellation logic covered locally. Browser, email/SMS, Stripe refund, and credit UX staging QA remain. | PARTIAL |
 | 3 | Clients, profiles, inbox, communications | Client profile thread targeting and inbox formatting tests pass. Real inbound replies, unread browser behavior, and provider delivery remain. | PARTIAL |
-| 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash/export local coverage exists. Sealed PDF, durable object storage, append-only audit, and resend signed PDF remain incomplete. | PARTIAL |
+| 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash, JSON export, generated PDF export, and signed-copy PDF link local coverage exists. Durable object storage, append-only audit, external verification, and live resend delivery remain incomplete. | PARTIAL |
 | 5 | Marketing, reviews, Growth Academy, social | Multi-segment/mobile segment, review automation logic, support conversations, and registration tests pass. Live email/SMS delivery, replies, provider OAuth/webhooks, TikTok Shop remain blocked/TODO. | PARTIAL |
 | 6 | Store, commerce, products, payments, currency, Tap to Pay | Product/inventory/reservation logic implemented and tested. Public checkout/payment success/failure, receipts, stock through live payment, and native Tap to Pay remain blocked/TODO. | PARTIAL |
 | 7 | Multi-Stripe accounts and routing | Account-scoped customer logic and routing tests pass. Needs two real connected test accounts, deployed webhook reconciliation, and reports/mobile verification. | PARTIAL |
@@ -94,4 +94,3 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Swift devices | Real iPhone, TestFlight/private distribution. | Run archive/signing/TestFlight or private distribution with device. |
 | Staging authenticated browser QA | HQ, owner, teacher, client, demo, mobile web, embed user. | Provide cookies/credentials for staging or a seeded valid tenant. |
 | Production smoke | Homepage, auth roles, booking payment, forms, store, marketing, inbox, reports, feature toggles, mobile bootstrap, provider webhooks, 24h logs. | Only run after staging/provider/device gates are complete and production SQL/RLS is verified. |
-

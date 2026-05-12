@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import {
   buildSignedFormEvidenceHeaders,
   buildSignedFormEvidenceHash,
+  buildSignedFormEvidencePdf,
+  buildSignedFormPdfHeaders,
   stableJsonStringify,
   verifySignedFormEvidenceHash,
 } from "../../src/lib/form-evidence"
@@ -61,6 +63,15 @@ function run() {
   assert.match(headers["Content-Disposition"], /signed-form-evidence\.json/)
   assert.equal(headers["X-Content-Type-Options"], "nosniff")
   assert.equal(headers["X-Robots-Tag"], "noindex, noarchive")
+
+  const pdfHeaders = buildSignedFormPdfHeaders(expectedHash)
+  assert.equal(pdfHeaders["Content-Type"], "application/pdf")
+  assert.match(pdfHeaders["Content-Disposition"], new RegExp(expectedHash.slice(0, 12)))
+
+  const pdf = buildSignedFormEvidencePdf(evidenceA, expectedHash)
+  assert.equal(pdf.subarray(0, 8).toString("utf8"), "%PDF-1.4")
+  assert.match(pdf.toString("utf8"), /Evidence hash/)
+  assert.match(pdf.toString("utf8"), /Ada Lovelace/)
 
   console.log("Forms evidence logic passed")
 }

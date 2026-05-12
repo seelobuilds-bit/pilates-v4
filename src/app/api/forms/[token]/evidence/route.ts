@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { buildSignedFormEvidenceHeaders, verifySignedFormEvidenceHash } from "@/lib/form-evidence"
+import {
+  buildSignedFormEvidenceHeaders,
+  buildSignedFormEvidencePdf,
+  buildSignedFormPdfHeaders,
+  verifySignedFormEvidenceHash,
+} from "@/lib/form-evidence"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
@@ -45,6 +50,17 @@ export async function GET(
       formRequest.signedEvidenceJson,
       formRequest.signedEvidenceHash
     )
+
+    const format = new URL(request.url).searchParams.get("format")
+    if (format === "pdf") {
+      const pdf = buildSignedFormEvidencePdf(formRequest.signedEvidenceJson, formRequest.signedEvidenceHash)
+      return new NextResponse(
+        new Uint8Array(pdf),
+        {
+          headers: buildSignedFormPdfHeaders(formRequest.signedEvidenceHash),
+        }
+      )
+    }
 
     return NextResponse.json(
       {

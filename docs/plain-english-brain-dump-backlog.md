@@ -65,9 +65,9 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Forms And Waivers
 
-- Generate sealed signed PDF artifacts, not only signed online records/links.
-- Attach/store signed PDFs in durable object storage and make resend-copy send the generated signed copy.
-- Add expanded legal evidence export/verification.
+- Attach/store generated signed evidence PDFs in durable object storage; on-demand PDF export now exists, but storage is not yet durable.
+- Make resend-copy delivery prove the generated PDF link reaches the client in real email.
+- Add expanded external legal evidence verification beyond the current JSON/PDF evidence hash export.
 - Add append-only audit events for sent/opened/signed/resent/deleted forms with provider IDs.
 - Add rate limiting, CSRF/origin hardening, and abuse protection on public form signing endpoints.
 - Add more form-builder field types and conditional fields.
@@ -124,7 +124,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser modal typing/save passed through `/studio/settings/forms`.
 - Local lifecycle passed for creating, opening, signing, immutable snapshots, and deleting the template while the signed request remained available.
 - Live Resend delivery from `subdomain@notify.thecurrent.app` still needs staging/prod inbox verification.
-- The current evidence record is useful, but not yet court-grade until sealed PDFs/object-store/audit/export hardening is added.
+- The current evidence record now has JSON and generated PDF export, but is not court-grade until durable object storage, append-only audit logs, and external verification hardening are added.
 
 ### Store
 

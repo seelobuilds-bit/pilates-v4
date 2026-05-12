@@ -148,10 +148,10 @@ Latest local QA commands/checks that passed:
 | Template edit/delete | PASS | API lifecycle QA | Sent/signed request snapshot stayed immutable after template edit/delete. |
 | Send form request | PASS/PARTIAL | API request send | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>`. Live Resend inbox delivery still needs staging/prod verification. |
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
-| Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, export payload, duplicate-sign lock, and signed-record immutability have local coverage. Needs sealed PDF/object storage for legal-grade completion. |
-| Signed PDF artifact | TODO | Not complete | Future work. |
-| Legal/audit hardening | TODO | Not complete | Need sealed PDF/object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and verification/export endpoint. |
-| Resend signed copy | PARTIAL | Route exists | Needs email delivery QA. |
+| Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, duplicate-sign lock, and signed-record immutability have local coverage. Needs durable object storage for legal-grade completion. |
+| Signed PDF artifact | PASS/PARTIAL | `GET /api/forms/[token]/evidence?format=pdf` + `pnpm test:forms:evidence` | Generates an on-demand evidence PDF with the evidence hash. Needs durable storage and real resend delivery QA. |
+| Legal/audit hardening | PARTIAL/TODO | Evidence hash + JSON/PDF export | Need durable object-store artifact, append-only audit/event log, rate limiting/CSRF/origin controls, and external verification workflow. |
+| Resend signed copy | PARTIAL | Route exists; signed-copy email includes evidence PDF link | Needs live email delivery QA. |
 
 ## Store / Commerce
 

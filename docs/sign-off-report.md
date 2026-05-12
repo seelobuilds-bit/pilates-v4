@@ -25,6 +25,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
 - Cluster B cancellation work started: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging.
 - Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
+- Forms evidence now includes an on-demand signed evidence PDF export and signed-copy emails include the evidence PDF link; durable storage/live email delivery remain blockers.
 
 ## Validation Results
 
