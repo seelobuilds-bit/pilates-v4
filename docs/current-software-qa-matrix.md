@@ -58,6 +58,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:client-profile:communications` and `pnpm test:inbox:conversations` for profile/thread messaging behavior
 - `pnpm test:forms:evidence` for immutable form evidence/hash/export behavior
 - `pnpm test:forms:audit` for form audit event type/metadata/open-event logic
+- `pnpm test:public-request-security` for same-origin public POST guards and in-memory request throttling
 - `pnpm test:automation:review`, `pnpm test:teacher-reviews`, and review request cron config checks
 - `pnpm test:support-conversations` and `pnpm test:growth-academy:registration`
 - `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
@@ -151,7 +152,7 @@ Latest local QA commands/checks that passed:
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
 | Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, standalone verification, duplicate-sign lock, and signed-record immutability have local coverage. Needs durable object storage for legal-grade completion. |
 | Signed PDF artifact | PASS/PARTIAL | `GET /api/forms/[token]/evidence?format=pdf` + `pnpm test:forms:evidence` | Generates an on-demand evidence PDF with the evidence hash. Needs durable storage and real resend delivery QA. |
-| Legal/audit hardening | PARTIAL | Evidence hash + JSON/PDF export + verifier + `pnpm test:forms:audit` | Sent/opened/signed/signed-copy/evidence-export audit event recording and standalone evidence verification are implemented with additive SQL pending rollout. Still need durable object-store artifact, rate limiting/CSRF/origin controls, and live resend delivery QA. |
+| Legal/audit hardening | PARTIAL | Evidence hash + JSON/PDF export + verifier + `pnpm test:forms:audit` + `pnpm test:public-request-security` | Sent/opened/signed/signed-copy/evidence-export audit event recording, standalone evidence verification, same-origin POST checks, and in-memory throttling are implemented with additive SQL pending rollout. Still need durable object-store artifact and live resend delivery QA. |
 | Resend signed copy | PARTIAL | Route exists; signed-copy email includes evidence PDF link | Needs live email delivery QA. |
 
 ## Store / Commerce

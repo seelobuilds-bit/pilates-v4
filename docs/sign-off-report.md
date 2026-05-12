@@ -88,7 +88,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
-- Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, form audit SQL rollout, rate limiting/CSRF/origin hardening, and live provider delivery/resend QA are complete.
+- Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, form audit SQL rollout, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.

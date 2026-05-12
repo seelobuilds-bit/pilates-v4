@@ -5,6 +5,7 @@ import { buildEmptyAnswers, normalizeFormSchema } from "@/components/clients/cli
 import { extractFormAuditRequestMeta, recordClientFormAuditEvent } from "@/lib/client-form-audit"
 import { buildSignedFormEvidenceHash, sendSignedCopy } from "@/lib/client-forms"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { buildPublicRateLimitKey, checkPublicRateLimit, isSameOriginPost } from "@/lib/public-request-security"
 
 type FormType = "WAIVER" | "HEALTH_AND_SAFETY" | "ONBOARDING" | "COMPLIANCE" | "CUSTOM"
 type FormStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED"
@@ -259,6 +260,24 @@ export async function POST(
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
+    if (!isSameOriginPost(request)) {
+      return NextResponse.json({ error: "Cross-origin form submissions are not allowed" }, { status: 403 })
+    }
+    const rateLimit = checkPublicRateLimit({
+      key: buildPublicRateLimitKey("form-submit", request),
+      limit: 12,
+      windowMs: 60_000,
+    })
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many form submissions. Try again shortly." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+        }
+      )
+    }
+
     const { token } = await params
     const formRequest = await loadRequestByToken(token)
 

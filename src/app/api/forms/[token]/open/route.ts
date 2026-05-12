@@ -6,12 +6,31 @@ import {
   shouldRecordClientFormOpenedEvent,
 } from "@/lib/client-form-audit"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { buildPublicRateLimitKey, checkPublicRateLimit, isSameOriginPost } from "@/lib/public-request-security"
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
+    if (!isSameOriginPost(request)) {
+      return NextResponse.json({ error: "Cross-origin form requests are not allowed" }, { status: 403 })
+    }
+    const rateLimit = checkPublicRateLimit({
+      key: buildPublicRateLimitKey("form-open", request),
+      limit: 60,
+      windowMs: 60_000,
+    })
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many form requests. Try again shortly." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+        }
+      )
+    }
+
     const { token } = await params
     const formRequest = await db.clientFormRequest.findUnique({
       where: { token },

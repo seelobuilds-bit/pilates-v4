@@ -18,6 +18,7 @@
     "test:client-profile:communications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-communications-logic.ts",
     "test:forms:evidence": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-evidence-logic.ts",
     "test:forms:audit": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-audit-logic.ts",
+    "test:public-request-security": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/public-request-security-logic.ts",
     "test:smoke": "node scripts/tests/smoke-routes.mjs",
     "test:smoke:owner": "node scripts/tests/owner-flow-smoke.mjs",
     "test:smoke:mobile": "node scripts/tests/mobile-api-smoke.mjs",
