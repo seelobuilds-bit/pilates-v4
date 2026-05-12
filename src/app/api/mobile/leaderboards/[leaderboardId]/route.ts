@@ -7,6 +7,7 @@ import {
   loadParticipantMapsForEntries,
   resolveExpectedParticipantCountFromDb,
 } from "@/lib/leaderboards/query"
+import { resolveLeaderboardEntryOrderBy } from "@/lib/leaderboards/order"
 import {
   attachParticipantToEntry,
 } from "@/lib/leaderboards/presentation"
@@ -99,7 +100,6 @@ export async function GET(
       return NextResponse.json({ error: "Leaderboard not found" }, { status: 404 })
     }
 
-    const rankSortDirection = leaderboard.higherIsBetter ? "desc" : "asc"
     const [activePeriod, recentPeriods] = await Promise.all([
       db.leaderboardPeriod.findFirst({
         where: {
@@ -111,7 +111,7 @@ export async function GET(
         },
         include: {
           entries: {
-            orderBy: [{ rank: "asc" }, { score: rankSortDirection }],
+            orderBy: resolveLeaderboardEntryOrderBy(leaderboard.higherIsBetter),
             take: 30,
             select: {
               id: true,
@@ -140,7 +140,7 @@ export async function GET(
         take: 6,
         include: {
           entries: {
-            orderBy: [{ rank: "asc" }, { score: rankSortDirection }],
+            orderBy: resolveLeaderboardEntryOrderBy(leaderboard.higherIsBetter),
             take: 3,
             select: {
               id: true,

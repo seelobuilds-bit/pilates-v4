@@ -1,7 +1,7 @@
 # Plain-English Brain Dump Backlog
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-leaderboard-ordering`
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
 
@@ -53,6 +53,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add non-refundable cancellation revenue and cancellation fill-rate reporting.
 - Add include/exclude refunds option in revenue.
 - Investigate any inflated app reporting values, especially “today” showing unexpectedly high numbers.
+- Browser QA leaderboard lower-is-better ordering and banner readability after the shared rank/score ordering fix.
 
 ### Client Profiles And Communications
 
