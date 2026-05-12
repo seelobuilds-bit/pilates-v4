@@ -1,12 +1,18 @@
 const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:3000"
+const REQUEST_TIMEOUT_MS = Number.parseInt(process.env.TEST_HTTP_TIMEOUT_MS || "15000", 10)
 
 function toUrl(path) {
   return path.startsWith("http") ? path : `${BASE_URL}${path}`
 }
 
 export async function request(path, options = {}) {
-  const response = await fetch(toUrl(path), options)
-  return response
+  const timeoutMs = Number.isFinite(REQUEST_TIMEOUT_MS) && REQUEST_TIMEOUT_MS > 0 ? REQUEST_TIMEOUT_MS : 15000
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
+  const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal
+  return fetch(toUrl(path), {
+    ...options,
+    signal,
+  })
 }
 
 export function assertStatus(name, response, expected) {
