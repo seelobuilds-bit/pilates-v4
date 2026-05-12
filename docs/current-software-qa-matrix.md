@@ -1,7 +1,7 @@
 # Current Software QA Matrix
 
 Date: 2026-05-12
-Branch: staging
+Branch: staging / active cluster branch `codex/platform-completion-store-stock-decrement`
 
 Status meanings:
 
@@ -36,6 +36,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
 - `pnpm test:feature-gates`
 - `pnpm test:multi-stripe-routing`
+- `pnpm test:store:inventory-reservations`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
 - Headless forms UI create/save typing test through `/studio/settings/forms`
@@ -136,6 +137,7 @@ Latest local QA commands/checks that passed:
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
 | Public store | PARTIAL | Routes build | Needs checkout/payment QA if launch-critical. |
 | Store currency handling | PARTIAL/PASS | Type/build and previous route checks | Needs manual currency audit. |
+| Store stock reservation/decrement | PASS/PARTIAL | `pnpm test:store:inventory-reservations`, `pnpm typecheck` | Public storefront pending orders and staff profile purchases now atomically reserve tracked variant stock and refresh parent product availability. Needs browser/API checkout QA and provider payment QA. |
 | Product inventory editing | TODO | Not complete | Future work. |
 | Booking add-ons | TODO | Not complete | Future work. |
 

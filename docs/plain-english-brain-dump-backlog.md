@@ -37,6 +37,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Finish public paid checkout for studio-created products if customer ecommerce is launch-critical.
 - Add product inventory editing after creation.
+- Browser/API QA store stock reservation for public storefront orders, staff card-on-file purchases, and staff in-studio pending purchases.
 - Add booking add-ons directly inside the booking flow, for example “add coffee after class”.
 - Add drinks/matcha/coffee add-ons with studio-custom text in embed settings.
 - Add third-party brand/vendor stock workflows.

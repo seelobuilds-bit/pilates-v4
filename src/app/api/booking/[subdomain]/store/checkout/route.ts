@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { verifyClientToken } from "@/lib/client-auth"
+import { buildStockReservations, reserveVariantStock } from "@/lib/store/inventory-reservations"
 
 type CheckoutItemInput = {
   studioProductId: string
@@ -120,6 +121,7 @@ export async function POST(
       include: {
         product: {
           select: {
+            id: true,
             name: true,
             inStock: true,
           },
@@ -130,6 +132,7 @@ export async function POST(
             variant: {
               select: {
                 id: true,
+                productId: true,
                 name: true,
                 inStock: true,
                 stockQuantity: true,
@@ -146,6 +149,8 @@ export async function POST(
       variantId?: string
       productName: string
       variantName?: string
+      stockQuantity?: number | null
+      stockProductId?: string | null
       quantity: number
       unitPrice: number
       totalPrice: number
@@ -167,6 +172,8 @@ export async function POST(
       let unitPrice = product.price
       let variantName: string | undefined
       let variantId: string | undefined
+      let stockQuantity: number | null | undefined
+      let stockProductId: string | null | undefined
 
       if (item.variantId) {
         const variant = product.variants.find((v) => v.variantId === item.variantId)
@@ -186,6 +193,8 @@ export async function POST(
         unitPrice = variant.price ?? product.price
         variantName = variant.variant.name
         variantId = variant.variantId
+        stockQuantity = variant.variant.stockQuantity
+        stockProductId = variant.variant.productId
       } else if (product.variants.length > 0) {
         return NextResponse.json({ error: "Select a product option before checkout" }, { status: 400 })
       }
@@ -195,6 +204,8 @@ export async function POST(
         variantId,
         productName: product.customTitle || product.product.name,
         variantName,
+        stockQuantity,
+        stockProductId: stockProductId || product.product.id,
         quantity: item.quantity,
         unitPrice,
         totalPrice: unitPrice * item.quantity,
@@ -212,6 +223,15 @@ export async function POST(
     const taxAmount = 0
     const discount = 0
     const total = subtotal + shippingCost + taxAmount - discount
+    const stockReservations = buildStockReservations(
+      normalizedItems.map((item) => ({
+        variantId: item.variantId,
+        productId: item.stockProductId,
+        variantName: item.variantName,
+        quantity: item.quantity,
+        stockQuantity: item.stockQuantity,
+      }))
+    )
 
     let createdOrder: {
       id: string
@@ -226,50 +246,56 @@ export async function POST(
     while (!createdOrder && attempts < 5) {
       attempts += 1
       try {
-        createdOrder = await db.merchOrder.create({
-          data: {
-            orderNumber: buildOrderNumber(),
-            storeId: store.id,
-            clientId: client?.id || null,
-            customerEmail: resolvedCustomer.email,
-            customerName: resolvedCustomer.name,
-            customerPhone: resolvedCustomer.phone,
-            shippingName: resolvedCustomer.shippingName,
-            shippingAddress: resolvedCustomer.shippingAddress,
-            shippingAddress2: resolvedCustomer.shippingAddress2,
-            shippingCity: resolvedCustomer.shippingCity,
-            shippingState: resolvedCustomer.shippingState,
-            shippingZip: resolvedCustomer.shippingZip,
-            shippingCountry: resolvedCustomer.shippingCountry || "US",
-            subtotal,
-            shippingCost,
-            taxAmount,
-            discount,
-            total,
-            paymentStatus: "pending",
-            status: "PENDING",
-            notes: "Created from customer storefront checkout",
-            items: {
-              create: normalizedItems.map((item) => ({
-                studioProductId: item.studioProductId,
-                variantId: item.variantId,
-                productName: item.productName,
-                variantName: item.variantName,
-                quantity: item.quantity,
-                unitPrice: item.unitPrice,
-                totalPrice: item.totalPrice,
-                hasCustomLogo: item.hasCustomLogo,
-                logoUrl: item.logoUrl || null,
-              })),
-            },
-          },
-          include: {
-            _count: {
-              select: {
-                items: true,
+        createdOrder = await db.$transaction(async (tx) => {
+          await reserveVariantStock(tx, stockReservations)
+
+          return tx.merchOrder.create({
+            data: {
+              orderNumber: buildOrderNumber(),
+              storeId: store.id,
+              clientId: client?.id || null,
+              customerEmail: resolvedCustomer.email,
+              customerName: resolvedCustomer.name,
+              customerPhone: resolvedCustomer.phone,
+              shippingName: resolvedCustomer.shippingName,
+              shippingAddress: resolvedCustomer.shippingAddress,
+              shippingAddress2: resolvedCustomer.shippingAddress2,
+              shippingCity: resolvedCustomer.shippingCity,
+              shippingState: resolvedCustomer.shippingState,
+              shippingZip: resolvedCustomer.shippingZip,
+              shippingCountry: resolvedCustomer.shippingCountry || "US",
+              subtotal,
+              shippingCost,
+              taxAmount,
+              discount,
+              total,
+              paymentStatus: "pending",
+              status: "PENDING",
+              notes: stockReservations.length > 0
+                ? "Created from customer storefront checkout; inventory reserved"
+                : "Created from customer storefront checkout",
+              items: {
+                create: normalizedItems.map((item) => ({
+                  studioProductId: item.studioProductId,
+                  variantId: item.variantId,
+                  productName: item.productName,
+                  variantName: item.variantName,
+                  quantity: item.quantity,
+                  unitPrice: item.unitPrice,
+                  totalPrice: item.totalPrice,
+                  hasCustomLogo: item.hasCustomLogo,
+                  logoUrl: item.logoUrl || null,
+                })),
               },
             },
-          },
+            include: {
+              _count: {
+                select: {
+                  items: true,
+                },
+              },
+            },
+          })
         })
       } catch (createError) {
         const message = createError instanceof Error ? createError.message : "Unknown error"
@@ -295,6 +321,9 @@ export async function POST(
     })
   } catch (error) {
     console.error("Failed to checkout store order:", error)
+    if (error instanceof Error && (error.message.startsWith("Only ") || error.message.includes("Inventory reservation"))) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: "Failed to place order" }, { status: 500 })
   }
 }
