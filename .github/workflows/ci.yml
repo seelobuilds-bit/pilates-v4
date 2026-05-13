@@ -164,6 +164,15 @@ jobs:
       - name: Cron inventory regression
         run: pnpm test:cron-inventory
 
+      - name: Store inventory regression
+        run: pnpm test:store:inventory
+
+      - name: Store checkout regression
+        run: pnpm test:store:checkout
+
+      - name: Store fulfillment regression
+        run: pnpm test:store:fulfillment
+
       - name: Reporting smoke
         timeout-minutes: 10
         run: pnpm test:smoke:reporting

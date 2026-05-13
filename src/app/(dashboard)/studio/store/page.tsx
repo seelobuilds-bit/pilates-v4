@@ -179,6 +179,7 @@ export default function StudioStorePage() {
   const [savingCustomProduct, setSavingCustomProduct] = useState(false)
   const [savingEmbedProductId, setSavingEmbedProductId] = useState<string | null>(null)
   const [savingInventoryProductId, setSavingInventoryProductId] = useState<string | null>(null)
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null)
   
   // Settings form
   const [storeSettings, setStoreSettings] = useState({
@@ -568,6 +569,36 @@ export default function StudioStorePage() {
     } catch (err) {
       console.error("Failed to toggle product:", err)
     }
+  }
+
+  async function updateOrderStatus(orderId: string, status: string) {
+    setSavingOrderId(orderId)
+    try {
+      const res = await fetch("/api/store/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, status }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to update fulfillment status")
+      }
+
+      const data = await res.json()
+      setStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              orders: prev.orders.map((order) => (order.id === orderId ? { ...order, ...data.order } : order)),
+            }
+          : prev
+      )
+    } catch (err) {
+      console.error("Failed to update order status:", err)
+      alert(err instanceof Error ? err.message : "Failed to update fulfillment status")
+    }
+    setSavingOrderId(null)
   }
 
   async function openSampleOrder() {
@@ -1052,6 +1083,22 @@ export default function StudioStorePage() {
                         <p className="mt-2 text-xs text-gray-500">
                           Payment {order.paymentStatus}
                         </p>
+                        <div className="mt-3 w-full sm:w-40">
+                          <Select
+                            value={order.status}
+                            onValueChange={(value) => updateOrderStatus(order.id, value)}
+                            disabled={savingOrderId === order.id}
+                          >
+                            <SelectTrigger className="h-8 bg-white text-xs">
+                              <SelectValue placeholder="Fulfillment" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="PROCESSING">Processing</SelectItem>
+                              <SelectItem value="SHIPPED">Shipped</SelectItem>
+                              <SelectItem value="DELIVERED">Delivered</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                         {order.clientId && (
                           <Link href={`/studio/clients/${order.clientId}`} className="mt-2 inline-block text-xs font-medium" style={brandLinkStyle}>
                             View client profile

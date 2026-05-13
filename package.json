@@ -127,6 +127,7 @@
     "test:store:inventory": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/store-inventory-logic.ts",
     "test:store:inventory-reservations": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/store-inventory-reservations-logic.ts",
     "test:store:checkout": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/public-store-checkout-logic.ts",
+    "test:store:fulfillment": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/store-fulfillment-logic.ts",
     "test:booking:add-ons": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-add-ons-logic.ts",
     "test:demo-feature-visibility": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/demo-feature-visibility-logic.ts",
     "test:ios-native-workflow": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ios-native-workflow-logic.ts",

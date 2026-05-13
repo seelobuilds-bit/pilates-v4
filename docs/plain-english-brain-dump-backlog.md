@@ -41,6 +41,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Provider-test public paid checkout for studio-created products. The web storefront now creates connected-account Stripe Checkout Sessions and reconciles paid/failed/expired/refunded order states, but still needs live staging Stripe Checkout, deployed webhook, refund, expired-session, stock-race, and connected-account routing QA.
 - Browser-QA product inventory editing after creation; local inventory logic coverage now exists, and deleting a store product now archives/unpublishes it instead of hard-deleting sold-product order history.
+- Browser-QA store fulfillment controls. Owner order status updates now support processing, shipped, and delivered transitions, and delivered orders mark line items fulfilled with `pnpm test:store:fulfillment` coverage.
 - Staging/payment QA store stock reservation for public storefront orders, staff card-on-file purchases, staff in-studio pending purchases, and post-restock stock-state edges.
 - Provider-test shared Stripe minor-unit conversion for zero-decimal currencies; local helper coverage now exists, but deployed Stripe test-mode still needs to confirm JPY/KRW/VND-style amounts end to end.
 - Browser-QA booking add-ons directly inside the public and embedded booking checkout. The UI now surfaces products selected for booking embed, supports studio-custom labels, and adds drinks/extras to the paid public store cart.
