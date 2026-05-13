@@ -20,7 +20,7 @@ Status meanings:
 | Platform completion audit guard | PASS | `pnpm test:platform-audit` | Static regression checks that `docs/platform-completion-audit.md` still covers the named docs, prompt phases 1-11, required local QA gates, provider/device blockers, mobile/native codebases, package scripts, and CI workflow evidence. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-13. |
-| Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 38 existing warnings remain on the integrated branch. |
+| Web lint | PASS | `pnpm lint` | 0 errors and 0 warnings after removing stale unused imports, helpers, and assignments from the integrated branch. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
 | Cron and monitor inventory | PASS/PARTIAL | `pnpm test:cron-inventory` | Five cron routes are inventoried in `docs/operational-cron-inventory.md`; four are scheduled in `vercel.json`, and `/api/cron/automations` is documented as external/manual until a target scheduler is configured. Needs staging/prod scheduler and alert verification. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |

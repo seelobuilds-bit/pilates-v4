@@ -373,10 +373,6 @@ function buildBirthdayOccurrence(birthday: Date, year: number, timeZone: string)
   })
 }
 
-function sameUtcMonthAndDay(left: Date, right: Date) {
-  return left.getUTCMonth() === right.getUTCMonth() && left.getUTCDate() === right.getUTCDate()
-}
-
 function sameMonthAndDayInTimeZone(left: Date, right: Date, timeZone: string) {
   return (
     formatDateInTimeZone(left, timeZone, { month: "2-digit", day: "2-digit" }) ===

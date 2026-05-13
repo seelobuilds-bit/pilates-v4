@@ -48,7 +48,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 ## Validation Results
 
 - `pnpm typecheck`: pass.
-- `pnpm lint`: pass with 0 errors and 38 existing warnings.
+- `pnpm lint`: pass with 0 errors and 0 warnings after warning-baseline cleanup.
 - `pnpm test:currency`: pass.
 - `pnpm exec prisma validate`: pass.
 - `pnpm db:verify:sql-rls`: expected fail on the currently configured database until pending additive SQL is applied. Latest rerun on 2026-05-13 reports missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, two marketing consent indexes, and pending additive `ClientFormAuditEvent` rollout. It still checks 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants.

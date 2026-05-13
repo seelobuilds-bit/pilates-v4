@@ -435,9 +435,7 @@ export function ClientFormsPanel({
         throw new Error(data?.error || "Failed to send form request")
       }
 
-      const saved = (await response.json()) as {
-        request: ClientFormRequestRecord
-      }
+      await response.json()
       await loadTemplates()
       setRequestDialogOpen(false)
     } catch (sendError) {

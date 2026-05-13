@@ -718,7 +718,6 @@ export default function ClassFlowsAdminView({
 
     setApprovingRequestId(request.id)
     try {
-      const requestKind = request.requestKind || getRequestKind(request.trainingType)
       const normalizedRequestKind = getNormalizedRequestKind(request)
 
       if (normalizedRequestKind === "CLASS_FLOW") {

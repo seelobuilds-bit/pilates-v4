@@ -190,10 +190,6 @@ function normalizeToken(value: string) {
   return value.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "")
 }
 
-function matchesToken(value: string | null | undefined, token: string) {
-  return String(value || "").toLowerCase().includes(token)
-}
-
 export function getFallbackTrendingContent(params: {
   platform?: string | null
   category?: string | null

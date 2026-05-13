@@ -10,12 +10,6 @@ import { getStripe, isStripeConfigured } from "@/lib/stripe"
 
 type CollectionMethod = "CARD_ON_FILE" | "TAP_TO_PAY"
 
-type PurchaseItemInput = {
-  studioProductId: string
-  variantId?: string | null
-  quantity?: number
-}
-
 function buildOrderNumber() {
   const now = new Date()
   const date = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(

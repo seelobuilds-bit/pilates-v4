@@ -59,7 +59,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Store/payment tests | PASS/PARTIAL | Inventory and reservation tests passed; live payment checkout/receipts still need Stripe/provider QA. |
 | `pnpm typecheck` | PASS | Local and PR #185 CI. |
 | `pnpm --dir mobile typecheck` | PASS | Local and PR #185 CI. |
-| `pnpm lint` | PASS/PARTIAL | 0 errors, 38 existing warnings. |
+| `pnpm lint` | PASS | 0 errors and 0 warnings after warning-baseline cleanup. |
 | `pnpm --dir mobile lint` | PASS | Local and PR #185 CI. |
 | `pnpm build` | PASS | Local and PR #185 CI. |
 | `swift test` | PASS | 2 feature availability tests. |

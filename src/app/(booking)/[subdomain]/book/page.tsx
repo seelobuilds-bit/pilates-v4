@@ -13,23 +13,20 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
-import { formatDateInTimeZone, formatTimeInTimeZone, formatTimeZoneAbbreviation, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
+import { formatDateInTimeZone, formatTimeInTimeZone, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
 import {
   type BookingFlowMode,
   type StudioBookingFlowConfig,
   calculateBookingFlowPrice,
-  describeSubscriptionCadence,
   resolveBookingFlowOffer,
   resolveClassBookingFlow,
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import { 
-  MapPin, Link2, User, Calendar, CreditCard, ChevronLeft, ChevronRight, 
-  Check, Clock, RefreshCw, Sparkles, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle
+  MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle
 } from "lucide-react"
 
 const TRACKING_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{5,127}$/
@@ -433,12 +430,6 @@ function formatSlotTime(slot: TimeSlot | null, studioTimeZone?: string | null, o
   return formatTimeInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), options)
 }
 
-function formatSlotTimeRange(slot: TimeSlot | null, studioTimeZone?: string | null, options: Intl.DateTimeFormatOptions = {}) {
-  if (!slot) return ""
-  const timeZone = resolveSlotTimeZone(slot, studioTimeZone)
-  return `${formatTimeInTimeZone(slot.startTime, timeZone, options)} - ${formatTimeInTimeZone(slot.endTime, timeZone, options)}`
-}
-
 export default function BookingPage() {
   const params = useParams()
   const router = useRouter()
@@ -651,9 +642,6 @@ export default function BookingPage() {
     [bookingType, resolvedBookingFlow, selectedOfferId]
   )
 
-  const singleOffers = resolvedBookingFlow.singleOffers
-  const subscriptionOffers = resolvedBookingFlow.subscriptionOffers
-  const packOffers = resolvedBookingFlow.packOffers
   const selectedSubscriptionOffer =
     bookingType === "recurring" && selectedBookingOffer && "billingInterval" in selectedBookingOffer
       ? selectedBookingOffer

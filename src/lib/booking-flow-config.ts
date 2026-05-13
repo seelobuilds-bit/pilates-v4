@@ -241,7 +241,7 @@ function normalizeId(value: unknown, fallback: string) {
   return text
 }
 
-function deriveSingleOffersFromLegacy(source: Record<string, unknown>): BookingFlowSingleOffer[] {
+function deriveSingleOffersFromLegacy(): BookingFlowSingleOffer[] {
   return [
     {
       id: "single-drop-in",
@@ -299,8 +299,8 @@ function derivePackOffersFromLegacy(source: Record<string, unknown>): BookingFlo
   }))
 }
 
-function normalizeSingleOffers(value: unknown, fallbackSource: Record<string, unknown>) {
-  if (!Array.isArray(value)) return deriveSingleOffersFromLegacy(fallbackSource)
+function normalizeSingleOffers(value: unknown) {
+  if (!Array.isArray(value)) return deriveSingleOffersFromLegacy()
 
   const next = value
     .map((entry, index) => {
@@ -322,7 +322,7 @@ function normalizeSingleOffers(value: unknown, fallbackSource: Record<string, un
     })
     .filter((offer) => offer.label.trim().length > 0)
 
-  return next.length > 0 ? next : deriveSingleOffersFromLegacy(fallbackSource)
+  return next.length > 0 ? next : deriveSingleOffersFromLegacy()
 }
 
 function normalizeSubscriptionOffers(value: unknown, fallbackSource: Record<string, unknown>) {
@@ -481,7 +481,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
   const normalSource = isRecord(parsed?.normal) ? parsed.normal : {}
   const vaultSource = isRecord(parsed?.vault) ? parsed.vault : {}
 
-  const singleOffers = normalizeSingleOffers(normalSource.singleOffers, normalSource)
+  const singleOffers = normalizeSingleOffers(normalSource.singleOffers)
   const subscriptionOffers = normalizeSubscriptionOffers(normalSource.subscriptionOffers, normalSource)
   const packOffers = normalizePackOffers(normalSource.packOffers, normalSource)
   const enabledModes = inferEnabledModes({
@@ -556,7 +556,7 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
   if (!parsed) return null
 
   const singleOffers = Array.isArray(parsed.singleOffers)
-    ? normalizeSingleOffers(parsed.singleOffers, parsed)
+    ? normalizeSingleOffers(parsed.singleOffers)
     : null
   const subscriptionOffers = Array.isArray(parsed.subscriptionOffers)
     ? normalizeSubscriptionOffers(parsed.subscriptionOffers, parsed)

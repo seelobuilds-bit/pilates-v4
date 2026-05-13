@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
@@ -23,14 +22,12 @@ import {
   type BookingFlowMode,
   type StudioBookingFlowConfig,
   calculateBookingFlowPrice,
-  describeSubscriptionCadence,
   resolveBookingFlowOffer,
   resolveClassBookingFlow,
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import { 
-  MapPin, Link2, User, Calendar, CreditCard, ChevronLeft, ChevronRight, 
-  Check, Clock, RefreshCw, Sparkles, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle
+  MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle
 } from "lucide-react"
 
 const TRACKING_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{5,127}$/
@@ -663,9 +660,6 @@ export default function BookingPage() {
     [bookingType, resolvedBookingFlow, selectedOfferId]
   )
 
-  const singleOffers = resolvedBookingFlow.singleOffers
-  const subscriptionOffers = resolvedBookingFlow.subscriptionOffers
-  const packOffers = resolvedBookingFlow.packOffers
   const selectedSubscriptionOffer =
     bookingType === "recurring" && selectedBookingOffer && "billingInterval" in selectedBookingOffer
       ? selectedBookingOffer

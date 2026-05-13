@@ -4,7 +4,6 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { createClientFormRequest } from "@/lib/client-forms"
 
-type RequestStatus = "DRAFT" | "SENT" | "OPENED" | "COMPLETED" | "CANCELLED"
 type DeliveryChannel = "EMAIL" | "SMS" | "MANUAL"
 
 async function requireOwnerAndTemplate(clientId: string, templateId: string) {
