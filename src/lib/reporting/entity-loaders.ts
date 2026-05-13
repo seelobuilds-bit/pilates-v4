@@ -263,6 +263,7 @@ export async function loadClientEntityReport(args: {
             id: true,
             title: true,
             price: true,
+            currency: true,
             studioId: true,
           },
         },
@@ -325,6 +326,11 @@ export async function loadClientEntityReport(args: {
         paymentStatus: true,
         paymentMethod: true,
         paymentId: true,
+        payment: {
+          select: {
+            currency: true,
+          },
+        },
         status: true,
         paidAt: true,
         createdAt: true,

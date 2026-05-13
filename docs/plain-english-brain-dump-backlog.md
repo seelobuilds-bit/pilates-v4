@@ -64,8 +64,8 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Client Profiles And Communications
 
 - Client profile communications already has a shared thread with direct chat/email/SMS send; still verify real inbound email/SMS replies and browser read/unread behavior on staging.
-- Continue tightening client profile layout for bookings, commerce, subscriptions, and payment history.
-- Audit every client profile money display for the correct currency.
+- Client profile bookings, subscriptions/rebilling, and purchases/payment history now collapse after four rows with local regression coverage; still do staging browser layout QA with real high-volume profiles.
+- Client profile commerce now avoids duplicating store-order payments in generic payment history and carries vault course/store payment currency into the displayed rows; still audit live Stripe subscription/refund/currency cases with real provider data.
 
 ### Forms And Waivers
 

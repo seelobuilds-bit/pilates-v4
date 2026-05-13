@@ -1,0 +1,128 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const pagePath = join(
+  process.cwd(),
+  "src/app/(dashboard)/studio/clients/[clientId]/page.tsx",
+)
+const pageSource = readFileSync(pagePath, "utf8")
+
+const loaderPath = join(process.cwd(), "src/lib/reporting/entity-loaders.ts")
+const loaderSource = readFileSync(loaderPath, "utf8")
+
+assert.match(
+  pageSource,
+  /const visibleBookings = showAllBookings \? bookings : bookings\.slice\(0, 4\)/,
+  "client profile should collapse recent bookings to four rows before show-more expansion",
+)
+
+assert.match(
+  pageSource,
+  /const visibleSubscriptionItems = showAllSubscriptions \? subscriptionItems : subscriptionItems\.slice\(0, 4\)/,
+  "client profile should collapse subscriptions and rebilling rows to four items",
+)
+
+assert.match(
+  pageSource,
+  /const visiblePaymentItems = showAllPayments \? paymentItems : paymentItems\.slice\(0, 4\)/,
+  "client profile should collapse purchases and payment history rows to four items",
+)
+
+assert.match(
+  pageSource,
+  /bookings\.length > 4[\s\S]*setShowAllBookings\(\(current\) => !current\)[\s\S]*Show \$\{bookings\.length - 4\} more/,
+  "recent bookings should expose a show-more/less control only when there are more than four rows",
+)
+
+assert.match(
+  pageSource,
+  /subscriptionItems\.length > 4[\s\S]*setShowAllSubscriptions\(\(current\) => !current\)[\s\S]*Show \$\{subscriptionItems\.length - 4\} more/,
+  "subscriptions should expose a show-more/less control only when there are more than four rows",
+)
+
+assert.match(
+  pageSource,
+  /paymentItems\.length > 4[\s\S]*setShowAllPayments\(\(current\) => !current\)[\s\S]*Show \$\{paymentItems\.length - 4\} more/,
+  "purchases and payment history should expose a show-more/less control only when there are more than four rows",
+)
+
+assert.match(
+  pageSource,
+  /const merchPaymentIds = new Set\([\s\S]*commerce\?\.merchOrders\.map\(\(order\) => order\.paymentId\)/,
+  "store order payment ids should be collected before building the generic payment history",
+)
+
+assert.match(
+  pageSource,
+  /\.filter\(\(payment\) => !merchPaymentIds\.has\(payment\.id\)\)/,
+  "store order payments should not appear a second time as generic payment rows",
+)
+
+assert.match(
+  pageSource,
+  /<TabsTrigger value="commerce"[\s\S]*Bookings & Commerce[\s\S]*<\/TabsTrigger>/,
+  "booking and commerce history should live in one consolidated tab",
+)
+
+assert.equal(
+  /<TabsTrigger value="bookings"/.test(pageSource),
+  false,
+  "client profile should not reintroduce a separate bookings tab that duplicates commerce history",
+)
+
+assert.match(
+  pageSource,
+  /storeEnabled \? \([\s\S]*<ClientStorePurchasePanel[\s\S]*onPurchaseCreated=\{\(\) => void fetchClient\(\)\}/,
+  "profile store purchase panel should stay store-gated and refresh the compact commerce feed after purchase",
+)
+
+assert.match(
+  loaderSource,
+  /course: \{[\s\S]*select: \{[\s\S]*currency: true[\s\S]*studioId: true/,
+  "vault enrollment commerce payload should include the course currency",
+)
+
+assert.match(
+  pageSource,
+  /formatCurrency\(enrollment\.paidAmount, enrollment\.course\.currency \|\| currency\)/,
+  "vault course purchase rows should format paid amounts with the course currency",
+)
+
+assert.match(
+  loaderSource,
+  /payment: \{[\s\S]*select: \{[\s\S]*currency: true[\s\S]*\}/,
+  "store order commerce payload should include the related payment currency when present",
+)
+
+assert.match(
+  pageSource,
+  /const orderCurrency = order\.payment\?\.currency \|\| currency[\s\S]*formatCurrency\(order\.total, orderCurrency\)/,
+  "store order totals should prefer the payment currency before falling back to studio currency",
+)
+
+assert.match(
+  pageSource,
+  /formatCurrency\(orderItem\.totalPrice, orderCurrency\)/,
+  "store order item rows should use the same resolved order currency as the order total",
+)
+
+assert.match(
+  pageSource,
+  /href=\{`\/studio\/store\?tab=orders&orderId=\$\{order\.id\}`\}/,
+  "store order rows should link to the order detail surface",
+)
+
+assert.match(
+  pageSource,
+  /href=\{`\/studio\/payments\?paymentId=\$\{order\.paymentId\}`\}/,
+  "store order rows should link to the payment record when available",
+)
+
+assert.match(
+  pageSource,
+  /payment\.receiptUrl[\s\S]*View receipt/,
+  "generic payment rows should expose receipt actions when a receipt URL exists",
+)
+
+console.log("client profile commerce checks passed")

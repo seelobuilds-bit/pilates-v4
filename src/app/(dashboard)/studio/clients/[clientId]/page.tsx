@@ -134,6 +134,7 @@ interface VaultEnrollmentSummary {
     id: string
     title: string
     price: number
+    currency: string
   }
 }
 
@@ -178,6 +179,9 @@ interface MerchOrderSummary {
   paymentStatus: string
   paymentMethod: string | null
   paymentId: string | null
+  payment: {
+    currency: string
+  } | null
   status: string
   paidAt: string | null
   createdAt: string
@@ -1357,7 +1361,7 @@ export default function ClientDetailPage({
                               <p className="text-xs uppercase tracking-wide text-gray-400">Paid</p>
                               <p className="font-medium text-gray-900">
                                 {enrollment.paidAmount !== null
-                                  ? formatCurrency(enrollment.paidAmount, currency)
+                                  ? formatCurrency(enrollment.paidAmount, enrollment.course.currency || currency)
                                   : "Not recorded"}
                               </p>
                             </div>
@@ -1374,6 +1378,7 @@ export default function ClientDetailPage({
 
                     if (item.kind === "merchOrder") {
                       const { order } = item
+                      const orderCurrency = order.payment?.currency || currency
                       return (
                         <div key={order.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -1403,7 +1408,7 @@ export default function ClientDetailPage({
                           <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Total</p>
-                              <p className="font-medium text-gray-900">{formatCurrency(order.total, currency)}</p>
+                              <p className="font-medium text-gray-900">{formatCurrency(order.total, orderCurrency)}</p>
                             </div>
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Ordered</p>
@@ -1420,7 +1425,7 @@ export default function ClientDetailPage({
                                       {orderItem.quantity} x {orderItem.productName}
                                       {orderItem.variantName ? ` (${orderItem.variantName})` : ""}
                                     </p>
-                                    <p className="text-gray-500">{formatCurrency(orderItem.totalPrice, currency)}</p>
+                                    <p className="text-gray-500">{formatCurrency(orderItem.totalPrice, orderCurrency)}</p>
                                   </div>
                                 ))}
                               </div>

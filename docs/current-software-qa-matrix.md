@@ -58,6 +58,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:cancellation:policy` for free/late/no-refund windows and credit restore/forfeit outcomes
 - `pnpm test:waitlist:notifications` for waitlist email/SMS/chat reachability decisions
 - `pnpm test:client-profile:communications` and `pnpm test:inbox:conversations` for profile/thread messaging behavior
+- `pnpm test:client-profile:commerce` for compact booking/commerce sections, duplicate store-payment prevention, receipt/detail actions, and profile commerce currency propagation
 - `pnpm test:forms:evidence` for immutable form evidence/hash/export behavior
 - `pnpm test:forms:evidence-storage` for deterministic private signed-PDF artifact paths
 - `pnpm test:forms:audit` for form audit event type/metadata/open-event logic
@@ -137,7 +138,7 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | Client list/profile | PARTIAL | Desktop/mobile client list render + API tests | Needs deeper profile create/edit/comms QA. |
 | Structured client notes | PASS/PARTIAL | `pnpm test:client-notes` + components/routes | Client notes store author id/name/role, created timestamp, edit metadata, owner-scoped editing, teacher own-note editing, and legacy `staffNotes` display. Needs browser role QA for owner/teacher note creation/editing. |
-| Bookings and commerce tabs | PARTIAL | UI exists | Needs manual layout QA for show more and no duplicate content. |
+| Bookings and commerce tabs | PASS/PARTIAL | `pnpm test:client-profile:commerce` + UI exists | Bookings, subscriptions/rebilling, and purchases/payment history collapse after four rows with show-more controls; store orders are deduplicated from generic payment rows, detail/receipt actions are present, and vault/store purchase rows carry the relevant course/payment currency. Needs browser layout QA with real data and Stripe subscription/provider QA. |
 | Client communications tab | PASS/PARTIAL | `pnpm test:client-profile:communications` + inbox tests | Profile actions open the intended shared client thread and can send through chat/email/SMS helpers. Needs browser read/unread and real inbound reply QA. |
 | Client subscriptions/rebilling | PARTIAL | Routes/data exist | Needs profile QA and Stripe subscription QA. |
 
