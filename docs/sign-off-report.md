@@ -24,7 +24,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
 - Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
 - Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
-- Cluster B cancellation work started: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging.
+- Cluster B cancellation work continued: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging. Client booking-list previews now include structured refund/credit policy data before cancellation, and cancellation emails use payment-currency formatting for refund amounts.
 - Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
 - Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
@@ -84,7 +84,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Public client account order history now carries payment/studio currency from the orders API and formats totals through the shared currency helper instead of a hardcoded dollar symbol.
 - Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
 - `pnpm test:schedule:timezone`: pass.
-- `pnpm test:cancellation:policy`: pass.
+- `pnpm test:cancellation:policy`: pass, including structured client booking-list cancellation policy coverage and payment-currency cancellation email formatting guard.
 - `pnpm test:waitlist:notifications`: pass.
 - `pnpm test:client-profile:communications`: pass.
 - `pnpm test:client-profile:commerce`: pass.
@@ -154,7 +154,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
 - Report drilldown UI now consumes the new row-level contract locally, and the common day/week/month/year aggregation helper has focused local coverage; it still needs authenticated browser QA on staging.
 - Store revenue now has local reporting coverage, including net/gross refund modes and selected-location connected-account filtering, but staging still needs a known-dataset browser check across paid, partially refunded, fully refunded, currency-filtered, and connected-account/location-attributed store orders.
-- Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
+- Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds, credit restore/forfeit profile verification, and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - Fresh local Swift simulator build is currently blocked by the local Mac's out-of-date CoreSimulator/iOS platform install; GitHub-hosted macOS iOS smoke is the current fresh simulator build evidence until local Xcode components are updated.

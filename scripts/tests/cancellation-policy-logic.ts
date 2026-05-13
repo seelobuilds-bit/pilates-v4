@@ -1,9 +1,13 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import {
   getNonRefundableCancellationHours,
   resolveBookingCancellationOutcome,
   resolveCancellationPolicy,
 } from "../../src/lib/cancellation-policy"
+
+const repoRoot = process.cwd()
 
 function run() {
   assert.equal(getNonRefundableCancellationHours(null), 12)
@@ -37,6 +41,7 @@ function run() {
   assert.equal(freeCredit.shouldRestoreCredit, true)
   assert.equal(freeCredit.refundStatus, "CREDIT_RESTORED")
   assert.equal(freeCredit.refundAmount, 0)
+  assert.match(freeCredit.message, /class credit has been restored/)
 
   const lateCredit = resolveBookingCancellationOutcome({
     hoursUntilClass: 18,
@@ -48,6 +53,7 @@ function run() {
   assert.equal(lateCredit.shouldRestoreCredit, false)
   assert.equal(lateCredit.refundStatus, "CREDIT_FORFEITED")
   assert.equal(lateCredit.refundAmount, 0)
+  assert.match(lateCredit.message, /class credit used for this booking will not be restored/)
 
   const lateCard = resolveBookingCancellationOutcome({
     hoursUntilClass: 18,
@@ -62,6 +68,26 @@ function run() {
   assert.equal(lateCard.refundAmount, 12)
   assert.match(lateCard.message, /\$12\.00/)
 
+  const freeNoPayment = resolveBookingCancellationOutcome({
+    hoursUntilClass: 30,
+    nonRefundableCancellationHours: 12,
+    paidAmount: 0,
+    isCreditBooking: false,
+  })
+  assert.equal(freeNoPayment.cancellationType, "FREE")
+  assert.equal(freeNoPayment.refundAmount, 0)
+  assert.match(freeNoPayment.message, /No payment was collected/)
+
+  const noRefundCredit = resolveBookingCancellationOutcome({
+    hoursUntilClass: 2,
+    nonRefundableCancellationHours: 12,
+    paidAmount: 24,
+    isCreditBooking: true,
+  })
+  assert.equal(noRefundCredit.cancellationType, "NO_REFUND")
+  assert.equal(noRefundCredit.refundStatus, "CREDIT_FORFEITED")
+  assert.match(noRefundCredit.message, /will not be restored/)
+
   const noRefundCard = resolveBookingCancellationOutcome({
     hoursUntilClass: 2,
     nonRefundableCancellationHours: 12,
@@ -71,6 +97,20 @@ function run() {
   assert.equal(noRefundCard.cancellationType, "NO_REFUND")
   assert.equal(noRefundCard.refundAmount, 0)
   assert.equal(noRefundCard.lateFeePercent, 100)
+
+  const myBookingsRoute = readFileSync(
+    join(repoRoot, "src/app/api/booking/[subdomain]/my-bookings/route.ts"),
+    "utf8"
+  )
+  assert.match(myBookingsRoute, /resolveBookingCancellationOutcome/)
+  assert.match(myBookingsRoute, /cancellationPolicy/)
+  assert.match(myBookingsRoute, /const \{ payment, \.\.\.bookingResponse \} = booking/)
+  assert.match(myBookingsRoute, /creditRestored: outcome\.shouldRestoreCredit/)
+  assert.match(myBookingsRoute, /refundStatus: outcome\.refundStatus/)
+
+  const emailSource = readFileSync(join(repoRoot, "src/lib/email.ts"), "utf8")
+  assert.match(emailSource, /refundCurrency/)
+  assert.match(emailSource, /formatCurrency\(refundAmount, refundCurrency \|\| "usd"\)/)
 
   console.log("Cancellation policy logic passed")
 }

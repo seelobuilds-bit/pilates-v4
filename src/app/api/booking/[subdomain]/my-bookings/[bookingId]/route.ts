@@ -248,6 +248,7 @@ export async function DELETE(
         status: updatedBooking.status
       },
       refundAmount,
+      refundCurrency: booking.payment?.currency || "usd",
       cancellationType
     }).catch(err => console.error('Failed to send cancellation email:', err))
 

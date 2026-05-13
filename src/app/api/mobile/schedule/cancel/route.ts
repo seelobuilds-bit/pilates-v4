@@ -292,6 +292,7 @@ export async function POST(request: NextRequest) {
         status: cancelled.status,
       },
       refundAmount,
+      refundCurrency: booking.payment?.currency || "usd",
       cancellationType,
     }).catch((emailError) => {
       console.error("Failed to send mobile cancellation email:", emailError)

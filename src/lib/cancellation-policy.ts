@@ -53,19 +53,26 @@ export function resolveBookingCancellationOutcome(params: {
   const policy = resolveCancellationPolicy(params.hoursUntilClass, params.nonRefundableCancellationHours)
   const paidAmount = params.paidAmount || 0
   let refundAmount = paidAmount * policy.refundMultiplier
+  const hasCollectedPayment = paidAmount > 0
   let refundStatus: CancellationRefundStatus = "NONE"
   let shouldRestoreCredit = false
   let message = ""
 
   if (policy.type === "FREE") {
-    message = "Booking cancelled successfully. Full refund will be processed."
+    message = hasCollectedPayment
+      ? "Booking cancelled successfully. Full refund will be processed."
+      : "Booking cancelled successfully. No payment was collected for this booking."
   } else if (policy.type === "LATE") {
-    message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${
-      params.formattedRefundAmount || refundAmount.toFixed(2)
-    }.`
+    message = hasCollectedPayment
+      ? `Late cancellation. A 50% cancellation fee applies. You will be refunded ${
+          params.formattedRefundAmount || refundAmount.toFixed(2)
+        }.`
+      : "Late cancellation. A 50% cancellation fee applies, but no payment was collected for this booking."
   } else {
     refundAmount = 0
-    message = `Cancellation within ${params.nonRefundableCancellationHours} hours of class. No refund available.`
+    message = hasCollectedPayment
+      ? `Cancellation within ${params.nonRefundableCancellationHours} hours of class. No refund available.`
+      : `Cancellation within ${params.nonRefundableCancellationHours} hours of class. No payment was collected for this booking.`
   }
 
   if (params.isCreditBooking) {

@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
-  DEFAULT_FREE_CANCELLATION_WINDOW_HOURS,
   getNonRefundableCancellationHours,
-  resolveCancellationPolicy,
+  resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
+import { formatCurrency } from "@/lib/utils"
 
 export async function GET(
   request: NextRequest,
@@ -42,6 +42,11 @@ export async function GET(
         studioId: studio.id
       },
       include: {
+        payment: {
+          select: {
+            currency: true,
+          },
+        },
         classSession: {
           include: {
             classType: true,
@@ -55,37 +60,53 @@ export async function GET(
 
     // Add cancellation policy info to each booking
     const bookingsWithPolicy = bookings.map(booking => {
+      const { payment, ...bookingResponse } = booking
       const classStartTime = new Date(booking.classSession.startTime)
       const now = new Date()
       const hoursUntilClass = (classStartTime.getTime() - now.getTime()) / (1000 * 60 * 60)
       
       let canCancel = false
       let cancellationInfo = ""
+      let cancellationPolicy: {
+        type: "FREE" | "LATE" | "NO_REFUND"
+        lateFeePercent: number
+        refundAmount: number
+        refundStatus: string
+        creditRestored: boolean
+      } | null = null
       
       if (booking.status === "CANCELLED") {
         cancellationInfo = "Already cancelled"
       } else if (classStartTime < now) {
         cancellationInfo = "Class has passed"
       } else {
-        const policy = resolveCancellationPolicy(
+        const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
+        const isCreditBooking = !booking.paymentId && !payment && (booking.paidAmount || 0) > 0
+        const previewRefundAmount = (booking.paidAmount || 0) * 0.5
+        const outcome = resolveBookingCancellationOutcome({
           hoursUntilClass,
-          getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
-        )
+          nonRefundableCancellationHours,
+          paidAmount: booking.paidAmount,
+          isCreditBooking,
+          formattedRefundAmount: formatCurrency(previewRefundAmount, payment?.currency || "usd"),
+        })
 
         canCancel = true
-        if (policy.type === "FREE") {
-          cancellationInfo = `Free cancellation available (${DEFAULT_FREE_CANCELLATION_WINDOW_HOURS}+ hours)`
-        } else if (policy.type === "LATE") {
-          cancellationInfo = "Late cancellation - 50% fee applies"
-        } else {
-          cancellationInfo = "No refund available"
+        cancellationInfo = outcome.message
+        cancellationPolicy = {
+          type: outcome.cancellationType,
+          lateFeePercent: outcome.lateFeePercent,
+          refundAmount: outcome.refundAmount,
+          refundStatus: outcome.refundStatus,
+          creditRestored: outcome.shouldRestoreCredit,
         }
       }
 
       return {
-        ...booking,
+        ...bookingResponse,
         canCancel,
         cancellationInfo,
+        cancellationPolicy,
         hoursUntilClass: Math.round(hoursUntilClass * 10) / 10
       }
     })
