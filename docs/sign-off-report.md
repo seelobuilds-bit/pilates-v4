@@ -29,7 +29,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
 - React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store now exposes client-safe listing/detail screens with web checkout handoff.
-- Mobile compliance link parity tightened: shared bootstrap now emits an account-deletion URL, React Native Profile exposes support/privacy/terms/account deletion from bootstrap metadata, and Swift Profile decodes the same deletion handoff while staying backwards-compatible with older link payloads.
+- Mobile compliance link parity tightened: shared bootstrap now emits an account-deletion URL, React Native Profile exposes support/privacy/terms/account deletion from bootstrap metadata, Swift Profile decodes the same deletion handoff while staying backwards-compatible with older link payloads, and the web account destination now shows an explicit non-destructive deletion request panel with policy and prefilled support email handoff.
 - Teacher inbox feature visibility tightened: the teacher inbox remains hidden/blocked when owner-disabled, and the embedded Social tab now hides when Social is disabled rather than exposing a dead provider surface.
 - GitHub `quality` now runs the mobile client Store regression and the iOS native workflow guard before the production build step.
 - Reporting drilldown hardening continued: `/api/studio/reports/metrics/[metricId]` returns server-backed metric metadata, summary, series, and row-level detail rows for the core owner report metrics, and the owner report modal now fetches and displays those rows using the selected period/location/currency.
@@ -103,7 +103,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:mobile-invoice-gates`: pass.
 - `pnpm test:mobile-marketing:segments`: pass.
 - `pnpm test:mobile-client-store`: pass.
-- `pnpm test:mobile-compliance-links`: pass.
+- `pnpm test:mobile-compliance-links`: pass, including bootstrap/mobile/Swift links and the web account deletion-request destination.
 - `pnpm test:ios-native-workflow`: pass.
 - `pnpm test:demo-feature-visibility`: pass.
 - `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, and two marketing-consent indexes until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied. The failure output also reports pending optional `ClientFormAuditEvent` rollout plus RLS/grant totals: 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.

@@ -6,6 +6,7 @@ const root = process.cwd()
 const bootstrap = readFileSync(join(root, "src/lib/studio-app-bootstrap.ts"), "utf8")
 const mobileTypes = readFileSync(join(root, "mobile/src/types/mobile.ts"), "utf8")
 const mobileProfile = readFileSync(join(root, "mobile/app/(app)/profile.tsx"), "utf8")
+const webAccountPage = readFileSync(join(root, "src/app/(booking)/[subdomain]/account/page.tsx"), "utf8")
 const swiftBootstrap = readFileSync(
   join(root, "ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/StudioAppBootstrap.swift"),
   "utf8",
@@ -49,6 +50,30 @@ assert.match(
   mobileProfile,
   /Text style=\{styles\.sectionTitle\}>Help & policies<\/Text>/,
   "React Native profile should render a help and policies section",
+)
+
+assert.match(
+  webAccountPage,
+  /searchParams\.get\("source"\)[\s\S]*searchParams\.get\("intent"\)/,
+  "web account page should read the mobile deletion handoff query parameters",
+)
+
+assert.match(
+  webAccountPage,
+  /requestSource === "mobile" && accountIntent === "deletion-request"/,
+  "web account page should only show the deletion panel for the mobile deletion-request handoff",
+)
+
+assert.match(
+  webAccountPage,
+  /Account deletion request[\s\S]*\/data-deletion/,
+  "web account page should expose a clear deletion request panel with the data deletion policy",
+)
+
+assert.match(
+  webAccountPage,
+  /mailto:\$\{ACCOUNT_DELETION_SUPPORT_EMAIL\}/,
+  "web account page should provide a prefilled mailto deletion request handoff",
 )
 
 assert.match(

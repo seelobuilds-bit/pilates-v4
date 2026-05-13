@@ -84,7 +84,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add full EAS build automation and binary upload automation for React Native/Android.
 - Add App Store Connect and Play Console submission automation.
 - Keep the new iOS native CI workflow green on staging/main PRs. The workflow now targets both branches, the static workflow guard passes locally, and PR #185 has green GitHub-hosted iOS Native Smoke evidence.
-- Mobile profile compliance links now have local coverage: shared bootstrap emits an account-deletion URL, React Native Profile exposes support/privacy/terms/account deletion from bootstrap metadata, and Swift Profile decodes the same deletion handoff with backwards compatibility. Real device verification and app-store metadata sign-off still remain.
+- Mobile profile compliance links now have local coverage: shared bootstrap emits an account-deletion URL, React Native Profile exposes support/privacy/terms/account deletion from bootstrap metadata, Swift Profile decodes the same deletion handoff with backwards compatibility, and the web account destination shows a non-destructive deletion request panel with the policy link plus prefilled support email. Real device verification and app-store metadata sign-off still remain.
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
