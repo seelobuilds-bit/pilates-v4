@@ -24,7 +24,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Staging-QA review automation after every X completed classes; local milestone/resync logic now exists.
 - Verify review automations do not spam clients who attend multiple classes close together in deployed cron/provider conditions.
 - Verify reviews store against the correct client profile and teacher profile with real staging data.
-- Add owner moderation settings, for example 4 stars and below require approval and 5 stars publish automatically.
+- Browser-QA owner review moderation settings. Owner-configured auto-publish thresholds now exist locally: for example, the default 5-star threshold publishes only 5-star reviews automatically while 4-star and below reviews wait for submitted-only owner moderation. It still needs staging browser/provider QA.
 - Staging-QA “stop sending when replied/booked” with real delivery and pending job cancellation.
 
 ### Booking Flow

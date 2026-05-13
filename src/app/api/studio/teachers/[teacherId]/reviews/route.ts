@@ -87,11 +87,16 @@ export async function PATCH(
       select: {
         id: true,
         status: true,
+        rating: true,
       },
     })
 
     if (!existing) {
       return NextResponse.json({ error: "Review not found" }, { status: 404 })
+    }
+
+    if (existing.status !== TeacherReviewStatus.SUBMITTED || !existing.rating) {
+      return NextResponse.json({ error: "Only submitted reviews can be moderated" }, { status: 400 })
     }
 
     const now = new Date()
