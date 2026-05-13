@@ -46,6 +46,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | --- | --- | --- |
 | `pnpm exec prisma validate` | PASS | Local integrated branch. |
 | `pnpm db:verify:sql-rls` | BLOCKED/PARTIAL | Latest local rerun on 2026-05-13 correctly fails because the configured database is missing `PlatformSetting.demoFeatureVisibilityConfig`, `Client.marketingEmailOptIn`, `Client.marketingSmsOptIn`, `Client.marketingConsentSource`, `Client.marketingConsentUpdatedAt`, and the two marketing-consent indexes. It also reports pending additive `ClientFormAuditEvent` table/index/FK rollout, while still checking 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants. Needs SQL rollout plus explicit staging/prod verifier runs. |
+| `pnpm qa:provider-preflight:report` | BLOCKED/PARTIAL | Report-only provider/device readiness preflight now lists the exact missing env and manual evidence flags for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict `pnpm qa:provider-preflight` must pass before launch sign-off. |
 | `pnpm test:feature-gates` | PASS | 13 feature keys, 16 dashboard guards, 17 mobile links, 96 route/helper checks. |
 | `pnpm test:multi-stripe-routing` | PASS | Logic coverage; not a substitute for two real connected Stripe accounts. |
 | Reporting regression suite | PASS/PARTIAL | Logic suite and CI steps passed; authenticated browser/API tail skipped without cookies. |
@@ -86,6 +87,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Area | Missing evidence | Required next action |
 | --- | --- | --- |
 | SQL/RLS rollout | Demo feature visibility SQL, marketing consent SQL, and form audit-event SQL are absent from the currently configured DB; staging/prod verifier runs are not complete. | Apply `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` to the correct staging DB first; rerun `pnpm db:verify:sql-rls` with explicit staging and production URLs before merge/deploy. |
+| Provider/device preflight | Strict provider/device preflight is blocked until required env and evidence flags are present. | Run `pnpm qa:provider-preflight:report` to list exact missing credentials, dashboards, devices, role QA, and smoke sign-offs; strict `pnpm qa:provider-preflight` must pass before final sign-off. |
 | Stripe payments/webhooks | Real deployed webhook success/refund/subscription reconciliation, plus two connected test accounts by location/currency. | Provide/create two Stripe connected test accounts, webhook secrets for staging, and valid test tenant. |
 | Resend email | Real delivery, inbound replies, resend signed copy, and reply-to inbox behavior. | Provide staging Resend domain/inbound config and test inboxes. |
 | Twilio SMS | Real send/reply behavior and waitlist/cancellation SMS notifications. | Provide Twilio staging credentials and test phone numbers. |

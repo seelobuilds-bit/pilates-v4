@@ -52,6 +52,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - `pnpm test:currency`: pass.
 - `pnpm exec prisma validate`: pass.
 - `pnpm db:verify:sql-rls`: expected fail on the currently configured database until pending additive SQL is applied. Latest rerun on 2026-05-13 reports missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, two marketing consent indexes, and pending additive `ClientFormAuditEvent` rollout. It still checks 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants.
+- `pnpm qa:provider-preflight:report`: report-only provider/device readiness preflight. It enumerates the exact env/evidence flags still required for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict `pnpm qa:provider-preflight` remains blocked until those credentials, dashboards, devices, and sign-offs are actually present.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
 - `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
@@ -143,6 +144,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete.
 - The read-only SQL/RLS verifier currently expected-fails against the configured database until `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` are applied. It still needs to be run explicitly against staging and production connection URLs before final rollout.
+- The provider/device preflight currently documents exact missing environment variables and evidence flags with `pnpm qa:provider-preflight:report`; strict mode must pass before treating provider QA, device QA, authenticated staging QA, or production smoke readiness as complete.
 - Demo-specific feature visibility depends on `add_demo_feature_visibility_config.sql`; apply it to staging/prod before promoting this slice.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.

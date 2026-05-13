@@ -16,6 +16,7 @@ Project: Pilates v4
 
 ## 2) Pre-Deploy Verification
 
+- [ ] `pnpm qa:provider-preflight` passes in strict mode, or `pnpm qa:provider-preflight:report` has every blocked item assigned with exact owner/action
 - [ ] `pnpm typecheck` passes
 - [ ] `pnpm lint` has no errors
 - [ ] `pnpm test:integration` passes

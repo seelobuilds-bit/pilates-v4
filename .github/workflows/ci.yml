@@ -149,6 +149,9 @@ jobs:
       - name: Studio email routing regression
         run: pnpm test:email-routing
 
+      - name: Provider preflight regression
+        run: pnpm test:provider-preflight
+
       - name: Marketing reachability regression
         run: pnpm test:marketing:reachability
 

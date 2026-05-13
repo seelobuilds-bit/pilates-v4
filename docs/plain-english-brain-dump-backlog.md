@@ -78,6 +78,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser/staging-QA the public form abuse-protection layer. Same-origin POST checks and per-IP in-memory throttles now cover public form open, public form submit, and evidence verification with `pnpm test:public-request-security`; production-grade edge/WAF limits still need deployment review.
 - Add more form-builder field types and conditional fields.
 - Keep running the read-only SQL/RLS verifier against each staging/prod database before deploys; it now checks standalone SQL expectations and public-table RLS coverage, but it does not replace human rollout approval.
+- Run `pnpm qa:provider-preflight:report` before staging sign-off and production smoke. The report lists the exact missing provider credentials, dashboard setup, real-device checks, role QA evidence, and production monitoring sign-offs; strict `pnpm qa:provider-preflight` should stay blocked until those items are genuinely complete.
 
 ### Native Apps And Release Operations
 
