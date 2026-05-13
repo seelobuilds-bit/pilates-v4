@@ -97,7 +97,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` and Vercel preview passed before provider/device QA.
-- iOS native smoke workflow is added and now targets `staging` plus `main` pull requests, but still needs a GitHub-hosted macOS PR run before it can be counted as green remote CI evidence.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub-hosted `iOS Native Smoke` passed Swift package and simulator app build on macOS after the workflow was expanded to `staging` PRs.
 
 ## Known Gaps / Risks
 
@@ -112,7 +112,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
-- Fresh local Swift simulator build is currently blocked by the local Mac's out-of-date CoreSimulator/iOS platform install; use the GitHub-hosted macOS iOS smoke workflow or update local Xcode components before counting fresh simulator evidence.
+- Fresh local Swift simulator build is currently blocked by the local Mac's out-of-date CoreSimulator/iOS platform install; GitHub-hosted macOS iOS smoke is the current fresh simulator build evidence until local Xcode components are updated.
 - Native client Store listing/detail is implemented with web checkout handoff, but full native checkout and real-device purchase QA remain.
 - Public web store checkout now has a Stripe-backed implementation, but completion still requires live Stripe Checkout, deployed webhook, failed/expired checkout, refund, connected-account routing, and stock-race QA on staging.
 - Booking add-ons are available in checkout locally, but completion still requires browser QA and live add-on purchase verification after booking on staging.

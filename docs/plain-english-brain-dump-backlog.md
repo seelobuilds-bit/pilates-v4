@@ -78,13 +78,13 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Add full EAS build automation and binary upload automation for React Native/Android.
 - Add App Store Connect and Play Console submission automation.
-- Run the new iOS native CI workflow on a staging/main PR and keep it green. The workflow now targets both branches, and the static workflow guard passes locally.
+- Keep the new iOS native CI workflow green on staging/main PRs. The workflow now targets both branches, the static workflow guard passes locally, and PR #185 has green GitHub-hosted iOS Native Smoke evidence.
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
 - Device-QA the new native client Store listing/detail path. Client Store routing is now enabled when `storeEnabled` is on, clients only receive active products from enabled stores, and product detail hands off to the existing web checkout. A true fully native checkout still remains future work.
 - Run the enriched HQ app package prep flow against a real launch studio and attach the generated app-package summary to the studio release packet.
-- Run simulator/device QA for Swift feature-gated tabs after the native FeatureAvailability parity and backwards-compatible decoding update. Latest local simulator rerun is blocked by this Mac's CoreSimulator/iOS platform mismatch, so use GitHub-hosted macOS CI or update local Xcode components for fresh simulator evidence.
+- Run simulator/device UX QA for Swift feature-gated tabs after the native FeatureAvailability parity and backwards-compatible decoding update. GitHub-hosted iOS Native Smoke is green, but local simulator reruns on this Mac still need Xcode/CoreSimulator component updates.
 
 ### General Platform
 
@@ -163,7 +163,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Native Apps
 
 - React Native/Expo typecheck/lint passed.
-- Swift package tests and Swift package build passed; previous iOS simulator app build passed, but latest local simulator rerun is blocked by local Xcode/CoreSimulator platform setup.
+- Swift package tests, Swift package build, and GitHub-hosted iOS Native Smoke passed; local simulator reruns on this Mac are blocked by Xcode/CoreSimulator platform setup.
 - Authenticated mobile API smoke passed for owner, teacher, and client.
 - Native client Store listing/detail now exists with client-safe API filtering and web checkout handoff.
 - Still needs real-device testing, app-store archive/signing, Android build, push notification checks, and app submission checks.

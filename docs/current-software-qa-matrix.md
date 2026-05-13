@@ -48,7 +48,7 @@ Latest local QA commands/checks that passed:
 - Stripe local QA from launch-readiness pass: connected-account PaymentIntent, signed local success webhook, booking confirmation, refund webhook, multi-Stripe routing helper
 - Native launch-readiness pass: React Native typecheck/lint, Swift build, iOS simulator build
 - Native iOS CI workflow added: `.github/workflows/ios-native-smoke.yml`; `pnpm test:ios-native-workflow` verifies it triggers for PRs to both `staging` and `main` when iOS files change, and the GitHub `quality` workflow now runs that guard.
-- Native iOS local rerun on 2026-05-13: `swift build` passed; `xcodebuild ... generic/platform=iOS Simulator` was blocked by the local Mac's out-of-date CoreSimulator/iOS platform install, so remote macOS CI or local Xcode component updates are required for fresh simulator evidence.
+- Native iOS validation on 2026-05-13: `swift build` passed locally; GitHub-hosted `iOS Native Smoke` passed Swift package and simulator build on PR #185. Local `xcodebuild ... generic/platform=iOS Simulator` remains blocked by this Mac's out-of-date CoreSimulator/iOS platform install.
 - HQ app package manifest artifact/validation pass: `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`
 - HQ app package prep dry-run: `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`
 - Swift test pass: `swift test` in `ios-swift/CurrentNativeFoundation`
@@ -75,6 +75,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:smoke:mobile` reached local `http://localhost:3000`, passed invalid-token rejection, and skipped role flows because mobile credentials/subdomain env vars were not provided.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` workflow passed on 2026-05-12.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: Vercel preview passed on 2026-05-12.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality`, Vercel preview, and `iOS Native Smoke` passed on 2026-05-13 after adding CI coverage for mobile client Store and iOS workflow guards.
 
 ## HQ / Admin
 
@@ -215,7 +216,7 @@ Latest local QA commands/checks that passed:
 | React Native app compile quality | PASS | typecheck/lint | Passed. |
 | React Native API compatibility | PASS/PARTIAL | Authenticated mobile smoke owner/teacher/client | Good API coverage, not device UI. |
 | React Native route parity | PASS/PARTIAL | `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, `pnpm test:mobile-client-store`, mobile typecheck/lint | Client Plans now passes the root app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail screens use live client-vault APIs, and client Store now supports native listing/detail for enabled stores with a web checkout handoff. Full native checkout and device QA remain. |
-| Swift app compile quality | PASS/PARTIAL | `swift build`, previous `xcodebuild ... iphonesimulator`, `pnpm test:ios-native-workflow`, native iOS CI workflow | Native foundation builds locally and `.github/workflows/ios-native-smoke.yml` now targets both staging and main PRs when iOS files change. Latest local simulator rerun is blocked by this Mac's CoreSimulator/iOS platform mismatch, so fresh simulator evidence needs GitHub-hosted macOS CI or local Xcode component updates. |
+| Swift app compile quality | PASS/PARTIAL | `swift build`, `pnpm test:ios-native-workflow`, GitHub `iOS Native Smoke` | Native foundation builds locally and GitHub-hosted macOS CI passed Swift package plus CurrentNativeApp simulator build on PR #185. Local simulator rerun is blocked by this Mac's CoreSimulator/iOS platform mismatch; real device/TestFlight QA remains. |
 | Swift feature-gated navigation | PASS/PARTIAL | `swift test`, `swift build`, simulator build | Swift decodes all bootstrap feature flags with backwards-compatible defaults for newly added flags and hides owner/teacher/client tabs for disabled reports, inbox, vault, class flows, social/community, and leaderboards. Needs simulator/device visual QA. |
 | Real iOS device QA | BLOCKED | Needs device/TestFlight | Not done. |
 | Real Android device QA | BLOCKED | Needs Android build/device | Not done. |
