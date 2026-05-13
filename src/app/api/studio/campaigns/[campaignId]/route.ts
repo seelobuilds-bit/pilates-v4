@@ -4,6 +4,7 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { evaluateStoredSegment } from "@/lib/segments"
+import { canReachMarketingClient, marketingReachabilityWhere } from "@/lib/marketing/reachability"
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
   if (segmentIds.length === 0) return []
@@ -289,6 +290,12 @@ export async function POST(
       return NextResponse.json({ error: "Campaign already sent" }, { status: 400 })
     }
 
+    if (campaign.channel !== "EMAIL" && campaign.channel !== "SMS") {
+      return NextResponse.json({ error: "Campaign channel must be email or SMS to send." }, { status: 400 })
+    }
+
+    const campaignChannel = campaign.channel
+
     // Update status to sending
     await db.campaign.update({
       where: { id: campaignId },
@@ -324,6 +331,7 @@ export async function POST(
       where: {
         studioId,
         isActive: true,
+        ...marketingReachabilityWhere(campaignChannel),
         ...(campaign.locationId
           ? {
               bookings: {
@@ -338,14 +346,23 @@ export async function POST(
         ...(allowedClientIds ? { id: { in: [...allowedClientIds] } } : {}),
       },
     })
+    const reachableClients = clients.filter((client) => canReachMarketingClient(campaignChannel, client))
+
+    if (reachableClients.length === 0) {
+      await db.campaign.update({
+        where: { id: campaignId },
+        data: { status: campaign.scheduledAt ? "SCHEDULED" : "DRAFT" },
+      })
+      return NextResponse.json({ error: "No reachable recipients for this campaign channel." }, { status: 400 })
+    }
 
     let sentCount = 0
     let failedCount = 0
 
     // Send to each client
-    for (const client of clients) {
+    for (const client of reachableClients) {
       try {
-        if (campaign.channel === "EMAIL") {
+        if (campaignChannel === "EMAIL") {
           if (!client.email) continue
           
           const result = await sendEmail(studioId, {
@@ -359,7 +376,7 @@ export async function POST(
           
           if (result.success) sentCount++
           else failedCount++
-        } else if (campaign.channel === "SMS") {
+        } else if (campaignChannel === "SMS") {
           if (!client.phone) continue
           
           const result = await sendSMS(studioId, {
@@ -384,7 +401,7 @@ export async function POST(
       data: {
         status: "SENT",
         sentAt: new Date(),
-        totalRecipients: clients.length,
+        totalRecipients: reachableClients.length,
         sentCount,
         failedCount,
       },
@@ -392,7 +409,7 @@ export async function POST(
 
     return NextResponse.json({ 
       success: true,
-      totalRecipients: clients.length,
+      totalRecipients: reachableClients.length,
       sentCount,
       failedCount,
     })

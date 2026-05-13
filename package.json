@@ -118,6 +118,7 @@
     "test:marketing:editor": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-editor-logic.ts",
     "test:marketing:templates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-templates-logic.ts",
     "test:marketing:test-send": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-test-send-logic.ts",
+    "test:marketing:reachability": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-reachability-logic.ts",
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
     "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",
     "test:mobile-marketing:segments": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-marketing-segments-logic.ts",

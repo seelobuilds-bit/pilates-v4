@@ -134,6 +134,9 @@ jobs:
       - name: Marketing test-send regression
         run: pnpm test:marketing:test-send
 
+      - name: Marketing reachability regression
+        run: pnpm test:marketing:reachability
+
       - name: Automation review regression
         run: pnpm test:automation:review
 
