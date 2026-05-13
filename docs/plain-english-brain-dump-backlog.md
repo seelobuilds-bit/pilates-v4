@@ -48,7 +48,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Reporting
 
-- Finish the report drilldown UI pass; the server now has a row-level metric drilldown endpoint, but the browser UI still needs to show those detail rows cleanly.
+- Authenticated staging browser QA for report drilldowns; the owner UI now shows row-level details from the server endpoint locally, but it still needs a deployed role/session pass.
 - Add adjustable day/week/month/year/custom ranges for every report metric.
 - Add reporting speed improvements and auto-refresh on owner login.
 - Add location filters for revenue reports.

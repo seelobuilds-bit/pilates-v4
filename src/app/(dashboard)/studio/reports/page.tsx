@@ -2140,6 +2140,7 @@ export default function ReportsPage() {
           currency={currency}
           defaultStartDate={reportRangeStart}
           defaultEndDate={reportRangeEnd}
+          reportQuery={buildReportsQuery(period, locationId, currency)}
         />
       </Tabs>
     </div>

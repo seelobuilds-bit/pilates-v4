@@ -36,6 +36,35 @@ export type ReportMetricSeriesPoint = {
   lateCancellationRevenueKept: number
 }
 
+type DrilldownSeriesPoint = {
+  date: string
+  value: number
+}
+
+type DrilldownRow = {
+  id: string
+  label: string
+  secondaryLabel: string | null
+  date: string | null
+  value: number
+  status?: string | null
+  metadata?: Record<string, string | number | boolean | null>
+}
+
+type RemoteDrilldown = {
+  metric: {
+    id: ReportMetricDrilldownKey
+    label: string
+    format: "currency" | "number" | "percent"
+  }
+  summary: {
+    value: number
+    rowCount: number
+  }
+  series: DrilldownSeriesPoint[]
+  rows: DrilldownRow[]
+}
+
 const METRIC_COPY: Record<
   ReportMetricDrilldownKey,
   { title: string; description: string; format: "currency" | "number" | "percent" }
@@ -147,14 +176,18 @@ export function ReportMetricDrilldown(props: {
   currency: string
   defaultStartDate?: string | null
   defaultEndDate?: string | null
+  reportQuery?: string
 }) {
-  const { open, onOpenChange, metric, series, currency, defaultStartDate, defaultEndDate } = props
+  const { open, onOpenChange, metric, series, currency, defaultStartDate, defaultEndDate, reportQuery } = props
   const gradientId = useId().replace(/:/g, "")
   const [granularity, setGranularity] = useState<Granularity>("day")
   const [startDate, setStartDate] = useState(defaultStartDate || series[0]?.date || "")
   const [endDate, setEndDate] = useState(
     defaultEndDate || series[series.length - 1]?.date || series[0]?.date || ""
   )
+  const [remoteDrilldown, setRemoteDrilldown] = useState<RemoteDrilldown | null>(null)
+  const [loadingRemoteDrilldown, setLoadingRemoteDrilldown] = useState(false)
+  const [remoteDrilldownError, setRemoteDrilldownError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -165,14 +198,76 @@ export function ReportMetricDrilldown(props: {
 
   const metricCopy = metric ? METRIC_COPY[metric] : null
 
-  const filteredSeries = useMemo(() => {
-    if (!metric) return []
-    return series.filter((point) => {
-      if (startDate && point.date < startDate) return false
-      if (endDate && point.date > endDate) return false
-      return true
+  useEffect(() => {
+    if (!open || !metric || !reportQuery) {
+      setRemoteDrilldown(null)
+      setRemoteDrilldownError(null)
+      setLoadingRemoteDrilldown(false)
+      return
+    }
+
+    const controller = new AbortController()
+    const params = new URLSearchParams(reportQuery)
+    if (startDate) {
+      params.delete("days")
+      params.set("startDate", startDate)
+    }
+    if (endDate) {
+      params.delete("days")
+      params.set("endDate", endDate)
+    }
+
+    setLoadingRemoteDrilldown(true)
+    setRemoteDrilldown(null)
+    setRemoteDrilldownError(null)
+
+    fetch(`/api/studio/reports/metrics/${metric}?${params.toString()}`, {
+      signal: controller.signal,
+      cache: "no-store",
     })
-  }, [endDate, metric, series, startDate])
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to load report details (${response.status})`)
+        }
+        return response.json() as Promise<RemoteDrilldown>
+      })
+      .then((data) => {
+        if (data?.metric?.id !== metric) {
+          throw new Error("Report detail response did not match the selected metric")
+        }
+        setRemoteDrilldown(data)
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return
+        setRemoteDrilldown(null)
+        setRemoteDrilldownError(error instanceof Error ? error.message : "Failed to load report details")
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingRemoteDrilldown(false)
+        }
+      })
+
+    return () => controller.abort()
+  }, [endDate, metric, open, reportQuery, startDate])
+
+  const chartSeries = useMemo<DrilldownSeriesPoint[]>(() => {
+    if (!metric) return []
+    if (remoteDrilldown?.metric.id === metric) {
+      return remoteDrilldown.series
+    }
+
+    return series
+      .filter((point) => {
+        if (startDate && point.date < startDate) return false
+        if (endDate && point.date > endDate) return false
+        return true
+      })
+      .map((point) => ({
+        date: point.date,
+        value: metricValue(point, metric),
+      }))
+  }, [endDate, metric, remoteDrilldown, series, startDate])
 
   const aggregatedSeries = useMemo(() => {
     if (!metric) return []
@@ -185,7 +280,7 @@ export function ReportMetricDrilldown(props: {
       }
     >()
 
-    for (const point of filteredSeries) {
+    for (const point of chartSeries) {
       const currentDate = new Date(`${point.date}T00:00:00`)
       const bucketStart =
         granularity === "year"
@@ -201,7 +296,7 @@ export function ReportMetricDrilldown(props: {
         value: 0,
         count: 0,
       }
-      existing.value += metricValue(point, metric)
+      existing.value += point.value
       existing.count += 1
       buckets.set(key, existing)
     }
@@ -217,9 +312,12 @@ export function ReportMetricDrilldown(props: {
             ? Math.round((bucket.value / bucket.count) * 10) / 10
             : Math.round(bucket.value * 100) / 100,
       }))
-  }, [filteredSeries, granularity, metric])
+  }, [chartSeries, granularity, metric])
 
   const totalValue = aggregatedSeries.reduce((sum, point) => sum + point.value, 0)
+  const summaryValue = remoteDrilldown?.metric.id === metric ? remoteDrilldown.summary.value : totalValue
+  const detailRows = remoteDrilldown?.metric.id === metric ? remoteDrilldown.rows : []
+  const rowCount = remoteDrilldown?.metric.id === metric ? remoteDrilldown.summary.rowCount : aggregatedSeries.length
   const averageValue =
     aggregatedSeries.length > 0 ? Math.round((totalValue / aggregatedSeries.length) * 10) / 10 : 0
   const highestPoint = aggregatedSeries.reduce(
@@ -301,17 +399,25 @@ export function ReportMetricDrilldown(props: {
                   <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
                 </div>
                 <div className="rounded-2xl border border-gray-100 bg-gray-50 px-4 py-3">
-                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">Points</p>
-                  <p className="mt-2 text-2xl font-semibold text-gray-900">{aggregatedSeries.length}</p>
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">Detail rows</p>
+                  <p className="mt-2 text-2xl font-semibold text-gray-900">
+                    {loadingRemoteDrilldown ? "..." : rowCount.toLocaleString()}
+                  </p>
                 </div>
               </CardContent>
             </Card>
 
+            {remoteDrilldownError ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                Detail rows could not be loaded, so the chart is using the current report summary data. {remoteDrilldownError}
+              </div>
+            ) : null}
+
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {[
                 {
-                  label: "Total",
-                  value: metricCopy ? formatMetricValue(totalValue, metricCopy.format, currency) : totalValue.toLocaleString(),
+                  label: "Headline",
+                  value: metricCopy ? formatMetricValue(summaryValue, metricCopy.format, currency) : summaryValue.toLocaleString(),
                 },
                 {
                   label: `Average per ${granularity}`,
@@ -449,6 +555,49 @@ export function ReportMetricDrilldown(props: {
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-0">
+                <div className="border-b border-gray-100 px-4 py-4 sm:px-5">
+                  <p className="text-sm font-semibold text-gray-900">Detail Rows</p>
+                  <p className="mt-1 text-xs text-gray-500">Up to 100 matching rows for the selected range.</p>
+                </div>
+                {loadingRemoteDrilldown ? (
+                  <div className="px-4 py-8 text-center text-sm text-gray-500">Loading detail rows...</div>
+                ) : detailRows.length > 0 && metricCopy ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[760px] text-left text-sm">
+                      <thead className="bg-gray-50 text-xs uppercase tracking-[0.14em] text-gray-500">
+                        <tr>
+                          <th className="px-4 py-3 font-medium">Date</th>
+                          <th className="px-4 py-3 font-medium">Item</th>
+                          <th className="px-4 py-3 font-medium">Context</th>
+                          <th className="px-4 py-3 font-medium">Status</th>
+                          <th className="px-4 py-3 text-right font-medium">Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {detailRows.map((row) => (
+                          <tr key={row.id} className="bg-white">
+                            <td className="px-4 py-3 text-gray-600">{row.date || "N/A"}</td>
+                            <td className="px-4 py-3 font-medium text-gray-900">{row.label}</td>
+                            <td className="px-4 py-3 text-gray-600">{row.secondaryLabel || "N/A"}</td>
+                            <td className="px-4 py-3 text-gray-600">{row.status || "N/A"}</td>
+                            <td className="px-4 py-3 text-right font-semibold text-gray-900">
+                              {formatMetricValue(row.value, metricCopy.format, currency)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="px-4 py-8 text-center text-sm text-gray-500">
+                    {reportQuery ? "No detail rows for this metric and range yet." : "No detail rows available in this view."}
                   </div>
                 )}
               </CardContent>

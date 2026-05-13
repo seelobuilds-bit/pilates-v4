@@ -65,7 +65,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
 - `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
 - React Native route parity pass: `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, `pnpm --dir mobile typecheck`, `pnpm --dir mobile lint`, and `pnpm typecheck` after adding client Plans route access, teacher Reports/Inbox tab visibility, and live client Vault list/detail API wiring.
-- Reporting metric drilldown pass: `pnpm test:reporting:metric-drilldown` and full `pnpm test:smoke:reporting` after adding `/api/studio/reports/metrics/[metricId]` with summary, series, and row-level detail output.
+- Reporting metric drilldown pass: `pnpm test:reporting:metric-drilldown`, `pnpm typecheck`, and `pnpm lint` after adding `/api/studio/reports/metrics/[metricId]` with summary, series, and row-level detail output and wiring the owner report modal to consume row details.
 - Leaderboard ordering/query/presentation/response/score tests
 - `pnpm test:smoke:reporting` logic suite passed; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
 - `pnpm test:booking` reached local `http://localhost:3000` but skipped full assertions because default tenant `zenith` was not present.
@@ -175,10 +175,10 @@ Latest local QA commands/checks that passed:
 
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
-| Studio reports | PASS/PARTIAL | Full reporting logic suite + authenticated regression | Fixed booking status total mismatch; UI drilldowns still need redesign. |
+| Studio reports | PASS/PARTIAL | Full reporting logic suite + authenticated regression | Fixed booking status total mismatch and added owner report detail-row drilldowns. Staging browser QA remains. |
 | Mobile reports | PASS/PARTIAL | Mobile smoke owner/teacher/client reports passed | Accuracy still needs dataset checks. |
 | Reporting currency filter | PARTIAL | Code exists | Needs multi-currency studio QA. |
-| Report drilldowns | PASS/PARTIAL | `pnpm test:reporting:metric-drilldown` + full reporting smoke | Server-side metric drilldown contract now returns metric metadata, summary, series, and row-level details for revenue, bookings, unique/new clients, classes, attendance, fill rate, and non-refundable cancellation metrics. UI still needs to consume the row table contract and get browser QA. |
+| Report drilldowns | PASS/PARTIAL | `pnpm test:reporting:metric-drilldown`, `pnpm typecheck`, `pnpm lint`, full reporting smoke | Server-side metric drilldown contract now returns metric metadata, summary, series, and row-level details for revenue, bookings, unique/new clients, classes, attendance, fill rate, and non-refundable cancellation metrics. Owner UI now fetches and displays the row table with range/location/currency query parity; authenticated browser QA on staging remains. |
 | Leaderboards | PASS/PARTIAL | query/response/presentation/score tests | Entry ordering is stable by rank, score, then id; banner visual QA remains. |
 | Website analytics/Clarity | PARTIAL | Routes/build | Need deployed heatmap verification. |
 
