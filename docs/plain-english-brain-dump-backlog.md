@@ -107,7 +107,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Direct Vault module, enrollment, subscription-plan, and mobile/client-vault APIs have been added to feature-gate coverage on `codex/platform-completion-safety-sql-rls`.
 - A read-only SQL/RLS verifier now checks required standalone SQL schema effects plus public-table RLS and flagged anon/authenticated grants with `pnpm db:verify:sql-rls`; it also reports the new form audit-event SQL as a pending additive rollout until the table is applied.
 - Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.
-- Demo-specific visibility remains a separate future control set.
+- Demo-specific visibility now has an HQ-controlled layer with local non-leakage coverage; it still needs SQL rollout and browser QA.
 
 ### HQ Onboarding And App Packages
 
@@ -153,6 +153,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Studio, teacher, client/mobile inbox routes and feature gates exist.
 - Teacher inbox unread counts now use the shared inbox unread summary and clear immediately when a thread is opened.
+- Structured client notes now have local regression coverage for author metadata, timestamps, edit metadata, owner scope, teacher own-note permissions, and legacy `staffNotes` display.
 - Still needs manual QA for actual send/receive behavior, provider replies, teacher inbox disable behavior, and client profile communication tab.
 
 ### Reporting

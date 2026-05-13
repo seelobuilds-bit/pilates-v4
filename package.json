@@ -113,6 +113,7 @@
     "test:website-marketing:analytics": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-marketing-analytics-logic.ts",
     "test:website-analytics:response": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/website-analytics-response-logic.ts",
     "test:support-conversations": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/support-conversation-logic.ts",
+    "test:client-notes": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-notes-logic.ts",
     "test:growth-academy:registration": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/growth-academy-registration-logic.ts",
     "test:automation:review": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-review-logic.ts",
     "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",

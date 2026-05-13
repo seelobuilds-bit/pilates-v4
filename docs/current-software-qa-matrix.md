@@ -135,7 +135,7 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Client list/profile | PARTIAL | Desktop/mobile client list render + API tests | Needs deeper profile create/edit/comms QA. |
-| Structured client notes | PARTIAL | Components/routes exist | Needs create/edit/author/timestamp QA. |
+| Structured client notes | PASS/PARTIAL | `pnpm test:client-notes` + components/routes | Client notes store author id/name/role, created timestamp, edit metadata, owner-scoped editing, teacher own-note editing, and legacy `staffNotes` display. Needs browser role QA for owner/teacher note creation/editing. |
 | Bookings and commerce tabs | PARTIAL | UI exists | Needs manual layout QA for show more and no duplicate content. |
 | Client communications tab | PASS/PARTIAL | `pnpm test:client-profile:communications` + inbox tests | Profile actions open the intended shared client thread and can send through chat/email/SMS helpers. Needs browser read/unread and real inbound reply QA. |
 | Client subscriptions/rebilling | PARTIAL | Routes/data exist | Needs profile QA and Stripe subscription QA. |

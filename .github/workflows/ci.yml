@@ -143,6 +143,9 @@ jobs:
       - name: Website and marketing analytics regression
         run: pnpm test:website-marketing:analytics
 
+      - name: Client notes regression
+        run: pnpm test:client-notes
+
       - name: Reporting smoke
         timeout-minutes: 10
         run: pnpm test:smoke:reporting
