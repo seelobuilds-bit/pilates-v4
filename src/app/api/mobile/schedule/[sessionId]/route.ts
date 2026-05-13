@@ -33,6 +33,35 @@ function incrementCounter(counter: BookingCounter, status: BookingStatus) {
   else if (status === "NO_SHOW") counter.noShow += 1
 }
 
+function resolveClientBookingAction(params: {
+  classStartsInFuture: boolean
+  remainingSpots: number
+  classPrice: number
+  clientCredits: number
+  hasActiveBooking: boolean
+}) {
+  const isFreeClass = params.classPrice <= 0
+  const isPaidClass = params.classPrice > 0
+  const hasCredits = params.clientCredits > 0
+  const canBook =
+    params.classStartsInFuture && params.remainingSpots > 0 && !params.hasActiveBooking && (isFreeClass || hasCredits)
+  const canCheckoutOnWeb =
+    params.classStartsInFuture && isPaidClass && params.remainingSpots > 0 && !params.hasActiveBooking && !hasCredits
+
+  return {
+    availableCredits: params.clientCredits,
+    canBook,
+    canCheckoutOnWeb,
+    bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay on web" : canBook ? "Book now" : null,
+    bookingActionDescription:
+      canBook && isPaidClass
+        ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
+        : canCheckoutOnWeb
+          ? "No class credits available. Continue to web checkout to pay by card."
+          : null,
+  }
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> }
@@ -202,11 +231,16 @@ export async function GET(
       })
       const clientBooking = session.bookings.find((booking) => booking.clientId === clientId) || null
       const classStartsInFuture = session.startTime > new Date()
-      const isFreeClass = session.classType.price <= 0
-      const isPaidClass = session.classType.price > 0
-      const hasCredits = (client?.credits || 0) > 0
+      const clientCredits = client?.credits || 0
       const hasActiveBooking =
         !!clientBooking && clientBooking.status !== "CANCELLED" && clientBooking.status !== "NO_SHOW"
+      const bookingAction = resolveClientBookingAction({
+        classStartsInFuture,
+        remainingSpots,
+        classPrice: session.classType.price,
+        clientCredits,
+        hasActiveBooking,
+      })
 
       return NextResponse.json({
         ...basePayload,
@@ -219,8 +253,7 @@ export async function GET(
               cancelledAt: clientBooking.cancelledAt?.toISOString() || null,
             }
           : null,
-        canBook: classStartsInFuture && remainingSpots > 0 && !hasActiveBooking && (isFreeClass || hasCredits),
-        canCheckoutOnWeb: classStartsInFuture && isPaidClass && remainingSpots > 0 && !hasActiveBooking && !hasCredits,
+        ...bookingAction,
       })
     }
 

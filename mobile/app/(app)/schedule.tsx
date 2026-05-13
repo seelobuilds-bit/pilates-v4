@@ -91,7 +91,6 @@ function ScheduleCard({
   const { date, time } = formatDateRange(item.startTime, item.endTime)
   const teacher = `${item.teacher.firstName} ${item.teacher.lastName}`
   const hasBooking = Boolean(item.bookingId) && item.bookingStatus !== "CANCELLED"
-  const isPaidClass = item.classType.price > 0
 
   return (
     <View style={styles.card}>
@@ -119,6 +118,9 @@ function ScheduleCard({
           </Text>
         </View>
       </View>
+      {isClient && item.bookingActionDescription ? (
+        <Text style={styles.actionHint}>{item.bookingActionDescription}</Text>
+      ) : null}
 
       <View style={styles.cardActions}>
         <Pressable style={styles.detailsButton} onPress={() => onViewDetails(item.id)}>
@@ -134,22 +136,24 @@ function ScheduleCard({
             >
               <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : "Cancel"}</Text>
             </Pressable>
-          ) : isPaidClass ? (
-            <Pressable
-              style={[styles.actionButton, styles.webButton, actionLoading && styles.actionButtonDisabled]}
-              onPress={() => onOpenWebBooking(item.id)}
-              disabled={actionLoading}
-            >
-              <Text style={styles.actionButtonText}>{actionLoading ? "Opening..." : "Pay on web"}</Text>
-            </Pressable>
-          ) : (
+          ) : item.canBook ? (
             <Pressable
               style={[styles.actionButton, styles.bookButton, { backgroundColor: primaryColor }, actionLoading && styles.actionButtonDisabled]}
               onPress={() => onBook(item.id)}
               disabled={actionLoading}
             >
-              <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : "Book now"}</Text>
+              <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : item.bookingActionLabel || "Book now"}</Text>
             </Pressable>
+          ) : item.canCheckoutOnWeb ? (
+            <Pressable
+              style={[styles.actionButton, styles.webButton, actionLoading && styles.actionButtonDisabled]}
+              onPress={() => onOpenWebBooking(item.id)}
+              disabled={actionLoading}
+            >
+              <Text style={styles.actionButtonText}>{actionLoading ? "Opening..." : item.bookingActionLabel || "Pay on web"}</Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.metaText}>Booking unavailable</Text>
           )
         ) : null}
       </View>
@@ -803,6 +807,11 @@ const styles = StyleSheet.create({
     color: mobileTheme.colors.textMuted,
     fontSize: 11,
     fontWeight: "700",
+  },
+  actionHint: {
+    color: mobileTheme.colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
   },
   cardActions: {
     flexDirection: "row",

@@ -121,6 +121,7 @@ const requiredCiCommands = [
   "pnpm test:support-conversations",
   "pnpm test:growth-academy:registration",
   "pnpm test:teacher-reviews",
+  "pnpm test:mobile-schedule-credit-booking",
   "pnpm test:mobile-marketing:segments",
   "pnpm test:mobile-invoice-gates",
   "pnpm test:provider-preflight",

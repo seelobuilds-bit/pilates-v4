@@ -279,6 +279,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:smoke:mobile:routing
 
+      - name: Mobile schedule credit booking regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-schedule-credit-booking
+
       - name: Mobile client store regression
         timeout-minutes: 5
         run: pnpm test:mobile-client-store

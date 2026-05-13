@@ -196,6 +196,11 @@ export interface MobileScheduleItem {
   id: string
   bookingId?: string
   bookingStatus?: string
+  availableCredits?: number
+  canBook?: boolean
+  canCheckoutOnWeb?: boolean
+  bookingActionLabel?: string | null
+  bookingActionDescription?: string | null
   startTime: string
   endTime: string
   capacity: number
@@ -272,8 +277,11 @@ export interface MobileScheduleDetailResponse {
     createdAt: string
     cancelledAt: string | null
   } | null
+  availableCredits?: number
   canBook?: boolean
   canCheckoutOnWeb?: boolean
+  bookingActionLabel?: string | null
+  bookingActionDescription?: string | null
   recentBookings?: {
     id: string
     status: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW"

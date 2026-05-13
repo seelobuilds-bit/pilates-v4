@@ -74,7 +74,6 @@ export default function ScheduleSessionDetailScreen() {
   )
   const currency = normalizeCurrencyCode(data?.studio.currency || bootstrap?.studio.currency || user?.studio.currency)
   const isClient = data?.role === "CLIENT"
-  const isPaidClass = (data?.session.classType.price || 0) > 0
   const locationSummary = useMemo(() => {
     if (!data?.session) return null
     return [
@@ -120,7 +119,7 @@ export default function ScheduleSessionDetailScreen() {
     setError(null)
     setNotice(null)
     try {
-      if (isPaidClass) {
+      if (data.canCheckoutOnWeb && !data.canBook) {
         if (!resolvedSubdomain) {
           setError("Studio subdomain is missing for web checkout")
           return
@@ -138,7 +137,7 @@ export default function ScheduleSessionDetailScreen() {
     } finally {
       setActionLoading(false)
     }
-  }, [data?.session?.id, isPaidClass, loadDetail, resolvedSubdomain, token])
+  }, [data?.canBook, data?.canCheckoutOnWeb, data?.session?.id, loadDetail, resolvedSubdomain, token])
 
   const handleCancel = useCallback(async () => {
     if (!token || !data?.clientBooking?.id) return
@@ -232,6 +231,14 @@ export default function ScheduleSessionDetailScreen() {
               ) : (
                 <Text style={styles.metaText}>No booking for this session yet.</Text>
               )}
+              {typeof data.availableCredits === "number" ? (
+                <Text style={styles.metaText}>
+                  Credits available: {data.availableCredits}
+                </Text>
+              ) : null}
+              {data.bookingActionDescription ? (
+                <Text style={styles.actionHint}>{data.bookingActionDescription}</Text>
+              ) : null}
 
               <View style={styles.clientActions}>
                 {data.clientBooking && data.clientBooking.status !== "CANCELLED" && data.clientBooking.status !== "NO_SHOW" ? (
@@ -240,7 +247,7 @@ export default function ScheduleSessionDetailScreen() {
                   </Pressable>
                 ) : data.canBook || data.canCheckoutOnWeb ? (
                   <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }, actionLoading && styles.actionButtonDisabled]} onPress={() => void handleBook()} disabled={actionLoading}>
-                    <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : isPaidClass ? "Pay on web" : "Book now"}</Text>
+                    <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : data.bookingActionLabel || (data.canCheckoutOnWeb ? "Pay on web" : "Book now")}</Text>
                   </Pressable>
                 ) : (
                   <Text style={styles.metaText}>Booking unavailable for this class right now.</Text>
@@ -300,6 +307,11 @@ const styles = StyleSheet.create({
   metaText: {
     color: mobileTheme.colors.textSubtle,
     fontSize: 12,
+  },
+  actionHint: {
+    color: mobileTheme.colors.textSubtle,
+    fontSize: 12,
+    lineHeight: 17,
   },
   summaryRow: {
     flexDirection: "row",

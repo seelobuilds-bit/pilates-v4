@@ -29,6 +29,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
 - React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store now exposes client-safe listing/detail screens with web checkout handoff.
+- React Native schedule credit booking tightened: schedule list/detail now receive available-credit action metadata, explain whether a paid class will use 1 credit or needs web checkout, and call the native booking endpoint when credits are available.
 - Mobile compliance link parity tightened: shared bootstrap now emits an account-deletion URL, React Native Profile exposes support/privacy/terms/account deletion from bootstrap metadata, Swift Profile decodes the same deletion handoff while staying backwards-compatible with older link payloads, and the web account destination now shows an explicit non-destructive deletion request panel with policy and prefilled support email handoff.
 - Teacher inbox feature visibility tightened: the teacher inbox remains hidden/blocked when owner-disabled, and the embedded Social tab now hides when Social is disabled rather than exposing a dead provider surface.
 - GitHub `quality` now runs the mobile client Store regression and the iOS native workflow guard before the production build step.
@@ -55,7 +56,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - `pnpm qa:provider-preflight:report`: report-only provider/device readiness preflight. It enumerates the exact env/evidence flags still required for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict `pnpm qa:provider-preflight` remains blocked until those credentials, dashboards, devices, and sign-offs are actually present.
 - `pnpm test:platform-audit`: pass. Static guard confirms the completion audit covers named docs, phases 1-11, required local QA gates, provider/device blockers, mobile/native codebases, package scripts, and CI workflow evidence.
 - `pnpm test:sql-rollout-coverage`: pass. Static guard confirms every standalone `prisma/sql/add_*.sql` file is represented in the SQL/RLS verifier and rollout checklist, including form request versioning and signed evidence storage.
-- PR #185 `quality` workflow now explicitly includes Prisma schema validation, whitespace, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, forms evidence/storage/audit/security, store reservation, booking add-on, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit guards.
+- PR #185 `quality` workflow now explicitly includes Prisma schema validation, whitespace, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, forms evidence/storage/audit/security, store reservation, booking add-on, mobile schedule credit booking, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit guards.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
 - `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
@@ -88,6 +89,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - `pnpm test:waitlist:notifications`: pass.
 - `pnpm test:client-profile:communications`: pass.
 - `pnpm test:client-profile:commerce`: pass.
+- `pnpm test:mobile-schedule-credit-booking`: pass.
 - `pnpm test:inbox:conversations`: pass.
 - `pnpm test:forms:evidence`: pass.
 - `pnpm test:forms:audit`: pass.
