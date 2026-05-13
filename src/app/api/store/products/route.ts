@@ -382,7 +382,7 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
-// DELETE - Remove product from store
+// DELETE - Archive product from store
 export async function DELETE(request: NextRequest) {
   const session = await getSession()
   const { searchParams } = new URL(request.url)
@@ -411,17 +411,21 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Product not found" }, { status: 404 })
     }
 
-    await db.studioProduct.delete({
-      where: { id: studioProductId }
+    await db.studioProduct.update({
+      where: { id: studioProductId },
+      data: {
+        isActive: false,
+        showOnBookingEmbed: false,
+        displayOrder: 0,
+      },
     })
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, archived: true })
   } catch (error) {
-    console.error("Failed to delete product:", error)
-    return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })
+    console.error("Failed to archive product:", error)
+    return NextResponse.json({ error: "Failed to archive product" }, { status: 500 })
   }
 }
-
 
 
 
