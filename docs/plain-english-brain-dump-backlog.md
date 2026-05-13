@@ -72,7 +72,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Make resend-copy delivery prove the generated PDF link reaches the client in real email.
 - Add expanded external legal evidence verification beyond the current JSON/PDF evidence hash export.
 - Roll out `add_client_form_audit_events.sql` to staging/prod, then staging-QA append-only form audit events for sent/opened/signed/resent/evidence-exported forms with provider IDs where available.
-- Add rate limiting, CSRF/origin hardening, and abuse protection on public form signing endpoints.
+- Browser/staging-QA the public form abuse-protection layer. Same-origin POST checks and per-IP in-memory throttles now cover public form open, public form submit, and evidence verification with `pnpm test:public-request-security`; production-grade edge/WAF limits still need deployment review.
 - Add more form-builder field types and conditional fields.
 - Keep running the read-only SQL/RLS verifier against each staging/prod database before deploys; it now checks standalone SQL expectations and public-table RLS coverage, but it does not replace human rollout approval.
 
