@@ -5,6 +5,7 @@ import {
   getReviewRequestMilestoneCount,
   isAutomationMessageTerminalSuccess,
   isReviewRequestMilestone,
+  shouldCancelPendingAutomationJobForBooking,
   shouldCancelPendingAutomationJobForReply,
 } from "../../src/lib/automation-job-logic"
 import { STOP_ON_REPLY_MARKER } from "../../src/lib/automation-metadata"
@@ -115,6 +116,92 @@ assert.equal(isAutomationMessageTerminalSuccess("SENT"), true, "sent messages ar
 assert.equal(isAutomationMessageTerminalSuccess("DELIVERED"), true, "delivered messages are idempotent terminal successes")
 assert.equal(isAutomationMessageTerminalSuccess("QUEUED"), false, "queued messages from a failed attempt must not suppress retry sends")
 assert.equal(isAutomationMessageTerminalSuccess("FAILED"), false, "failed messages must not suppress retry sends")
+
+const bookingCreatedAt = new Date("2026-05-12T09:10:00.000Z")
+const bookingStopJob = {
+  status: "PENDING",
+  studioId: "studio-1",
+  clientId: "client-1",
+  triggeredAt: new Date("2026-05-12T09:00:00.000Z"),
+  stopOnBooking: true,
+}
+
+assert.equal(
+  shouldCancelPendingAutomationJobForBooking({
+    candidate: bookingStopJob,
+    booking: {
+      studioId: "studio-1",
+      clientId: "client-1",
+      createdAt: bookingCreatedAt,
+    },
+  }),
+  true,
+  "stop-on-booking pending jobs are cancelled when the matching client books after the automation trigger"
+)
+
+assert.equal(
+  shouldCancelPendingAutomationJobForBooking({
+    candidate: {
+      ...bookingStopJob,
+      stopOnBooking: false,
+    },
+    booking: {
+      studioId: "studio-1",
+      clientId: "client-1",
+      createdAt: bookingCreatedAt,
+    },
+  }),
+  false,
+  "ordinary pending jobs are not cancelled just because a client booked"
+)
+
+assert.equal(
+  shouldCancelPendingAutomationJobForBooking({
+    candidate: {
+      ...bookingStopJob,
+      status: "SENT",
+    },
+    booking: {
+      studioId: "studio-1",
+      clientId: "client-1",
+      createdAt: bookingCreatedAt,
+    },
+  }),
+  false,
+  "already sent stop-on-booking jobs are not rewritten"
+)
+
+assert.equal(
+  shouldCancelPendingAutomationJobForBooking({
+    candidate: {
+      ...bookingStopJob,
+      clientId: "client-2",
+    },
+    booking: {
+      studioId: "studio-1",
+      clientId: "client-1",
+      createdAt: bookingCreatedAt,
+    },
+  }),
+  false,
+  "stop-on-booking cancellation stays scoped to the booking client"
+)
+
+assert.equal(
+  shouldCancelPendingAutomationJobForBooking({
+    candidate: {
+      ...bookingStopJob,
+      triggeredAt: new Date("2026-05-12T09:30:00.000Z"),
+    },
+    booking: {
+      studioId: "studio-1",
+      clientId: "client-1",
+      createdAt: bookingCreatedAt,
+    },
+  }),
+  false,
+  "booking events do not cancel jobs triggered after the booking was created"
+)
 
 const repliedAutomationJob = {
   id: "job-1",

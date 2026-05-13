@@ -19,6 +19,14 @@ type ReplyStopAutomationJob = {
   }
 }
 
+type BookingStopAutomationJob = {
+  status: string
+  studioId: string
+  clientId: string
+  triggeredAt: Date
+  stopOnBooking: boolean
+}
+
 export type ReviewMilestoneBooking = {
   id: string
   status: BookingStatus
@@ -104,4 +112,24 @@ export function shouldCancelPendingAutomationJobForReply(params: {
   if (candidate.triggeredAt.getTime() !== repliedJob.triggeredAt.getTime()) return false
 
   return candidate.stepOrder > repliedJob.stepOrder || candidate.runAt.getTime() > repliedJob.runAt.getTime()
+}
+
+export function shouldCancelPendingAutomationJobForBooking(params: {
+  candidate: BookingStopAutomationJob
+  booking: {
+    studioId: string
+    clientId: string
+    createdAt: Date
+  }
+}) {
+  const { candidate, booking } = params
+
+  if (!candidate.stopOnBooking) return false
+  if (!CANCELLABLE_AUTOMATION_JOB_STATUSES.includes(candidate.status as (typeof CANCELLABLE_AUTOMATION_JOB_STATUSES)[number])) {
+    return false
+  }
+  if (candidate.studioId !== booking.studioId) return false
+  if (candidate.clientId !== booking.clientId) return false
+
+  return booking.createdAt.getTime() > candidate.triggeredAt.getTime()
 }

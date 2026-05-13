@@ -125,6 +125,9 @@ jobs:
       - name: Reporting marketing regression
         run: pnpm test:reporting:marketing
 
+      - name: Automation review regression
+        run: pnpm test:automation:review
+
       - name: Reporting social regression
         run: pnpm test:reporting:social
 

@@ -19,6 +19,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Reviews And Automations
 
+- Marketing automation stop conditions have stronger local coverage: client replies cancel later pending jobs in the same stop-on-reply run, and new bookings proactively cancel matching pending stop-on-booking follow-ups. Still needs staging/provider proof that real replies and real bookings stop future sends with deployed workers/webhooks.
 - Staging-QA review automation after every X completed classes; local milestone/resync logic now exists.
 - Verify review automations do not spam clients who attend multiple classes close together in deployed cron/provider conditions.
 - Verify reviews store against the correct client profile and teacher profile with real staging data.
