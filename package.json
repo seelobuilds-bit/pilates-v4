@@ -15,6 +15,7 @@
     "test:currency": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/currency-minor-units-logic.ts",
     "test:booking": "TEST_BOOKING_SUBDOMAIN=${TEST_BOOKING_SUBDOMAIN:-zenith} node scripts/tests/booking-payment-subscription.mjs",
     "test:booking:flow-config": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-config-logic.ts",
+    "test:booking:vault-embed": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-vault-embed-logic.ts",
     "test:cancellation:policy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cancellation-policy-logic.ts",
     "test:schedule:timezone": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/schedule-timezone-logic.ts",
     "test:client-profile:communications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-communications-logic.ts",

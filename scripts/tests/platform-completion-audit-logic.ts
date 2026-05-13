@@ -105,6 +105,7 @@ const requiredCiCommands = [
   "pnpm test:currency",
   "pnpm test:multi-stripe-routing",
   "pnpm test:booking:flow-config",
+  "pnpm test:booking:vault-embed",
   "pnpm test:cancellation:policy",
   "pnpm test:schedule:timezone",
   "pnpm test:waitlist:notifications",

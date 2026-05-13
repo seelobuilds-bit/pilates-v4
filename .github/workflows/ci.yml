@@ -105,6 +105,9 @@ jobs:
       - name: Booking flow config regression
         run: pnpm test:booking:flow-config
 
+      - name: Booking vault embed regression
+        run: pnpm test:booking:vault-embed
+
       - name: Cancellation policy regression
         run: pnpm test:cancellation:policy
 
