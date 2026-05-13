@@ -16,6 +16,12 @@ import {
   type ReportMetricDrilldownKey,
   type ReportMetricSeriesPoint,
 } from "@/components/studio/report-metric-drilldown"
+import {
+  nextInstructorReportSort,
+  sortInstructorReportRows,
+  type InstructorReportSort,
+  type InstructorReportSortField,
+} from "@/lib/reporting/instructors"
 import { 
   DollarSign, 
   Users, 
@@ -220,10 +226,7 @@ export default function ReportsPage() {
   const [currencyOptions, setCurrencyOptions] = useState<Array<{ value: string; label: string }>>([])
   const [reportData, setReportData] = useState(defaultData)
   const [selectedMetric, setSelectedMetric] = useState<ReportMetricDrilldownKey | null>(null)
-  const [instructorSort, setInstructorSort] = useState<{
-    field: "name" | "classes" | "students" | "attendance" | "avgFill" | "revenue" | "rating" | "retention"
-    direction: "asc" | "desc"
-  }>({
+  const [instructorSort, setInstructorSort] = useState<InstructorReportSort>({
     field: "classes",
     direction: "desc",
   })
@@ -633,18 +636,9 @@ export default function ReportsPage() {
     return <Zap className="h-4 w-4 text-blue-500" />
   }
 
-  const toggleInstructorSort = useCallback(
-    (
-      field: "name" | "classes" | "students" | "attendance" | "avgFill" | "revenue" | "rating" | "retention"
-    ) => {
-      setInstructorSort((current) => ({
-        field,
-        direction:
-          current.field === field ? (current.direction === "asc" ? "desc" : "asc") : field === "name" ? "asc" : "desc",
-      }))
-    },
-    []
-  )
+  const toggleInstructorSort = useCallback((field: InstructorReportSortField) => {
+    setInstructorSort((current) => nextInstructorReportSort(current, field))
+  }, [])
 
   const openMetricDrilldown = useCallback((metric: ReportMetricDrilldownKey) => {
     setSelectedMetric(metric)
@@ -707,25 +701,10 @@ export default function ReportsPage() {
           ratedInstructors.length
         ).toFixed(1)
       : "N/A"
-  const sortedInstructors = useMemo(() => {
-    return [...reportData.instructors].sort((left, right) => {
-      const direction = instructorSort.direction === "asc" ? 1 : -1
-
-      if (instructorSort.field === "name") {
-        return left.name.localeCompare(right.name) * direction
-      }
-
-      if (instructorSort.field === "rating") {
-        const leftValue = left.rating ?? -1
-        const rightValue = right.rating ?? -1
-        return (leftValue - rightValue) * direction
-      }
-
-      const leftValue = left[instructorSort.field]
-      const rightValue = right[instructorSort.field]
-      return ((leftValue as number) - (rightValue as number)) * direction
-    })
-  }, [instructorSort.direction, instructorSort.field, reportData.instructors])
+  const sortedInstructors = useMemo(
+    () => sortInstructorReportRows(reportData.instructors, instructorSort),
+    [instructorSort, reportData.instructors]
+  )
   const reportRangeStart = selectedCustomRange?.startDate || null
   const reportRangeEnd = selectedCustomRange?.endDate || null
   const hasOverviewData =

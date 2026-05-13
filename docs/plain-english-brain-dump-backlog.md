@@ -56,7 +56,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser-QA adjustable day/week/month/year/custom drilldown ranges for every report metric. The owner modal already applies common date range and granularity controls across all metrics, and UTC-safe day/week/month/year aggregation now has `pnpm test:reporting:drilldown-aggregation` coverage.
 - Add reporting speed improvements and auto-refresh on owner login.
 - Browser-QA report location filters with real multi-location data. Owner report queries now carry selected location IDs into summary and drilldown requests, class/bookings/client/cancellation report queries filter by location, and store revenue is limited to connected Stripe accounts assigned to the selected location with `pnpm test:reporting:location-filters` coverage.
-- Add richer instructor report columns and sorting.
+- Browser-QA richer instructor report columns and sorting. Owner/demo reports already show classes, students, attendance, fill rate, retention, revenue, rating, trend, and specialties; shared sort/toggle helpers now have `pnpm test:reporting:instructors` coverage across every sortable column.
 - Browser-QA non-refundable cancellation revenue and cancellation fill-rate reporting with a known cancellation dataset. Owner reports already surface kept revenue and capacity share, the server/drilldown/series calculations now share one helper, and `pnpm test:reporting:non-refundable-cancellations` covers excluded refunded/non-policy cancellations.
 - Browser-QA the net revenue/gross sales selector in owner reports and confirm revenue drilldowns match the selected mode with real refunded payments.
 - Investigate any inflated app reporting values, especially “today” showing unexpectedly high numbers.
