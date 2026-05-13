@@ -106,6 +106,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:reporting:studio-owner-metrics`: pass.
 - `pnpm test:smoke:reporting`: pass with authenticated/deployed tail skipped because owner/teacher cookies were not provided.
 - Leaderboard query/response/presentation/score tests: pass.
+- `pnpm test:reporting:drilldown-aggregation`: pass for UTC-safe day/week/month/year drilldown buckets and average-mode fill-rate style metrics.
 - `pnpm test:smoke:reporting`: logic suite pass; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
 - `pnpm test:booking`: local app reachable; full booking/payment/subscription assertions skipped because default tenant `zenith` was not present.
 - `pnpm test:smoke:mobile`: local app reachable; invalid-token rejection passed and role flows skipped because credentials/subdomain env vars were not provided.
@@ -129,7 +130,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
-- Report drilldown UI now consumes the new row-level contract locally; it still needs authenticated browser QA on staging.
+- Report drilldown UI now consumes the new row-level contract locally, and the common day/week/month/year aggregation helper has focused local coverage; it still needs authenticated browser QA on staging.
 - Store revenue now has local reporting coverage, including net/gross refund modes, but staging still needs a known-dataset browser check across paid, partially refunded, fully refunded, currency-filtered, and connected-account/location-attributed store orders.
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.

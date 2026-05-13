@@ -98,6 +98,9 @@ jobs:
       - name: Reporting revenue summary regression
         run: pnpm test:reporting:revenue-summary
 
+      - name: Reporting drilldown aggregation regression
+        run: pnpm test:reporting:drilldown-aggregation
+
       - name: Reporting booking summary regression
         run: pnpm test:reporting:booking-summary
 

@@ -11,6 +11,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { formatCurrency } from "@/lib/utils"
+import {
+  aggregateReportMetricDrilldownSeries,
+  type ReportMetricDrilldownGranularity,
+} from "@/lib/reporting/drilldown-aggregation"
 
 export type ReportMetricDrilldownKey =
   | "revenue"
@@ -116,44 +120,6 @@ const METRIC_COPY: Record<
   },
 }
 
-type Granularity = "day" | "week" | "month" | "year"
-
-function startOfWeek(value: Date) {
-  const next = new Date(value)
-  const day = next.getDay()
-  const diff = day === 0 ? -6 : 1 - day
-  next.setDate(next.getDate() + diff)
-  next.setHours(0, 0, 0, 0)
-  return next
-}
-
-function startOfMonth(value: Date) {
-  const next = new Date(value)
-  next.setDate(1)
-  next.setHours(0, 0, 0, 0)
-  return next
-}
-
-function startOfYear(value: Date) {
-  const next = new Date(value)
-  next.setMonth(0, 1)
-  next.setHours(0, 0, 0, 0)
-  return next
-}
-
-function formatLabel(date: Date, granularity: Granularity) {
-  switch (granularity) {
-    case "year":
-      return date.getFullYear().toString()
-    case "month":
-      return date.toLocaleDateString("en-US", { month: "short", year: "numeric" })
-    case "week":
-      return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
-    default:
-      return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
-  }
-}
-
 function metricValue(point: ReportMetricSeriesPoint, metric: ReportMetricDrilldownKey) {
   return point[metric]
 }
@@ -180,7 +146,7 @@ export function ReportMetricDrilldown(props: {
 }) {
   const { open, onOpenChange, metric, series, currency, defaultStartDate, defaultEndDate, reportQuery } = props
   const gradientId = useId().replace(/:/g, "")
-  const [granularity, setGranularity] = useState<Granularity>("day")
+  const [granularity, setGranularity] = useState<ReportMetricDrilldownGranularity>("day")
   const [startDate, setStartDate] = useState(defaultStartDate || series[0]?.date || "")
   const [endDate, setEndDate] = useState(
     defaultEndDate || series[series.length - 1]?.date || series[0]?.date || ""
@@ -271,47 +237,12 @@ export function ReportMetricDrilldown(props: {
 
   const aggregatedSeries = useMemo(() => {
     if (!metric) return []
-    const buckets = new Map<
-      string,
-      {
-        label: string
-        value: number
-        count: number
-      }
-    >()
-
-    for (const point of chartSeries) {
-      const currentDate = new Date(`${point.date}T00:00:00`)
-      const bucketStart =
-        granularity === "year"
-          ? startOfYear(currentDate)
-          : granularity === "month"
-            ? startOfMonth(currentDate)
-            : granularity === "week"
-              ? startOfWeek(currentDate)
-              : currentDate
-      const key = bucketStart.toISOString().slice(0, 10)
-      const existing = buckets.get(key) || {
-        label: formatLabel(bucketStart, granularity),
-        value: 0,
-        count: 0,
-      }
-      existing.value += point.value
-      existing.count += 1
-      buckets.set(key, existing)
-    }
-
     const averageMetrics = new Set<ReportMetricDrilldownKey>(["fillRate"])
-    return Array.from(buckets.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([key, bucket]) => ({
-        date: key,
-        label: bucket.label,
-        value:
-          averageMetrics.has(metric) && bucket.count > 0
-            ? Math.round((bucket.value / bucket.count) * 10) / 10
-            : Math.round(bucket.value * 100) / 100,
-      }))
+    return aggregateReportMetricDrilldownSeries(
+      chartSeries,
+      granularity,
+      averageMetrics.has(metric) ? "average" : "sum"
+    )
   }, [chartSeries, granularity, metric])
 
   const totalValue = aggregatedSeries.reduce((sum, point) => sum + point.value, 0)
@@ -378,7 +309,10 @@ export function ReportMetricDrilldown(props: {
               <CardContent className="grid gap-4 p-4 md:grid-cols-4">
                 <div className="space-y-2">
                   <p className="text-xs font-medium uppercase tracking-[0.18em] text-gray-500">View</p>
-                  <Select value={granularity} onValueChange={(value) => setGranularity(value as Granularity)}>
+                  <Select
+                    value={granularity}
+                    onValueChange={(value) => setGranularity(value as ReportMetricDrilldownGranularity)}
+                  >
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>

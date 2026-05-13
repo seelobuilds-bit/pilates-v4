@@ -53,7 +53,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Authenticated staging browser QA for report drilldowns; the owner UI now shows row-level details from the server endpoint locally, but it still needs a deployed role/session pass.
 - Staging-QA store revenue in owner reporting against known paid/refunded store orders. Paid store orders now flow into owner revenue totals, six-month trends, source breakdowns, revenue drilldowns, and mobile owner revenue series locally; owner web reports now have net revenue vs gross sales modes, but staging still needs known-dataset browser validation across both modes.
-- Add adjustable day/week/month/year/custom ranges for every report metric.
+- Browser-QA adjustable day/week/month/year/custom drilldown ranges for every report metric. The owner modal already applies common date range and granularity controls across all metrics, and UTC-safe day/week/month/year aggregation now has `pnpm test:reporting:drilldown-aggregation` coverage.
 - Add reporting speed improvements and auto-refresh on owner login.
 - Add location filters for revenue reports.
 - Add richer instructor report columns and sorting.
