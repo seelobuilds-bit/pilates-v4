@@ -3,6 +3,7 @@ name: iOS Native Smoke
 on:
   pull_request:
     branches:
+      - staging
       - main
     paths:
       - "ios-swift/**"

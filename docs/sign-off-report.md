@@ -18,7 +18,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
-- Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change.
+- Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change, and the workflow now targets both `staging` and `main` PRs.
 - HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
 - Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
 - Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
@@ -28,6 +28,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
 - React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store now exposes client-safe listing/detail screens with web checkout handoff.
+- GitHub `quality` now runs the mobile client Store regression and the iOS native workflow guard before the production build step.
 - Reporting drilldown hardening continued: `/api/studio/reports/metrics/[metricId]` returns server-backed metric metadata, summary, series, and row-level detail rows for the core owner report metrics, and the owner report modal now fetches and displays those rows using the selected period/location/currency.
 - Commerce currency hardening started: booking/subscription payment creation, confirmation, class-pack auto-renew, session readback, admin cancellation refunds, and Stripe webhook refund/invoice paths now use the shared Stripe minor-unit helper instead of hardcoded `/100` or `*100` math.
 - Public store checkout hardening started: customer storefront orders now create connected-account Stripe Checkout Sessions, link to STORE-origin Payment rows, redirect from the cart to Stripe, and reconcile paid, failed, expired, and refunded order states through Stripe webhooks.
@@ -75,6 +76,8 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:mobile-invoice-gates`: pass.
 - `pnpm test:mobile-marketing:segments`: pass.
 - `pnpm test:mobile-client-store`: pass.
+- `pnpm test:ios-native-workflow`: pass.
+- `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - `pnpm test:smoke:mobile:routing`: pass.
 - `pnpm test:reporting:metric-drilldown`: pass.
@@ -94,7 +97,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` and Vercel preview passed before provider/device QA.
-- iOS native smoke workflow is added, but still needs a GitHub PR run before it can be counted as green CI evidence.
+- iOS native smoke workflow is added and now targets `staging` plus `main` pull requests, but still needs a GitHub-hosted macOS PR run before it can be counted as green remote CI evidence.
 
 ## Known Gaps / Risks
 
@@ -109,6 +112,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
+- Fresh local Swift simulator build is currently blocked by the local Mac's out-of-date CoreSimulator/iOS platform install; use the GitHub-hosted macOS iOS smoke workflow or update local Xcode components before counting fresh simulator evidence.
 - Native client Store listing/detail is implemented with web checkout handoff, but full native checkout and real-device purchase QA remain.
 - Public web store checkout now has a Stripe-backed implementation, but completion still requires live Stripe Checkout, deployed webhook, failed/expired checkout, refund, connected-account routing, and stock-race QA on staging.
 - Booking add-ons are available in checkout locally, but completion still requires browser QA and live add-on purchase verification after booking on staging.
