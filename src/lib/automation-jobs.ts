@@ -5,7 +5,6 @@ import {
   AutomationTrigger,
   BookingStatus,
   Client,
-  MessageChannel,
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"

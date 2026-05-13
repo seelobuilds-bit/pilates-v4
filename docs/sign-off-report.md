@@ -29,6 +29,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
 - React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store now exposes client-safe listing/detail screens with web checkout handoff.
+- Teacher inbox feature visibility tightened: the teacher inbox remains hidden/blocked when owner-disabled, and the embedded Social tab now hides when Social is disabled rather than exposing a dead provider surface.
 - GitHub `quality` now runs the mobile client Store regression and the iOS native workflow guard before the production build step.
 - Reporting drilldown hardening continued: `/api/studio/reports/metrics/[metricId]` returns server-backed metric metadata, summary, series, and row-level detail rows for the core owner report metrics, and the owner report modal now fetches and displays those rows using the selected period/location/currency.
 - Commerce currency hardening started: booking/subscription payment creation, confirmation, class-pack auto-renew, session readback, admin cancellation refunds, and Stripe webhook refund/invoice paths now use the shared Stripe minor-unit helper instead of hardcoded `/100` or `*100` math.
@@ -40,7 +41,7 @@ This is not an unconditional production sign-off. Production still requires prov
 ## Validation Results
 
 - `pnpm typecheck`: pass.
-- `pnpm lint`: pass with 0 errors and 48 existing warnings.
+- `pnpm lint`: pass with 0 errors and 45 existing warnings.
 - `pnpm test:currency`: pass.
 - `pnpm exec prisma validate`: pass.
 - `pnpm db:verify:sql-rls`: pass for required rollout checks; 21 SQL files checked, 118 public tables checked, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants, and `add_client_form_audit_events.sql` reported as pending additive rollout.

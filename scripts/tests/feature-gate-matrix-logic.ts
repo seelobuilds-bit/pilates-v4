@@ -342,6 +342,15 @@ function assertApiGates() {
   }
 }
 
+function assertTeacherInboxSocialGate() {
+  const file = "src/app/(dashboard)/teacher/inbox/page.tsx"
+  assertIncludes(file, "const [socialEnabled, setSocialEnabled] = useState(true)", "teacher inbox tracks social feature visibility")
+  assertIncludes(file, "moduleData?.socialEnabled !== false", "teacher inbox reads socialEnabled from module access")
+  assertIncludes(file, "setInboxTab(\"messages\")", "teacher inbox leaves the social tab when social is disabled")
+  assertIncludes(file, "{socialEnabled ? (", "teacher inbox hides the social tab when social is disabled")
+  assertIncludes(file, "inboxTab === \"social\" && socialEnabled", "teacher inbox avoids fetching social conversations when social is disabled")
+}
+
 console.log("\n=== Feature Gate Matrix Coverage ===")
 assertKeyRegistryCoverage()
 console.log(`PASS feature key registries cover ${featureKeys.length} launch-safety keys`)
@@ -354,3 +363,6 @@ console.log(`PASS mobile workspace links cover ${workspaceLinks.length} gated ow
 
 assertApiGates()
 console.log(`PASS API gate metadata covers ${apiGates.length} local route/helper checks`)
+
+assertTeacherInboxSocialGate()
+console.log("PASS teacher inbox hides social surfaces when social is disabled")

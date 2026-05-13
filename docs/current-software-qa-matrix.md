@@ -18,7 +18,7 @@ Status meanings:
 | SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier previously checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the configured database. Latest local rerun correctly fails until `add_demo_feature_visibility_config.sql` adds `PlatformSetting.demoFeatureVisibilityConfig`; form audit-event SQL also remains a pending additive rollout item for legal evidence. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
-| Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 48 existing warnings remain on the integrated branch. |
+| Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 45 existing warnings remain on the integrated branch after removing unused imports in touched files. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
@@ -98,7 +98,7 @@ Latest local QA commands/checks that passed:
 | Owner login | PASS | Mobile API smoke owner login + authenticated route smoke | Web rendered owner pages passed via session cookie. |
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
-| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Integrated matrix now covers 13 feature keys, 16 dashboard route guards, 17 mobile links, and 96 local route/helper checks, including forms, marketing, social, store, vault, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
+| Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Integrated matrix now covers 13 feature keys, 16 dashboard route guards, 17 mobile links, 96 local route/helper checks, and teacher-inbox social-tab hiding when Social is disabled, including forms, marketing, social, store, vault, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
 | Demo account isolation | PASS/PARTIAL | `pnpm test:demo-feature-visibility` + source coverage | Demo-specific feature visibility controls now exist in HQ settings and apply only when the resolved studio is the configured demo studio. Demo overrides do not leak into live studios and cannot override global/studio disables. Needs `add_demo_feature_visibility_config.sql` rollout plus browser/staging QA for previous demo-account takeover regression. |
 
 ## Booking / Payments / Stripe
@@ -206,7 +206,7 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Studio inbox | PARTIAL | Owner route render + mobile inbox API | Needs send/receive/browser QA. |
-| Teacher inbox | PARTIAL | Teacher route render + mobile inbox API | Needs disabled setting and send preset QA. |
+| Teacher inbox | PASS/PARTIAL | Teacher route render + mobile inbox API + `pnpm test:feature-gates` | Owner-level teacher inbox disable hides/blocks the teacher inbox, quick-message pills exist, and the embedded Social tab now disappears when Social is disabled. Needs browser send/receive/read-unread QA and real provider replies. |
 | Client inbox/mobile inbox | PARTIAL | Mobile smoke passed inbox endpoints | Needs real message delivery/reply QA. |
 | Email replies | BLOCKED/PARTIAL | Needs provider/inbound webhook QA | Need verify reply routing to studio inbox. |
 | SMS/voice | BLOCKED/PARTIAL | Twilio env/provider needed | Needs live provider QA. |

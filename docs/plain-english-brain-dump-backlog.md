@@ -103,7 +103,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Global and studio-level feature gates exist for major modules.
 - Demo-specific feature gates now exist as a separate HQ-controlled layer that applies only to the configured demo studio.
 - Local runtime checks passed for global forms off, studio marketing off, and studio social off.
-- The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 92 route/helper checks on `codex/platform-completion-safety-sql-rls`.
+- The automated feature-gate matrix now checks 13 feature keys, 16 dashboard route guards, 17 mobile links, 96 route/helper checks, and teacher-inbox Social tab hiding when Social is disabled.
 - `pnpm test:demo-feature-visibility` covers demo-only feature visibility layering and live-studio non-leakage.
 - Direct Vault module, enrollment, subscription-plan, and mobile/client-vault APIs have been added to feature-gate coverage on `codex/platform-completion-safety-sql-rls`.
 - A read-only SQL/RLS verifier now checks required standalone SQL schema effects plus public-table RLS and flagged anon/authenticated grants with `pnpm db:verify:sql-rls`; it also reports the new form audit-event SQL as a pending additive rollout until the table is applied.

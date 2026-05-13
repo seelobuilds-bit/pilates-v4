@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
@@ -114,6 +113,7 @@ export default function TeacherInboxPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [moduleEnabled, setModuleEnabled] = useState(true)
+  const [socialEnabled, setSocialEnabled] = useState(true)
   
   // Client search state for compose
   const [clientSearch, setClientSearch] = useState("")
@@ -260,6 +260,11 @@ export default function TeacherInboxPage() {
         }
 
         if (!active) return
+        const nextSocialEnabled = moduleData?.socialEnabled !== false
+        setSocialEnabled(nextSocialEnabled)
+        if (!nextSocialEnabled) {
+          setInboxTab("messages")
+        }
         setModuleEnabled(true)
         await Promise.all([fetchConversations(), fetchClients()])
       } catch (err) {
@@ -384,10 +389,10 @@ export default function TeacherInboxPage() {
   })
 
   useEffect(() => {
-    if (inboxTab === "social") {
+    if (inboxTab === "social" && socialEnabled) {
       fetchSocialConversations()
     }
-  }, [inboxTab, fetchSocialConversations])
+  }, [inboxTab, socialEnabled, fetchSocialConversations])
 
   if (!loading && !moduleEnabled) return null
 
@@ -547,13 +552,15 @@ export default function TeacherInboxPage() {
                 <Badge className="ml-2 bg-violet-100 text-violet-700 hover:bg-violet-100">{totalUnread}</Badge>
               )}
             </TabsTrigger>
-            <TabsTrigger value="social" className="data-[state=active]:bg-white">
-              <Instagram className="h-4 w-4 mr-2" />
-              Social
-              {socialUnread > 0 && (
-                <Badge className="ml-2 bg-pink-100 text-pink-700 hover:bg-pink-100">{socialUnread}</Badge>
-              )}
-            </TabsTrigger>
+            {socialEnabled ? (
+              <TabsTrigger value="social" className="data-[state=active]:bg-white">
+                <Instagram className="h-4 w-4 mr-2" />
+                Social
+                {socialUnread > 0 && (
+                  <Badge className="ml-2 bg-pink-100 text-pink-700 hover:bg-pink-100">{socialUnread}</Badge>
+                )}
+              </TabsTrigger>
+            ) : null}
           </TabsList>
         </Tabs>
       </div>
@@ -1425,4 +1432,3 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
-
