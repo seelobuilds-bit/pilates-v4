@@ -21,9 +21,11 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Preserve unrelated branches/worktrees | Worktrees remain separate; no deletion/cleanup of `codex/preview-homepage` or `feature/nyp-custom-embed-theme`. | PASS |
 | Preserve unrelated untracked file | `/Users/charlie/Development/pilates-v4/figma-instagram-grid.js` remains untracked and untouched. | PASS |
 | Integrate cluster branches | All local `codex/platform-completion-*` cluster branches are ancestors of `codex/platform-completion-integration`. | PASS |
-| CI on integration PR | PR #185 GitHub `quality`, Vercel, Vercel Preview Comments, and Swift package/simulator build passed on head `d3d70d0c`. | PASS/PARTIAL |
+| CI on integration PR | PR #185 GitHub `quality`, Vercel, Vercel Preview Comments, and Swift package/simulator build are the live integration validation lane and must be checked on the current PR head before merging to `staging`. Latest inspected run was green before this audit-guard slice. | PASS/PARTIAL |
 | Vercel preview | PR #185 Vercel preview passed: `https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app`. | PASS |
 | Preview unauthenticated smoke | `TEST_BASE_URL=preview pnpm test:smoke` passed; mobile invalid-token check passed; booking/reporting deeper checks skipped without tenant/cookies. | PARTIAL |
+| Existing mobile codebases inspected | `mobile/` React Native/Expo and `ios-swift/` Swift native foundations were inspected; both still require real-device release QA. | PARTIAL |
+| Package scripts and CI inspected | `package.json`, `mobile/package.json`, and `.github/workflows/*` were inspected and now include web, mobile, Swift, provider-preflight, and platform-audit guard coverage. | PASS/PARTIAL |
 
 ## Named Files
 

@@ -152,6 +152,9 @@ jobs:
       - name: Provider preflight regression
         run: pnpm test:provider-preflight
 
+      - name: Platform completion audit regression
+        run: pnpm test:platform-audit
+
       - name: Marketing reachability regression
         run: pnpm test:marketing:reachability
 

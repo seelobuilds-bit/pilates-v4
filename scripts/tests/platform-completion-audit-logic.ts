@@ -1,0 +1,100 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const root = process.cwd()
+const audit = readFileSync(join(root, "docs/platform-completion-audit.md"), "utf8")
+const qaMatrix = readFileSync(join(root, "docs/current-software-qa-matrix.md"), "utf8")
+const signOff = readFileSync(join(root, "docs/sign-off-report.md"), "utf8")
+
+assert.match(audit, /Status: NOT COMPLETE\./, "completion audit should not imply launch completion")
+assert.match(audit, /not a production sign-off/i, "completion audit should preserve production sign-off warning")
+assert.match(audit, /PR: https:\/\/github\.com\/seelobuilds-bit\/pilates-v4\/pull\/185/, "audit should point at PR #185")
+
+const namedDocs = [
+  "docs/current-software-qa-matrix.md",
+  "docs/plain-english-brain-dump-backlog.md",
+  "docs/sign-off-report.md",
+  "docs/sql-rollout-checklist.md",
+  "docs/platform-completion-cluster-plan.md",
+  "docs/mobile-private-apps.md",
+  "docs/mobile-private-release-runbook.md",
+  "docs/mobile-compliance-checklist.md",
+  "docs/swift-ios-foundation.md",
+  "docs/studio-branding-app-foundation.md",
+]
+
+for (const docPath of namedDocs) {
+  assert.match(audit, new RegExp(docPath.replaceAll("/", "\\/")), `audit should cover named doc ${docPath}`)
+}
+
+const requiredLocalGates = [
+  "pnpm exec prisma validate",
+  "pnpm db:verify:sql-rls",
+  "pnpm qa:provider-preflight:report",
+  "pnpm test:feature-gates",
+  "pnpm test:multi-stripe-routing",
+  "Reporting regression suite",
+  "Mobile smoke suite",
+  "Booking/payment/subscription tests",
+  "Forms lifecycle/evidence tests",
+  "Marketing/automation tests",
+  "Store/payment tests",
+  "pnpm typecheck",
+  "pnpm --dir mobile typecheck",
+  "pnpm lint",
+  "pnpm --dir mobile lint",
+  "pnpm build",
+  "swift test",
+  "swift build",
+  "xcodebuild",
+  "git diff --check",
+]
+
+for (const gate of requiredLocalGates) {
+  assert.match(audit, new RegExp(gate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `audit should cover ${gate}`)
+}
+
+for (let phase = 1; phase <= 11; phase += 1) {
+  assert.match(
+    audit,
+    new RegExp(`\\| ${phase} \\|`),
+    `audit should include prompt phase ${phase} in the phase table`,
+  )
+}
+
+const requiredBlockers = [
+  "SQL/RLS rollout",
+  "Provider/device preflight",
+  "Stripe payments/webhooks",
+  "Resend email",
+  "Twilio SMS",
+  "Instagram/TikTok",
+  "Expo push",
+  "React Native devices",
+  "Swift devices",
+  "Staging authenticated browser QA",
+  "Production smoke",
+]
+
+for (const blocker of requiredBlockers) {
+  assert.match(audit, new RegExp(blocker.replaceAll("/", "\\/")), `audit should list blocker ${blocker}`)
+}
+
+const requiredDirectories = ["mobile/", "ios-swift/", ".github/workflows/*", "package.json", "mobile/package.json"]
+for (const marker of requiredDirectories) {
+  assert.match(audit, new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `audit should cover ${marker}`)
+}
+
+assert.match(
+  qaMatrix,
+  /Provider\/device QA preflight/,
+  "QA matrix should include provider/device preflight evidence",
+)
+assert.match(
+  signOff,
+  /pnpm qa:provider-preflight:report/,
+  "sign-off report should include provider/device preflight evidence",
+)
+
+console.log("platform completion audit logic passed")
