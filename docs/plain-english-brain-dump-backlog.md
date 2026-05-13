@@ -67,6 +67,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Client profile communications already has a shared thread with direct chat/email/SMS send; still verify real inbound email/SMS replies and browser read/unread behavior on staging.
 - Client profile bookings, subscriptions/rebilling, and purchases/payment history now collapse after four rows with local regression coverage; still do staging browser layout QA with real high-volume profiles.
 - Client profile commerce now avoids duplicating store-order payments in generic payment history and carries vault course/store payment currency into the displayed rows; still audit live Stripe subscription/refund/currency cases with real provider data.
+- The dashboard shell now reserves mobile bottom safe-area spacing so the floating support widget does not cover final profile/action controls; `pnpm test:support-widget:layout` guards the contract, but still do a real mobile browser spot-check on profile and inbox pages.
 
 ### Forms And Waivers
 

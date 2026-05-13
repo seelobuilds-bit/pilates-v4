@@ -91,6 +91,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:marketing:reachability`: pass.
 - `pnpm test:teacher-reviews`: pass.
 - `pnpm test:support-conversations`: pass.
+- `pnpm test:support-widget:layout`: pass.
 - `pnpm test:client-notes`: pass.
 - `pnpm test:growth-academy:registration`: pass.
 - `pnpm test:store:inventory`: pass.

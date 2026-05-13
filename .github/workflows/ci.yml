@@ -176,6 +176,9 @@ jobs:
       - name: Client profile commerce regression
         run: pnpm test:client-profile:commerce
 
+      - name: Support widget layout regression
+        run: pnpm test:support-widget:layout
+
       - name: Cron inventory regression
         run: pnpm test:cron-inventory
 
