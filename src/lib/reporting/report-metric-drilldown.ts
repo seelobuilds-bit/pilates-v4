@@ -1,6 +1,9 @@
-import { isNonRefundableCancellation } from "../cancellation-policy"
 import { isAttendedBookingStatus } from "./attendance"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
+import {
+  isReportableNonRefundableCancellation,
+  nonRefundableCancellationRevenueKept,
+} from "./non-refundable-cancellations"
 import { resolveBookingRevenue } from "./revenue"
 import { buildStudioReportSeries, type StudioReportSeriesPoint } from "./studio-report-series"
 import {
@@ -163,11 +166,7 @@ function resolveReportedBookingRevenue(booking: DrilldownBooking, refundMode: Re
 }
 
 function lateCancellationRows(data: StudioReportMetricDrilldownData) {
-  return data.cancelledBookingsInPeriod.filter(
-    (booking) =>
-      isNonRefundableCancellation(booking.cancellationReason) &&
-      ((booking.payment?.refundedAmount ?? 0) <= 0)
-  )
+  return data.cancelledBookingsInPeriod.filter(isReportableNonRefundableCancellation)
 }
 
 function buildRows(args: {
@@ -297,7 +296,10 @@ function buildRows(args: {
       label: `Client ${booking.clientId}`,
       secondaryLabel: booking.cancellationReason || "Non-refundable cancellation",
       date: dateKey(booking.classSession.startTime),
-      value: metricId === "lateCancellationRevenueKept" ? roundCurrency(booking.paidAmount || 0) : 1,
+      value:
+        metricId === "lateCancellationRevenueKept"
+          ? roundCurrency(nonRefundableCancellationRevenueKept(booking))
+          : 1,
       status: "CANCELLED",
       metadata: {
         clientId: booking.clientId,

@@ -37,11 +37,12 @@ This is not an unconditional production sign-off. Production still requires prov
 - Booking add-on hardening started: public and embedded booking checkout now surface products marked for booking embed, including drinks/extras with studio-custom labels, and add them to the Stripe-backed public store cart.
 - Reporting commerce attribution continued: paid store orders now flow into owner web/mobile revenue totals, previous-period comparisons, six-month trends, revenue source rows, and revenue drilldown rows. Owner web reports now support net revenue vs gross sales modes so refunded amounts can be excluded or included consistently in totals, series, and drilldowns.
 - Store dashboard stat alignment continued: web and mobile store revenue cards now sum paid order totals instead of nullable studio earnings, matching the checkout/reporting gross-sales view.
+- Reporting non-refundable cancellation metrics now share one covered calculation path for owner summary, trend series, and drilldown rows, including exclusion of refunded or non-policy cancellations.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
-- `pnpm lint`: pass with 0 errors and 45 existing warnings.
+- `pnpm lint`: pass with 0 errors and 38 existing warnings.
 - `pnpm test:currency`: pass.
 - `pnpm exec prisma validate`: pass.
 - `pnpm db:verify:sql-rls`: pass for required rollout checks; 21 SQL files checked, 118 public tables checked, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants, and `add_client_form_audit_events.sql` reported as pending additive rollout.
@@ -102,6 +103,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - `pnpm test:smoke:mobile:routing`: pass.
 - `pnpm test:reporting:metric-drilldown`: pass.
+- `pnpm test:reporting:non-refundable-cancellations`: pass.
 - `pnpm test:reporting:mobile-owner-series`: pass.
 - `pnpm test:reporting:studio-owner-metrics`: pass.
 - `pnpm test:smoke:reporting`: pass with authenticated/deployed tail skipped because owner/teacher cookies were not provided.

@@ -1,5 +1,8 @@
 import { isAttendedBookingStatus } from "./attendance"
-import { isNonRefundableCancellation } from "../cancellation-policy"
+import {
+  isReportableNonRefundableCancellation,
+  nonRefundableCancellationRevenueKept,
+} from "./non-refundable-cancellations"
 import { resolveBookingRevenue } from "./revenue"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
 import {
@@ -167,15 +170,12 @@ export function buildStudioReportSeries(args: {
   }
 
   for (const booking of cancelledBookingsInPeriod) {
-    if (
-      !isNonRefundableCancellation(booking.cancellationReason) ||
-      (booking.payment?.refundedAmount ?? 0) > 0
-    ) {
+    if (!isReportableNonRefundableCancellation(booking)) {
       continue
     }
     const point = ensurePoint(booking.classSession.startTime)
     point.lateCancellationCount += 1
-    point.lateCancellationRevenueKept += booking.paidAmount || 0
+    point.lateCancellationRevenueKept += nonRefundableCancellationRevenueKept(booking)
   }
 
   return Array.from(map.values())
