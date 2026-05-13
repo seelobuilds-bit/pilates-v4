@@ -29,7 +29,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Booking Flow
 
-- Build a dedicated booking-flow settings area for single purchases, subscriptions, class packs, vault/course purchases, and course embeds.
+- Dedicated booking-flow settings now exist for single purchases, subscriptions, class packs, vault/course purchases, and course embeds; `pnpm test:booking:flow-config` covers the resolver/default/override logic. Still needs browser QA with real class/vault data before calling it fully complete.
 - Add a separate vault/course booking embed flow.
 - Studio, teacher, public booking, and mobile schedule date filters now use studio/location local days with automated DST coverage; still do a browser sweep against real schedule data before treating timezone consistency as fully complete.
 - Mobile cancellations now follow the same free/late/no-refund policy outcome as web, including credit restore/forfeit, waitlist promotion, and an in-app outcome message; still verify with real client bookings, Stripe refunds, and waitlist emails on staging.

@@ -102,6 +102,9 @@ jobs:
       - name: Multi-Stripe routing regression
         run: pnpm test:multi-stripe-routing
 
+      - name: Booking flow config regression
+        run: pnpm test:booking:flow-config
+
       - name: Cancellation policy regression
         run: pnpm test:cancellation:policy
 
