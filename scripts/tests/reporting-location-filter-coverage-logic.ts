@@ -1,0 +1,92 @@
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import { buildStudioReportRequestArgs } from "../../src/lib/reporting/studio-report-request-args"
+import { buildStudioReportPayload } from "../../src/lib/reporting/studio-report-payload"
+
+const requestArgs = buildStudioReportRequestArgs(
+  "studio-location-filter",
+  new URLSearchParams({
+    currency: "EUR",
+    locationId: "loc-central",
+  })
+)
+
+assert.equal(requestArgs.locationId, "loc-central")
+assert.equal(requestArgs.currency, "eur")
+
+const allLocationArgs = buildStudioReportRequestArgs(
+  "studio-location-filter",
+  new URLSearchParams({
+    currency: "all",
+    locationId: "all",
+  })
+)
+
+assert.equal(allLocationArgs.locationId, undefined)
+assert.equal(allLocationArgs.currency, undefined)
+
+const payload = buildStudioReportPayload({
+  days: 30,
+  startDate: new Date("2026-03-01T00:00:00.000Z"),
+  reportEndDate: new Date("2026-03-31T00:00:00.000Z"),
+  locationId: "loc-central",
+  locations: [
+    { id: "loc-central", name: "Central" },
+    { id: "loc-east", name: "East" },
+  ],
+  revenue: { total: 100 },
+  clients: { total: 10 },
+  instructors: [],
+  retention: {},
+  classes: {},
+  bookings: {},
+  marketing: {},
+  social: {},
+})
+
+assert.equal(payload.selectedLocationId, "loc-central")
+assert.deepEqual(payload.locations, [
+  { id: "loc-central", name: "Central" },
+  { id: "loc-east", name: "East" },
+])
+
+const reportsPageSource = fs.readFileSync("src/app/(dashboard)/studio/reports/page.tsx", "utf8")
+assert.match(
+  reportsPageSource,
+  /if \(locationId && locationId !== "all"\) {\s*params\.set\("locationId", locationId\)\s*}/,
+  "owner reports query should include selected location ids"
+)
+assert.match(
+  reportsPageSource,
+  /<Select value={locationId} onValueChange={setLocationId}/,
+  "owner reports page should expose a location selector"
+)
+assert.match(
+  reportsPageSource,
+  /reportQuery={buildReportsQuery\(period, locationId, currency, revenueMode\)}/,
+  "metric drilldowns should inherit the selected report location"
+)
+
+const baseQuerySource = fs.readFileSync("src/lib/reporting/studio-report-base-query.ts", "utf8")
+const classLocationFilters = baseQuerySource.match(/\.\.\.\(locationId \? { locationId } : {}\)/g) || []
+assert.ok(
+  classLocationFilters.length >= 5,
+  `expected locationId filters across report class, booking, client, and cancellation queries; saw ${classLocationFilters.length}`
+)
+assert.match(
+  baseQuerySource,
+  /db\.studioStripeAccount\.findMany\({[\s\S]*locationId,[\s\S]*stripeAccountId: true/,
+  "store revenue location filters should resolve connected Stripe accounts assigned to the selected location"
+)
+assert.match(
+  baseQuerySource,
+  /if \(locationId && connectedAccountIds\.length === 0\) return \[\]/,
+  "store revenue location filters should return no store orders when a location has no assigned connected accounts"
+)
+assert.match(
+  baseQuerySource,
+  /stripeConnectedAccountId: { in: connectedAccountIds }/,
+  "store revenue location filters should limit paid orders to connected accounts assigned to the selected location"
+)
+
+console.log("Reporting location filter coverage logic passed")

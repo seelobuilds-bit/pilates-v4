@@ -101,6 +101,9 @@ jobs:
       - name: Reporting drilldown aggregation regression
         run: pnpm test:reporting:drilldown-aggregation
 
+      - name: Reporting location filter regression
+        run: pnpm test:reporting:location-filters
+
       - name: Reporting booking summary regression
         run: pnpm test:reporting:booking-summary
 
