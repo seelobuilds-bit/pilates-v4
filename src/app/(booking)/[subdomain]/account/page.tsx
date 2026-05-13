@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
+import { formatCurrency } from "@/lib/utils"
 import { 
   Calendar, 
   MapPin, 
@@ -736,6 +737,7 @@ interface Order {
   orderNumber: string
   status: string
   totalAmount: number
+  currency: string
   createdAt: string
   items: Array<{
     quantity: number
@@ -2274,7 +2276,9 @@ export default function AccountPage() {
                             </div>
                           </div>
                           <div className="text-right">
-                            <p className="font-semibold text-gray-900">${order.totalAmount.toFixed(2)}</p>
+                            <p className="font-semibold text-gray-900">
+                              {formatCurrency(order.totalAmount, order.currency || studio.stripeCurrency || "usd")}
+                            </p>
                             <Badge variant="secondary">{order.status}</Badge>
                           </div>
                         </div>

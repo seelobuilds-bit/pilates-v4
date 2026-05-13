@@ -8,6 +8,18 @@ const pagePath = join(
 )
 const pageSource = readFileSync(pagePath, "utf8")
 
+const publicAccountPath = join(
+  process.cwd(),
+  "src/app/(booking)/[subdomain]/account/page.tsx",
+)
+const publicAccountSource = readFileSync(publicAccountPath, "utf8")
+
+const publicOrdersPath = join(
+  process.cwd(),
+  "src/app/api/booking/[subdomain]/my-orders/route.ts",
+)
+const publicOrdersSource = readFileSync(publicOrdersPath, "utf8")
+
 const loaderPath = join(process.cwd(), "src/lib/reporting/entity-loaders.ts")
 const loaderSource = readFileSync(loaderPath, "utf8")
 
@@ -105,6 +117,24 @@ assert.match(
   pageSource,
   /formatCurrency\(orderItem\.totalPrice, orderCurrency\)/,
   "store order item rows should use the same resolved order currency as the order total",
+)
+
+assert.match(
+  publicOrdersSource,
+  /payment: \{[\s\S]*select: \{[\s\S]*currency: true/,
+  "public account order history should include the payment currency when present",
+)
+
+assert.match(
+  publicOrdersSource,
+  /currency: order\.payment\?\.currency \|\| studio\.stripeCurrency \|\| "usd"/,
+  "public account order history should fall back to the studio currency before usd",
+)
+
+assert.match(
+  publicAccountSource,
+  /formatCurrency\(order\.totalAmount, order\.currency \|\| studio\.stripeCurrency \|\| "usd"\)/,
+  "public account order totals should use the resolved order currency instead of a hardcoded symbol",
 )
 
 assert.match(

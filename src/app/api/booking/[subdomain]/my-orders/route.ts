@@ -43,7 +43,12 @@ export async function GET(
         },
       },
       include: {
-        items: true
+        items: true,
+        payment: {
+          select: {
+            currency: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" }
     })
@@ -53,6 +58,7 @@ export async function GET(
       orderNumber: order.orderNumber,
       status: order.status,
       totalAmount: order.total,
+      currency: order.payment?.currency || studio.stripeCurrency || "usd",
       createdAt: order.createdAt,
       items: order.items.map((item) => ({
         quantity: item.quantity,
@@ -68,7 +74,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch orders" }, { status: 500 })
   }
 }
-
 
 
 
