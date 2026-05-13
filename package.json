@@ -29,6 +29,7 @@
     "qa:provider-preflight:report": "node scripts/provider-qa-preflight.mjs --allow-blocked",
     "test:public-request-security": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/public-request-security-logic.ts",
     "test:cron-inventory": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cron-inventory-logic.ts",
+    "test:sql-rollout-coverage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/sql-rollout-coverage-logic.ts",
     "test:smoke": "node scripts/tests/smoke-routes.mjs",
     "test:smoke:owner": "node scripts/tests/owner-flow-smoke.mjs",
     "test:smoke:mobile": "node scripts/tests/mobile-api-smoke.mjs",

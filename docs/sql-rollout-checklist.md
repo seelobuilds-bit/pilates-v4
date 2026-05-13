@@ -14,12 +14,17 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_waves5_6_7_foundation.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_store_custom_products_and_embed_offers.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave6_7_forms_and_client_purchases.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_form_request_submission_versioning.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_form_signed_evidence.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_forms_contact_and_automation_links.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_forms_template_content.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave7_form_snapshots_and_soft_delete.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_feature_visibility_config.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_platform_feature_visibility_config.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_social_flow_event_platform_event_id.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_module_toggles.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_waitlist_notification_channels.sql`
 
 ## Pending additive rollout
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - add before treating form legal evidence as complete. App code records sent/opened/signed/signed-copy/evidence-export events once the table exists, and logs a warning instead of breaking form flows until rollout is complete.
@@ -54,6 +59,8 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_waves5_6_7_foundation.sql` is the shared schema foundation for Wave 5 core, Wave 6 commerce/payments, and Wave 7 forms.
 - `add_store_custom_products_and_embed_offers.sql` adds studio-owned product support plus per-product booking add-on fields.
 - `add_wave6_7_forms_and_client_purchases.sql` adds client-signable form requests plus initiated-by attribution and fulfillment metadata for studio merch orders.
+- `add_form_request_submission_versioning.sql` links signed form submissions back to the specific form request token so already-sent/signed evidence remains versioned instead of collapsing by client/template.
+- `add_form_signed_evidence.sql` stores the immutable signed evidence hash/JSON and signed-copy generation timestamp on `ClientFormRequest`.
 - `add_forms_contact_and_automation_links.sql` adds form contact metadata plus automation-linked form sending.
 - `add_forms_template_content.sql` adds full template document content for waivers/contracts.
 - `add_wave7_form_snapshots_and_soft_delete.sql` adds request snapshots plus soft delete support for templates.
@@ -64,4 +71,6 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_client_marketing_consent.sql` adds default-off email/SMS marketing consent fields and indexes on `Client`.
 - `add_social_flow_event_platform_event_id.sql` adds deduplication for Instagram/social flow webhook events.
 - `add_multi_stripe_accounts.sql` adds per-location/currency connected accounts, account-scoped client Stripe customers, and stored connected-account IDs on payments/subscriptions for future refunds/cancellations.
+- `add_teacher_module_toggles.sql` adds owner-controlled teacher visibility toggles for modules such as reports, inbox, and class flows.
+- `add_waitlist_notification_channels.sql` adds per-studio waitlist notification controls for email/SMS/chat behavior.
 - Production was brought up to date with the full staging SQL list on 2026-04-27 before merging `staging` into `main`.

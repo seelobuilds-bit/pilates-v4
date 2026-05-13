@@ -167,6 +167,24 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_form_request_submission_versioning.sql",
+    probes: [
+      { kind: "column", table: "ClientFormSubmission", column: "requestId" },
+      { kind: "index", name: "ClientFormSubmission_clientId_templateId_idx" },
+      { kind: "index", name: "ClientFormSubmission_requestId_key" },
+      { kind: "constraint", name: "ClientFormSubmission_requestId_fkey" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_form_signed_evidence.sql",
+    probes: [
+      { kind: "column", table: "ClientFormRequest", column: "signedEvidenceHash" },
+      { kind: "column", table: "ClientFormRequest", column: "signedEvidenceJson" },
+      { kind: "column", table: "ClientFormRequest", column: "signedCopyGeneratedAt" },
+      { kind: "index", name: "ClientFormRequest_signedEvidenceHash_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_forms_contact_and_automation_links.sql",
     probes: [
       { kind: "column", table: "ClientFormTemplate", column: "contactName" },

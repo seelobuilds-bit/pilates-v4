@@ -108,6 +108,7 @@ const requiredCiCommands = [
   "pnpm test:forms:evidence-storage",
   "pnpm test:forms:audit",
   "pnpm test:public-request-security",
+  "pnpm test:sql-rollout-coverage",
   "pnpm test:store:inventory-reservations",
   "pnpm test:booking:add-ons",
   "pnpm test:provider-preflight",

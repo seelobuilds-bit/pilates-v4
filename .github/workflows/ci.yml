@@ -219,6 +219,9 @@ jobs:
       - name: Cron inventory regression
         run: pnpm test:cron-inventory
 
+      - name: SQL rollout coverage regression
+        run: pnpm test:sql-rollout-coverage
+
       - name: Store inventory regression
         run: pnpm test:store:inventory
 
