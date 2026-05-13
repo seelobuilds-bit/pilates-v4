@@ -22,6 +22,7 @@
     "test:forms:evidence": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-evidence-logic.ts",
     "test:forms:evidence-storage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-evidence-storage-logic.ts",
     "test:forms:audit": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-audit-logic.ts",
+    "test:email-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-email-routing-logic.ts",
     "test:public-request-security": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/public-request-security-logic.ts",
     "test:cron-inventory": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cron-inventory-logic.ts",
     "test:smoke": "node scripts/tests/smoke-routes.mjs",

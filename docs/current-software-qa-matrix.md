@@ -163,7 +163,7 @@ Latest local QA commands/checks that passed:
 | --- | --- | --- | --- |
 | Template creation | PASS | Browser modal typing/save + API lifecycle QA | Confirmed typing no longer loses focus after one character. |
 | Template edit/delete | PASS | API lifecycle QA | Sent/signed request snapshot stayed immutable after template edit/delete. |
-| Send form request | PASS/PARTIAL | API request send | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>`. Live Resend inbox delivery still needs staging/prod verification. |
+| Send form request | PASS/PARTIAL | API request send + `pnpm test:email-routing` | Sender is formatted as `Studio Name <subdomain@notify.thecurrent.app>` unless Resend reports a verified custom domain with a verified timestamp and domain id. Form request records persist the resolved sender address. Live Resend inbox delivery still needs staging/prod verification. |
 | Public signing page | PASS/PARTIAL | Public API sign lifecycle QA | Functional path passed; final visual browser QA still useful. |
 | Signed evidence | PASS/PARTIAL | `pnpm test:forms:evidence` | Signed response snapshots, evidence hash, JSON export, generated PDF export, standalone verification, duplicate-sign lock, and signed-record immutability have local coverage. Needs live storage verification for legal-grade completion. |
 | Signed PDF artifact | PASS/PARTIAL | `GET /api/forms/[token]/evidence?format=pdf` + `pnpm test:forms:evidence` + `pnpm test:forms:evidence-storage` | Generates an on-demand evidence PDF with the evidence hash and attempts private Supabase artifact storage on signing when storage env vars are configured. Needs live storage/provider QA. |

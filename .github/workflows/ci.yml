@@ -146,6 +146,9 @@ jobs:
       - name: Marketing test-send regression
         run: pnpm test:marketing:test-send
 
+      - name: Studio email routing regression
+        run: pnpm test:email-routing
+
       - name: Marketing reachability regression
         run: pnpm test:marketing:reachability
 
