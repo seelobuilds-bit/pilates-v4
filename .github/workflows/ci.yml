@@ -102,6 +102,15 @@ jobs:
       - name: Multi-Stripe routing regression
         run: pnpm test:multi-stripe-routing
 
+      - name: Cancellation policy regression
+        run: pnpm test:cancellation:policy
+
+      - name: Schedule timezone regression
+        run: pnpm test:schedule:timezone
+
+      - name: Waitlist notification regression
+        run: pnpm test:waitlist:notifications
+
       - name: Reporting date-range regression
         run: pnpm test:reporting:date-range
 
@@ -210,11 +219,23 @@ jobs:
       - name: Client notes regression
         run: pnpm test:client-notes
 
+      - name: Client profile communications regression
+        run: pnpm test:client-profile:communications
+
       - name: Client profile commerce regression
         run: pnpm test:client-profile:commerce
 
+      - name: Inbox conversation regression
+        run: pnpm test:inbox:conversations
+
+      - name: Support conversation regression
+        run: pnpm test:support-conversations
+
       - name: Support widget layout regression
         run: pnpm test:support-widget:layout
+
+      - name: Growth Academy registration regression
+        run: pnpm test:growth-academy:registration
 
       - name: Cron inventory regression
         run: pnpm test:cron-inventory
@@ -259,6 +280,18 @@ jobs:
       - name: Mobile compliance links regression
         timeout-minutes: 5
         run: pnpm test:mobile-compliance-links
+
+      - name: Mobile marketing segment regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-marketing:segments
+
+      - name: Mobile invoice gate regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-invoice-gates
+
+      - name: Teacher review regression
+        timeout-minutes: 5
+        run: pnpm test:teacher-reviews
 
       - name: Demo feature visibility regression
         timeout-minutes: 5
