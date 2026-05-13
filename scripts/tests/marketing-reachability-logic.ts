@@ -84,4 +84,10 @@ const optOutRoute = readSource("src/app/api/marketing/opt-out/route.ts")
 assert.match(optOutRoute, /marketingEmailOptIn: false/, "opt-out route should disable email marketing consent")
 assert.match(optOutRoute, /marketingSmsOptIn: false/, "opt-out route should disable SMS marketing consent")
 
+const twilioSmsWebhook = readSource("src/app/api/webhooks/twilio/sms/route.ts")
+assert.match(twilioSmsWebhook, /validateRequest/, "Twilio SMS webhook should verify provider signatures")
+assert.match(twilioSmsWebhook, /SMS_OPT_OUT_KEYWORDS/, "Twilio SMS webhook should recognize STOP-style opt-outs")
+assert.match(twilioSmsWebhook, /marketingSmsOptIn: false/, "Twilio SMS webhook should clear SMS marketing consent")
+assert.match(twilioSmsWebhook, /cancelPendingAutomationJobsForReply/, "Twilio SMS webhook should stop reply-sensitive automations")
+
 console.log("Marketing reachability logic passed")
