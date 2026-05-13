@@ -35,7 +35,6 @@ import {
   Coffee,
   Link2,
   Copy,
-  Smartphone,
   Users
 } from "lucide-react"
 
@@ -56,6 +55,7 @@ interface Product {
   canAddLogo: boolean
   logoPlacement: string[]
   inStock: boolean
+  leadTimeDays: number
   isFeatured: boolean
   variants: ProductVariant[]
   _count: { studioProducts: number }
@@ -660,6 +660,7 @@ export default function StudioStorePage() {
     return labels[cat] || cat
   }
 
+  const bookingAddOnCount = store?.products.filter((product) => product.isActive && product.showOnBookingEmbed).length || 0
   const drinksCount = store?.products.filter((product) => product.product.category === "DRINKS").length || 0
   const thirdPartyCount =
     store?.products.filter((product) => product.product.isThirdPartyBrand).length || 0
@@ -726,7 +727,7 @@ export default function StudioStorePage() {
       </div>
 
       {/* Stats */}
-      <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-6">
         <Card className="border-0 shadow-sm">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
@@ -736,6 +737,36 @@ export default function StudioStorePage() {
               <div>
                 <p className="text-3xl font-bold text-gray-900">{stats.totalProducts}</p>
                 <p className="text-sm text-gray-500">Products</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-emerald-100 flex items-center justify-center">
+                <Coffee className="h-6 w-6 text-emerald-600" />
+              </div>
+              <div>
+                <p className="text-3xl font-bold text-gray-900">{bookingAddOnCount}</p>
+                <p className="text-sm text-gray-500">Booking Add-ons</p>
+                <p className="text-xs text-gray-400">{drinksCount} drink product{drinksCount === 1 ? "" : "s"}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center">
+                <Users className="h-6 w-6 text-slate-600" />
+              </div>
+              <div>
+                <p className="text-3xl font-bold text-gray-900">{thirdPartyCount}</p>
+                <p className="text-sm text-gray-500">Partner Brands</p>
+                <p className="text-xs text-gray-400">Vendor-managed stock</p>
               </div>
             </div>
           </CardContent>
@@ -926,7 +957,7 @@ export default function StudioStorePage() {
                       )}
                     </div>
 
-                    {sp.product.createdByStudioId && (
+                    {sp.product.createdByStudioId ? (
                       <div className="mb-4 rounded-xl border border-slate-200 bg-white p-3">
                         <div className="mb-3 flex items-center justify-between gap-3">
                           <div>
@@ -958,7 +989,23 @@ export default function StudioStorePage() {
                           ))}
                         </div>
                       </div>
-                    )}
+                    ) : sp.product.isThirdPartyBrand ? (
+                      <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <div className="mb-2 flex items-start gap-2">
+                          <Users className="mt-0.5 h-4 w-4 text-slate-500" />
+                          <div>
+                            <p className="text-sm font-medium text-slate-900">Vendor-managed inventory</p>
+                            <p className="text-xs text-slate-500">
+                              {sp.product.brandName || "The partner brand"} controls stock availability for this catalog product.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
+                          <span>Status: {sp.product.inStock ? "Available from vendor" : "Out of stock at vendor"}</span>
+                          <span>Lead time: {sp.product.leadTimeDays || 7} day{(sp.product.leadTimeDays || 7) === 1 ? "" : "s"}</span>
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
                       <div className="flex items-start justify-between gap-3">
