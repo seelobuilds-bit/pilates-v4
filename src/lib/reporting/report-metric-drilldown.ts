@@ -3,6 +3,13 @@ import { isAttendedBookingStatus } from "./attendance"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
 import { buildStudioReportSeries, type StudioReportSeriesPoint } from "./studio-report-series"
+import {
+  resolveStoreOrderRevenue,
+  storeOrderLabel,
+  storeRevenueDate,
+  storeSourceName,
+  type StoreRevenueOrderLike,
+} from "./store-revenue"
 
 export type StudioReportMetricDrilldownId =
   | "revenue"
@@ -94,6 +101,7 @@ type DrilldownCancellation = {
 
 type StudioReportMetricDrilldownData = {
   bookings: DrilldownBooking[]
+  storeOrders?: StoreRevenueOrderLike[]
   classSessions: DrilldownClassSession[]
   studioClients: DrilldownClient[]
   cancelledBookingsInPeriod: DrilldownCancellation[]
@@ -159,26 +167,48 @@ function buildRows(args: {
   const { metricId, data, startDate, reportEndDate } = args
 
   if (metricId === "revenue" || metricId === "bookings") {
-    return sortRows(
-      liveBookings(data).map((booking, index) => {
-        const value =
-          metricId === "revenue"
-            ? roundCurrency(resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price))
-            : 1
-        return {
-          id: `${metricId}-${booking.clientId}-${booking.classSession.startTime.toISOString()}-${index}`,
-          label: booking.classSession.classType.name || "Class booking",
-          secondaryLabel: booking.classSession.location?.name || null,
-          date: dateKey(booking.classSession.startTime),
-          value,
-          status: booking.status,
-          metadata: {
-            clientId: booking.clientId,
-            teacherId: booking.classSession.teacherId || null,
-          },
-        }
+    const bookingRows = liveBookings(data).map((booking, index) => {
+      const value =
+        metricId === "revenue"
+          ? roundCurrency(resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price))
+          : 1
+      return {
+        id: `${metricId}-${booking.clientId}-${booking.classSession.startTime.toISOString()}-${index}`,
+        label: booking.classSession.classType.name || "Class booking",
+        secondaryLabel: booking.classSession.location?.name || null,
+        date: dateKey(booking.classSession.startTime),
+        value,
+        status: booking.status,
+        metadata: {
+          clientId: booking.clientId,
+          teacherId: booking.classSession.teacherId || null,
+        },
+      }
+    })
+    if (metricId === "bookings") return sortRows(bookingRows)
+
+    const storeRows: StudioReportMetricDrilldownRow[] = []
+    for (const [index, order] of (data.storeOrders || []).entries()) {
+      const value = resolveStoreOrderRevenue(order)
+      if (value <= 0) continue
+      storeRows.push({
+        id: `revenue-store-${order.id}-${index}`,
+        label: storeOrderLabel(order),
+        secondaryLabel: storeSourceName(order),
+        date: dateKey(storeRevenueDate(order)),
+        value,
+        status: order.paymentStatus,
+        metadata: {
+          orderId: order.id,
+          orderNumber: order.orderNumber || null,
+          source: "STORE",
+          currency: order.payment?.currency || null,
+          stripeConnectedAccountId: order.payment?.stripeConnectedAccountId || null,
+        },
       })
-    )
+    }
+
+    return sortRows([...bookingRows, ...storeRows])
   }
 
   if (metricId === "uniqueClients") {
@@ -294,6 +324,7 @@ export function buildStudioReportMetricDrilldown(args: {
   const rows = buildRows({ metricId, data, startDate, reportEndDate })
   const series = buildStudioReportSeries({
     bookings: data.bookings,
+    storeOrders: data.storeOrders,
     classSessions: data.classSessions,
     studioClients: data.studioClients,
     cancelledBookingsInPeriod: data.cancelledBookingsInPeriod,

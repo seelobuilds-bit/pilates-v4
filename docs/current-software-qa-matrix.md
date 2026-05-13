@@ -66,6 +66,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:currency` for Stripe minor-unit conversion across USD/EUR/GBP/CAD/AUD/NZD and zero-decimal JPY/KRW/VND after routing booking/subscription/webhook boundary math through the shared currency helper.
 - `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
 - React Native route parity pass: `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, `pnpm --dir mobile typecheck`, `pnpm --dir mobile lint`, and `pnpm typecheck` after adding client Plans route access, teacher Reports/Inbox tab visibility, and live client Vault list/detail API wiring.
+- Store revenue reporting pass: `pnpm test:reporting:revenue-summary`, `pnpm test:reporting:metric-drilldown`, `pnpm test:reporting:mobile-owner-series`, `pnpm test:reporting:studio-owner-metrics`, and `pnpm typecheck` after adding paid store orders to owner revenue totals, trends, mobile owner reporting, and revenue drilldown rows.
 - Reporting metric drilldown pass: `pnpm test:reporting:metric-drilldown`, `pnpm typecheck`, and `pnpm lint` after adding `/api/studio/reports/metrics/[metricId]` with summary, series, and row-level detail output and wiring the owner report modal to consume row details.
 - Leaderboard ordering/query/presentation/response/score tests
 - `pnpm test:smoke:reporting` logic suite passed; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
@@ -177,9 +178,10 @@ Latest local QA commands/checks that passed:
 
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
-| Studio reports | PASS/PARTIAL | Full reporting logic suite + authenticated regression | Fixed booking status total mismatch and added owner report detail-row drilldowns. Staging browser QA remains. |
-| Mobile reports | PASS/PARTIAL | Mobile smoke owner/teacher/client reports passed | Accuracy still needs dataset checks. |
+| Studio reports | PASS/PARTIAL | Full reporting logic suite + authenticated regression | Fixed booking status total mismatch, added owner report detail-row drilldowns, and now includes paid store order revenue in owner totals/trends/drilldowns. Staging browser QA remains. |
+| Mobile reports | PASS/PARTIAL | Mobile smoke owner/teacher/client reports passed | Owner mobile revenue series now includes paid store orders locally; accuracy still needs dataset checks. |
 | Reporting currency filter | PARTIAL | Code exists | Needs multi-currency studio QA. |
+| Store revenue reporting | PASS/PARTIAL | `pnpm test:reporting:revenue-summary`, `pnpm test:reporting:metric-drilldown`, `pnpm test:reporting:mobile-owner-series`, `pnpm test:reporting:studio-owner-metrics`, `pnpm typecheck` | Paid store orders now count in owner report revenue total, previous-period comparison, six-month trend, revenue source breakdown, metric drilldown rows, and mobile owner revenue series. Location-filtered store revenue is attributed only when the Stripe connected account is assigned to the selected location. Needs staging dataset/browser QA and refund include/exclude UX. |
 | Report drilldowns | PASS/PARTIAL | `pnpm test:reporting:metric-drilldown`, `pnpm typecheck`, `pnpm lint`, full reporting smoke | Server-side metric drilldown contract now returns metric metadata, summary, series, and row-level details for revenue, bookings, unique/new clients, classes, attendance, fill rate, and non-refundable cancellation metrics. Owner UI now fetches and displays the row table with range/location/currency query parity; authenticated browser QA on staging remains. |
 | Leaderboards | PASS/PARTIAL | query/response/presentation/score tests | Entry ordering is stable by rank, score, then id; banner visual QA remains. |
 | Website analytics/Clarity | PARTIAL | Routes/build | Need deployed heatmap verification. |

@@ -39,6 +39,8 @@ Keep this as the source of truth when rolling recent wave work to production.
 
 ## Notes
 - Public store Stripe checkout hardening on 2026-05-13 uses existing `Payment`, `MerchOrder`, `StudioStripeAccount`, and `ClientStripeCustomer` fields; no new SQL file is required for that slice. Still verify `add_multi_stripe_accounts.sql` is present before staging/prod checkout QA because connected-account routing depends on it.
+- Booking add-on checkout surfacing on 2026-05-13 uses existing `StudioStore.showOnBookingEmbed`, `StudioProduct.showOnBookingEmbed`, and `StudioProduct.bookingEmbedLabel` fields from `add_store_custom_products_and_embed_offers.sql`; no additional SQL is required for that slice.
+- Store revenue reporting on 2026-05-13 uses existing `MerchOrder`, `Payment`, and `StudioStripeAccount.locationId` fields; no additional SQL is required. Staging/prod QA still depends on `add_store_custom_products_and_embed_offers.sql` and `add_multi_stripe_accounts.sql` being applied where store checkout and connected-account location attribution are tested.
 - `add_owner_social_event_registrations.sql` is required for studio-owner live event registration.
 - The timezone rollout depends on `Studio.timezone`, `Location.timezone`, and `ClassSession.timezone` being present in the target DB.
 - `add_wave2_client_notes_and_cancellation_window.sql` was required to fix production HQ loading after the dashboard started reading `Studio.nonRefundableCancellationHours`.

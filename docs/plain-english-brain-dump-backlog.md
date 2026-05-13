@@ -1,6 +1,6 @@
 # Plain-English Brain Dump Backlog
 
-Date: 2026-05-12
+Date: 2026-05-13
 Branch: codex/platform-completion-integration
 
 This is the plain-English version of the remaining work from the brain dump. It separates items that are genuinely unfinished from items that exist and now have some local QA, but still need external/provider/device/manual validation.
@@ -44,12 +44,12 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser-QA booking add-ons directly inside the public and embedded booking checkout. The UI now surfaces products selected for booking embed, supports studio-custom labels, and adds drinks/extras to the paid public store cart.
 - Provider-test drinks/matcha/coffee add-on purchase after booking with live Stripe Checkout and webhook reconciliation.
 - Add third-party brand/vendor stock workflows.
-- Add store revenue into reporting.
 - Build true native Tap to Pay using Stripe Terminal/Tap to Pay SDK. Current code is not real native card-present collection.
 
 ### Reporting
 
 - Authenticated staging browser QA for report drilldowns; the owner UI now shows row-level details from the server endpoint locally, but it still needs a deployed role/session pass.
+- Staging-QA store revenue in owner reporting against known paid/refunded store orders. Paid store orders now flow into owner revenue totals, six-month trends, source breakdowns, revenue drilldowns, and mobile owner revenue series locally; staging still needs known-dataset browser validation and an include/exclude-refunds UX.
 - Add adjustable day/week/month/year/custom ranges for every report metric.
 - Add reporting speed improvements and auto-refresh on owner login.
 - Add location filters for revenue reports.
@@ -157,6 +157,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Reporting APIs and mobile reporting routes exist and typecheck/build.
 - Authenticated local reporting regression passed after fixing a booking-status total mismatch.
+- Paid store order revenue now appears in owner web/mobile reporting totals, trends, revenue source rows, and revenue drilldowns with local regression coverage.
 - Still needs manual UX QA and accuracy checks against known datasets.
 
 ### Native Apps

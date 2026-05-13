@@ -2,6 +2,11 @@ import { isAttendedBookingStatus } from "./attendance"
 import { isNonRefundableCancellation } from "../cancellation-policy"
 import { resolveBookingRevenue } from "./revenue"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
+import {
+  resolveStoreOrderRevenue,
+  storeRevenueDate,
+  type StoreRevenueOrderLike,
+} from "./store-revenue"
 
 type SeriesBookingLike = {
   status: string
@@ -82,13 +87,14 @@ function createSeriesPoint(date: string): StudioReportSeriesPoint {
 
 export function buildStudioReportSeries(args: {
   bookings: SeriesBookingLike[]
+  storeOrders?: StoreRevenueOrderLike[]
   classSessions: SeriesClassSessionLike[]
   studioClients: SeriesClientLike[]
   cancelledBookingsInPeriod: SeriesLateCancellationLike[]
   startDate: Date
   reportEndDate: Date
 }) {
-  const { bookings, classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate } = args
+  const { bookings, storeOrders = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate } = args
   const map = new Map<string, StudioReportSeriesPoint>()
   const uniqueClientsByDate = new Map<string, Set<string>>()
   const attendanceByDate = new Map<string, { attendance: number; capacity: number }>()
@@ -120,6 +126,13 @@ export function buildStudioReportSeries(args: {
       }
       uniqueClientsByDate.get(point.date)?.add(booking.clientId)
     }
+  }
+
+  for (const order of storeOrders) {
+    const amount = resolveStoreOrderRevenue(order)
+    if (amount <= 0) continue
+    const point = ensurePoint(storeRevenueDate(order))
+    point.revenue += amount
   }
 
   for (const session of classSessions) {

@@ -2,6 +2,11 @@ import { BookingStatus } from "@prisma/client"
 import { countAttendedBookings } from "./attendance"
 import { ratioPercentage, roundCurrency } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
+import {
+  resolveStoreOrderRevenue,
+  storeRevenueDate,
+  type StoreRevenueOrderLike,
+} from "./store-revenue"
 import { bucketIndexForDate, buildTrendBuckets } from "./trend-series"
 
 const NON_CANCELLED_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
@@ -31,10 +36,11 @@ export function buildMobileOwnerSeries(args: {
   startDate: Date
   endDate: Date
   bookings: OwnerBooking[]
+  storeOrders?: StoreRevenueOrderLike[]
   sessions: OwnerSession[]
   newClients: OwnerClient[]
 }) {
-  const { startDate, endDate, bookings, sessions, newClients } = args
+  const { startDate, endDate, bookings, storeOrders = [], sessions, newClients } = args
   const buckets = buildTrendBuckets(startDate, endDate)
   const series = buckets.map((bucket) => ({
     label: bucket.label,
@@ -58,6 +64,14 @@ export function buildMobileOwnerSeries(args: {
     series[index].metrics.bookings += 1
     series[index].metrics.revenue = roundCurrency(
       series[index].metrics.revenue + resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+    )
+  }
+
+  for (const order of storeOrders) {
+    const index = bucketIndexForDate(storeRevenueDate(order), buckets)
+    if (index < 0) continue
+    series[index].metrics.revenue = roundCurrency(
+      series[index].metrics.revenue + resolveStoreOrderRevenue(order)
     )
   }
 

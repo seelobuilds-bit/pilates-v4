@@ -49,12 +49,18 @@ export async function runStudioReport(args: {
     totalSocialBooked,
     activeClientVisitRows,
     locations,
+    storeOrders,
+    previousStoreOrders,
+    monthlyStoreOrders,
   } = data
 
   const revenue = buildRevenueSummary({
     bookings,
     previousBookings,
     monthlyBookings,
+    storeOrders,
+    previousStoreOrders,
+    monthlyStoreOrders,
   })
 
   const classesSummary = buildClassesSummary(classSessions)
@@ -119,6 +125,7 @@ export async function runStudioReport(args: {
 
   const series = buildStudioReportSeries({
     bookings,
+    storeOrders,
     classSessions,
     studioClients,
     cancelledBookingsInPeriod,

@@ -89,6 +89,83 @@ function flattenStudioReportBookings(
   )
 }
 
+async function fetchPaidStoreOrdersWindow(args: {
+  studioId: string
+  startDate: Date
+  endDate: Date
+  locationId?: string
+  currency?: string
+}) {
+  const { studioId, startDate, endDate, locationId, currency } = args
+  const connectedAccountIds = locationId
+    ? (
+        await db.studioStripeAccount.findMany({
+          where: {
+            studioId,
+            locationId,
+            disabledAt: null,
+            status: { not: "DISABLED" },
+          },
+          select: { stripeAccountId: true },
+        })
+      ).map((account) => account.stripeAccountId)
+    : []
+
+  if (locationId && connectedAccountIds.length === 0) return []
+
+  return db.merchOrder.findMany({
+    where: {
+      store: { studioId },
+      paymentStatus: "paid",
+      OR: [
+        {
+          paidAt: {
+            gte: startDate,
+            lt: endDate,
+          },
+        },
+        {
+          paidAt: null,
+          createdAt: {
+            gte: startDate,
+            lt: endDate,
+          },
+        },
+      ],
+      ...(currency || locationId
+        ? {
+            payment: {
+              ...(currency ? { currency } : {}),
+              ...(locationId ? { stripeConnectedAccountId: { in: connectedAccountIds } } : {}),
+            },
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      orderNumber: true,
+      paymentStatus: true,
+      total: true,
+      studioEarnings: true,
+      paidAt: true,
+      createdAt: true,
+      store: {
+        select: {
+          storeName: true,
+        },
+      },
+      payment: {
+        select: {
+          status: true,
+          refundedAmount: true,
+          currency: true,
+          stripeConnectedAccountId: true,
+        },
+      },
+    },
+  })
+}
+
 export async function fetchStudioReportBaseData(args: {
   studioId: string
   startDate: Date
@@ -196,6 +273,29 @@ export async function fetchStudioReportBaseData(args: {
       }),
   ])
   const bookings = flattenStudioReportBookings(classSessions)
+  const [storeOrders, previousStoreOrders, monthlyStoreOrders] = await Promise.all([
+    fetchPaidStoreOrdersWindow({
+      studioId,
+      startDate,
+      endDate: reportEndDate,
+      locationId,
+      currency,
+    }),
+    fetchPaidStoreOrdersWindow({
+      studioId,
+      startDate: previousStartDate,
+      endDate: startDate,
+      locationId,
+      currency,
+    }),
+    fetchPaidStoreOrdersWindow({
+      studioId,
+      startDate: monthWindowStart,
+      endDate: reportEndDate,
+      locationId,
+      currency,
+    }),
+  ])
 
   const clientCountQueries = buildClientSummaryCountQueries({
     studioId,
@@ -306,8 +406,11 @@ export async function fetchStudioReportBaseData(args: {
   return {
     locations,
     bookings,
+    storeOrders,
     previousBookings,
+    previousStoreOrders,
     monthlyBookings,
+    monthlyStoreOrders,
     classSessions,
     totalClients: clientCounts.totalClients,
     newClients: clientCounts.newClients,

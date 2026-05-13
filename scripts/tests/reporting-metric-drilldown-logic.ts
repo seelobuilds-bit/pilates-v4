@@ -79,6 +79,27 @@ const data = {
       },
     },
   ],
+  storeOrders: [
+    {
+      id: "order-1",
+      orderNumber: "SO-1001",
+      paymentStatus: "paid",
+      total: 40,
+      paidAt: new Date("2026-03-02T12:00:00.000Z"),
+      createdAt: new Date("2026-03-02T11:55:00.000Z"),
+      store: { storeName: "Studio Store" },
+      payment: { status: "SUCCEEDED", refundedAmount: 5, currency: "eur", stripeConnectedAccountId: "acct_1" },
+    },
+    {
+      id: "order-refunded",
+      orderNumber: "SO-1002",
+      paymentStatus: "paid",
+      total: 99,
+      paidAt: new Date("2026-03-03T12:00:00.000Z"),
+      createdAt: new Date("2026-03-03T11:55:00.000Z"),
+      payment: { status: "REFUNDED", refundedAmount: 99 },
+    },
+  ],
   classSessions,
   studioClients: [
     { id: "client-1", createdAt: new Date("2026-02-20T00:00:00.000Z"), credits: 3, isActive: true },
@@ -119,11 +140,13 @@ const revenue = buildStudioReportMetricDrilldown({
 })
 
 assert.equal(revenue.metric.format, "currency")
-assert.equal(revenue.summary.value, 73)
-assert.equal(revenue.summary.rowCount, 3)
+assert.equal(revenue.summary.value, 108)
+assert.equal(revenue.summary.rowCount, 4)
 assert.equal(revenue.selectedLocationId, "loc-1")
 assert.equal(revenue.locations.length, 2)
 assert.equal(revenue.series.find((point) => point.date === "2026-03-01")?.value, 55)
+assert.equal(revenue.series.find((point) => point.date === "2026-03-02")?.value, 53)
+assert.equal(revenue.rows.find((row) => row.metadata?.source === "STORE")?.label, "Store order SO-1001")
 
 const uniqueClients = buildStudioReportMetricDrilldown({
   metricId: "uniqueClients",
