@@ -1,4 +1,5 @@
 import { resolveStudioReportRangeFromSearchParams } from "./studio-report-request"
+import { normalizeRevenueRefundMode } from "./store-revenue"
 
 export function buildStudioReportRequestArgs(studioId: string, searchParams: URLSearchParams) {
   const { days, startDate, reportEndDate, previousStartDate } =
@@ -7,6 +8,7 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
   const locationId = rawLocationId && rawLocationId !== "all" ? rawLocationId : undefined
   const rawCurrency = searchParams.get("currency")?.trim().toLowerCase()
   const currency = rawCurrency && rawCurrency !== "all" ? rawCurrency : undefined
+  const refundMode = normalizeRevenueRefundMode(searchParams.get("revenueMode")?.trim())
   return {
     studioId,
     days,
@@ -15,5 +17,6 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
     previousStartDate,
     locationId,
     currency,
+    refundMode,
   }
 }

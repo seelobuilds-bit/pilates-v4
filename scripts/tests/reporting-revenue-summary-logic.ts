@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { buildRevenueSummary } from "../../src/lib/reporting/revenue-summary"
 
-const summary = buildRevenueSummary({
+const revenueInput = {
   bookings: [
     {
       status: "CONFIRMED",
@@ -122,7 +122,9 @@ const summary = buildRevenueSummary({
     },
   ],
   referenceDate: new Date("2026-03-15T12:00:00.000Z"),
-})
+}
+
+const summary = buildRevenueSummary(revenueInput)
 
 assert.equal(summary.total, 110)
 assert.equal(summary.previousTotal, 52)
@@ -144,5 +146,21 @@ assert.equal(summary.monthly[4].amount, 35)
 assert.equal(summary.monthly[5].amount, 50)
 assert.equal(summary.monthly[4].target, 35)
 assert.equal(summary.monthly[5].target, 50)
+
+const grossSummary = buildRevenueSummary({ ...revenueInput, refundMode: "gross" })
+assert.equal(grossSummary.total, 215)
+assert.equal(grossSummary.previousTotal, 52)
+assert.deepEqual(grossSummary.byLocation, [
+  { name: "Central", amount: 45 },
+  { name: "North", amount: 30 },
+  { name: "Online store", amount: 140 },
+])
+assert.deepEqual(grossSummary.byClassType, [
+  { name: "Reformer", amount: 45 },
+  { name: "Tower", amount: 30 },
+  { name: "Studio Store", amount: 40 },
+  { name: "Store", amount: 100 },
+])
+assert.equal(grossSummary.monthly[5].amount, 55)
 
 console.log("Reporting revenue summary logic passed")

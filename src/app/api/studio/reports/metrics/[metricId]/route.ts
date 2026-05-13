@@ -44,6 +44,7 @@ export async function GET(
         startDate: args.startDate,
         reportEndDate: args.reportEndDate,
         locationId: args.locationId,
+        refundMode: args.refundMode,
       })
     )
   } catch (error) {

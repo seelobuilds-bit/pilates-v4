@@ -52,13 +52,13 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### Reporting
 
 - Authenticated staging browser QA for report drilldowns; the owner UI now shows row-level details from the server endpoint locally, but it still needs a deployed role/session pass.
-- Staging-QA store revenue in owner reporting against known paid/refunded store orders. Paid store orders now flow into owner revenue totals, six-month trends, source breakdowns, revenue drilldowns, and mobile owner revenue series locally; staging still needs known-dataset browser validation and an include/exclude-refunds UX.
+- Staging-QA store revenue in owner reporting against known paid/refunded store orders. Paid store orders now flow into owner revenue totals, six-month trends, source breakdowns, revenue drilldowns, and mobile owner revenue series locally; owner web reports now have net revenue vs gross sales modes, but staging still needs known-dataset browser validation across both modes.
 - Add adjustable day/week/month/year/custom ranges for every report metric.
 - Add reporting speed improvements and auto-refresh on owner login.
 - Add location filters for revenue reports.
 - Add richer instructor report columns and sorting.
 - Add non-refundable cancellation revenue and cancellation fill-rate reporting.
-- Add include/exclude refunds option in revenue.
+- Browser-QA the net revenue/gross sales selector in owner reports and confirm revenue drilldowns match the selected mode with real refunded payments.
 - Investigate any inflated app reporting values, especially “today” showing unexpectedly high numbers.
 
 ### Client Profiles And Communications

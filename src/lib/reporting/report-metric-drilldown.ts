@@ -4,6 +4,7 @@ import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
 import { buildStudioReportSeries, type StudioReportSeriesPoint } from "./studio-report-series"
 import {
+  type RevenueRefundMode,
   resolveStoreOrderRevenue,
   storeOrderLabel,
   storeRevenueDate,
@@ -38,6 +39,10 @@ type DrilldownBooking = {
   status: string
   clientId: string
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+    refundedAmount?: number | null
+  } | null
   classSession: {
     startTime: Date
     teacherId?: string | null
@@ -150,6 +155,13 @@ function liveBookings(data: StudioReportMetricDrilldownData) {
   return data.bookings.filter((booking) => booking.status !== "CANCELLED")
 }
 
+function resolveReportedBookingRevenue(booking: DrilldownBooking, refundMode: RevenueRefundMode) {
+  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+  if (refundMode === "gross") return gross
+  if (booking.payment?.status === "REFUNDED" || booking.payment?.status === "FAILED") return 0
+  return Math.max(0, gross - (booking.payment?.refundedAmount ?? 0))
+}
+
 function lateCancellationRows(data: StudioReportMetricDrilldownData) {
   return data.cancelledBookingsInPeriod.filter(
     (booking) =>
@@ -163,14 +175,15 @@ function buildRows(args: {
   data: StudioReportMetricDrilldownData
   startDate: Date
   reportEndDate: Date
+  refundMode?: RevenueRefundMode
 }) {
-  const { metricId, data, startDate, reportEndDate } = args
+  const { metricId, data, startDate, reportEndDate, refundMode = "net" } = args
 
   if (metricId === "revenue" || metricId === "bookings") {
     const bookingRows = liveBookings(data).map((booking, index) => {
       const value =
         metricId === "revenue"
-          ? roundCurrency(resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price))
+          ? roundCurrency(resolveReportedBookingRevenue(booking, refundMode))
           : 1
       return {
         id: `${metricId}-${booking.clientId}-${booking.classSession.startTime.toISOString()}-${index}`,
@@ -189,7 +202,7 @@ function buildRows(args: {
 
     const storeRows: StudioReportMetricDrilldownRow[] = []
     for (const [index, order] of (data.storeOrders || []).entries()) {
-      const value = resolveStoreOrderRevenue(order)
+      const value = resolveStoreOrderRevenue(order, { refundMode })
       if (value <= 0) continue
       storeRows.push({
         id: `revenue-store-${order.id}-${index}`,
@@ -319,9 +332,10 @@ export function buildStudioReportMetricDrilldown(args: {
   reportEndDate: Date
   locationId?: string
   rowLimit?: number
+  refundMode?: RevenueRefundMode
 }) {
-  const { metricId, data, startDate, reportEndDate, locationId, rowLimit = 100 } = args
-  const rows = buildRows({ metricId, data, startDate, reportEndDate })
+  const { metricId, data, startDate, reportEndDate, locationId, rowLimit = 100, refundMode = "net" } = args
+  const rows = buildRows({ metricId, data, startDate, reportEndDate, refundMode })
   const series = buildStudioReportSeries({
     bookings: data.bookings,
     storeOrders: data.storeOrders,
@@ -330,6 +344,7 @@ export function buildStudioReportMetricDrilldown(args: {
     cancelledBookingsInPeriod: data.cancelledBookingsInPeriod,
     startDate,
     reportEndDate,
+    refundMode,
   })
 
   return {

@@ -1,6 +1,7 @@
 import { buildStudioReportFallbackResponse } from "@/lib/reporting/studio-report-fallback-response"
 import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import { runStudioReport } from "@/lib/reporting/studio-report-runner"
+import type { RevenueRefundMode } from "./store-revenue"
 
 export async function buildStudioReportResponse(args: {
   studioId: string
@@ -10,8 +11,9 @@ export async function buildStudioReportResponse(args: {
   previousStartDate: Date
   locationId?: string
   currency?: string
+  refundMode?: RevenueRefundMode
 }) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency } = args
+  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, refundMode } = args
 
   try {
     const data = await loadStudioReportData({
@@ -30,6 +32,7 @@ export async function buildStudioReportResponse(args: {
       reportEndDate,
       locationId,
       currency,
+      refundMode,
       data,
     })
   } catch (error) {

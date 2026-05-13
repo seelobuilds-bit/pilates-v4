@@ -35,7 +35,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Commerce currency hardening started: booking/subscription payment creation, confirmation, class-pack auto-renew, session readback, admin cancellation refunds, and Stripe webhook refund/invoice paths now use the shared Stripe minor-unit helper instead of hardcoded `/100` or `*100` math.
 - Public store checkout hardening started: customer storefront orders now create connected-account Stripe Checkout Sessions, link to STORE-origin Payment rows, redirect from the cart to Stripe, and reconcile paid, failed, expired, and refunded order states through Stripe webhooks.
 - Booking add-on hardening started: public and embedded booking checkout now surface products marked for booking embed, including drinks/extras with studio-custom labels, and add them to the Stripe-backed public store cart.
-- Reporting commerce attribution continued: paid store orders now flow into owner web/mobile revenue totals, previous-period comparisons, six-month trends, revenue source rows, and revenue drilldown rows while refunded/failed orders are excluded from recognized revenue.
+- Reporting commerce attribution continued: paid store orders now flow into owner web/mobile revenue totals, previous-period comparisons, six-month trends, revenue source rows, and revenue drilldown rows. Owner web reports now support net revenue vs gross sales modes so refunded amounts can be excluded or included consistently in totals, series, and drilldowns.
 - Store dashboard stat alignment continued: web and mobile store revenue cards now sum paid order totals instead of nullable studio earnings, matching the checkout/reporting gross-sales view.
 
 ## Validation Results
@@ -130,7 +130,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
 - Report drilldown UI now consumes the new row-level contract locally; it still needs authenticated browser QA on staging.
-- Store revenue now has local reporting coverage, but staging still needs a known-dataset browser check across paid, partially refunded, fully refunded, currency-filtered, and connected-account/location-attributed store orders.
+- Store revenue now has local reporting coverage, including net/gross refund modes, but staging still needs a known-dataset browser check across paid, partially refunded, fully refunded, currency-filtered, and connected-account/location-attributed store orders.
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.

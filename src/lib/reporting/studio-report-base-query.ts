@@ -57,6 +57,12 @@ export async function fetchStudioReportClassSessionsWindow(args: {
           status: true,
           paidAmount: true,
           clientId: true,
+          payment: {
+            select: {
+              status: true,
+              refundedAmount: true,
+            },
+          },
         },
       },
       _count: {
@@ -74,6 +80,7 @@ function flattenStudioReportBookings(
       status: booking.status,
       clientId: booking.clientId,
       paidAmount: booking.paidAmount,
+      payment: booking.payment,
       classSession: {
         startTime: session.startTime,
         teacherId: session.teacherId,
@@ -223,6 +230,12 @@ export async function fetchStudioReportBaseData(args: {
         select: {
           status: true,
           paidAmount: true,
+          payment: {
+            select: {
+              status: true,
+              refundedAmount: true,
+            },
+          },
           classSession: {
             select: {
               teacherId: true,
@@ -261,6 +274,12 @@ export async function fetchStudioReportBaseData(args: {
             },
           },
           paidAmount: true,
+          payment: {
+            select: {
+              status: true,
+              refundedAmount: true,
+            },
+          },
         },
       }),
     () =>

@@ -13,6 +13,7 @@ import { buildStudioReportPayload } from "./studio-report-payload"
 import { isNonRefundableCancellation } from "@/lib/cancellation-policy"
 import { roundTo } from "./metrics"
 import { buildStudioReportSeries } from "./studio-report-series"
+import type { RevenueRefundMode } from "./store-revenue"
 
 type StudioReportLoadedData = Awaited<ReturnType<typeof loadStudioReportData>>
 
@@ -23,9 +24,10 @@ export async function runStudioReport(args: {
   reportEndDate: Date
   locationId?: string
   currency?: string
+  refundMode?: RevenueRefundMode
   data: StudioReportLoadedData
 }) {
-  const { studioId, days, startDate, reportEndDate, locationId, data } = args
+  const { studioId, days, startDate, reportEndDate, locationId, data, refundMode = "net" } = args
   const {
     bookings,
     previousBookings,
@@ -61,6 +63,7 @@ export async function runStudioReport(args: {
     storeOrders,
     previousStoreOrders,
     monthlyStoreOrders,
+    refundMode,
   })
 
   const classesSummary = buildClassesSummary(classSessions)
@@ -131,6 +134,7 @@ export async function runStudioReport(args: {
     cancelledBookingsInPeriod,
     startDate,
     reportEndDate,
+    refundMode,
   })
 
   return NextResponse.json(

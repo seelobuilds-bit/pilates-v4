@@ -148,6 +148,21 @@ assert.equal(revenue.series.find((point) => point.date === "2026-03-01")?.value,
 assert.equal(revenue.series.find((point) => point.date === "2026-03-02")?.value, 53)
 assert.equal(revenue.rows.find((row) => row.metadata?.source === "STORE")?.label, "Store order SO-1001")
 
+const grossRevenue = buildStudioReportMetricDrilldown({
+  metricId: "revenue",
+  data,
+  startDate,
+  reportEndDate,
+  locationId: "loc-1",
+  refundMode: "gross",
+})
+
+assert.equal(grossRevenue.summary.value, 212)
+assert.equal(grossRevenue.summary.rowCount, 5)
+assert.equal(grossRevenue.series.find((point) => point.date === "2026-03-02")?.value, 58)
+assert.equal(grossRevenue.series.find((point) => point.date === "2026-03-03")?.value, 99)
+assert.equal(grossRevenue.rows.find((row) => row.id.includes("order-refunded"))?.value, 99)
+
 const uniqueClients = buildStudioReportMetricDrilldown({
   metricId: "uniqueClients",
   data,
