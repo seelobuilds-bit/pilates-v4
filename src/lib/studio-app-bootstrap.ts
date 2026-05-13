@@ -92,6 +92,8 @@ type StudioAppBootstrapSource = {
     featureVisibilityConfig?: unknown
   } | null
   globalFeatureVisibilityConfig?: unknown
+  demoFeatureVisibilityConfig?: unknown
+  isDemoStudio?: boolean
   vaultCourses?: Array<{ id: string }> | null
   merchStore?: { id: string } | null
 }
@@ -103,7 +105,11 @@ export function buildStudioAppBootstrap(args: {
   const { studio, appBaseUrl } = args
   const featureVisibility = applyGlobalFeatureVisibility(
     studio.appConfig?.featureVisibilityConfig,
-    studio.globalFeatureVisibilityConfig
+    studio.globalFeatureVisibilityConfig,
+    {
+      demoValue: studio.demoFeatureVisibilityConfig,
+      isDemoStudio: studio.isDemoStudio,
+    }
   )
   const normalizedBaseUrl = appBaseUrl.trim().replace(/\/+$/, "")
   const bookingBase = `${normalizedBaseUrl}/${studio.subdomain}`

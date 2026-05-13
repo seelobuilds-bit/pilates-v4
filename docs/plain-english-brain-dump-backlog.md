@@ -93,15 +93,17 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Finish mobile parity for all first-class web features.
 - Remove submenu scrollbars where possible without breaking small screens.
 - Continue visual polish for dropdown overlays/date pickers so studio color is used consistently.
-- Add demo-specific feature visibility controls separately from the live studio feature visibility controls.
+- Roll out and browser-QA the new demo-specific feature visibility controls. The HQ controls and resolver layer now exist, and local regression coverage proves demo overrides do not leak into live studios; `add_demo_feature_visibility_config.sql` still needs staging/prod rollout.
 
 ## List 2: Exists Now, But Still Needs Full QA Or Polish
 
 ### Feature Visibility / HQ Toggles
 
 - Global and studio-level feature gates exist for major modules.
+- Demo-specific feature gates now exist as a separate HQ-controlled layer that applies only to the configured demo studio.
 - Local runtime checks passed for global forms off, studio marketing off, and studio social off.
 - The automated feature-gate matrix now checks 12 feature keys, 16 dashboard route guards, 15 mobile links, and 92 route/helper checks on `codex/platform-completion-safety-sql-rls`.
+- `pnpm test:demo-feature-visibility` covers demo-only feature visibility layering and live-studio non-leakage.
 - Direct Vault module, enrollment, subscription-plan, and mobile/client-vault APIs have been added to feature-gate coverage on `codex/platform-completion-safety-sql-rls`.
 - A read-only SQL/RLS verifier now checks required standalone SQL schema effects plus public-table RLS and flagged anon/authenticated grants with `pnpm db:verify:sql-rls`; it also reports the new form audit-event SQL as a pending additive rollout until the table is applied.
 - Still needs a full human browser sweep to verify every hidden module disappears cleanly from studio, teacher, client/mobile navigation and direct URL access.

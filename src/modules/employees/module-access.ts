@@ -44,7 +44,11 @@ export async function getStudioModuleAccess(studioId: string): Promise<StudioMod
 
   const featureVisibility = applyGlobalFeatureVisibility(
     studio?.appConfig?.featureVisibilityConfig,
-    platformSettings.featureVisibilityConfig
+    platformSettings.featureVisibilityConfig,
+    {
+      demoValue: platformSettings.demoFeatureVisibilityConfig,
+      isDemoStudio,
+    }
   )
 
   return {

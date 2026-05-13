@@ -23,15 +23,17 @@ Keep this as the source of truth when rolling recent wave work to production.
 
 ## Pending additive rollout
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - add before treating form legal evidence as complete. App code records sent/opened/signed/signed-copy/evidence-export events once the table exists, and logs a warning instead of breaking form flows until rollout is complete.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - required before promoting the demo-specific feature visibility control slice because `PlatformSetting.demoFeatureVisibilityConfig` is read by platform settings, module access, and mobile/public bootstrap paths.
 
 ## Verified in the current configured database
 - `pnpm db:verify:sql-rls` on 2026-05-12 checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the database currently configured by `.env.local`. Required rollout checks passed; `add_client_form_audit_events.sql` is reported as pending because the additive table has not yet been applied to the configured database.
+- `pnpm db:verify:sql-rls` on 2026-05-13 was rerun after adding demo-specific feature visibility and correctly failed because `PlatformSetting.demoFeatureVisibilityConfig` is not yet present in the currently configured database. Apply `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql`, then rerun the verifier before promoting this slice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
-2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_multi_stripe_accounts.sql` for multi-Stripe and `add_client_form_audit_events.sql` for form legal-evidence audit events.
+2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_multi_stripe_accounts.sql` for multi-Stripe, `add_client_form_audit_events.sql` for form legal-evidence audit events, and `add_demo_feature_visibility_config.sql` for demo-specific feature visibility.
 3. Run `pnpm db:verify:sql-rls` against the staging database and production database before promoting SQL-dependent code.
 4. Re-check homepage demo embed, Growth Academy event registration, review flow, booking timezone rendering, marketing segment targeting, Wave 5 class flows/training, Wave 6 store/commerce, Wave 7 forms/waivers, and social inspiration flows.
 5. Merge `staging` into `main`.
@@ -55,6 +57,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_client_form_audit_events.sql` adds append-only form audit events for sent/opened/signed/signed-copy/evidence-export activity and enables RLS on the new table.
 - `add_studio_feature_visibility_config.sql` adds per-studio HQ-controlled feature visibility.
 - `add_platform_feature_visibility_config.sql` adds the HQ-wide feature visibility override layer.
+- `add_demo_feature_visibility_config.sql` adds an HQ demo-account-only feature visibility override layer on `PlatformSetting`.
 - `add_social_flow_event_platform_event_id.sql` adds deduplication for Instagram/social flow webhook events.
 - `add_multi_stripe_accounts.sql` adds per-location/currency connected accounts, account-scoped client Stripe customers, and stored connected-account IDs on payments/subscriptions for future refunds/cancellations.
 - Production was brought up to date with the full staging SQL list on 2026-04-27 before merging `staging` into `main`.

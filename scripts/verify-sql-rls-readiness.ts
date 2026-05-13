@@ -212,6 +212,10 @@ const readinessChecks: SqlReadinessCheck[] = [
     probes: [{ kind: "column", table: "PlatformSetting", column: "featureVisibilityConfig" }],
   },
   {
+    sqlFile: "prisma/sql/add_demo_feature_visibility_config.sql",
+    probes: [{ kind: "column", table: "PlatformSetting", column: "demoFeatureVisibilityConfig" }],
+  },
+  {
     sqlFile: "prisma/sql/add_social_flow_event_platform_event_id.sql",
     probes: [
       { kind: "column", table: "SocialMediaFlowEvent", column: "platformEventId" },

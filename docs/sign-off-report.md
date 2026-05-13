@@ -17,6 +17,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Social/Growth Academy routes now respect the HQ/studio social feature gate.
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
+- Demo-specific feature visibility now has a separate HQ-controlled config layer that applies only to the configured demo studio after global and studio-level visibility.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
 - Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change, and the workflow now targets both `staging` and `main` PRs.
 - HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
@@ -77,6 +78,8 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:mobile-marketing:segments`: pass.
 - `pnpm test:mobile-client-store`: pass.
 - `pnpm test:ios-native-workflow`: pass.
+- `pnpm test:demo-feature-visibility`: pass.
+- `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig` until `add_demo_feature_visibility_config.sql` is applied.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - `pnpm test:smoke:mobile:routing`: pass.
@@ -104,6 +107,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete.
 - The new read-only SQL/RLS verifier passes against the currently configured database, but it still needs to be run explicitly against staging and production connection URLs before final rollout.
+- Demo-specific feature visibility depends on `add_demo_feature_visibility_config.sql`; apply it to staging/prod before promoting this slice.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.

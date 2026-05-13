@@ -277,6 +277,10 @@ function assertKeyRegistryCoverage() {
     assertIncludes("src/lib/studio-feature-visibility.ts", `"${key}"`, `${key} is in the studio feature visibility key list`)
     assertIncludes("src/lib/feature-gates.ts", `| "${key}"`, `${key} is accepted by requireStudioFeatureGate`)
   }
+
+  assertIncludes("src/lib/studio-feature-visibility.ts", "demoValue", "demo-specific feature visibility layer is supported")
+  assertIncludes("src/modules/employees/module-access.ts", "demoFeatureVisibilityConfig", "module access applies demo-specific feature visibility")
+  assertIncludes("src/app/api/hq/settings/route.ts", "demoFeatureVisibilityConfig", "HQ settings API exposes demo-specific feature visibility")
 }
 
 function assertDashboardGuards() {

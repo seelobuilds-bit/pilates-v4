@@ -229,6 +229,7 @@ model PlatformSetting {
   siteLockEnabled      Boolean  @default(true)
   siteLockPasswordHash String?
   featureVisibilityConfig Json?
+  demoFeatureVisibilityConfig Json?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }

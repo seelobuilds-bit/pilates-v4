@@ -15,7 +15,7 @@ Status meanings:
 | Area | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
-| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the currently configured database. The new form audit-event SQL is intentionally reported as a pending additive rollout until applied to staging/prod. |
+| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier previously checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the configured database. Latest local rerun correctly fails until `add_demo_feature_visibility_config.sql` adds `PlatformSetting.demoFeatureVisibilityConfig`; form audit-event SQL also remains a pending additive rollout item for legal evidence. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
 | Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 48 existing warnings remain on the integrated branch. |
@@ -76,6 +76,8 @@ Latest local QA commands/checks that passed:
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` workflow passed on 2026-05-12.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: Vercel preview passed on 2026-05-12.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality`, Vercel preview, and `iOS Native Smoke` passed on 2026-05-13 after adding CI coverage for mobile client Store and iOS workflow guards.
+- `pnpm test:demo-feature-visibility` for demo-only feature visibility layering, live-studio non-leakage, HQ settings/API/source coverage, and CI registration.
+- `pnpm db:verify:sql-rls` now reports `add_demo_feature_visibility_config.sql` missing from the currently configured database; apply this SQL before promoting the demo visibility slice.
 
 ## HQ / Admin
 
@@ -97,7 +99,7 @@ Latest local QA commands/checks that passed:
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
 | Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Integrated matrix now covers 13 feature keys, 16 dashboard route guards, 17 mobile links, and 96 local route/helper checks, including forms, marketing, social, store, vault, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
-| Demo account isolation | PARTIAL | Build/code present | Needs regression QA for previous demo-account takeover issue. Demo-specific visibility controls are still separate future work. |
+| Demo account isolation | PASS/PARTIAL | `pnpm test:demo-feature-visibility` + source coverage | Demo-specific feature visibility controls now exist in HQ settings and apply only when the resolved studio is the configured demo studio. Demo overrides do not leak into live studios and cannot override global/studio disables. Needs `add_demo_feature_visibility_config.sql` rollout plus browser/staging QA for previous demo-account takeover regression. |
 
 ## Booking / Payments / Stripe
 

@@ -159,6 +159,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:mobile-client-store
 
+      - name: Demo feature visibility regression
+        timeout-minutes: 5
+        run: pnpm test:demo-feature-visibility
+
       - name: iOS native workflow guard
         timeout-minutes: 5
         run: pnpm test:ios-native-workflow

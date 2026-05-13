@@ -81,13 +81,20 @@ export function sanitizeGlobalFeatureVisibilityInput(
 
 export function applyGlobalFeatureVisibility(
   studioValue: unknown,
-  globalValue: unknown
+  globalValue: unknown,
+  options?: {
+    demoValue?: unknown
+    isDemoStudio?: boolean
+  }
 ): StudioFeatureVisibilityConfig {
   const studioConfig = resolveStudioFeatureVisibilityConfig(studioValue)
   const globalConfig = resolveGlobalFeatureVisibilityConfig(globalValue)
+  const demoConfig = options?.isDemoStudio
+    ? resolveStudioFeatureVisibilityConfig(options.demoValue)
+    : DEFAULT_STUDIO_FEATURE_VISIBILITY
 
   return STUDIO_FEATURE_VISIBILITY_FIELDS.reduce<StudioFeatureVisibilityConfig>((acc, key) => {
-    acc[key] = studioConfig[key] && globalConfig[key]
+    acc[key] = studioConfig[key] && globalConfig[key] && demoConfig[key]
     return acc
   }, { ...DEFAULT_STUDIO_FEATURE_VISIBILITY })
 }

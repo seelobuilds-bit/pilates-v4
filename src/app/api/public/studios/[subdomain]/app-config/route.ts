@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
 import { getPlatformSettings } from "@/lib/platform-settings"
+import { isDemoStudioId } from "@/lib/demo-studio"
 
 type RouteContext = {
   params: Promise<{
@@ -86,6 +87,7 @@ export async function GET(_request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
+    const isDemoStudio = await isDemoStudioId(studio.id)
     const appBaseUrl = process.env.NEXTAUTH_URL || "https://www.thecurrent.app"
     const normalizedBaseUrl = appBaseUrl.replace(/\/+$/, "")
     return NextResponse.json(
@@ -93,6 +95,8 @@ export async function GET(_request: Request, context: RouteContext) {
         studio: {
           ...studio,
           globalFeatureVisibilityConfig: platformSettings.featureVisibilityConfig,
+          demoFeatureVisibilityConfig: platformSettings.demoFeatureVisibilityConfig,
+          isDemoStudio,
         },
         appBaseUrl: normalizedBaseUrl,
       })
