@@ -7,8 +7,9 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
 import { 
   ArrowLeft, 
   Mail, 
@@ -49,6 +50,26 @@ interface SegmentOption {
   name: string
   description?: string | null
   clientCount: number
+}
+
+type StudioSettingsResponse = {
+  name?: string
+  primaryColor?: string | null
+  logoUrl?: string | null
+  brandingFoundation?: {
+    branding?: {
+      primaryColor?: string
+      canvasColor?: string
+      surfaceColor?: string
+      textPrimary?: string
+      textMuted?: string
+      logoUrl?: string | null
+    }
+    typography?: {
+      displayFontFamily?: string
+      bodyFontFamily?: string
+    }
+  }
 }
 
 const availableTemplates: Template[] = [
@@ -105,6 +126,7 @@ export default function NewCampaignPage() {
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
   const [allClientCount, setAllClientCount] = useState(0)
+  const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
   
   const [campaign, setCampaign] = useState({
     name: "",
@@ -114,6 +136,8 @@ export default function NewCampaignPage() {
     emailSubject: "",
     emailPreheader: "",
     emailBody: "",
+    emailHtmlBody: "",
+    emailMode: "plain" as "plain" | "html",
     smsBody: "",
     scheduleType: "now" as "now" | "scheduled",
     scheduledDate: "",
@@ -123,10 +147,11 @@ export default function NewCampaignPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes, clientsRes] = await Promise.all([
+        const [locationsRes, segmentsRes, clientsRes, settingsRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/clients"),
+          fetch("/api/studio/settings"),
         ])
 
         if (locationsRes.ok) {
@@ -148,6 +173,21 @@ export default function NewCampaignPage() {
         if (segmentsRes.ok) {
           const data = await segmentsRes.json()
           setSegments(data.segments || [])
+        }
+
+        if (settingsRes.ok) {
+          const data = (await settingsRes.json()) as StudioSettingsResponse
+          setStudioBranding({
+            studioName: data.name,
+            primaryColor: data.brandingFoundation?.branding?.primaryColor || data.primaryColor,
+            canvasColor: data.brandingFoundation?.branding?.canvasColor,
+            surfaceColor: data.brandingFoundation?.branding?.surfaceColor,
+            textColor: data.brandingFoundation?.branding?.textPrimary,
+            mutedColor: data.brandingFoundation?.branding?.textMuted,
+            bodyFontFamily: data.brandingFoundation?.typography?.bodyFontFamily,
+            displayFontFamily: data.brandingFoundation?.typography?.displayFontFamily,
+            logoUrl: data.brandingFoundation?.branding?.logoUrl || data.logoUrl,
+          })
         }
       } catch (error) {
         console.error("Failed to fetch campaign dependencies:", error)
@@ -199,7 +239,17 @@ export default function NewCampaignPage() {
             channel,
             subject: payload.subject || null,
             body: payload.body,
-            htmlBody: null,
+            htmlBody:
+              channel === "EMAIL"
+                ? campaign.emailMode === "html"
+                  ? campaign.emailHtmlBody
+                  : buildMarketingEmailHtml({
+                      subject: campaign.emailSubject,
+                      preheader: campaign.emailPreheader,
+                      body: campaign.emailBody,
+                      branding: studioBranding,
+                    })
+                : null,
             targetAll: campaign.targetAudienceIds.length === 0,
             segmentIds: campaign.targetAudienceIds,
             locationId: campaign.targetLocation === "all" ? null : campaign.targetLocation,
@@ -531,57 +581,26 @@ export default function NewCampaignPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <Label>Subject Line</Label>
-                      <Input
-                        value={campaign.emailSubject}
-                        onChange={(e) => {
-                          setCampaign({ ...campaign, emailSubject: e.target.value })
-                          setSelectedEmailTemplate(null)
-                        }}
-                        placeholder="Enter a compelling subject line"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Preview Text (optional)</Label>
-                      <Input
-                        value={campaign.emailPreheader}
-                        onChange={(e) => setCampaign({ ...campaign, emailPreheader: e.target.value })}
-                        placeholder="Text that appears after the subject in inbox"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Email Body</Label>
-                      <Textarea
-                        value={campaign.emailBody}
-                        onChange={(e) => {
-                          setCampaign({ ...campaign, emailBody: e.target.value })
-                          setSelectedEmailTemplate(null)
-                        }}
-                        placeholder="Write your email message here..."
-                        rows={10}
-                        className="font-mono text-sm"
-                      />
-                    </div>
-
-                    <div className="p-3 bg-gray-100 rounded-lg">
-                      <p className="text-xs font-medium text-gray-600 mb-2">Available Variables:</p>
-                      <div className="flex flex-wrap gap-2">
-                        {["{firstName}", "{lastName}", "{studioName}", "{bookingLink}"].map((v) => (
-                          <code 
-                            key={v} 
-                            className="text-xs bg-white px-2 py-1 rounded border border-gray-200 cursor-pointer hover:bg-violet-50"
-                            onClick={() => setCampaign({ ...campaign, emailBody: campaign.emailBody + v })}
-                          >
-                            {v}
-                          </code>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                  <MarketingMessageComposer
+                    channel="EMAIL"
+                    subject={campaign.emailSubject}
+                    preheader={campaign.emailPreheader}
+                    body={campaign.emailBody}
+                    htmlBody={campaign.emailHtmlBody}
+                    emailMode={campaign.emailMode}
+                    branding={studioBranding}
+                    onSubjectChange={(value) => {
+                      setCampaign({ ...campaign, emailSubject: value })
+                      setSelectedEmailTemplate(null)
+                    }}
+                    onPreheaderChange={(value) => setCampaign({ ...campaign, emailPreheader: value })}
+                    onBodyChange={(value) => {
+                      setCampaign({ ...campaign, emailBody: value })
+                      setSelectedEmailTemplate(null)
+                    }}
+                    onHtmlBodyChange={(value) => setCampaign({ ...campaign, emailHtmlBody: value })}
+                    onEmailModeChange={(value) => setCampaign({ ...campaign, emailMode: value })}
+                  />
                 </CardContent>
               </Card>
             )}
@@ -627,41 +646,14 @@ export default function NewCampaignPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <Label>Message</Label>
-                        <span className={`text-xs ${
-                          campaign.smsBody.length > 160 ? "text-red-500" : "text-gray-500"
-                        }`}>
-                          {campaign.smsBody.length}/160 characters
-                        </span>
-                      </div>
-                      <Textarea
-                        value={campaign.smsBody}
-                        onChange={(e) => {
-                          setCampaign({ ...campaign, smsBody: e.target.value })
-                          setSelectedSmsTemplate(null)
-                        }}
-                        placeholder="Write your SMS message here..."
-                        rows={4}
-                        maxLength={320}
-                      />
-                      {campaign.smsBody.length > 160 && (
-                        <p className="text-xs text-amber-600">
-                          Messages over 160 characters will be sent as multiple texts
-                        </p>
-                      )}
-                    </div>
-
-                    {/* SMS Preview */}
-                    <div className="p-4 bg-gray-900 rounded-xl">
-                      <p className="text-xs text-gray-400 mb-2">Preview</p>
-                      <div className="bg-blue-500 text-white p-3 rounded-2xl rounded-bl-none max-w-xs text-sm">
-                        {campaign.smsBody || "Your message will appear here..."}
-                      </div>
-                    </div>
-                  </div>
+                  <MarketingMessageComposer
+                    channel="SMS"
+                    body={campaign.smsBody}
+                    onBodyChange={(value) => {
+                      setCampaign({ ...campaign, smsBody: value })
+                      setSelectedSmsTemplate(null)
+                    }}
+                  />
                 </CardContent>
               </Card>
             )}

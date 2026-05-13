@@ -13,8 +13,8 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Finish Growth Academy comments, workshops, Q&As, and 1:1 training flows so they feel intentional, not half-connected.
 - Finish live Instagram/TikTok OAuth/provider testing, auto-DM production behavior, AI replies, and inspiration/social production QA. The code is in staging, but live provider credentials are still the blocker.
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
-- Add a proper Klaviyo-style HTML/email editor and visual preview for email/SMS.
-- Add studio-font/studio-color previews inside email/SMS sending.
+- Browser-QA the new campaign composer. Campaign create/edit now has raw HTML editing, live email preview, SMS preview, variable substitution, and studio color/font branded generated HTML with `pnpm test:marketing:editor` coverage.
+- Saved reusable marketing template management and real test-send delivery still need product/provider QA.
 - Device-QA mobile marketing multi-segment create/detail behavior if mobile marketing management is launch-critical; API parity now has local coverage.
 
 ### Reviews And Automations

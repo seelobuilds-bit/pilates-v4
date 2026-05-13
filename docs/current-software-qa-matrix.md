@@ -144,13 +144,13 @@ Latest local QA commands/checks that passed:
 
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
-| Campaigns | PASS/PARTIAL | API create/detail/edit with multiple segments | Web API path passed. Needs real send QA. |
+| Campaigns | PASS/PARTIAL | API create/detail/edit with multiple segments + `pnpm test:marketing:editor` | Web API path passed. Campaign create/edit now has a shared plain-text/HTML composer, live email iframe preview, SMS preview, and studio color/font branded generated HTML. Needs browser UI sweep and real send QA. |
 | Segments | PASS/PARTIAL | Segment preview + two segment create + selection in campaign/automation | API path passed. Needs browser UI sweep. |
 | Automations | PASS/PARTIAL | API create/detail/edit with multiple segments and `pnpm test:automation:review` stop-condition coverage | Stop-on-reply cancels later pending jobs in the same automation run, and stop-on-booking now proactively cancels matching pending follow-ups when the client books. Needs real trigger/send/provider delivery QA. |
 | Form/waiver automation attachment | PARTIAL | Routes exist | Needs full automation send/sign QA. |
 | Mobile marketing segment parity | PASS/PARTIAL | `pnpm test:mobile-marketing:segments` + mobile typecheck/lint | Mobile marketing create/detail payloads now preserve multi-segment selections and stop conditions. Needs device UI QA if mobile marketing management is launch-critical. |
 | Review automation after X classes | PASS/PARTIAL | `pnpm test:automation:review` + scheduled cron config | Review-request resync cron, milestone logic, and automation stop-condition logic have local coverage. GitHub `quality` now runs the automation review regression. Needs staging cron/provider delivery QA. |
-| Klaviyo-style editor | TODO | Not complete | Future work. |
+| Klaviyo-style editor | PASS/PARTIAL | `pnpm test:marketing:editor`, typecheck | Campaign create/edit supports raw HTML editing, branded generated email HTML, live email preview, SMS preview, and variable preview substitution. Saved reusable template management and real provider test sends still need product/provider QA. |
 
 ## Forms / Waivers
 

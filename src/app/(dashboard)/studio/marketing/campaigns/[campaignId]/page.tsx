@@ -22,9 +22,10 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentTargetPicker, type SegmentTargetOption } from "@/components/studio/segment-target-picker"
+import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
 
 type CampaignDetail = {
   id: string
@@ -38,6 +39,7 @@ type CampaignDetail = {
   failedCount: number
   subject: string | null
   body: string
+  htmlBody: string | null
   scheduledAt: string | null
   sentAt: string | null
   targetAll?: boolean
@@ -59,6 +61,28 @@ type CampaignFormState = {
   scheduledAt: string
   subject: string
   body: string
+  htmlBody: string
+  emailMode: "plain" | "html"
+}
+
+type StudioSettingsResponse = {
+  name?: string
+  primaryColor?: string | null
+  logoUrl?: string | null
+  brandingFoundation?: {
+    branding?: {
+      primaryColor?: string
+      canvasColor?: string
+      surfaceColor?: string
+      textPrimary?: string
+      textMuted?: string
+      logoUrl?: string | null
+    }
+    typography?: {
+      displayFontFamily?: string
+      bodyFontFamily?: string
+    }
+  }
 }
 
 function toDateTimeLocalValue(value: string | null) {
@@ -83,6 +107,8 @@ function buildFormState(campaign: CampaignDetail): CampaignFormState {
     scheduledAt: toDateTimeLocalValue(campaign.scheduledAt),
     subject: campaign.subject ?? "",
     body: campaign.body,
+    htmlBody: campaign.htmlBody ?? "",
+    emailMode: campaign.htmlBody ? "html" : "plain",
   }
 }
 
@@ -100,6 +126,7 @@ export default function CampaignDetailPage({
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
 
   const canEdit = campaign != null && campaign.status !== "SENT" && campaign.status !== "SENDING"
 
@@ -107,10 +134,11 @@ export default function CampaignDetailPage({
     async function loadCampaign() {
       setLoading(true)
       try {
-        const [campaignRes, locationsRes, segmentsRes] = await Promise.all([
+        const [campaignRes, locationsRes, segmentsRes, settingsRes] = await Promise.all([
           fetch(`/api/studio/campaigns/${campaignId}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
+          fetch("/api/studio/settings"),
         ])
 
         const campaignData = await campaignRes.json().catch(() => null)
@@ -130,6 +158,21 @@ export default function CampaignDetailPage({
         if (segmentsRes.ok) {
           const segmentData = await segmentsRes.json()
           setSegments(segmentData.segments || [])
+        }
+
+        if (settingsRes.ok) {
+          const settings = (await settingsRes.json()) as StudioSettingsResponse
+          setStudioBranding({
+            studioName: settings.name,
+            primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
+            canvasColor: settings.brandingFoundation?.branding?.canvasColor,
+            surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
+            textColor: settings.brandingFoundation?.branding?.textPrimary,
+            mutedColor: settings.brandingFoundation?.branding?.textMuted,
+            bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
+            displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
+            logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
+          })
         }
       } catch (err) {
         console.error("Failed to load campaign", err)
@@ -179,6 +222,16 @@ export default function CampaignDetailPage({
           channel: campaign.channel,
           subject: campaign.channel === "EMAIL" ? form.subject.trim() : null,
           body: form.body,
+          htmlBody:
+            campaign.channel === "EMAIL"
+              ? form.emailMode === "html"
+                ? form.htmlBody
+                : buildMarketingEmailHtml({
+                    subject: form.subject,
+                    body: form.body,
+                    branding: studioBranding,
+                  })
+              : null,
           targetAll: form.segmentIds.length === 0,
           segmentIds: form.segmentIds,
           locationId: form.locationId === "all" ? null : form.locationId,
@@ -328,32 +381,52 @@ export default function CampaignDetailPage({
               </div>
 
               {campaign.channel === "EMAIL" ? (
-                <div className="space-y-2">
-                  <Label>Subject</Label>
-                  {editing ? (
-                    <Input
-                      value={form.subject}
-                      onChange={(event) => setForm((current) => current ? { ...current, subject: event.target.value } : current)}
-                    />
-                  ) : (
-                    <div className="rounded-lg bg-gray-50 p-3 font-medium text-gray-900">{campaign.subject}</div>
-                  )}
-                </div>
-              ) : null}
-
-              <div className="space-y-2">
-                <Label>{campaign.channel === "EMAIL" ? "Body" : "Message"}</Label>
-                {editing ? (
-                  <Textarea
-                    rows={10}
-                    value={form.body}
-                    onChange={(event) => setForm((current) => current ? { ...current, body: event.target.value } : current)}
-                    className="text-sm"
+                editing ? (
+                  <MarketingMessageComposer
+                    channel="EMAIL"
+                    subject={form.subject}
+                    body={form.body}
+                    htmlBody={form.htmlBody}
+                    emailMode={form.emailMode}
+                    branding={studioBranding}
+                    onSubjectChange={(value) => setForm((current) => current ? { ...current, subject: value } : current)}
+                    onBodyChange={(value) => setForm((current) => current ? { ...current, body: value } : current)}
+                    onHtmlBodyChange={(value) => setForm((current) => current ? { ...current, htmlBody: value } : current)}
+                    onEmailModeChange={(value) => setForm((current) => current ? { ...current, emailMode: value } : current)}
                   />
                 ) : (
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label>Subject</Label>
+                      <div className="rounded-lg bg-gray-50 p-3 font-medium text-gray-900">{campaign.subject}</div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Email preview</Label>
+                      <iframe
+                        title="Email preview"
+                        sandbox=""
+                        srcDoc={campaign.htmlBody || buildMarketingEmailHtml({ subject: campaign.subject, body: campaign.body, branding: studioBranding })}
+                        className="h-[430px] w-full rounded-xl border border-gray-100 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Plain text fallback</Label>
+                      <div className="whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm text-gray-700">{campaign.body}</div>
+                    </div>
+                  </div>
+                )
+              ) : editing ? (
+                <MarketingMessageComposer
+                  channel="SMS"
+                  body={form.body}
+                  onBodyChange={(value) => setForm((current) => current ? { ...current, body: value } : current)}
+                />
+              ) : (
+                <div className="space-y-2">
+                  <Label>Message</Label>
                   <div className="whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm text-gray-700">{campaign.body}</div>
-                )}
-              </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 

@@ -59,6 +59,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Class-flow teacher contribution off/on/off API QA passed locally.
 - Marketing multi-segment campaign/automation API QA passed locally.
 - Marketing automation stop-condition hardening continued: stop-on-booking pending jobs are now proactively cancelled when a matching client books, stop-on-reply remains scoped to later pending jobs in the same run, and GitHub `quality` now runs the automation review regression.
+- Marketing editor hardening continued: campaign create/edit now uses a shared email/SMS composer with raw HTML editing, live sandboxed email preview, SMS preview, variable substitution, and studio color/font branded generated HTML.
 - Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
 - `pnpm test:schedule:timezone`: pass.
 - `pnpm test:cancellation:policy`: pass.
@@ -68,6 +69,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:forms:evidence`: pass.
 - `pnpm test:forms:audit`: pass.
 - `pnpm test:automation:review`: pass.
+- `pnpm test:marketing:editor`: pass.
 - `pnpm test:teacher-reviews`: pass.
 - `pnpm test:support-conversations`: pass.
 - `pnpm test:client-notes`: pass.
