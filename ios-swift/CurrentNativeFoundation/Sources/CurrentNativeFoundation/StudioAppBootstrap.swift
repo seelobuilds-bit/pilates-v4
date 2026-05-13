@@ -242,11 +242,13 @@ public struct FeatureAvailability: Decodable, Equatable, Sendable {
 public struct AppLinks: Decodable, Equatable, Sendable {
     public let bookingUrl: String
     public let accountUrl: String
+    public let accountDeletionUrl: String?
     public let embedUrl: String
 
-    public init(bookingUrl: String, accountUrl: String, embedUrl: String) {
+    public init(bookingUrl: String, accountUrl: String, accountDeletionUrl: String? = nil, embedUrl: String) {
         self.bookingUrl = bookingUrl
         self.accountUrl = accountUrl
+        self.accountDeletionUrl = accountDeletionUrl
         self.embedUrl = embedUrl
     }
 }

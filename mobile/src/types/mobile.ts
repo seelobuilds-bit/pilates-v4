@@ -67,6 +67,7 @@ export interface MobileStudioAppFeatures {
 export interface MobileStudioAppLinks {
   bookingUrl: string
   accountUrl: string
+  accountDeletionUrl?: string | null
   embedUrl: string
 }
 

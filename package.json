@@ -130,6 +130,7 @@
     "test:teacher-reviews": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/teacher-review-submission-logic.ts",
     "test:mobile-marketing:segments": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-marketing-segments-logic.ts",
     "test:mobile-client-store": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-client-store-logic.ts",
+    "test:mobile-compliance-links": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-compliance-links-logic.ts",
     "test:store:inventory": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/store-inventory-logic.ts",
     "test:store:inventory-reservations": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/store-inventory-reservations-logic.ts",
     "test:store:checkout": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/public-store-checkout-logic.ts",

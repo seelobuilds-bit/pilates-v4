@@ -1568,16 +1568,19 @@ struct LiveProfileScreen: View {
 
     private var webSectionItems: [ProfileLinkItem]? {
         guard let appLinks else { return nil }
+        let accountDeletionUrl = appLinks.accountDeletionUrl ?? "\(appLinks.accountUrl)?source=mobile&intent=deletion-request"
         switch role {
         case .client:
             return [
                 .init(id: "web-account", label: "Account", value: "Open your account on web", url: appLinks.accountUrl),
+                .init(id: "web-account-deletion", label: "Account deletion request", value: "Open account settings", url: accountDeletionUrl),
                 .init(id: "web-booking", label: "Booking", value: "Book through the web app", url: appLinks.bookingUrl),
             ]
         case .owner, .teacher:
             return [
                 .init(id: "web-booking", label: "Booking flow", value: "Open the public booking flow", url: appLinks.bookingUrl),
                 .init(id: "web-account", label: "Client account", value: "Open the account experience", url: appLinks.accountUrl),
+                .init(id: "web-account-deletion", label: "Account deletion request", value: "Open account settings", url: accountDeletionUrl),
             ]
         }
     }

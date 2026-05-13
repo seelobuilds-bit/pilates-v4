@@ -210,6 +210,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:mobile-client-store
 
+      - name: Mobile compliance links regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-compliance-links
+
       - name: Demo feature visibility regression
         timeout-minutes: 5
         run: pnpm test:demo-feature-visibility

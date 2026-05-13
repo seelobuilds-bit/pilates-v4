@@ -28,6 +28,16 @@ Ship one shared mobile codebase while distributing private branded apps per stud
 Push registration supports per-device category filtering (`INBOX`, `BOOKINGS`, `SYSTEM`) via `notificationCategories`.
 Apply `scripts/sql/2026-02-19-mobile-push-category-preferences.sql` in each DB environment for full server-side category filtering.
 
+`GET /api/mobile/bootstrap` and `GET /api/public/studios/<subdomain>/app-config` include private-app compliance handoff metadata:
+
+- `brandingFoundation.app.supportEmail`
+- `brandingFoundation.app.supportUrl`
+- `brandingFoundation.app.privacyPolicyUrl`
+- `brandingFoundation.app.termsUrl`
+- `links.accountDeletionUrl`
+
+React Native and Swift profile screens expose these values as external handoffs. Device QA must still confirm the links open correctly inside each private app build.
+
 ## Studio Onboarding Flow
 
 1. In HQ, open the studio detail page and use the **Onboarding** tab.

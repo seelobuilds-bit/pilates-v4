@@ -50,4 +50,34 @@ final class FeatureAvailabilityTests: XCTestCase {
         XCTAssertEqual(RoleWorkspaceFactory.make(role: .teacher, features: features).tabs, [.schedule, .workspace, .profile])
         XCTAssertEqual(RoleWorkspaceFactory.make(role: .client, features: features).tabs, [.bookings, .plans, .profile])
     }
+
+    func testAppLinksDecodeLegacyPayloadWithOptionalDeletionUrl() throws {
+        let data = """
+        {
+          "bookingUrl": "https://www.thecurrent.app/zenith",
+          "accountUrl": "https://www.thecurrent.app/zenith/account",
+          "embedUrl": "https://www.thecurrent.app/zenith/embed"
+        }
+        """.data(using: .utf8)!
+
+        let links = try JSONDecoder().decode(AppLinks.self, from: data)
+
+        XCTAssertEqual(links.accountUrl, "https://www.thecurrent.app/zenith/account")
+        XCTAssertNil(links.accountDeletionUrl)
+    }
+
+    func testAppLinksDecodeDeletionUrlWhenProvided() throws {
+        let data = """
+        {
+          "bookingUrl": "https://www.thecurrent.app/zenith",
+          "accountUrl": "https://www.thecurrent.app/zenith/account",
+          "accountDeletionUrl": "https://www.thecurrent.app/zenith/account?source=mobile&intent=deletion-request",
+          "embedUrl": "https://www.thecurrent.app/zenith/embed"
+        }
+        """.data(using: .utf8)!
+
+        let links = try JSONDecoder().decode(AppLinks.self, from: data)
+
+        XCTAssertEqual(links.accountDeletionUrl, "https://www.thecurrent.app/zenith/account?source=mobile&intent=deletion-request")
+    }
 }

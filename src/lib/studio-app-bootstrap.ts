@@ -31,6 +31,7 @@ export type StudioAppBootstrapFeatures = {
 export type StudioAppBootstrapLinks = {
   bookingUrl: string
   accountUrl: string
+  accountDeletionUrl: string
   embedUrl: string
 }
 
@@ -144,6 +145,7 @@ export function buildStudioAppBootstrap(args: {
     links: {
       bookingUrl: bookingBase,
       accountUrl: `${bookingBase}/account`,
+      accountDeletionUrl: `${bookingBase}/account?source=mobile&intent=deletion-request`,
       embedUrl: `${bookingBase}/embed`,
     },
   }

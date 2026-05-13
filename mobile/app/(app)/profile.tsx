@@ -61,6 +61,7 @@ export default function ProfileScreen() {
   } = useAuth()
   const primaryColor = getStudioPrimaryColor()
   const [openingDeletionRequest, setOpeningDeletionRequest] = useState(false)
+  const [openingExternalLink, setOpeningExternalLink] = useState<string | null>(null)
   const [sendingTestPush, setSendingTestPush] = useState(false)
   const [updatingPushPreference, setUpdatingPushPreference] = useState(false)
   const [updatingPushCategory, setUpdatingPushCategory] = useState<MobilePushCategory | null>(null)
@@ -84,10 +85,29 @@ export default function ProfileScreen() {
   )
 
   const accountDeletionUrl = useMemo(() => {
+    if (bootstrap?.links?.accountDeletionUrl) return bootstrap.links.accountDeletionUrl
     if (!subdomain) return null
     const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
     return `${base}/${subdomain}/account?source=mobile&intent=deletion-request`
-  }, [subdomain])
+  }, [bootstrap?.links?.accountDeletionUrl, subdomain])
+
+  const supportLinks = useMemo(() => {
+    const app = bootstrap?.brandingFoundation?.app
+    return [
+      app?.supportEmail
+        ? { id: "support-email", label: "Email support", url: `mailto:${app.supportEmail}` }
+        : null,
+      app?.supportUrl
+        ? { id: "support-url", label: "Support centre", url: app.supportUrl }
+        : null,
+      app?.privacyPolicyUrl
+        ? { id: "privacy-url", label: "Privacy policy", url: app.privacyPolicyUrl }
+        : null,
+      app?.termsUrl
+        ? { id: "terms-url", label: "Terms of service", url: app.termsUrl }
+        : null,
+    ].filter((item): item is { id: string; label: string; url: string } => Boolean(item?.url))
+  }, [bootstrap?.brandingFoundation?.app])
 
   const loadPushStatus = useCallback(async () => {
     if (!token) {
@@ -144,6 +164,17 @@ export default function ProfileScreen() {
       Alert.alert("Could not open link", "Please try again in a moment.")
     } finally {
       setOpeningDeletionRequest(false)
+    }
+  }
+
+  const handleOpenExternalLink = async (id: string, url: string) => {
+    setOpeningExternalLink(id)
+    try {
+      await Linking.openURL(url)
+    } catch {
+      Alert.alert("Could not open link", "Please try again in a moment.")
+    } finally {
+      setOpeningExternalLink(null)
     }
   }
 
@@ -412,6 +443,24 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.actionsCard}>
+        {supportLinks.length > 0 ? (
+          <View style={styles.categorySection}>
+            <Text style={styles.sectionTitle}>Help & policies</Text>
+            {supportLinks.map((item) => (
+              <Pressable
+                key={item.id}
+                style={[styles.secondaryButton, openingExternalLink === item.id && styles.secondaryButtonDisabled]}
+                onPress={() => void handleOpenExternalLink(item.id, item.url)}
+                disabled={openingExternalLink === item.id}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  {openingExternalLink === item.id ? "Opening..." : item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         <View style={styles.categorySection}>
           <Text style={styles.sectionTitle}>Alert types</Text>
           {PUSH_CATEGORY_OPTIONS.map((option) => {
