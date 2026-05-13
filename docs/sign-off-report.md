@@ -42,6 +42,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Reporting performance observability now adds `Server-Timing` and `X-Report-Duration-Ms` headers plus structured load/build/fallback timing logs to owner report responses; the owner report page already auto-loads and refreshes on filters/manual return-to-tab behavior.
 - Reporting preset date windows now use calendar-day boundaries so one-day/today-style requests start at local midnight instead of including the previous 24 hours.
 - Leaderboard contrast hardening now normalizes configured colors and chooses readable foreground text for accent panels and text accents in the active studio leaderboard route.
+- Tap-to-pay truth-in-product hardening now keeps pending in-person collection records non-card-present until a real Stripe Terminal/Tap to Pay SDK collection path can reconcile provider evidence.
 
 ## Validation Results
 
@@ -103,6 +104,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:ios-native-workflow`: pass.
 - `pnpm test:demo-feature-visibility`: pass.
 - `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, and two marketing-consent indexes until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied. The failure output also reports pending optional `ClientFormAuditEvent` rollout plus RLS/grant totals: 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.
+- `pnpm test:payments:tap-to-pay-placeholder`: pass.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - `pnpm test:smoke:mobile:routing`: pass.

@@ -47,7 +47,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser-QA booking add-ons directly inside the public and embedded booking checkout. The UI now surfaces products selected for booking embed, supports studio-custom labels, and adds drinks/extras to the paid public store cart.
 - Provider-test drinks/matcha/coffee add-on purchase after booking with live Stripe Checkout and webhook reconciliation.
 - Browser-QA third-party brand/vendor stock workflows. Custom products can be flagged as third-party, partner-brand counts are visible on the dashboard, and catalog partner stock now shows vendor-managed status/lead time with API coverage preventing studio inventory edits.
-- Build true native Tap to Pay using Stripe Terminal/Tap to Pay SDK. Current code is not real native card-present collection.
+- Build true native Tap to Pay using Stripe Terminal/Tap to Pay SDK. Current code is not real native card-present collection; pending in-person collection records are now explicitly kept non-card-present, with `pnpm test:payments:tap-to-pay-placeholder` guarding against placeholder records being mistaken for reconciled card-present payments.
 
 ### Reporting
 

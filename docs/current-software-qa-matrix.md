@@ -118,7 +118,7 @@ Latest local QA commands/checks that passed:
 | Booking/subscription minor-unit conversion | PASS/PARTIAL | `pnpm test:currency`, typecheck/build | Booking PaymentIntent, Checkout Session, vault subscription, class-pack auto-renew, confirm-payment, session readback, and Stripe webhook refund/invoice paths now use the shared minor-unit helper for two-decimal and zero-decimal currencies. Needs deployed Stripe test-mode confirmation for zero-decimal currencies. |
 | Multi-location multi-account live QA | BLOCKED | Need test studio with two connected accounts/locations | Not yet manually verified against two real connected accounts. |
 | Staging/prod webhooks | BLOCKED | Need public deployed endpoints and Stripe dashboard secrets | Local webhook passed; deployed webhook must be configured per environment. |
-| Native Tap to Pay | TODO | Needs Stripe Terminal/Tap to Pay SDK | Current implementation is not true native Tap to Pay. |
+| Native Tap to Pay | TODO | Needs Stripe Terminal/Tap to Pay SDK; `pnpm test:payments:tap-to-pay-placeholder` guards current placeholders | Current implementation is not true native Tap to Pay. Pending in-person collection records are now kept as non-card-present placeholders until a real Stripe Terminal/Tap to Pay SDK collection path can reconcile provider evidence. |
 
 ## Schedule / Classes
 

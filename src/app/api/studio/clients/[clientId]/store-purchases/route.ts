@@ -518,7 +518,7 @@ export async function POST(
           description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
           origin: "STORE",
           collectionMethod,
-          cardPresent: collectionMethod === "TAP_TO_PAY",
+          cardPresent: false,
           stripeConnectedAccountId: paymentAccount.accountId,
         },
       })

@@ -188,6 +188,9 @@ jobs:
       - name: Store fulfillment regression
         run: pnpm test:store:fulfillment
 
+      - name: Tap-to-pay placeholder regression
+        run: pnpm test:payments:tap-to-pay-placeholder
+
       - name: Reporting smoke
         timeout-minutes: 10
         run: pnpm test:smoke:reporting
