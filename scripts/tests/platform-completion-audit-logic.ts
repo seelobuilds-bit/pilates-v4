@@ -6,6 +6,7 @@ const root = process.cwd()
 const audit = readFileSync(join(root, "docs/platform-completion-audit.md"), "utf8")
 const qaMatrix = readFileSync(join(root, "docs/current-software-qa-matrix.md"), "utf8")
 const signOff = readFileSync(join(root, "docs/sign-off-report.md"), "utf8")
+const ciWorkflow = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
 
 assert.match(audit, /Status: NOT COMPLETE\./, "completion audit should not imply launch completion")
 assert.match(audit, /not a production sign-off/i, "completion audit should preserve production sign-off warning")
@@ -96,5 +97,29 @@ assert.match(
   /pnpm qa:provider-preflight:report/,
   "sign-off report should include provider/device preflight evidence",
 )
+
+const requiredCiCommands = [
+  "pnpm exec prisma validate",
+  "git diff --check",
+  "pnpm test:feature-gates",
+  "pnpm test:currency",
+  "pnpm test:multi-stripe-routing",
+  "pnpm test:forms:evidence",
+  "pnpm test:forms:evidence-storage",
+  "pnpm test:forms:audit",
+  "pnpm test:public-request-security",
+  "pnpm test:store:inventory-reservations",
+  "pnpm test:booking:add-ons",
+  "pnpm test:provider-preflight",
+  "pnpm test:platform-audit",
+]
+
+for (const command of requiredCiCommands) {
+  assert.match(
+    ciWorkflow,
+    new RegExp(command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    `CI workflow should run ${command}`,
+  )
+}
 
 console.log("platform completion audit logic passed")

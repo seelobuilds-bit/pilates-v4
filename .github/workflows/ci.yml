@@ -70,6 +70,13 @@ jobs:
       - name: Install mobile dependencies
         run: pnpm --dir mobile install --frozen-lockfile
 
+      - name: Prisma schema validate
+        timeout-minutes: 5
+        run: pnpm exec prisma validate
+
+      - name: Whitespace check
+        run: git diff --check
+
       - name: Typecheck
         timeout-minutes: 5
         run: pnpm typecheck
@@ -85,6 +92,15 @@ jobs:
       - name: Mobile lint
         timeout-minutes: 5
         run: pnpm --dir mobile lint
+
+      - name: Feature gate regression
+        run: pnpm test:feature-gates
+
+      - name: Currency minor-unit regression
+        run: pnpm test:currency
+
+      - name: Multi-Stripe routing regression
+        run: pnpm test:multi-stripe-routing
 
       - name: Reporting date-range regression
         run: pnpm test:reporting:date-range
@@ -149,6 +165,18 @@ jobs:
       - name: Studio email routing regression
         run: pnpm test:email-routing
 
+      - name: Forms evidence regression
+        run: pnpm test:forms:evidence
+
+      - name: Forms evidence storage regression
+        run: pnpm test:forms:evidence-storage
+
+      - name: Forms audit regression
+        run: pnpm test:forms:audit
+
+      - name: Public request security regression
+        run: pnpm test:public-request-security
+
       - name: Provider preflight regression
         run: pnpm test:provider-preflight
 
@@ -194,11 +222,17 @@ jobs:
       - name: Store inventory regression
         run: pnpm test:store:inventory
 
+      - name: Store inventory reservations regression
+        run: pnpm test:store:inventory-reservations
+
       - name: Store checkout regression
         run: pnpm test:store:checkout
 
       - name: Store fulfillment regression
         run: pnpm test:store:fulfillment
+
+      - name: Booking add-ons regression
+        run: pnpm test:booking:add-ons
 
       - name: Tap-to-pay placeholder regression
         run: pnpm test:payments:tap-to-pay-placeholder
