@@ -39,6 +39,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Store dashboard stat alignment continued: web and mobile store revenue cards now sum paid order totals instead of nullable studio earnings, matching the checkout/reporting gross-sales view.
 - Reporting non-refundable cancellation metrics now share one covered calculation path for owner summary, trend series, and drilldown rows, including exclusion of refunded or non-policy cancellations.
 - Reporting instructor table sorting now uses a shared covered helper across live and demo owner reports, including all richer instructor columns.
+- Reporting performance observability now adds `Server-Timing` and `X-Report-Duration-Ms` headers plus structured load/build/fallback timing logs to owner report responses; the owner report page already auto-loads and refreshes on filters/manual return-to-tab behavior.
 
 ## Validation Results
 
@@ -112,6 +113,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:reporting:drilldown-aggregation`: pass for UTC-safe day/week/month/year drilldown buckets and average-mode fill-rate style metrics.
 - `pnpm test:reporting:location-filters`: pass for owner report location query wiring, selected-location response metadata, drilldown query parity, class/booking/client/cancellation source filters, and connected-account store revenue filtering.
 - `pnpm test:reporting:instructors`: pass for instructor row metrics, richer column data, and shared sort/toggle behavior across every sortable instructor column.
+- `pnpm test:reporting:performance`: pass for reporting timing step measurement, response headers, and structured log payloads.
 - `pnpm test:smoke:reporting`: logic suite pass; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
 - `pnpm test:booking`: local app reachable; full booking/payment/subscription assertions skipped because default tenant `zenith` was not present.
 - `pnpm test:smoke:mobile`: local app reachable; invalid-token rejection passed and role flows skipped because credentials/subdomain env vars were not provided.

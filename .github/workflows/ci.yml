@@ -107,6 +107,9 @@ jobs:
       - name: Reporting non-refundable cancellation regression
         run: pnpm test:reporting:non-refundable-cancellations
 
+      - name: Reporting performance regression
+        run: pnpm test:reporting:performance
+
       - name: Reporting booking summary regression
         run: pnpm test:reporting:booking-summary
 
