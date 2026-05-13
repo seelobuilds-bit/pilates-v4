@@ -40,6 +40,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Reporting non-refundable cancellation metrics now share one covered calculation path for owner summary, trend series, and drilldown rows, including exclusion of refunded or non-policy cancellations.
 - Reporting instructor table sorting now uses a shared covered helper across live and demo owner reports, including all richer instructor columns.
 - Reporting performance observability now adds `Server-Timing` and `X-Report-Duration-Ms` headers plus structured load/build/fallback timing logs to owner report responses; the owner report page already auto-loads and refreshes on filters/manual return-to-tab behavior.
+- Reporting preset date windows now use calendar-day boundaries so one-day/today-style requests start at local midnight instead of including the previous 24 hours.
 
 ## Validation Results
 
@@ -107,6 +108,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:reporting:metric-drilldown`: pass.
 - `pnpm test:reporting:non-refundable-cancellations`: pass.
 - `pnpm test:reporting:mobile-owner-series`: pass.
+- `pnpm test:reporting:date-range`: pass for custom ranges, entity ranges, mobile/studio preset guardrails, and one-day calendar windows.
 - `pnpm test:reporting:studio-owner-metrics`: pass.
 - `pnpm test:smoke:reporting`: pass with authenticated/deployed tail skipped because owner/teacher cookies were not provided.
 - Leaderboard query/response/presentation/score tests: pass.
