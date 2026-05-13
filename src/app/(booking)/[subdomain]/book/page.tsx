@@ -6,6 +6,7 @@ import { loadStripe } from "@stripe/stripe-js"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
 import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-panel"
+import { BookingAddOnsPanel } from "@/components/booking/booking-add-ons-panel"
 import { BookingFlowChrome } from "@/components/booking/booking-flow-chrome"
 import { BookingSelectionSteps } from "@/components/booking/booking-selection-steps"
 import { Input } from "@/components/ui/input"
@@ -1516,6 +1517,12 @@ export default function BookingPage() {
               totalPrice={formatPrice(totalPrice)}
               comparePrice={bookingType === "recurring" ? formatPrice(selectedClass?.price ?? 0) : null}
               useCreditNote={bookingType === "single" && useCredit ? "Using 1 class credit for this booking." : null}
+            />
+
+            <BookingAddOnsPanel
+              subdomain={subdomain}
+              currency={studioCurrency}
+              primaryColor={primaryColor}
             />
 
             {/* Auth / Booking */}

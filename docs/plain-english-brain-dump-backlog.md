@@ -41,8 +41,8 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser-QA product inventory editing after creation; local inventory logic coverage now exists.
 - Staging/payment QA store stock reservation for public storefront orders, staff card-on-file purchases, staff in-studio pending purchases, and post-restock stock-state edges.
 - Provider-test shared Stripe minor-unit conversion for zero-decimal currencies; local helper coverage now exists, but deployed Stripe test-mode still needs to confirm JPY/KRW/VND-style amounts end to end.
-- Add booking add-ons directly inside the booking flow, for example “add coffee after class”.
-- Add drinks/matcha/coffee add-ons with studio-custom text in embed settings.
+- Browser-QA booking add-ons directly inside the public and embedded booking checkout. The UI now surfaces products selected for booking embed, supports studio-custom labels, and adds drinks/extras to the paid public store cart.
+- Provider-test drinks/matcha/coffee add-on purchase after booking with live Stripe Checkout and webhook reconciliation.
 - Add third-party brand/vendor stock workflows.
 - Add store revenue into reporting.
 - Build true native Tap to Pay using Stripe Terminal/Tap to Pay SDK. Current code is not real native card-present collection.

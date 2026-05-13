@@ -62,7 +62,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:public-request-security` for same-origin public POST guards and in-memory request throttling
 - `pnpm test:automation:review`, `pnpm test:teacher-reviews`, and review request cron config checks
 - `pnpm test:support-conversations` and `pnpm test:growth-academy:registration`
-- `pnpm test:store:inventory`, `pnpm test:store:inventory-reservations`, and `pnpm test:store:checkout`
+- `pnpm test:store:inventory`, `pnpm test:store:inventory-reservations`, `pnpm test:store:checkout`, and `pnpm test:booking:add-ons`
 - `pnpm test:currency` for Stripe minor-unit conversion across USD/EUR/GBP/CAD/AUD/NZD and zero-decimal JPY/KRW/VND after routing booking/subscription/webhook boundary math through the shared currency helper.
 - `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
 - React Native route parity pass: `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, `pnpm --dir mobile typecheck`, `pnpm --dir mobile lint`, and `pnpm typecheck` after adding client Plans route access, teacher Reports/Inbox tab visibility, and live client Vault list/detail API wiring.
@@ -171,7 +171,7 @@ Latest local QA commands/checks that passed:
 | Store currency handling | PARTIAL/PASS | Type/build, previous route checks, `pnpm test:currency`, `pnpm test:store:checkout` | Staff/profile purchase routes and public store checkout use the shared minor-unit helper for Stripe amounts. Needs browser and live payment-path QA, including zero-decimal currencies. |
 | Product inventory editing | PASS/PARTIAL | `pnpm test:store:inventory` | Create/edit/archive/publish/inventory validation has local logic coverage. Needs browser and live payment checkout QA. |
 | Store stock reservations | PASS/PARTIAL | `pnpm test:store:inventory-reservations`, `pnpm test:store:checkout` | Public checkout/staff purchase reservation logic decrements/restores stock and handles out-of-stock after post-decrement DB state. Public checkout restores inventory if Stripe session creation fails, expires, or payment fails. Needs full payment-path QA. |
-| Booking add-ons | TODO | Not complete | Future work. |
+| Booking add-ons | PASS/PARTIAL | `pnpm test:booking:add-ons`, typecheck | Public and embedded booking checkout now render a compact add-ons panel sourced from products marked `showOnBookingEmbed`; drinks/extras add to the public store cart with studio product, variant, and stock metadata, then use the Stripe-backed store checkout. Needs browser QA and live payment/provider QA for add-on purchase after booking. |
 
 ## Reporting / Analytics / Leaderboards
 
