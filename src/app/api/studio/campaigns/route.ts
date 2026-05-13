@@ -32,6 +32,21 @@ async function resolveLocationForStudio(studioId: string, locationId: unknown) {
   })
 }
 
+async function resolveTemplateForStudio(studioId: string, templateId: unknown, channel: unknown) {
+  if (typeof templateId !== "string" || templateId.trim().length === 0) return null
+
+  return db.messageTemplate.findFirst({
+    where: {
+      studioId,
+      id: templateId,
+      type: channel === "SMS" ? "SMS" : "EMAIL",
+    },
+    select: {
+      id: true,
+    },
+  })
+}
+
 // GET - Fetch all campaigns for the studio
 export async function GET() {
   try {
@@ -132,6 +147,10 @@ export async function POST(request: NextRequest) {
     if (locationId && !location) {
       return NextResponse.json({ error: "Location was not found" }, { status: 404 })
     }
+    const template = await resolveTemplateForStudio(studioId, templateId, channel)
+    if (templateId && !template) {
+      return NextResponse.json({ error: "Template was not found" }, { status: 404 })
+    }
 
     const campaign = await db.campaign.create({
       data: {
@@ -144,7 +163,7 @@ export async function POST(request: NextRequest) {
         targetAll: targetAll || false,
         segmentId: segments[0]?.id || null,
         locationId: location?.id || null,
-        templateId,
+        templateId: template?.id || null,
         scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
         status: scheduledAt ? "SCHEDULED" : "DRAFT",
         targetSegments: {

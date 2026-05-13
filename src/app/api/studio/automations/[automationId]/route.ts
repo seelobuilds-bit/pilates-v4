@@ -47,6 +47,19 @@ async function resolveFormTemplateForStudio(studioId: string, formTemplateId: un
   })
 }
 
+async function resolveMessageTemplateForStudio(studioId: string, templateId: unknown, channel: unknown) {
+  if (typeof templateId !== "string" || !templateId.trim()) return null
+
+  return db.messageTemplate.findFirst({
+    where: {
+      id: templateId.trim(),
+      studioId,
+      type: channel === "SMS" ? "SMS" : "EMAIL",
+    },
+    select: { id: true },
+  })
+}
+
 function normalizeReviewRequestFrequency(value: unknown) {
   if (value === undefined || value === null || value === "") return undefined
 
@@ -253,6 +266,13 @@ export async function PATCH(
       const formsDisabledResponse = await requireStudioFeatureGate(studioId, "formsEnabled", "Forms & Waivers")
       if (formsDisabledResponse) return formsDisabledResponse
     }
+    const hasMessageTemplateField = Object.prototype.hasOwnProperty.call(body, "templateId")
+    const resolvedMessageTemplate = hasMessageTemplateField
+      ? await resolveMessageTemplateForStudio(studioId, body.templateId, firstStep.channel)
+      : null
+    if (typeof body.templateId === "string" && body.templateId.trim() && !resolvedMessageTemplate) {
+      return NextResponse.json({ error: "Template was not found" }, { status: 404 })
+    }
     await db.$transaction([
       db.automation.update({
         where: { id: automationId },
@@ -273,7 +293,7 @@ export async function PATCH(
           reviewRequestFrequency: normalizeReviewRequestFrequency(body.reviewRequestFrequency),
           locationId: body.locationId,
           segmentId: segments[0]?.id || null,
-          templateId: body.templateId,
+          ...(hasMessageTemplateField ? { templateId: resolvedMessageTemplate?.id || null } : {}),
           formTemplateId: resolvedFormTemplate?.id || null,
           status: body.status,
         },

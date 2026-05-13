@@ -28,10 +28,10 @@ import {
 interface Template {
   id: string
   name: string
-  type: "email" | "sms"
-  category: string
-  subject?: string
+  type: "EMAIL" | "SMS"
+  subject?: string | null
   body: string
+  htmlBody?: string | null
 }
 
 interface Location {
@@ -72,47 +72,6 @@ type StudioSettingsResponse = {
   }
 }
 
-const availableTemplates: Template[] = [
-  {
-    id: "welcome-email",
-    name: "Welcome Email",
-    type: "email",
-    category: "Onboarding",
-    subject: "Welcome to {studioName}!",
-    body: "Hi {firstName},\n\nWelcome to {studioName}! We're so excited to have you join our community.\n\nHere's what you need to know:\n• Arrive 10 minutes early for your first class\n• Wear comfortable clothing\n• We provide all equipment\n• Water bottles are welcome\n\nReady to book your first class? Click below to get started.\n\nSee you on the mat!\n{studioName}"
-  },
-  {
-    id: "promo-discount",
-    name: "Promotion Discount",
-    type: "email",
-    category: "Promotions",
-    subject: "Special offer just for you!",
-    body: "Hi {firstName},\n\nWe have an exclusive offer you won't want to miss!\n\nFor a limited time, enjoy [DISCOUNT]% off your next class pack.\n\nUse code: [CODE]\n\nBook now before this offer expires!\n\n{studioName}"
-  },
-  {
-    id: "birthday-wish",
-    name: "Birthday Wishes",
-    type: "email",
-    category: "Special Events",
-    subject: "🎂 Happy Birthday, {firstName}!",
-    body: "Happy Birthday, {firstName}! 🎉\n\nWe hope your special day is filled with joy and celebration!\n\nAs a birthday gift from us, enjoy a FREE class on us. Just mention this email when you book.\n\nHave a wonderful birthday!\n\nCheers,\n{studioName}"
-  },
-  {
-    id: "class-reminder-sms",
-    name: "Class Reminder SMS",
-    type: "sms",
-    category: "Reminders",
-    body: "Hi {firstName}! Reminder: {className} tomorrow at {time}. See you at {location}! - {studioName}"
-  },
-  {
-    id: "promo-sms",
-    name: "Promo SMS",
-    type: "sms",
-    category: "Promotions",
-    body: "Hi {firstName}! Special offer: Get 20% off your next class. Book now: {bookingLink} - {studioName}"
-  }
-]
-
 export default function NewCampaignPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -125,6 +84,7 @@ export default function NewCampaignPage() {
   const [selectedSmsTemplate, setSelectedSmsTemplate] = useState<string | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
+  const [templates, setTemplates] = useState<Template[]>([])
   const [allClientCount, setAllClientCount] = useState(0)
   const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
   
@@ -147,11 +107,12 @@ export default function NewCampaignPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes, clientsRes, settingsRes] = await Promise.all([
+        const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/clients"),
           fetch("/api/studio/settings"),
+          fetch("/api/studio/message-templates"),
         ])
 
         if (locationsRes.ok) {
@@ -189,6 +150,11 @@ export default function NewCampaignPage() {
             logoUrl: data.brandingFoundation?.branding?.logoUrl || data.logoUrl,
           })
         }
+
+        if (templatesRes.ok) {
+          const data = await templatesRes.json()
+          setTemplates(data.templates || [])
+        }
       } catch (error) {
         console.error("Failed to fetch campaign dependencies:", error)
       }
@@ -196,20 +162,48 @@ export default function NewCampaignPage() {
     fetchDependencies()
   }, [])
 
+  useEffect(() => {
+    if (!preselectedTemplate || templates.length === 0) return
+    const template = templates.find((item) => item.id === preselectedTemplate)
+    if (!template) return
+    if (template.type === "EMAIL") {
+      setCampaign((current) => ({
+        ...current,
+        type: current.type || "email",
+        name: current.name || template.name,
+        emailSubject: template.subject || "",
+        emailBody: template.body,
+        emailHtmlBody: template.htmlBody || "",
+        emailMode: template.htmlBody ? "html" : "plain",
+      }))
+      setSelectedEmailTemplate(template.id)
+    } else {
+      setCampaign((current) => ({
+        ...current,
+        type: current.type || "sms",
+        name: current.name || template.name,
+        smsBody: template.body,
+      }))
+      setSelectedSmsTemplate(template.id)
+    }
+  }, [preselectedTemplate, templates])
+
   const applyEmailTemplate = (templateId: string) => {
-    const template = availableTemplates.find(t => t.id === templateId && t.type === "email")
+    const template = templates.find(t => t.id === templateId && t.type === "EMAIL")
     if (template) {
       setCampaign({
         ...campaign,
         emailSubject: template.subject || "",
-        emailBody: template.body
+        emailBody: template.body,
+        emailHtmlBody: template.htmlBody || "",
+        emailMode: template.htmlBody ? "html" : "plain",
       })
       setSelectedEmailTemplate(templateId)
     }
   }
 
   const applySmsTemplate = (templateId: string) => {
-    const template = availableTemplates.find(t => t.id === templateId && t.type === "sms")
+    const template = templates.find(t => t.id === templateId && t.type === "SMS")
     if (template) {
       setCampaign({
         ...campaign,
@@ -227,7 +221,7 @@ export default function NewCampaignPage() {
           ? new Date(`${campaign.scheduledDate}T${campaign.scheduledTime}:00`).toISOString()
           : null
 
-      const createCampaign = async (channel: "EMAIL" | "SMS", payload: { subject?: string; body: string }) => {
+      const createCampaign = async (channel: "EMAIL" | "SMS", payload: { subject?: string; body: string; templateId?: string | null }) => {
         const res = await fetch("/api/studio/campaigns", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -253,6 +247,7 @@ export default function NewCampaignPage() {
             targetAll: campaign.targetAudienceIds.length === 0,
             segmentIds: campaign.targetAudienceIds,
             locationId: campaign.targetLocation === "all" ? null : campaign.targetLocation,
+            templateId: payload.templateId || null,
             scheduledAt,
           }),
         })
@@ -266,8 +261,8 @@ export default function NewCampaignPage() {
       }
 
       if (campaign.type === "both") {
-        await createCampaign("EMAIL", { subject: campaign.emailSubject, body: campaign.emailBody })
-        await createCampaign("SMS", { body: campaign.smsBody })
+        await createCampaign("EMAIL", { subject: campaign.emailSubject, body: campaign.emailBody, templateId: selectedEmailTemplate })
+        await createCampaign("SMS", { body: campaign.smsBody, templateId: selectedSmsTemplate })
         router.push("/studio/marketing?tab=campaigns")
         return
       }
@@ -275,8 +270,8 @@ export default function NewCampaignPage() {
       const created = await createCampaign(
         campaign.type === "sms" ? "SMS" : "EMAIL",
         campaign.type === "sms"
-          ? { body: campaign.smsBody }
-          : { subject: campaign.emailSubject, body: campaign.emailBody }
+          ? { body: campaign.smsBody, templateId: selectedSmsTemplate }
+          : { subject: campaign.emailSubject, body: campaign.emailBody, templateId: selectedEmailTemplate }
       )
 
       router.push(`/studio/marketing/campaigns/${created.id}`)
@@ -312,8 +307,8 @@ export default function NewCampaignPage() {
     }
   }
 
-  const emailTemplates = availableTemplates.filter(t => t.type === "email")
-  const smsTemplates = availableTemplates.filter(t => t.type === "sms")
+  const emailTemplates = templates.filter(t => t.type === "EMAIL")
+  const smsTemplates = templates.filter(t => t.type === "SMS")
 
   // Get recipient count based on selected location
   const selectedLocation = locations.find(l => l.id === campaign.targetLocation)
@@ -598,7 +593,10 @@ export default function NewCampaignPage() {
                       setCampaign({ ...campaign, emailBody: value })
                       setSelectedEmailTemplate(null)
                     }}
-                    onHtmlBodyChange={(value) => setCampaign({ ...campaign, emailHtmlBody: value })}
+                    onHtmlBodyChange={(value) => {
+                      setCampaign({ ...campaign, emailHtmlBody: value })
+                      setSelectedEmailTemplate(null)
+                    }}
                     onEmailModeChange={(value) => setCampaign({ ...campaign, emailMode: value })}
                   />
                 </CardContent>

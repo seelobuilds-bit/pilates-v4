@@ -21,10 +21,8 @@ import {
   Clock,
   Send,
   ChevronRight,
-  Users,
   Filter,
   Star,
-  UserMinus,
   Copy,
   Loader2,
   AlertCircle,
@@ -74,7 +72,10 @@ interface Template {
   type: "EMAIL" | "SMS"
   subject?: string | null
   body: string
+  htmlBody?: string | null
   variables: string[]
+  usedCount?: number
+  updatedAt?: string
 }
 
 interface SegmentSummary {
@@ -149,7 +150,7 @@ export default function MarketingPage() {
   const [automations, setAutomations] = useState<Automation[]>([])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [segments, setSegments] = useState<SegmentSummary[]>([])
-  const [templates] = useState<Template[]>([])
+  const [templates, setTemplates] = useState<Template[]>([])
   const [activeTab, setActiveTab] = useState("automations")
   const [loading, setLoading] = useState(true)
   const [toggling, setToggling] = useState<string | null>(null)
@@ -167,11 +168,12 @@ export default function MarketingPage() {
   const fetchData = async () => {
     setLoading(true)
     try {
-      const [automationsRes, campaignsRes, clientsRes, segmentsRes] = await Promise.all([
+      const [automationsRes, campaignsRes, clientsRes, segmentsRes, templatesRes] = await Promise.all([
         fetch('/api/studio/automations'),
         fetch('/api/studio/campaigns'),
         fetch('/api/studio/clients'),
         fetch('/api/studio/segments'),
+        fetch('/api/studio/message-templates'),
       ])
 
       if (automationsRes.ok) {
@@ -194,6 +196,11 @@ export default function MarketingPage() {
       if (segmentsRes.ok) {
         const data = await segmentsRes.json()
         setSegments(data.segments || [])
+      }
+
+      if (templatesRes.ok) {
+        const data = await templatesRes.json()
+        setTemplates(data.templates || [])
       }
     } catch (error) {
       console.error("Error fetching marketing data:", error)
@@ -725,6 +732,7 @@ export default function MarketingPage() {
                             </p>
                           )}
                           <p className="text-sm text-gray-500 line-clamp-2">{template.body}</p>
+                          <p className="mt-3 text-xs text-gray-400">Used {template.usedCount || 0} times</p>
                         </Link>
                       ))}
                     </div>
@@ -752,6 +760,7 @@ export default function MarketingPage() {
                             </div>
                           </div>
                           <p className="text-sm text-gray-500 line-clamp-2">{template.body}</p>
+                          <p className="mt-3 text-xs text-gray-400">Used {template.usedCount || 0} times</p>
                         </Link>
                       ))}
                     </div>

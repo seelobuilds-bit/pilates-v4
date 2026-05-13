@@ -128,6 +128,9 @@ jobs:
       - name: Marketing editor regression
         run: pnpm test:marketing:editor
 
+      - name: Marketing templates regression
+        run: pnpm test:marketing:templates
+
       - name: Automation review regression
         run: pnpm test:automation:review
 

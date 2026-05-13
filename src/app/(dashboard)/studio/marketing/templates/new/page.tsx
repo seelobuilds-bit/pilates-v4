@@ -1,254 +1,196 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { 
-  ArrowLeft, 
-  Mail, 
-  MessageSquare, 
-  FileText,
-  Save,
-  Loader2,
-  Eye
-} from "lucide-react"
+import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import { type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import { ArrowLeft, FileText, Loader2, Save } from "lucide-react"
+
+type TemplateType = "EMAIL" | "SMS"
+
+type StudioSettingsResponse = {
+  name?: string
+  primaryColor?: string | null
+  logoUrl?: string | null
+  brandingFoundation?: {
+    branding?: {
+      primaryColor?: string
+      canvasColor?: string
+      surfaceColor?: string
+      textPrimary?: string
+      textMuted?: string
+      logoUrl?: string | null
+    }
+    typography?: {
+      displayFontFamily?: string
+      bodyFontFamily?: string
+    }
+  }
+}
 
 export default function NewTemplatePage() {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
-  
+  const [error, setError] = useState<string | null>(null)
+  const [branding, setBranding] = useState<MarketingPreviewBranding | null>(null)
   const [template, setTemplate] = useState({
     name: "",
-    type: "" as "" | "email" | "sms",
-    category: "",
+    type: "EMAIL" as TemplateType,
     subject: "",
-    body: ""
+    body: "",
+    htmlBody: "",
+    emailMode: "plain" as "plain" | "html",
   })
+
+  useEffect(() => {
+    async function fetchBranding() {
+      try {
+        const res = await fetch("/api/studio/settings")
+        if (!res.ok) return
+        const data = (await res.json()) as StudioSettingsResponse
+        setBranding({
+          studioName: data.name,
+          primaryColor: data.brandingFoundation?.branding?.primaryColor || data.primaryColor,
+          canvasColor: data.brandingFoundation?.branding?.canvasColor,
+          surfaceColor: data.brandingFoundation?.branding?.surfaceColor,
+          textColor: data.brandingFoundation?.branding?.textPrimary,
+          mutedColor: data.brandingFoundation?.branding?.textMuted,
+          bodyFontFamily: data.brandingFoundation?.typography?.bodyFontFamily,
+          displayFontFamily: data.brandingFoundation?.typography?.displayFontFamily,
+          logoUrl: data.brandingFoundation?.branding?.logoUrl || data.logoUrl,
+        })
+      } catch (err) {
+        console.error("Failed to load template branding", err)
+      }
+    }
+
+    fetchBranding()
+  }, [])
 
   const handleSave = async () => {
     setSaving(true)
-    await new Promise(resolve => setTimeout(resolve, 1000))
-    router.push("/studio/marketing?tab=templates")
+    setError(null)
+    try {
+      const res = await fetch("/api/studio/message-templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: template.name,
+          type: template.type,
+          subject: template.type === "EMAIL" ? template.subject : null,
+          body: template.body,
+          htmlBody: template.type === "EMAIL" && template.emailMode === "html" ? template.htmlBody : null,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to save template")
+      }
+      router.push(`/studio/marketing/templates/${data.template.id}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save template")
+    } finally {
+      setSaving(false)
+    }
   }
 
-  const isValid = template.name && template.type && template.category && template.body && 
-    (template.type === "sms" || template.subject)
+  const isValid = Boolean(
+    template.name.trim() &&
+      template.body.trim() &&
+      (template.type === "SMS" || template.subject.trim())
+  )
 
   return (
-    <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
-      {/* Header */}
+    <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       <div className="mb-8">
-        <Link href="/studio/marketing?tab=templates" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
+        <Link href="/studio/marketing?tab=templates" className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
           <ArrowLeft className="h-4 w-4" />
           Back to Templates
         </Link>
         <h1 className="text-2xl font-bold text-gray-900">Create Template</h1>
-        <p className="text-gray-500 mt-1">Create a reusable message template</p>
+        <p className="mt-1 text-gray-500">Save reusable content for campaigns and automations</p>
       </div>
 
-      <div className="max-w-4xl">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Editor */}
-          <div className="space-y-6">
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                    <FileText className="h-5 w-5 text-violet-600" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-semibold text-gray-900">Template Details</h2>
-                    <p className="text-sm text-gray-500">Name and categorize your template</p>
-                  </div>
-                </div>
+      <div className="max-w-5xl space-y-6">
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-5 sm:p-6">
+            <div className="mb-6 flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100">
+                <FileText className="h-5 w-5 text-violet-600" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Template Details</h2>
+                <p className="text-sm text-gray-500">Name the reusable message and choose the channel</p>
+              </div>
+            </div>
 
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label>Template Name</Label>
-                    <Input
-                      value={template.name}
-                      onChange={(e) => setTemplate({ ...template, name: e.target.value })}
-                      placeholder="e.g., Welcome Email, Class Reminder"
-                    />
-                  </div>
+            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
+              <div className="space-y-2">
+                <Label>Template Name</Label>
+                <Input
+                  value={template.name}
+                  onChange={(event) => setTemplate({ ...template, name: event.target.value })}
+                  placeholder="e.g., Welcome Email, Class Reminder SMS"
+                />
+              </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Type</Label>
-                      <Select
-                        value={template.type}
-                        onValueChange={(v: "email" | "sms") => setTemplate({ ...template, type: v })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="email">
-                            <div className="flex items-center gap-2">
-                              <Mail className="h-4 w-4" />
-                              Email
-                            </div>
-                          </SelectItem>
-                          <SelectItem value="sms">
-                            <div className="flex items-center gap-2">
-                              <MessageSquare className="h-4 w-4" />
-                              SMS
-                            </div>
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+              <div className="space-y-2">
+                <Label>Channel</Label>
+                <Select
+                  value={template.type}
+                  onValueChange={(value: TemplateType) =>
+                    setTemplate({
+                      ...template,
+                      type: value,
+                      subject: value === "SMS" ? "" : template.subject,
+                      htmlBody: value === "SMS" ? "" : template.htmlBody,
+                      emailMode: value === "SMS" ? "plain" : template.emailMode,
+                    })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="EMAIL">Email</SelectItem>
+                    <SelectItem value="SMS">SMS</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
-                    <div className="space-y-2">
-                      <Label>Category</Label>
-                      <Select
-                        value={template.category}
-                        onValueChange={(v) => setTemplate({ ...template, category: v })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Onboarding">Onboarding</SelectItem>
-                          <SelectItem value="Reminders">Reminders</SelectItem>
-                          <SelectItem value="Promotions">Promotions</SelectItem>
-                          <SelectItem value="Special Events">Special Events</SelectItem>
-                          <SelectItem value="Follow-ups">Follow-ups</SelectItem>
-                          <SelectItem value="Re-engagement">Re-engagement</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-5 sm:p-6">
+            <MarketingMessageComposer
+              channel={template.type}
+              subject={template.subject}
+              body={template.body}
+              htmlBody={template.htmlBody}
+              emailMode={template.emailMode}
+              branding={branding}
+              onSubjectChange={(value) => setTemplate({ ...template, subject: value })}
+              onBodyChange={(value) => setTemplate({ ...template, body: value })}
+              onHtmlBodyChange={(value) => setTemplate({ ...template, htmlBody: value })}
+              onEmailModeChange={(value) => setTemplate({ ...template, emailMode: value })}
+            />
+          </CardContent>
+        </Card>
 
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                    template.type === "sms" ? "bg-blue-100" : "bg-violet-100"
-                  }`}>
-                    {template.type === "sms" ? (
-                      <MessageSquare className="h-5 w-5 text-blue-600" />
-                    ) : (
-                      <Mail className="h-5 w-5 text-violet-600" />
-                    )}
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-semibold text-gray-900">Content</h2>
-                    <p className="text-sm text-gray-500">Write your message content</p>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  {template.type === "email" && (
-                    <div className="space-y-2">
-                      <Label>Subject Line</Label>
-                      <Input
-                        value={template.subject}
-                        onChange={(e) => setTemplate({ ...template, subject: e.target.value })}
-                        placeholder="Enter email subject"
-                      />
-                    </div>
-                  )}
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <Label>{template.type === "sms" ? "Message" : "Body"}</Label>
-                      {template.type === "sms" && (
-                        <span className={`text-xs ${
-                          template.body.length > 160 ? "text-amber-600" : "text-gray-500"
-                        }`}>
-                          {template.body.length}/160 characters
-                        </span>
-                      )}
-                    </div>
-                    <Textarea
-                      value={template.body}
-                      onChange={(e) => setTemplate({ ...template, body: e.target.value })}
-                      placeholder={template.type === "sms" ? "Write your SMS message..." : "Write your email content..."}
-                      rows={template.type === "sms" ? 4 : 10}
-                      className={template.type === "email" ? "font-mono text-sm" : ""}
-                    />
-                  </div>
-
-                  {/* Variables Help */}
-                  <div className="p-3 bg-gray-100 rounded-lg">
-                    <p className="text-xs font-medium text-gray-600 mb-2">Available Variables:</p>
-                    <div className="flex flex-wrap gap-2">
-                      {["{firstName}", "{lastName}", "{studioName}", "{className}", "{date}", "{time}", "{location}", "{bookingLink}"].map((v) => (
-                        <code key={v} className="text-xs bg-white px-2 py-1 rounded border border-gray-200 cursor-pointer hover:bg-violet-50"
-                          onClick={() => setTemplate({ ...template, body: template.body + v })}
-                        >
-                          {v}
-                        </code>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
           </div>
+        )}
 
-          {/* Preview */}
-          <div>
-            <Card className="border-0 shadow-sm lg:sticky lg:top-8">
-              <CardContent className="p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <Eye className="h-5 w-5 text-gray-400" />
-                  <h2 className="text-lg font-semibold text-gray-900">Preview</h2>
-                </div>
-
-                {template.type === "email" ? (
-                  <div className="border border-gray-200 rounded-lg overflow-hidden">
-                    <div className="bg-gray-100 px-4 py-3 border-b border-gray-200">
-                      <p className="text-xs text-gray-500">Subject</p>
-                      <p className="font-medium text-gray-900">
-                        {template.subject || "Your subject line here..."}
-                      </p>
-                    </div>
-                    <div className="p-4 bg-white min-h-[300px]">
-                      <div className="prose prose-sm max-w-none text-gray-700 whitespace-pre-wrap">
-                        {template.body || "Your email content will appear here..."}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-gray-900 rounded-xl p-4">
-                    <p className="text-xs text-gray-400 mb-3">SMS Preview</p>
-                    <div className="flex justify-start">
-                      <div className="bg-blue-500 text-white p-3 rounded-2xl rounded-bl-none max-w-[280px] text-sm">
-                        {template.body || "Your SMS message will appear here..."}
-                      </div>
-                    </div>
-                    {template.body.length > 160 && (
-                      <p className="text-xs text-amber-400 mt-3">
-                        ⚠️ This message will be sent as {Math.ceil(template.body.length / 160)} SMS segments
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {!template.type && (
-                  <div className="text-center py-12 text-gray-400">
-                    <FileText className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                    <p>Select a template type to see preview</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Link href="/studio/marketing?tab=templates">
             <Button variant="outline" className="w-full sm:w-auto">Cancel</Button>
           </Link>
@@ -257,11 +199,7 @@ export default function NewTemplatePage() {
             disabled={!isValid || saving}
             className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
           >
-            {saving ? (
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4 mr-2" />
-            )}
+            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
             {saving ? "Saving..." : "Save Template"}
           </Button>
         </div>

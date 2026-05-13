@@ -36,6 +36,21 @@ async function resolveLocationForStudio(studioId: string, locationId: unknown) {
   })
 }
 
+async function resolveTemplateForStudio(studioId: string, templateId: unknown, channel: unknown) {
+  if (typeof templateId !== "string" || templateId.trim().length === 0) return null
+
+  return db.messageTemplate.findFirst({
+    where: {
+      studioId,
+      id: templateId,
+      type: channel === "SMS" ? "SMS" : "EMAIL",
+    },
+    select: {
+      id: true,
+    },
+  })
+}
+
 // GET - Fetch a specific campaign
 export async function GET(
   request: NextRequest,
@@ -122,6 +137,11 @@ export async function PATCH(
     if (body.locationId && !location) {
       return NextResponse.json({ error: "Location was not found" }, { status: 404 })
     }
+    const hasTemplateField = Object.prototype.hasOwnProperty.call(body, "templateId")
+    const template = hasTemplateField ? await resolveTemplateForStudio(studioId, body.templateId, body.channel) : null
+    if (hasTemplateField && body.templateId && !template) {
+      return NextResponse.json({ error: "Template was not found" }, { status: 404 })
+    }
 
     const existingCampaign = await db.campaign.findFirst({
       where: { id: campaignId, studioId },
@@ -148,7 +168,7 @@ export async function PATCH(
           targetAll: body.targetAll,
           segmentId: segments[0]?.id || null,
           locationId: location?.id || null,
-          templateId: body.templateId,
+          ...(hasTemplateField ? { templateId: template?.id || null } : {}),
           scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null,
           status: body.scheduledAt ? "SCHEDULED" : "DRAFT",
         },
