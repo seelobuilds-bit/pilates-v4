@@ -5,6 +5,7 @@ import { buildClientEntityResponse } from "@/lib/reporting/entity-response"
 import { loadClientEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
 import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
+import { marketingConsentUpdateData } from "@/lib/marketing/consent"
 
 function parseOptionalBirthday(value: unknown, fallback: Date | null) {
   if (value === undefined) return fallback
@@ -97,6 +98,12 @@ export async function PATCH(
           typeof body.staffNotes === "string"
             ? body.staffNotes.trim() || null
             : existingClient.staffNotes,
+        ...marketingConsentUpdateData({
+          body,
+          current: existingClient,
+          phone: typeof body.phone === "string" ? body.phone : existingClient.phone,
+          source: "OWNER",
+        }),
       }
     })
 

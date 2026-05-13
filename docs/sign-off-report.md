@@ -62,7 +62,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Marketing editor hardening continued: campaign create/edit now uses a shared email/SMS composer with raw HTML editing, live sandboxed email preview, SMS preview, variable substitution, and studio color/font branded generated HTML.
 - Marketing template management hardening continued: saved message templates now use live studio-scoped APIs for list/create/detail/edit/delete, campaign prefill uses those templates instead of hard-coded fixtures, and campaign/automation template linking now validates studio ownership plus email/SMS channel before storing `templateId`.
 - Marketing test-send hardening continued: campaign create/detail now expose owner-only one-recipient email/SMS test sends through a marketing-gated API that uses studio routing, renders preview variables, labels outbound tests, and avoids campaign stat mutation.
-- Marketing reachability hardening continued: campaign sends now filter final recipients by email/SMS reachability before sending/counting and block no-reachable-recipient sends. Explicit marketing consent remains blocked by missing consent fields/policy in the current `Client` schema.
+- Marketing reachability and consent hardening continued: `Client` now has default-off email/SMS marketing opt-in fields, owner/client signup/profile surfaces can record consent, and campaign plus automation sends filter by reachability and consent before sending/counting. This slice requires `add_client_marketing_consent.sql`, browser QA, provider delivery QA, and legal copy/policy review before production blasts.
 - Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
 - `pnpm test:schedule:timezone`: pass.
 - `pnpm test:cancellation:policy`: pass.
@@ -90,7 +90,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:mobile-client-store`: pass.
 - `pnpm test:ios-native-workflow`: pass.
 - `pnpm test:demo-feature-visibility`: pass.
-- `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig` until `add_demo_feature_visibility_config.sql` is applied.
+- `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig` and `Client` marketing consent columns until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - `pnpm test:smoke:mobile:routing`: pass.

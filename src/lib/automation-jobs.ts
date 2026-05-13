@@ -12,6 +12,7 @@ import { generateReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/ema
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
+import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
@@ -1820,6 +1821,15 @@ async function sendAutomationJob(jobId: string) {
     await markJob(job.id, {
       status: "SKIPPED",
       skippedReason: "No phone number",
+      processedAt: new Date(),
+    })
+    return { handled: true, status: "skipped" as const }
+  }
+
+  if ((job.channel === "EMAIL" || job.channel === "SMS") && !canReachMarketingClient(job.channel, job.client)) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      skippedReason: "Marketing consent not recorded",
       processedAt: new Date(),
     })
     return { handled: true, status: "skipped" as const }

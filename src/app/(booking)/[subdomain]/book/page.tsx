@@ -398,6 +398,8 @@ interface ClientInfo {
   firstName: string
   lastName: string
   email: string
+  marketingEmailOptIn?: boolean
+  marketingSmsOptIn?: boolean
   credits: number
 }
 
@@ -488,8 +490,11 @@ export default function BookingPage() {
     password: "",
     firstName: "",
     lastName: "",
+    phone: "",
     healthIssues: "",
     classNotes: "",
+    marketingEmailOptIn: false,
+    marketingSmsOptIn: false,
   })
   const [authError, setAuthError] = useState<string | null>(null)
   const [authLoading, setAuthLoading] = useState(false)
@@ -1125,23 +1130,23 @@ export default function BookingPage() {
             {bookingDetails ? (
               <div className="bg-gray-50 rounded-xl p-4 mb-6 text-left">
                 <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-violet-100 rounded-lg flex items-center justify-center">
-                      <CalendarCheck className="h-5 w-5 text-violet-600" />
+	                  <div className="flex items-center gap-3">
+	                    <div className="w-10 h-10 bg-violet-100 rounded-lg flex items-center justify-center">
+	                      <CalendarCheck className="h-5 w-5 text-violet-600" />
                     </div>
                     <div>
-                      <p className="font-medium text-gray-900">{bookingDetails.className}</p>
-                      <p className="text-sm text-gray-500">{bookingDetails.date} at {bookingDetails.time}</p>
-                    </div>
+	                      <p className="font-medium text-gray-900">{bookingDetails.className}</p>
+	                      <p className="text-sm text-gray-500">{bookingDetails.date} at {bookingDetails.time}</p>
+	                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                      <MapPin className="h-5 w-5 text-blue-600" />
+	                  <div className="flex items-center gap-3">
+	                    <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+	                      <MapPin className="h-5 w-5 text-blue-600" />
                     </div>
                     <div>
-                      <p className="font-medium text-gray-900">{bookingDetails.location}</p>
-                      <p className="text-sm text-gray-500">with {bookingDetails.teacher}</p>
-                    </div>
+	                      <p className="font-medium text-gray-900">{bookingDetails.location}</p>
+	                      <p className="text-sm text-gray-500">with {bookingDetails.teacher}</p>
+	                    </div>
                   </div>
                 </div>
               </div>
@@ -1343,29 +1348,55 @@ export default function BookingPage() {
                           <Label>First Name</Label>
                           <Input value={authForm.firstName} onChange={(e) => setAuthForm({ ...authForm, firstName: e.target.value })} required />
                         </div>
-                        <div>
-                          <Label>Last Name</Label>
-                          <Input value={authForm.lastName} onChange={(e) => setAuthForm({ ...authForm, lastName: e.target.value })} required />
-                        </div>
-                      </div>
+	                        <div>
+	                          <Label>Last Name</Label>
+	                          <Input value={authForm.lastName} onChange={(e) => setAuthForm({ ...authForm, lastName: e.target.value })} required />
+	                        </div>
+	                      </div>
                       <div>
-                        <Label>Health Issues (Optional)</Label>
+                        <Label>Phone (Optional)</Label>
+                        <Input
+                          type="tel"
+                          value={authForm.phone}
+                          onChange={(e) => setAuthForm({ ...authForm, phone: e.target.value })}
+                          placeholder="For SMS updates"
+                        />
+                      </div>
+	                      <div>
+	                        <Label>Health Issues (Optional)</Label>
                         <Textarea
                           value={authForm.healthIssues}
                           onChange={(e) => setAuthForm({ ...authForm, healthIssues: e.target.value })}
                           rows={3}
                         />
                       </div>
-                      <div>
-                        <Label>Notes for Teachers (Optional)</Label>
+	                      <div>
+	                        <Label>Notes for Teachers (Optional)</Label>
                         <Textarea
                           value={authForm.classNotes}
                           onChange={(e) => setAuthForm({ ...authForm, classNotes: e.target.value })}
                           rows={3}
-                        />
+	                        />
+	                      </div>
+                      <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+                        <p className="text-sm font-medium text-gray-900">Studio updates</p>
+                        <label className="flex items-center justify-between gap-4">
+                          <span className="text-sm text-gray-700">Email marketing</span>
+                          <Switch
+                            checked={authForm.marketingEmailOptIn}
+                            onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingEmailOptIn: checked })}
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-4">
+                          <span className="text-sm text-gray-700">SMS marketing</span>
+                          <Switch
+                            checked={authForm.marketingSmsOptIn}
+                            onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingSmsOptIn: checked })}
+                          />
+                        </label>
                       </div>
-                    </div>
-                  )}
+	                    </div>
+	                  )}
                   <div>
                     <Label>Email</Label>
                     <Input type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} required />
@@ -1539,13 +1570,22 @@ export default function BookingPage() {
                             <Label>First Name</Label>
                             <Input value={authForm.firstName} onChange={(e) => setAuthForm({ ...authForm, firstName: e.target.value })} required />
                           </div>
-                          <div>
-                            <Label>Last Name</Label>
-                            <Input value={authForm.lastName} onChange={(e) => setAuthForm({ ...authForm, lastName: e.target.value })} required />
-                          </div>
-                        </div>
+	                          <div>
+	                            <Label>Last Name</Label>
+	                            <Input value={authForm.lastName} onChange={(e) => setAuthForm({ ...authForm, lastName: e.target.value })} required />
+	                          </div>
+	                        </div>
                         <div>
-                          <Label>Health Issues (Optional)</Label>
+                          <Label>Phone (Optional)</Label>
+                          <Input
+                            type="tel"
+                            value={authForm.phone}
+                            onChange={(e) => setAuthForm({ ...authForm, phone: e.target.value })}
+                            placeholder="For SMS updates"
+                          />
+                        </div>
+	                        <div>
+	                          <Label>Health Issues (Optional)</Label>
                           <Textarea
                             value={authForm.healthIssues}
                             onChange={(e) => setAuthForm({ ...authForm, healthIssues: e.target.value })}
@@ -1562,11 +1602,28 @@ export default function BookingPage() {
                             rows={3}
                           />
                         </div>
-                        <p className="text-xs text-gray-500">
-                          These notes are visible to teachers before class.
-                        </p>
-                      </div>
-                    )}
+	                        <p className="text-xs text-gray-500">
+	                          These notes are visible to teachers before class.
+	                        </p>
+                        <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+                          <p className="text-sm font-medium text-gray-900">Studio updates</p>
+                          <label className="flex items-center justify-between gap-4">
+                            <span className="text-sm text-gray-700">Email marketing</span>
+                            <Switch
+                              checked={authForm.marketingEmailOptIn}
+                              onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingEmailOptIn: checked })}
+                            />
+                          </label>
+                          <label className="flex items-center justify-between gap-4">
+                            <span className="text-sm text-gray-700">SMS marketing</span>
+                            <Switch
+                              checked={authForm.marketingSmsOptIn}
+                              onCheckedChange={(checked) => setAuthForm({ ...authForm, marketingSmsOptIn: checked })}
+                            />
+                          </label>
+                        </div>
+	                      </div>
+	                    )}
                     <div>
                       <Label>Email</Label>
                       <Input type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} required />

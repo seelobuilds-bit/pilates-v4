@@ -249,6 +249,17 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "column", table: "StudioAppConfig", column: "waitlistChatEnabled" },
     ],
   },
+  {
+    sqlFile: "prisma/sql/add_client_marketing_consent.sql",
+    probes: [
+      { kind: "column", table: "Client", column: "marketingEmailOptIn" },
+      { kind: "column", table: "Client", column: "marketingSmsOptIn" },
+      { kind: "column", table: "Client", column: "marketingConsentSource" },
+      { kind: "column", table: "Client", column: "marketingConsentUpdatedAt" },
+      { kind: "index", name: "Client_studioId_marketingEmailOptIn_isActive_idx" },
+      { kind: "index", name: "Client_studioId_marketingSmsOptIn_isActive_idx" },
+    ],
+  },
 ]
 
 const flaggedGrantTables = [

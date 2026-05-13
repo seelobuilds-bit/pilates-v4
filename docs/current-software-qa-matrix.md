@@ -15,10 +15,10 @@ Status meanings:
 | Area | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
-| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier previously checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the configured database. Latest local rerun correctly fails until `add_demo_feature_visibility_config.sql` adds `PlatformSetting.demoFeatureVisibilityConfig`; form audit-event SQL also remains a pending additive rollout item for legal evidence. |
+| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier previously checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the configured database. Latest local rerun correctly fails until `add_demo_feature_visibility_config.sql` adds `PlatformSetting.demoFeatureVisibilityConfig`; `add_client_marketing_consent.sql` must also be applied before exercising explicit marketing consent fields, and form audit-event SQL remains pending for legal evidence. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
-| Web production build | PASS | `pnpm build` | Passing locally on 2026-05-12. |
-| Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 45 existing warnings remain on the integrated branch after removing unused imports in touched files. |
+| Web production build | PASS | `pnpm build` | Passing locally on 2026-05-13. |
+| Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 43 existing warnings remain on the integrated branch. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
@@ -77,7 +77,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: Vercel preview passed on 2026-05-12.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality`, Vercel preview, and `iOS Native Smoke` passed on 2026-05-13 after adding CI coverage for mobile client Store and iOS workflow guards.
 - `pnpm test:demo-feature-visibility` for demo-only feature visibility layering, live-studio non-leakage, HQ settings/API/source coverage, and CI registration.
-- `pnpm db:verify:sql-rls` now reports `add_demo_feature_visibility_config.sql` missing from the currently configured database; apply this SQL before promoting the demo visibility slice.
+- `pnpm db:verify:sql-rls` now reports `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` missing from the currently configured database; apply these SQL files before promoting the demo visibility and marketing-consent slices.
 
 ## HQ / Admin
 
@@ -144,14 +144,14 @@ Latest local QA commands/checks that passed:
 
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
-| Campaigns | PASS/PARTIAL | API create/detail/edit with multiple segments + `pnpm test:marketing:editor` + `pnpm test:marketing:templates` + `pnpm test:marketing:test-send` + `pnpm test:marketing:reachability` | Web API path passed. Campaign create/edit now has a shared plain-text/HTML composer, live email iframe preview, SMS preview, studio color/font branded generated HTML, saved template prefill from live studio templates, owner-only one-recipient test sends that do not mutate campaign stats, and channel reachability filtering so campaign recipient stats count only reachable email/SMS clients. Needs browser UI sweep, explicit marketing-consent schema/product policy, and real provider delivery QA. |
+| Campaigns | PASS/PARTIAL | API create/detail/edit with multiple segments + `pnpm test:marketing:editor` + `pnpm test:marketing:templates` + `pnpm test:marketing:test-send` + `pnpm test:marketing:reachability` | Web API path passed. Campaign create/edit now has a shared plain-text/HTML composer, live email iframe preview, SMS preview, studio color/font branded generated HTML, saved template prefill from live studio templates, owner-only one-recipient test sends that do not mutate campaign stats, and channel reachability/consent filtering so campaign recipient stats count only reachable opted-in email/SMS clients. Needs browser UI sweep, SQL rollout, and real provider delivery QA. |
 | Segments | PASS/PARTIAL | Segment preview + two segment create + selection in campaign/automation | API path passed. Needs browser UI sweep. |
 | Automations | PASS/PARTIAL | API create/detail/edit with multiple segments and `pnpm test:automation:review` stop-condition coverage | Stop-on-reply cancels later pending jobs in the same automation run, and stop-on-booking now proactively cancels matching pending follow-ups when the client books. Needs real trigger/send/provider delivery QA. |
 | Form/waiver automation attachment | PARTIAL | Routes exist | Needs full automation send/sign QA. |
 | Mobile marketing segment parity | PASS/PARTIAL | `pnpm test:mobile-marketing:segments` + mobile typecheck/lint | Mobile marketing create/detail payloads now preserve multi-segment selections and stop conditions. Needs device UI QA if mobile marketing management is launch-critical. |
 | Review automation after X classes | PASS/PARTIAL | `pnpm test:automation:review` + scheduled cron config | Review-request resync cron, milestone logic, and automation stop-condition logic have local coverage. GitHub `quality` now runs the automation review regression. Needs staging cron/provider delivery QA. |
 | Klaviyo-style editor | PASS/PARTIAL | `pnpm test:marketing:editor`, `pnpm test:marketing:templates`, `pnpm test:marketing:test-send`, typecheck | Campaign create/edit supports raw HTML editing, branded generated email HTML, live email preview, SMS preview, variable preview substitution, API-backed saved template create/edit/delete/detail, and test-send controls for email/SMS. Real provider test sends and browser UI QA still need product/provider QA. |
-| Marketing consent/reachability | PASS/PARTIAL | `pnpm test:marketing:reachability`, `pnpm test:feature-gates`, typecheck/build | Campaign sends now apply email/SMS reachability before sending and counting recipients, and block sends when no reachable recipients remain. Explicit marketing opt-in/out consent fields are not present on `Client`, so consent filtering remains a schema/product blocker before production marketing blasts. |
+| Marketing consent/reachability | PASS/PARTIAL | `pnpm test:marketing:reachability`, `pnpm test:feature-gates`, typecheck/build | `Client` now has explicit email/SMS marketing opt-in fields defaulting off, owner/client signup/profile surfaces can record consent, and campaign plus automation sends enforce opt-in before delivery/counting. Needs `add_client_marketing_consent.sql` on staging/prod, browser QA, provider delivery QA, and legal copy/policy review before production blasts. |
 | Reusable marketing templates | PASS/PARTIAL | `pnpm test:marketing:templates`, `pnpm test:feature-gates`, typecheck/build | Studio saved message templates now use live `MessageTemplate` APIs for list/create/detail/edit/delete, are marketing feature-gated, validate studio ownership/channel before campaigns or automations can link a template, and delete by detaching campaign/automation references while preserving copied message content. Needs authenticated browser QA. |
 
 ## Forms / Waivers

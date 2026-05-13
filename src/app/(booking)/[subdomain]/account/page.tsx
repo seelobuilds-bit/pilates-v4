@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
@@ -665,6 +666,8 @@ interface ClientInfo {
   lastName: string
   email: string
   phone?: string
+  marketingEmailOptIn: boolean
+  marketingSmsOptIn: boolean
   credits?: number
 }
 
@@ -813,7 +816,13 @@ export default function AccountPage() {
 
   // Edit profile state
   const [editingProfile, setEditingProfile] = useState(false)
-  const [profileForm, setProfileForm] = useState({ firstName: "", lastName: "", phone: "" })
+  const [profileForm, setProfileForm] = useState({
+    firstName: "",
+    lastName: "",
+    phone: "",
+    marketingEmailOptIn: false,
+    marketingSmsOptIn: false,
+  })
   const [savingProfile, setSavingProfile] = useState(false)
 
   // Subscription modal state
@@ -886,7 +895,9 @@ export default function AccountPage() {
         setProfileForm({
           firstName: clientData.firstName,
           lastName: clientData.lastName,
-          phone: clientData.phone || ""
+          phone: clientData.phone || "",
+          marketingEmailOptIn: clientData.marketingEmailOptIn === true,
+          marketingSmsOptIn: clientData.marketingSmsOptIn === true,
         })
 
         // Fetch all client data in parallel
@@ -2287,6 +2298,23 @@ export default function AccountPage() {
                         placeholder="(555) 123-4567"
                       />
                     </div>
+                    <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+                      <p className="text-sm font-medium text-gray-900">Studio updates</p>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">Email marketing</span>
+                        <Switch
+                          checked={profileForm.marketingEmailOptIn}
+                          onCheckedChange={(checked) => setProfileForm({ ...profileForm, marketingEmailOptIn: checked })}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">SMS marketing</span>
+                        <Switch
+                          checked={profileForm.marketingSmsOptIn}
+                          onCheckedChange={(checked) => setProfileForm({ ...profileForm, marketingSmsOptIn: checked })}
+                        />
+                      </label>
+                    </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <Button 
                         onClick={handleSaveProfile}
@@ -2327,6 +2355,18 @@ export default function AccountPage() {
                         <div>
                           <p className="text-xs text-gray-500">Phone</p>
                           <p className="text-sm font-medium">{client.phone || "Not provided"}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg md:col-span-2">
+                        <Mail className="h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="text-xs text-gray-500">Marketing consent</p>
+                          <p className="text-sm font-medium">
+                            {[
+                              client.marketingEmailOptIn ? "Email" : null,
+                              client.marketingSmsOptIn ? "SMS" : null,
+                            ].filter(Boolean).join(" and ") || "Not opted in"}
+                          </p>
                         </div>
                       </div>
                     </div>

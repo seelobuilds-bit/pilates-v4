@@ -15,7 +15,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
 - Browser-QA the new campaign composer. Campaign create/edit now has raw HTML editing, live email preview, SMS preview, variable substitution, and studio color/font branded generated HTML with `pnpm test:marketing:editor` coverage.
 - Browser-QA saved reusable marketing template management and campaign test-send controls. Templates now list/create/edit/detail/delete against live studio `MessageTemplate` records and can prefill campaigns, with `pnpm test:marketing:templates` coverage; one-recipient email/SMS test sends now have `pnpm test:marketing:test-send` coverage, but real delivery still needs provider QA.
-- Decide and add explicit marketing consent fields/policy before production marketing blasts. Campaign sends now filter/count only email/SMS-reachable clients with `pnpm test:marketing:reachability` coverage, but the current `Client` schema has no explicit marketing opt-in/out fields to enforce consent.
+- Browser-QA and policy-review explicit marketing consent before production marketing blasts. Campaigns and automations now filter/count only reachable opted-in email/SMS clients with `pnpm test:marketing:reachability` coverage, but `add_client_marketing_consent.sql` must be applied and the final legal copy/policy still needs human review.
 - Device-QA mobile marketing multi-segment create/detail behavior if mobile marketing management is launch-critical; API parity now has local coverage.
 
 ### Reviews And Automations

@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { ArrowLeft, Mail, User, Phone, CreditCard } from "lucide-react"
 
 export default function NewClientPage() {
@@ -17,7 +18,9 @@ export default function NewClientPage() {
     firstName: "",
     lastName: "",
     phone: "",
-    credits: "0"
+    credits: "0",
+    marketingEmailOptIn: false,
+    marketingSmsOptIn: false,
   })
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -122,6 +125,27 @@ export default function NewClientPage() {
                   placeholder="(555) 123-4567"
                 />
               </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-gray-200 p-4">
+              <div>
+                <p className="text-sm font-medium text-gray-900">Marketing consent</p>
+                <p className="text-xs text-gray-500">Only opt clients in when you have permission to send promotional messages.</p>
+              </div>
+              <label className="flex items-center justify-between gap-4">
+                <span className="text-sm text-gray-700">Email marketing</span>
+                <Switch
+                  checked={formData.marketingEmailOptIn}
+                  onCheckedChange={(checked) => setFormData({ ...formData, marketingEmailOptIn: checked })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-4">
+                <span className="text-sm text-gray-700">SMS marketing</span>
+                <Switch
+                  checked={formData.marketingSmsOptIn}
+                  onCheckedChange={(checked) => setFormData({ ...formData, marketingSmsOptIn: checked })}
+                />
+              </label>
             </div>
 
             {/* Credits */}

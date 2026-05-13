@@ -1087,6 +1087,10 @@ model Client {
   staffNotes          String?  @db.Text
   birthday            DateTime?
   isActive            Boolean  @default(true)
+  marketingEmailOptIn Boolean  @default(false)
+  marketingSmsOptIn   Boolean  @default(false)
+  marketingConsentSource String?
+  marketingConsentUpdatedAt DateTime?
   credits             Int      @default(0)
   stripeCustomerId    String?  // Stripe customer ID for this client at this studio
   createdAt           DateTime @default(now())
@@ -1127,6 +1131,8 @@ model Client {
 
   @@unique([email, studioId])
   @@index([studioId, isActive])
+  @@index([studioId, marketingEmailOptIn, isActive])
+  @@index([studioId, marketingSmsOptIn, isActive])
   @@index([studioId, createdAt])
 }
 

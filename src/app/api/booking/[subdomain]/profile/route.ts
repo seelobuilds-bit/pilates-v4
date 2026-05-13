@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
 import { resyncClientBirthdayAutomationJobs } from "@/lib/automation-jobs"
+import { marketingConsentUpdateData } from "@/lib/marketing/consent"
 
 function parseOptionalBirthday(value: unknown, fallback: Date | null) {
   if (value === undefined) return fallback
@@ -44,14 +45,21 @@ export async function PUT(
 
     const body = await request.json()
     const { firstName, lastName, phone, birthday } = body
+    const nextPhone = phone !== undefined ? String(phone).trim() || null : client.phone
 
     const updatedClient = await db.client.update({
       where: { id: client.id },
       data: {
         ...(firstName && { firstName }),
         ...(lastName && { lastName }),
-        ...(phone !== undefined && { phone }),
+        ...(phone !== undefined && { phone: nextPhone }),
         ...(birthday !== undefined && { birthday: parseOptionalBirthday(birthday, client.birthday) }),
+        ...marketingConsentUpdateData({
+          body,
+          current: client,
+          phone: nextPhone,
+          source: "CLIENT_PROFILE",
+        }),
       },
       select: {
         id: true,
@@ -59,6 +67,8 @@ export async function PUT(
         firstName: true,
         lastName: true,
         phone: true,
+        marketingEmailOptIn: true,
+        marketingSmsOptIn: true,
         birthday: true,
       }
     })

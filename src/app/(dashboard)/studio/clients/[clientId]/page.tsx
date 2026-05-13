@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
@@ -57,6 +58,10 @@ interface Client {
   staffNotes: string | null
   credits: number
   isActive: boolean
+  marketingEmailOptIn: boolean
+  marketingSmsOptIn: boolean
+  marketingConsentSource: string | null
+  marketingConsentUpdatedAt: string | null
   createdAt: string
 }
 
@@ -276,6 +281,7 @@ export default function ClientDetailPage({
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
+  const [savingMarketingConsent, setSavingMarketingConsent] = useState(false)
   const [activeTab, setActiveTab] = useState("reports")
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
   const [emailSubject, setEmailSubject] = useState("")
@@ -452,6 +458,47 @@ export default function ClientDetailPage({
       console.error("Failed to update health notes:", noteError)
     } finally {
       setSavingHealthNotes(false)
+    }
+  }
+
+  async function updateMarketingConsent(nextValues: { marketingEmailOptIn?: boolean; marketingSmsOptIn?: boolean }) {
+    if (!client) return
+
+    setSavingMarketingConsent(true)
+    try {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: client.firstName,
+          lastName: client.lastName,
+          phone: client.phone,
+          credits: client.credits,
+          isActive: client.isActive,
+          ...nextValues,
+        }),
+      })
+
+      if (!res.ok) {
+        throw new Error("Failed to update marketing consent")
+      }
+
+      const updatedClient = await res.json()
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              marketingEmailOptIn: updatedClient.marketingEmailOptIn,
+              marketingSmsOptIn: updatedClient.marketingSmsOptIn,
+              marketingConsentSource: updatedClient.marketingConsentSource,
+              marketingConsentUpdatedAt: updatedClient.marketingConsentUpdatedAt,
+            }
+          : prev
+      )
+    } catch (consentError) {
+      console.error("Failed to update marketing consent:", consentError)
+    } finally {
+      setSavingMarketingConsent(false)
     }
   }
 
@@ -1586,6 +1633,32 @@ export default function ClientDetailPage({
                       <p className="text-sm text-gray-500">Phone</p>
                       <p className="font-medium text-gray-900">{client.phone || "Not provided"}</p>
                     </div>
+                  </div>
+                  <div className="space-y-3 rounded-lg bg-gray-50 p-3">
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">Marketing consent</p>
+                      <p className="text-xs text-gray-500">
+                        {client.marketingConsentUpdatedAt
+                          ? `Updated ${new Date(client.marketingConsentUpdatedAt).toLocaleDateString()}`
+                          : "No consent recorded"}
+                      </p>
+                    </div>
+                    <label className="flex items-center justify-between gap-4">
+                      <span className="text-sm text-gray-700">Email marketing</span>
+                      <Switch
+                        checked={client.marketingEmailOptIn}
+                        disabled={savingMarketingConsent}
+                        onCheckedChange={(checked) => void updateMarketingConsent({ marketingEmailOptIn: checked })}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-4">
+                      <span className="text-sm text-gray-700">SMS marketing</span>
+                      <Switch
+                        checked={client.marketingSmsOptIn}
+                        disabled={savingMarketingConsent || !client.phone}
+                        onCheckedChange={(checked) => void updateMarketingConsent({ marketingSmsOptIn: checked })}
+                      />
+                    </label>
                   </div>
                   <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
                     <Calendar className="h-5 w-5 text-gray-400" />
