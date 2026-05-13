@@ -13,6 +13,8 @@ function readSource(file: string) {
 const checkoutRoute = readSource("src/app/api/booking/[subdomain]/store/checkout/route.ts")
 const cartPage = readSource("src/app/(booking)/[subdomain]/store/cart/page.tsx")
 const stripeWebhook = readSource("src/app/api/webhooks/stripe/route.ts")
+const storeApi = readSource("src/app/api/store/route.ts")
+const mobileStoreApi = readSource("src/app/api/mobile/store/route.ts")
 
 assert.match(checkoutRoute, /resolveStripeAccountFromStudio/, "Public store checkout should route through studio Stripe account resolution")
 assert.match(checkoutRoute, /assertStripeAccountCanCharge/, "Public store checkout should reject studios that cannot charge")
@@ -35,5 +37,8 @@ assert.match(stripeWebhook, /restoreMerchOrderStock/, "Stripe webhook should res
 assert.match(stripeWebhook, /paymentStatus:\s*"paid"/, "Stripe webhook should mark paid store orders")
 assert.match(stripeWebhook, /paymentStatus:\s*"failed"/, "Stripe webhook should mark failed store orders")
 assert.match(stripeWebhook, /paymentStatus:\s*"refunded"/, "Stripe webhook should mark refunded store orders")
+
+assert.match(storeApi, /_sum:\s*\{\s*total:\s*true\s*\}/, "Store dashboard revenue should sum paid order totals, not nullable studio earnings")
+assert.match(mobileStoreApi, /_sum:\s*\{\s*total:\s*true\s*\}/, "Mobile store revenue should sum paid order totals, not nullable studio earnings")
 
 console.log("public-store-checkout-logic passed")

@@ -33,6 +33,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Public store checkout hardening started: customer storefront orders now create connected-account Stripe Checkout Sessions, link to STORE-origin Payment rows, redirect from the cart to Stripe, and reconcile paid, failed, expired, and refunded order states through Stripe webhooks.
 - Booking add-on hardening started: public and embedded booking checkout now surface products marked for booking embed, including drinks/extras with studio-custom labels, and add them to the Stripe-backed public store cart.
 - Reporting commerce attribution continued: paid store orders now flow into owner web/mobile revenue totals, previous-period comparisons, six-month trends, revenue source rows, and revenue drilldown rows while refunded/failed orders are excluded from recognized revenue.
+- Store dashboard stat alignment continued: web and mobile store revenue cards now sum paid order totals instead of nullable studio earnings, matching the checkout/reporting gross-sales view.
 
 ## Validation Results
 

@@ -156,7 +156,7 @@ export async function GET(request: NextRequest) {
       }),
       db.merchOrder.aggregate({
         where: { storeId: store.id, paymentStatus: "paid" },
-        _sum: { studioEarnings: true },
+        _sum: { total: true },
       }),
     ])
 
@@ -287,7 +287,7 @@ export async function GET(request: NextRequest) {
         totalProducts,
         activeProducts,
         pendingOrders,
-        totalRevenue: revenue._sum.studioEarnings || 0,
+        totalRevenue: revenue._sum.total || 0,
       },
     })
   } catch (error) {

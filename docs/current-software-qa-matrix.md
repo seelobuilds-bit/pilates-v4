@@ -165,7 +165,7 @@ Latest local QA commands/checks that passed:
 
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
-| Store dashboard | PARTIAL | Desktop/mobile route render + API build checks | User said store looks okay for now; deeper commerce polish deferred. |
+| Store dashboard | PARTIAL | Desktop/mobile route render + API build checks, `pnpm test:store:checkout` | Store dashboard and mobile store revenue stats now sum paid order totals instead of nullable studio earnings. Deeper commerce polish and browser QA remain. |
 | Studio-created products | PARTIAL | Routes/components exist | Needs create/edit/publish/purchase QA. |
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
 | Public store | PASS/PARTIAL | `pnpm test:store:checkout`, typecheck | Public storefront checkout now creates a connected-account Stripe Checkout Session, links the order to a STORE-origin Payment row, redirects the cart to Stripe, and reconciles paid/failed/expired/refunded order states through webhooks. Needs live Stripe checkout and deployed webhook QA. |
