@@ -22,7 +22,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Marketing automation stop conditions have stronger local coverage: client replies cancel later pending jobs in the same stop-on-reply run, and new bookings proactively cancel matching pending stop-on-booking follow-ups. Still needs staging/provider proof that real replies and real bookings stop future sends with deployed workers/webhooks.
 - Staging-QA review automation after every X completed classes; local milestone/resync logic now exists.
-- Verify review automations do not spam clients who attend multiple classes close together in deployed cron/provider conditions.
+- Verify review automations do not spam clients who attend multiple classes close together in deployed cron/provider conditions. The local helper now also recovers from concurrent review-request creation races by reusing the existing booking-scoped review instead of failing the cron run.
 - Verify reviews store against the correct client profile and teacher profile with real staging data.
 - Browser-QA owner review moderation settings. Owner-configured auto-publish thresholds now exist locally: for example, the default 5-star threshold publishes only 5-star reviews automatically while 4-star and below reviews wait for submitted-only owner moderation. It still needs staging browser/provider QA.
 - Staging-QA “stop sending when replied/booked” with real delivery and pending job cancellation.

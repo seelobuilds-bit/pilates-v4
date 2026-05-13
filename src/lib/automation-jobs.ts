@@ -5,6 +5,7 @@ import {
   AutomationTrigger,
   BookingStatus,
   Client,
+  Prisma,
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
@@ -282,16 +283,26 @@ async function createTeacherReviewForBooking(booking: NonNullable<BookingRecord>
     return booking.teacherReview
   }
 
-  return db.teacherReview.create({
-    data: {
-      reviewToken: createTeacherReviewToken(),
-      studioId: booking.studioId,
-      teacherId: booking.classSession.teacherId,
-      clientId: booking.clientId,
-      classSessionId: booking.classSessionId,
-      bookingId: booking.id,
-    },
-  })
+  try {
+    return await db.teacherReview.create({
+      data: {
+        reviewToken: createTeacherReviewToken(),
+        studioId: booking.studioId,
+        teacherId: booking.classSession.teacherId,
+        clientId: booking.clientId,
+        classSessionId: booking.classSessionId,
+        bookingId: booking.id,
+      },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const existing = await db.teacherReview.findUnique({ where: { bookingId: booking.id } })
+      if (existing) {
+        return existing
+      }
+    }
+    throw error
+  }
 }
 
 async function automationMatchesClientSegment(automation: AutomationWithSteps, clientId: string) {

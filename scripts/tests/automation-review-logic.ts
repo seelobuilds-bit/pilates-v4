@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { BookingStatus } from "@prisma/client"
 import {
   getAutomationSegmentTargets,
@@ -286,6 +288,24 @@ assert.equal(
   }),
   false,
   "only explicitly marked stop-on-reply automations cancel follow-up jobs"
+)
+
+const automationJobsSource = readFileSync(join(process.cwd(), "src/lib/automation-jobs.ts"), "utf8")
+const createTeacherReviewBlock = automationJobsSource.slice(
+  automationJobsSource.indexOf("async function createTeacherReviewForBooking"),
+  automationJobsSource.indexOf("async function automationMatchesClientSegment")
+)
+
+assert.match(
+  createTeacherReviewBlock,
+  /Prisma\.PrismaClientKnownRequestError[\s\S]*error\.code === "P2002"/,
+  "teacher review creation should recover from unique bookingId races instead of failing concurrent review cron runs"
+)
+
+assert.match(
+  createTeacherReviewBlock,
+  /findUnique\(\{ where: \{ bookingId: booking\.id \} \}\)/,
+  "teacher review creation should reuse the existing review request when another worker already created it"
 )
 
 console.log("Automation review logic passed")
