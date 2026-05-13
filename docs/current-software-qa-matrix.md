@@ -62,7 +62,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:public-request-security` for same-origin public POST guards and in-memory request throttling
 - `pnpm test:automation:review`, `pnpm test:teacher-reviews`, and review request cron config checks
 - `pnpm test:support-conversations` and `pnpm test:growth-academy:registration`
-- `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
+- `pnpm test:store:inventory`, `pnpm test:store:inventory-reservations`, and `pnpm test:store:checkout`
 - `pnpm test:currency` for Stripe minor-unit conversion across USD/EUR/GBP/CAD/AUD/NZD and zero-decimal JPY/KRW/VND after routing booking/subscription/webhook boundary math through the shared currency helper.
 - `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
 - React Native route parity pass: `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, `pnpm --dir mobile typecheck`, `pnpm --dir mobile lint`, and `pnpm typecheck` after adding client Plans route access, teacher Reports/Inbox tab visibility, and live client Vault list/detail API wiring.
@@ -167,10 +167,10 @@ Latest local QA commands/checks that passed:
 | Store dashboard | PARTIAL | Desktop/mobile route render + API build checks | User said store looks okay for now; deeper commerce polish deferred. |
 | Studio-created products | PARTIAL | Routes/components exist | Needs create/edit/publish/purchase QA. |
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
-| Public store | PARTIAL | Routes build | Needs checkout/payment QA if launch-critical. |
-| Store currency handling | PARTIAL/PASS | Type/build, previous route checks, `pnpm test:currency` | Staff/profile purchase routes already use the helper; public store checkout remains non-payment pending-order flow. Needs browser and live payment-path QA. |
+| Public store | PASS/PARTIAL | `pnpm test:store:checkout`, typecheck | Public storefront checkout now creates a connected-account Stripe Checkout Session, links the order to a STORE-origin Payment row, redirects the cart to Stripe, and reconciles paid/failed/expired/refunded order states through webhooks. Needs live Stripe checkout and deployed webhook QA. |
+| Store currency handling | PARTIAL/PASS | Type/build, previous route checks, `pnpm test:currency`, `pnpm test:store:checkout` | Staff/profile purchase routes and public store checkout use the shared minor-unit helper for Stripe amounts. Needs browser and live payment-path QA, including zero-decimal currencies. |
 | Product inventory editing | PASS/PARTIAL | `pnpm test:store:inventory` | Create/edit/archive/publish/inventory validation has local logic coverage. Needs browser and live payment checkout QA. |
-| Store stock reservations | PASS/PARTIAL | `pnpm test:store:inventory-reservations` | Public checkout/staff purchase reservation logic decrements/restores stock and handles out-of-stock after post-decrement DB state. Needs full payment-path QA. |
+| Store stock reservations | PASS/PARTIAL | `pnpm test:store:inventory-reservations`, `pnpm test:store:checkout` | Public checkout/staff purchase reservation logic decrements/restores stock and handles out-of-stock after post-decrement DB state. Public checkout restores inventory if Stripe session creation fails, expires, or payment fails. Needs full payment-path QA. |
 | Booking add-ons | TODO | Not complete | Future work. |
 
 ## Reporting / Analytics / Leaderboards

@@ -37,7 +37,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 ### Store And Commerce
 
-- Finish public paid checkout for studio-created products if customer ecommerce is launch-critical.
+- Provider-test public paid checkout for studio-created products. The web storefront now creates connected-account Stripe Checkout Sessions and reconciles paid/failed/expired/refunded order states, but still needs live staging Stripe Checkout, deployed webhook, refund, expired-session, stock-race, and connected-account routing QA.
 - Browser-QA product inventory editing after creation; local inventory logic coverage now exists.
 - Staging/payment QA store stock reservation for public storefront orders, staff card-on-file purchases, staff in-studio pending purchases, and post-restock stock-state edges.
 - Provider-test shared Stripe minor-unit conversion for zero-decimal currencies; local helper coverage now exists, but deployed Stripe test-mode still needs to confirm JPY/KRW/VND-style amounts end to end.
@@ -132,7 +132,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - Studio-created products, custom products, profile purchases, store APIs, mobile store APIs, and currency fixes exist.
 - User said store is okay for now, so deeper commerce expansion is deferred.
-- Still needs full customer ecommerce checkout QA if public store checkout becomes launch-critical.
+- Public customer ecommerce checkout is implemented for the web storefront, but still needs full Stripe/provider checkout QA before it can be marked complete.
 - Staff charge/card-on-file flows need more live test coverage with saved payment methods.
 
 ### Class Flows And Training

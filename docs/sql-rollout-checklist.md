@@ -38,6 +38,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 6. Verify production endpoints that depend on schema updates.
 
 ## Notes
+- Public store Stripe checkout hardening on 2026-05-13 uses existing `Payment`, `MerchOrder`, `StudioStripeAccount`, and `ClientStripeCustomer` fields; no new SQL file is required for that slice. Still verify `add_multi_stripe_accounts.sql` is present before staging/prod checkout QA because connected-account routing depends on it.
 - `add_owner_social_event_registrations.sql` is required for studio-owner live event registration.
 - The timezone rollout depends on `Studio.timezone`, `Location.timezone`, and `ClassSession.timezone` being present in the target DB.
 - `add_wave2_client_notes_and_cancellation_window.sql` was required to fix production HQ loading after the dashboard started reading `Studio.nonRefundableCancellationHours`.

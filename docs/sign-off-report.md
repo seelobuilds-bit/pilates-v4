@@ -30,6 +30,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store direct routing is blocked until a true native storefront exists.
 - Reporting drilldown hardening continued: `/api/studio/reports/metrics/[metricId]` returns server-backed metric metadata, summary, series, and row-level detail rows for the core owner report metrics, and the owner report modal now fetches and displays those rows using the selected period/location/currency.
 - Commerce currency hardening started: booking/subscription payment creation, confirmation, class-pack auto-renew, session readback, admin cancellation refunds, and Stripe webhook refund/invoice paths now use the shared Stripe minor-unit helper instead of hardcoded `/100` or `*100` math.
+- Public store checkout hardening started: customer storefront orders now create connected-account Stripe Checkout Sessions, link to STORE-origin Payment rows, redirect from the cart to Stripe, and reconcile paid, failed, expired, and refunded order states through Stripe webhooks.
 
 ## Validation Results
 
@@ -65,6 +66,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:growth-academy:registration`: pass.
 - `pnpm test:store:inventory`: pass.
 - `pnpm test:store:inventory-reservations`: pass.
+- `pnpm test:store:checkout`: pass.
 - `pnpm test:mobile-invoice-gates`: pass.
 - `pnpm test:mobile-marketing:segments`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
@@ -99,6 +101,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
 - Native client Store is still not implemented as a first-class app storefront; public web store remains the available client store surface until a native checkout/storefront slice is built and provider-tested.
+- Public web store checkout now has a Stripe-backed implementation, but completion still requires live Stripe Checkout, deployed webhook, failed/expired checkout, refund, connected-account routing, and stock-race QA on staging.
 - HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
 

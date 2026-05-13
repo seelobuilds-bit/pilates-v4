@@ -105,6 +105,12 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
     void fetchContext()
   }, [fetchContext])
 
+  useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("checkout") === "cancelled") {
+      setError("Payment was not completed. Your cart is still here when you are ready.")
+    }
+  }, [])
+
   function persist(nextItems: CartItem[]) {
     setItems(nextItems)
     window.localStorage.setItem(cartKey, JSON.stringify(nextItems))
@@ -174,6 +180,11 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
       if (!res.ok) {
         setError(data.error || "Failed to place order")
         setPlacingOrder(false)
+        return
+      }
+
+      if (data.checkoutUrl) {
+        window.location.assign(data.checkoutUrl)
         return
       }
 
@@ -426,10 +437,10 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                 {placingOrder ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Placing order...
+                    Opening payment...
                   </>
                 ) : (
-                  "Place Order"
+                  "Continue to Payment"
                 )}
               </Button>
             </form>
