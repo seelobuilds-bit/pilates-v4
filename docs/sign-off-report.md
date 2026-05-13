@@ -27,7 +27,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
 - Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
-- React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store direct routing is blocked until a true native storefront exists.
+- React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store now exposes client-safe listing/detail screens with web checkout handoff.
 - Reporting drilldown hardening continued: `/api/studio/reports/metrics/[metricId]` returns server-backed metric metadata, summary, series, and row-level detail rows for the core owner report metrics, and the owner report modal now fetches and displays those rows using the selected period/location/currency.
 - Commerce currency hardening started: booking/subscription payment creation, confirmation, class-pack auto-renew, session readback, admin cancellation refunds, and Stripe webhook refund/invoice paths now use the shared Stripe minor-unit helper instead of hardcoded `/100` or `*100` math.
 - Public store checkout hardening started: customer storefront orders now create connected-account Stripe Checkout Sessions, link to STORE-origin Payment rows, redirect from the cart to Stripe, and reconcile paid, failed, expired, and refunded order states through Stripe webhooks.
@@ -74,6 +74,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:reporting:revenue-summary`: pass.
 - `pnpm test:mobile-invoice-gates`: pass.
 - `pnpm test:mobile-marketing:segments`: pass.
+- `pnpm test:mobile-client-store`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - `pnpm test:smoke:mobile:routing`: pass.
 - `pnpm test:reporting:metric-drilldown`: pass.
@@ -108,7 +109,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
-- Native client Store is still not implemented as a first-class app storefront; public web store remains the available client store surface until a native checkout/storefront slice is built and provider-tested.
+- Native client Store listing/detail is implemented with web checkout handoff, but full native checkout and real-device purchase QA remain.
 - Public web store checkout now has a Stripe-backed implementation, but completion still requires live Stripe Checkout, deployed webhook, failed/expired checkout, refund, connected-account routing, and stock-race QA on staging.
 - Booking add-ons are available in checkout locally, but completion still requires browser QA and live add-on purchase verification after booking on staging.
 - HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.

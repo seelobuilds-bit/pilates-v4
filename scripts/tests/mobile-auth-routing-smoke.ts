@@ -87,7 +87,8 @@ assertEqual(
 assertEqual("client cannot route to clients list", isVisibleAppRoute("/(app)/people", { role: "CLIENT", features: allFeaturesOn }), false)
 assertEqual("client can route to plans", isVisibleAppRoute("/(app)/plans", { role: "CLIENT", features: allFeaturesOn }), true)
 assertEqual("owner cannot route to client plans", isVisibleAppRoute("/(app)/plans", { role: "OWNER", features: allFeaturesOn }), false)
-assertEqual("client cannot route to native store", isVisibleAppRoute("/(app)/store", { role: "CLIENT", features: allFeaturesOn }), false)
+assertEqual("client can route to native store when enabled", isVisibleAppRoute("/(app)/store", { role: "CLIENT", features: allFeaturesOn }), true)
+assertEqual("client store route follows store flag", isVisibleAppRoute("/(app)/store", { role: "CLIENT", features: allFeaturesOff }), false)
 assertEqual("client vault route follows vault flag", isVisibleAppRoute("/(app)/vault", { role: "CLIENT", features: allFeaturesOff }), false)
 assertEqual(
   "parse client plans direct route stays plans",

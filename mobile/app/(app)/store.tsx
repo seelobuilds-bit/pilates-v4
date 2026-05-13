@@ -85,7 +85,8 @@ export default function StoreScreen() {
   const [error, setError] = useState<string | null>(null)
   const latestLoadIdRef = useRef(0)
 
-  const isAllowedRole = user?.role === "OWNER"
+  const isClient = user?.role === "CLIENT"
+  const isAllowedRole = user?.role === "OWNER" || isClient
   const trimmedSearch = search.trim()
   const searchNormalized = trimmedSearch.toLowerCase()
 
@@ -154,7 +155,7 @@ export default function StoreScreen() {
   }, [searchScopedProducts, statusFilter])
 
   const emptyText = useMemo(() => {
-    if (!isAllowedRole) return "Store is available for studio owner accounts only."
+    if (!isAllowedRole) return "Store is available for studio owner and client accounts only."
     if (trimmedSearch) return statusFilter === "active" ? "No active products matched your search." : "No store products matched your search."
     return statusFilter === "active" ? "No active products found for this store." : "No products found for this store."
   }, [isAllowedRole, statusFilter, trimmedSearch])
@@ -170,13 +171,13 @@ export default function StoreScreen() {
     <View style={styles.container}>
       <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
         <Text style={styles.title}>Store</Text>
-        <Text style={styles.subtitle}>Products, orders, and store activity</Text>
+        <Text style={styles.subtitle}>{isClient ? "Studio products and add-ons" : "Products, orders, and store activity"}</Text>
         {data ? (
           <View style={styles.statsRow}>
             <Text style={styles.statPill}>Products {data.stats.totalProducts}</Text>
             <Text style={styles.statPill}>Active {data.stats.activeProducts}</Text>
-            <Text style={styles.statPill}>Pending Orders {data.stats.pendingOrders}</Text>
-            <Text style={styles.statPill}>Revenue {formatCurrency(data.stats.totalRevenue, currency)}</Text>
+            {!isClient ? <Text style={styles.statPill}>Pending Orders {data.stats.pendingOrders}</Text> : null}
+            {!isClient ? <Text style={styles.statPill}>Revenue {formatCurrency(data.stats.totalRevenue, currency)}</Text> : null}
           </View>
         ) : null}
       </View>
@@ -227,7 +228,7 @@ export default function StoreScreen() {
             ) : null
           }
           ListFooterComponent={
-            data ? (
+            data && !isClient ? (
               <View style={styles.footerSection}>
                 <Text style={styles.sectionTitle}>Recent orders</Text>
                 {data.store.orders.length > 0 ? (

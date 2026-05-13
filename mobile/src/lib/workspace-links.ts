@@ -85,6 +85,16 @@ function clientFeatures(): WorkspaceFeature[] {
       group: "Overview",
     },
     {
+      id: "client-store",
+      label: "Store",
+      description: "Shop studio products",
+      icon: "bag-handle-outline",
+      target: "native",
+      nativeRoute: "/(app)/store",
+      featureKey: "storeEnabled",
+      group: "Commerce",
+    },
+    {
       id: "client-account",
       label: "My Account",
       description: "Bookings and account settings",
@@ -108,5 +118,5 @@ export function getWorkspaceFeatures(
 ) {
   if (role === "OWNER") return filterByFeatureVisibility(ownerFeatures(), visibility)
   if (role === "TEACHER") return filterByFeatureVisibility(teacherFeatures(), visibility)
-  return clientFeatures()
+  return filterByFeatureVisibility(clientFeatures(), visibility)
 }

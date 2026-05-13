@@ -82,7 +82,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Run real-device QA for iOS and Android owner, teacher, and client roles.
 - QA push notifications on real devices per studio.
 - Add more native screens where the app still hands off to web.
-- Build a true native client Store storefront/checkout; direct client Store routing is blocked in the app until the native purchase path exists.
+- Device-QA the new native client Store listing/detail path. Client Store routing is now enabled when `storeEnabled` is on, clients only receive active products from enabled stores, and product detail hands off to the existing web checkout. A true fully native checkout still remains future work.
 - Run the enriched HQ app package prep flow against a real launch studio and attach the generated app-package summary to the studio release packet.
 - Run simulator/device QA for Swift feature-gated tabs after the native FeatureAvailability parity and backwards-compatible decoding update.
 
@@ -165,4 +165,5 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - React Native/Expo typecheck/lint passed.
 - Swift package tests, Swift package build, and iOS simulator app build passed.
 - Authenticated mobile API smoke passed for owner, teacher, and client.
+- Native client Store listing/detail now exists with client-safe API filtering and web checkout handoff.
 - Still needs real-device testing, app-store archive/signing, Android build, push notification checks, and app submission checks.

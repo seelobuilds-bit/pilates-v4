@@ -1488,7 +1488,7 @@ export interface MobileStoreSampleOrderSummary {
 }
 
 export interface MobileStoreOverviewResponse {
-  role: "OWNER"
+  role: "OWNER" | "TEACHER" | "CLIENT"
   studio: StudioSummary
   subdomain: string
   filters: {
@@ -1513,8 +1513,9 @@ export interface MobileStoreOverviewResponse {
 }
 
 export interface MobileStoreProductDetailResponse {
-  role: "OWNER"
+  role: "OWNER" | "CLIENT"
   studio: StudioSummary
+  subdomain: string
   product: {
     id: string
     price: number
@@ -1537,7 +1538,7 @@ export interface MobileStoreProductDetailResponse {
       category: string
       images: string[]
       suggestedRetail: number
-      baseCost: number
+      baseCost: number | null
       inStock: boolean
       leadTimeDays: number
       materials: string | null
