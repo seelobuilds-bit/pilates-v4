@@ -1,6 +1,6 @@
 # Platform Completion Audit
 
-Date: 2026-05-12
+Date: 2026-05-13
 Branch: `codex/platform-completion-integration`
 PR: https://github.com/seelobuilds-bit/pilates-v4/pull/185
 
@@ -21,7 +21,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Preserve unrelated branches/worktrees | Worktrees remain separate; no deletion/cleanup of `codex/preview-homepage` or `feature/nyp-custom-embed-theme`. | PASS |
 | Preserve unrelated untracked file | `/Users/charlie/Development/pilates-v4/figma-instagram-grid.js` remains untracked and untouched. | PASS |
 | Integrate cluster branches | All local `codex/platform-completion-*` cluster branches are ancestors of `codex/platform-completion-integration`. | PASS |
-| CI on integration PR | PR #185 GitHub `quality` passed on head `13f9afba`; this audit-log slice still needs a new PR run after push. | PARTIAL |
+| CI on integration PR | PR #185 GitHub `quality`, Vercel, Vercel Preview Comments, and Swift package/simulator build passed on head `d3d70d0c`. | PASS/PARTIAL |
 | Vercel preview | PR #185 Vercel preview passed: `https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app`. | PASS |
 | Preview unauthenticated smoke | `TEST_BASE_URL=preview pnpm test:smoke` passed; mobile invalid-token check passed; booking/reporting deeper checks skipped without tenant/cookies. | PARTIAL |
 
@@ -45,7 +45,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Command or gate | Result | Notes |
 | --- | --- | --- |
 | `pnpm exec prisma validate` | PASS | Local integrated branch. |
-| `pnpm db:verify:sql-rls` | PASS/PARTIAL | Required rollout checks pass; 21 SQL files, 118 public tables, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants. New form audit-event SQL is reported as pending additive rollout. Needs explicit staging/prod URLs. |
+| `pnpm db:verify:sql-rls` | BLOCKED/PARTIAL | Latest local rerun on 2026-05-13 correctly fails because the configured database is missing `PlatformSetting.demoFeatureVisibilityConfig`, `Client.marketingEmailOptIn`, `Client.marketingSmsOptIn`, `Client.marketingConsentSource`, `Client.marketingConsentUpdatedAt`, and the two marketing-consent indexes. It also reports pending additive `ClientFormAuditEvent` table/index/FK rollout, while still checking 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants. Needs SQL rollout plus explicit staging/prod verifier runs. |
 | `pnpm test:feature-gates` | PASS | 13 feature keys, 16 dashboard guards, 17 mobile links, 96 route/helper checks. |
 | `pnpm test:multi-stripe-routing` | PASS | Logic coverage; not a substitute for two real connected Stripe accounts. |
 | Reporting regression suite | PASS/PARTIAL | Logic suite and CI steps passed; authenticated browser/API tail skipped without cookies. |
@@ -56,7 +56,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Store/payment tests | PASS/PARTIAL | Inventory and reservation tests passed; live payment checkout/receipts still need Stripe/provider QA. |
 | `pnpm typecheck` | PASS | Local and PR #185 CI. |
 | `pnpm --dir mobile typecheck` | PASS | Local and PR #185 CI. |
-| `pnpm lint` | PASS/PARTIAL | 0 errors, 48 existing warnings. |
+| `pnpm lint` | PASS/PARTIAL | 0 errors, 38 existing warnings. |
 | `pnpm --dir mobile lint` | PASS | Local and PR #185 CI. |
 | `pnpm build` | PASS | Local and PR #185 CI. |
 | `swift test` | PASS | 2 feature availability tests. |
@@ -68,11 +68,11 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 
 | Phase | Prompt requirement | Evidence | Status |
 | --- | --- | --- | --- |
-| 1 | HQ/studio/demo feature visibility and direct route/API/mobile coverage | Feature-gate matrix expanded to 96 route/helper checks; SQL/RLS verifier added. Demo-specific visibility still documented as separate future control set. | PARTIAL |
-| 1 | SQL/RLS verifier, standalone SQL, public table RLS | `pnpm db:verify:sql-rls` passes required checks for the current configured DB and reports new form audit-event SQL as pending; staging/prod URLs still need explicit runs. | PARTIAL |
+| 1 | HQ/studio/demo feature visibility and direct route/API/mobile coverage | Feature-gate matrix expanded to route/helper checks; demo-specific visibility resolver and regression coverage exist. Promotion is blocked until `add_demo_feature_visibility_config.sql` is applied and browser/staging QA proves demo visibility does not leak. | PARTIAL |
+| 1 | SQL/RLS verifier, standalone SQL, public table RLS | `pnpm db:verify:sql-rls` now expected-fails against the configured DB because demo visibility and marketing consent SQL are not applied; public-table RLS/grant checks still report 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants. Staging/prod URLs still need explicit runs. | BLOCKED/PARTIAL |
 | 2 | Booking flow settings, timezone consistency, waitlist, credits, cancellation | Timezone, cancellation, waitlist notification, and mobile cancellation logic covered locally. Browser, email/SMS, Stripe refund, and credit UX staging QA remain. | PARTIAL |
 | 3 | Clients, profiles, inbox, communications | Client profile thread targeting and inbox formatting tests pass. Real inbound replies, unread browser behavior, and provider delivery remain. | PARTIAL |
-| 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash, JSON export, generated PDF export, private artifact upload attempt, signed-copy PDF link, standalone evidence verifier, same-origin/throttling guards, and app-level audit event writes exist. Audit SQL rollout, live durable storage verification, and live resend delivery remain incomplete. | PARTIAL |
+| 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash, JSON export, generated PDF export, private artifact upload attempt, signed-copy PDF link, standalone evidence verifier, same-origin/throttling guards, studio sender routing regression, and app-level audit event writes exist. Audit SQL rollout, live durable storage verification, and live Resend delivery remain incomplete. | PARTIAL |
 | 5 | Marketing, reviews, Growth Academy, social | Multi-segment/mobile segment, review automation logic, support conversations, and registration tests pass. Live email/SMS delivery, replies, provider OAuth/webhooks, TikTok Shop remain blocked/TODO. | PARTIAL |
 | 6 | Store, commerce, products, payments, currency, Tap to Pay | Product/inventory/reservation logic implemented and tested. Public checkout/payment success/failure, receipts, stock through live payment, and native Tap to Pay remain blocked/TODO. | PARTIAL |
 | 7 | Multi-Stripe accounts and routing | Account-scoped customer logic and routing tests pass. Needs two real connected test accounts, deployed webhook reconciliation, and reports/mobile verification. | PARTIAL |
@@ -85,6 +85,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 
 | Area | Missing evidence | Required next action |
 | --- | --- | --- |
+| SQL/RLS rollout | Demo feature visibility SQL, marketing consent SQL, and form audit-event SQL are absent from the currently configured DB; staging/prod verifier runs are not complete. | Apply `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` to the correct staging DB first; rerun `pnpm db:verify:sql-rls` with explicit staging and production URLs before merge/deploy. |
 | Stripe payments/webhooks | Real deployed webhook success/refund/subscription reconciliation, plus two connected test accounts by location/currency. | Provide/create two Stripe connected test accounts, webhook secrets for staging, and valid test tenant. |
 | Resend email | Real delivery, inbound replies, resend signed copy, and reply-to inbox behavior. | Provide staging Resend domain/inbound config and test inboxes. |
 | Twilio SMS | Real send/reply behavior and waitlist/cancellation SMS notifications. | Provide Twilio staging credentials and test phone numbers. |

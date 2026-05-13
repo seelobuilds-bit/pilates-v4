@@ -7,9 +7,9 @@ Commit: latest `origin/staging` plus integrated platform-completion clusters
 
 ## Summary
 
-Release is **conditionally ready for main merge review** based on local verification, pushed `origin/staging` state, draft PR validation, and green Vercel/GitHub checks.
+Release is **not yet ready for main merge or production**. Local verification and PR #185 checks are useful evidence, but SQL rollout, staging validation, provider QA, device QA, and production smoke are still incomplete.
 
-This is not an unconditional production sign-off. Production still requires provider/webhook verification and explicit confirmation that the target production database has every required SQL file applied.
+This is not a production sign-off. Production still requires provider/webhook verification, explicit confirmation that the target staging and production databases have every required SQL file applied, real-device QA, and approved production smoke.
 
 ## Completed Remediation Scope
 
@@ -51,7 +51,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm lint`: pass with 0 errors and 38 existing warnings.
 - `pnpm test:currency`: pass.
 - `pnpm exec prisma validate`: pass.
-- `pnpm db:verify:sql-rls`: pass for required rollout checks; 21 SQL files checked, 118 public tables checked, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants, and `add_client_form_audit_events.sql` reported as pending additive rollout.
+- `pnpm db:verify:sql-rls`: expected fail on the currently configured database until pending additive SQL is applied. Latest rerun on 2026-05-13 reports missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, two marketing consent indexes, and pending additive `ClientFormAuditEvent` rollout. It still checks 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
 - `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
@@ -142,7 +142,7 @@ This is not an unconditional production sign-off. Production still requires prov
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete.
-- The new read-only SQL/RLS verifier passes against the currently configured database, but it still needs to be run explicitly against staging and production connection URLs before final rollout.
+- The read-only SQL/RLS verifier currently expected-fails against the configured database until `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` are applied. It still needs to be run explicitly against staging and production connection URLs before final rollout.
 - Demo-specific feature visibility depends on `add_demo_feature_visibility_config.sql`; apply it to staging/prod before promoting this slice.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
@@ -161,10 +161,10 @@ This is not an unconditional production sign-off. Production still requires prov
 
 ## Sign-Off Decision
 
-- **Conditional Go for main merge review**:
-  - `origin/staging` contains the latest launch-readiness cleanup.
-  - Draft PR #184 has green Vercel and GitHub checks.
-  - Local validation is green for the launch-readiness fixes listed above.
+- **No-Go for main merge today**:
+  - PR #185 is green for local/CI/Vercel evidence, but it has not been merged to `staging`.
+  - SQL rollout is incomplete in the currently configured database.
+  - Provider QA, real-device QA, authenticated staging browser QA, and production smoke/log monitoring are still incomplete.
   - Human QA should now focus on the items marked `PARTIAL`, `BLOCKED`, or `TODO` in `/Users/charlie/Development/pilates-v4/docs/current-software-qa-matrix.md`.
 
 - **Not yet unconditional Go for production operations**:
