@@ -60,6 +60,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Browser-QA non-refundable cancellation revenue and cancellation fill-rate reporting with a known cancellation dataset. Owner reports already surface kept revenue and capacity share, the server/drilldown/series calculations now share one helper, and `pnpm test:reporting:non-refundable-cancellations` covers excluded refunded/non-policy cancellations.
 - Browser-QA the net revenue/gross sales selector in owner reports and confirm revenue drilldowns match the selected mode with real refunded payments.
 - Browser-QA app reporting values, especially “today,” against a known dataset. Preset report ranges now use calendar-day windows instead of rolling 24-hour windows, and `pnpm test:reporting:date-range` covers `days=1` plus multi-day preset boundaries.
+- Browser-QA leaderboard contrast on desktop/mobile. The active route now normalizes leaderboard colors and uses a covered readable-foreground helper for accent text and panels, but visual inspection against real configured colors still remains.
 
 ### Client Profiles And Communications
 

@@ -8,8 +8,12 @@ import {
   collectCurrentPeriodIds,
   createStudioParticipantMap,
   createTeacherParticipantMap,
+  getLeaderboardContrastRatio,
+  getReadableLeaderboardForegroundColor,
   groupLeaderboardsByDisplayCategory,
   LEADERBOARD_DISPLAY_CATEGORIES,
+  normalizeLeaderboardColor,
+  resolveLeaderboardAccentTextColor,
   resolveLeaderboardDisplayCategoryId,
   resolveExpectedParticipantCount,
 } from "../../src/lib/leaderboards/presentation"
@@ -96,5 +100,14 @@ assert.deepEqual(userRanks, {
   l3: null,
   l4: null,
 })
+
+assert.equal(normalizeLeaderboardColor("#abc"), "#aabbcc")
+assert.equal(normalizeLeaderboardColor(" #ABCDEF "), "#abcdef")
+assert.equal(normalizeLeaderboardColor("not-a-color"), "#e3120b")
+assert.equal(getReadableLeaderboardForegroundColor("#fff7cc"), "#111827")
+assert.equal(getReadableLeaderboardForegroundColor("#111827"), "#ffffff")
+assert.ok(getLeaderboardContrastRatio("#111827", "#ffffff") > 10)
+assert.equal(resolveLeaderboardAccentTextColor("#fef08a"), "#111827")
+assert.equal(resolveLeaderboardAccentTextColor("#6d28d9"), "#6d28d9")
 
 console.log("Leaderboard presentation logic passed")

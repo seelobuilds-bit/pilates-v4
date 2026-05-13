@@ -41,6 +41,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Reporting instructor table sorting now uses a shared covered helper across live and demo owner reports, including all richer instructor columns.
 - Reporting performance observability now adds `Server-Timing` and `X-Report-Duration-Ms` headers plus structured load/build/fallback timing logs to owner report responses; the owner report page already auto-loads and refreshes on filters/manual return-to-tab behavior.
 - Reporting preset date windows now use calendar-day boundaries so one-day/today-style requests start at local midnight instead of including the previous 24 hours.
+- Leaderboard contrast hardening now normalizes configured colors and chooses readable foreground text for accent panels and text accents in the active studio leaderboard route.
 
 ## Validation Results
 
@@ -111,7 +112,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:reporting:date-range`: pass for custom ranges, entity ranges, mobile/studio preset guardrails, and one-day calendar windows.
 - `pnpm test:reporting:studio-owner-metrics`: pass.
 - `pnpm test:smoke:reporting`: pass with authenticated/deployed tail skipped because owner/teacher cookies were not provided.
-- Leaderboard query/response/presentation/score tests: pass.
+- Leaderboard query/response/presentation/score tests: pass, including color normalization and readable-foreground contrast helper coverage.
 - `pnpm test:reporting:drilldown-aggregation`: pass for UTC-safe day/week/month/year drilldown buckets and average-mode fill-rate style metrics.
 - `pnpm test:reporting:location-filters`: pass for owner report location query wiring, selected-location response metadata, drilldown query parity, class/booking/client/cancellation source filters, and connected-account store revenue filtering.
 - `pnpm test:reporting:instructors`: pass for instructor row metrics, richer column data, and shared sort/toggle behavior across every sortable instructor column.
