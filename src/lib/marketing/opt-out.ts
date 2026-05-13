@@ -1,0 +1,103 @@
+import { sign, verify } from "jsonwebtoken"
+
+export type MarketingOptOutChannel = "EMAIL" | "SMS" | "ALL"
+
+type MarketingOptOutPayload = {
+  purpose: "marketing-opt-out"
+  studioId: string
+  clientId: string
+  channel: MarketingOptOutChannel
+  email?: string
+  iat?: number
+  exp?: number
+}
+
+function tokenSecret() {
+  return process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET || ""
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+}
+
+export function createMarketingOptOutToken(payload: Omit<MarketingOptOutPayload, "purpose" | "iat" | "exp">) {
+  const secret = tokenSecret()
+  if (!secret) return null
+
+  return sign({ ...payload, purpose: "marketing-opt-out" }, secret, { expiresIn: "365d" })
+}
+
+export function verifyMarketingOptOutToken(token: string | null | undefined): MarketingOptOutPayload | null {
+  const secret = tokenSecret()
+  if (!token || !secret) return null
+
+  try {
+    const decoded = verify(token, secret) as MarketingOptOutPayload
+    if (decoded.purpose !== "marketing-opt-out") return null
+    if (!decoded.studioId || !decoded.clientId) return null
+    if (!["EMAIL", "SMS", "ALL"].includes(decoded.channel)) return null
+    return decoded
+  } catch {
+    return null
+  }
+}
+
+export function buildMarketingOptOutUrl(params: {
+  baseUrl?: string | null
+  studioId: string
+  clientId: string
+  channel: MarketingOptOutChannel
+  email?: string | null
+}) {
+  const token = createMarketingOptOutToken({
+    studioId: params.studioId,
+    clientId: params.clientId,
+    channel: params.channel,
+    email: params.email || undefined,
+  })
+  if (!token) return null
+
+  const baseUrl =
+    params.baseUrl?.trim() ||
+    process.env.NEXTAUTH_URL?.trim() ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
+    "https://www.thecurrent.app"
+
+  return `${baseUrl.replace(/\/$/, "")}/api/marketing/opt-out?token=${encodeURIComponent(token)}`
+}
+
+export function appendMarketingOptOut(params: {
+  body: string
+  htmlBody?: string | null
+  optOutUrl: string | null
+  channel: "EMAIL" | "SMS"
+}) {
+  if (!params.optOutUrl) {
+    return {
+      body: params.body,
+      htmlBody: params.htmlBody || null,
+    }
+  }
+
+  if (params.channel === "SMS") {
+    return {
+      body: `${params.body}\n\nOpt out: ${params.optOutUrl}`.trim(),
+      htmlBody: params.htmlBody || null,
+    }
+  }
+
+  const textFooter = `\n\nYou can opt out of marketing messages here: ${params.optOutUrl}`
+  const htmlFooter = `<p style="margin-top:24px;color:#6b7280;font-size:12px;line-height:1.5">You can <a href="${params.optOutUrl}">opt out of marketing messages</a> at any time.</p>`
+
+  return {
+    body: `${params.body}${textFooter}`,
+    htmlBody: params.htmlBody
+      ? `${params.htmlBody}${htmlFooter}`
+      : `<p>${escapeHtml(params.body).replace(/\n/g, "<br>")}</p>${htmlFooter}`,
+  }
+}

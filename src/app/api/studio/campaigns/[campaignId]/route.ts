@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { canReachMarketingClient, marketingReachabilityWhere } from "@/lib/marketing/reachability"
+import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
   if (segmentIds.length === 0) return []
@@ -364,13 +365,25 @@ export async function POST(
       try {
         if (campaignChannel === "EMAIL") {
           if (!client.email) continue
+          const optOutUrl = buildMarketingOptOutUrl({
+            studioId,
+            clientId: client.id,
+            channel: "EMAIL",
+            email: client.email,
+          })
+          const message = appendMarketingOptOut({
+            body: campaign.body,
+            htmlBody: campaign.htmlBody,
+            channel: "EMAIL",
+            optOutUrl,
+          })
           
           const result = await sendEmail(studioId, {
             to: client.email,
             toName: `${client.firstName} ${client.lastName}`.trim(),
             subject: campaign.subject || "Message from your studio",
-            body: campaign.body,
-            htmlBody: campaign.htmlBody || undefined,
+            body: message.body,
+            htmlBody: message.htmlBody || undefined,
             clientId: client.id,
           })
           
@@ -378,11 +391,22 @@ export async function POST(
           else failedCount++
         } else if (campaignChannel === "SMS") {
           if (!client.phone) continue
+          const optOutUrl = buildMarketingOptOutUrl({
+            studioId,
+            clientId: client.id,
+            channel: "SMS",
+            email: client.email,
+          })
+          const message = appendMarketingOptOut({
+            body: campaign.body,
+            channel: "SMS",
+            optOutUrl,
+          })
           
           const result = await sendSMS(studioId, {
             to: client.phone,
             toName: `${client.firstName} ${client.lastName}`,
-            body: campaign.body,
+            body: message.body,
             clientId: client.id,
           })
           

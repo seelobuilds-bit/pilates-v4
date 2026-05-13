@@ -12,6 +12,7 @@ import { generateReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/ema
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
+import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
@@ -1835,6 +1836,16 @@ async function sendAutomationJob(jobId: string) {
     return { handled: true, status: "skipped" as const }
   }
 
+  const optOutUrl =
+    job.channel === "EMAIL" || job.channel === "SMS"
+      ? buildMarketingOptOutUrl({
+          studioId: job.studioId,
+          clientId: job.clientId,
+          channel: job.channel,
+          email: job.client.email,
+        })
+      : null
+
   if (job.automation.formTemplate) {
     if (!moduleAccess.formsEnabled) {
       await markJob(job.id, {
@@ -1904,6 +1915,17 @@ async function sendAutomationJob(jobId: string) {
   if (vars.formLink && !job.body.includes("{{formLink}}")) {
     renderedBody = `${renderedBody}\n\nComplete ${vars.formTitle || "your form"}: ${vars.formLink}`.trim()
     renderedHtmlBody = `${renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`}<p><a href="${vars.formLink}">Complete ${vars.formTitle || "your form"}</a></p>`
+  }
+
+  if (job.channel === "EMAIL" || job.channel === "SMS") {
+    const message = appendMarketingOptOut({
+      body: renderedBody,
+      htmlBody: renderedHtmlBody,
+      channel: job.channel,
+      optOutUrl,
+    })
+    renderedBody = message.body
+    renderedHtmlBody = message.htmlBody
   }
 
   const studioEmailConfig = job.channel === "EMAIL" ? await getStudioFromAddress(job.studioId) : null
