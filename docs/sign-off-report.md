@@ -29,11 +29,13 @@ This is not an unconditional production sign-off. Production still requires prov
 - Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
 - React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store direct routing is blocked until a true native storefront exists.
 - Reporting drilldown hardening continued: `/api/studio/reports/metrics/[metricId]` returns server-backed metric metadata, summary, series, and row-level detail rows for the core owner report metrics, and the owner report modal now fetches and displays those rows using the selected period/location/currency.
+- Commerce currency hardening started: booking/subscription payment creation, confirmation, class-pack auto-renew, session readback, admin cancellation refunds, and Stripe webhook refund/invoice paths now use the shared Stripe minor-unit helper instead of hardcoded `/100` or `*100` math.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
 - `pnpm lint`: pass with 0 errors and 48 existing warnings.
+- `pnpm test:currency`: pass.
 - `pnpm exec prisma validate`: pass.
 - `pnpm db:verify:sql-rls`: pass for required rollout checks; 21 SQL files checked, 118 public tables checked, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants, and `add_client_form_audit_events.sql` reported as pending additive rollout.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.

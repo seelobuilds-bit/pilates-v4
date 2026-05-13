@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { sendSystemTemplateEmail } from "@/lib/email"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
 
@@ -233,7 +234,7 @@ export async function DELETE(
             status: "REFUNDED",
             stripeRefundId: refund.id,
             stripeConnectedAccountId: connectedAccountId,
-            refundedAmount: (refund.amount || 0) / 100,
+            refundedAmount: toMajorCurrencyAmount(refund.amount || 0, payment.currency),
             refundedAt: new Date(),
           },
         })

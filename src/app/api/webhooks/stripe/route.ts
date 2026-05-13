@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { headers } from "next/headers"
 import { db } from "@/lib/db"
+import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
@@ -122,6 +123,8 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
   })
 
   if (payment) {
+    const sessionCurrency = normalizeCurrencyCode(session.currency || payment.currency)
+    const sessionAmount = toMajorCurrencyAmount(session.amount_total || 0, sessionCurrency)
     // Mark payment succeeded (idempotent)
     if (payment.status !== "SUCCEEDED") {
       await db.payment.update({
@@ -170,7 +173,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
       const booking = await tx.booking.create({
         data: {
           status: "CONFIRMED",
-          paidAmount: (session.amount_total || 0) / 100,
+          paidAmount: sessionAmount,
           studioId,
           clientId,
           classSessionId,
@@ -197,7 +200,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
           studioId,
           trackingCode,
           bookingId: result.booking.id,
-          revenue: (session.amount_total || 0) / 100,
+          revenue: sessionAmount,
           fingerprint: result.booking.id
         }).catch((trackingError) => {
           console.error("[WEBHOOK] Failed to track social conversion:", trackingError)
@@ -228,7 +231,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
           startTime: result.booking.classSession.startTime,
           endTime: result.booking.classSession.endTime,
           timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
-          amount: (session.amount_total || 0) / 100,
+          amount: sessionAmount,
           status: result.booking.status,
         },
         manageBookingUrl,
@@ -292,15 +295,17 @@ async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | 
   if (payment) {
     const refundedAmount = charge.amount_refunded
     const isFullRefund = refundedAmount >= charge.amount
+    const refundCurrency = normalizeCurrencyCode(charge.currency || payment.currency)
+    const refundedMajor = toMajorCurrencyAmount(refundedAmount, refundCurrency)
 
     await db.payment.update({
       where: { id: payment.id },
       data: {
         status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
         stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
-        refundedAmount: refundedAmount / 100,
+        refundedAmount: refundedMajor,
         refundedAt: new Date(),
-        failureMessage: `Stripe webhook refund processed (charge=${charge.id}, refunded=${(refundedAmount / 100).toFixed(2)})`,
+        failureMessage: `Stripe webhook refund processed (charge=${charge.id}, refunded=${refundedMajor.toFixed(2)} ${refundCurrency.toUpperCase()})`,
       },
     })
 
@@ -460,8 +465,8 @@ async function handleClassBookingSubscriptionInvoicePayment(
   }
 
   const paymentIntentId = extractInvoicePaymentIntentId(invoice)
-  const paidAmount = (invoice.amount_paid || invoice.amount_due || 0) / 100
-  const currency = invoice.currency || "usd"
+  const currency = normalizeCurrencyCode(invoice.currency || "usd")
+  const paidAmount = toMajorCurrencyAmount(invoice.amount_paid || invoice.amount_due || 0, currency)
 
   let paymentId: string | undefined
   if (paymentIntentId) {
@@ -749,7 +754,7 @@ async function handleInvoicePaymentSucceeded(
   }
 
   if (typeof invoice.amount_paid === "number") {
-    updateData.paidAmount = invoice.amount_paid / 100
+    updateData.paidAmount = toMajorCurrencyAmount(invoice.amount_paid, invoice.currency || "usd")
   }
 
   if (typeof invoice.period_start === "number" && typeof invoice.period_end === "number") {

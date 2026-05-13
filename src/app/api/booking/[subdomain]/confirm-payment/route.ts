@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
 import { buildStudioAccountUrl } from "@/lib/studio-links"
@@ -113,7 +114,8 @@ export async function POST(
       typeof paymentIntent.payment_method === "string"
         ? paymentIntent.payment_method
         : paymentIntent.payment_method?.id || null
-    const unitBookingAmount = (payment.amount / 100) / creditsPurchased
+    const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
+    const unitBookingAmount = paymentAmount / creditsPurchased
 
     if (!classSessionId || !clientId) {
       return NextResponse.json({ error: "Missing booking information" }, { status: 400 })
@@ -242,7 +244,7 @@ export async function POST(
           date: decision.booking.classSession.startTime,
           location: decision.booking.classSession.location.name,
           teacher: `${decision.booking.classSession.teacher.user.firstName} ${decision.booking.classSession.teacher.user.lastName}`,
-          price: payment.amount / 100,
+          price: paymentAmount,
         },
       })
     }
@@ -260,7 +262,7 @@ export async function POST(
           data: {
             status: "REFUNDED",
             stripeRefundId: refund.id,
-            refundedAmount: (refund.amount || paymentIntent.amount_received || 0) / 100,
+            refundedAmount: toMajorCurrencyAmount(refund.amount || paymentIntent.amount_received || 0, payment.currency),
             refundedAt: new Date(),
           },
         })
@@ -312,7 +314,7 @@ export async function POST(
           teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
           locationName: booking.classSession.location.name,
           creditsPerRenewal: creditsPurchased,
-          pricePerCycle: payment.amount / 100,
+          pricePerCycle: paymentAmount,
           currency: payment.currency,
           stripePaymentMethodId,
           stripeConnectedAccountId: connectedAccountId,
@@ -330,7 +332,7 @@ export async function POST(
           classTypeName: booking.classSession.classType.name,
           teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
           locationName: booking.classSession.location.name,
-          pricePerCycle: payment.amount / 100,
+          pricePerCycle: paymentAmount,
           currency: payment.currency,
           stripeSubscriptionId,
           stripeConnectedAccountId: connectedAccountId,
@@ -351,7 +353,7 @@ export async function POST(
         studioId: studio.id,
         trackingCode,
         bookingId: booking.id,
-        revenue: payment.amount / 100,
+        revenue: paymentAmount,
         fingerprint
       }).catch((trackingError) => {
         console.error("[BOOKING] Failed to track social conversion:", trackingError)
@@ -374,7 +376,7 @@ export async function POST(
         startTime: booking.classSession.startTime,
         endTime: booking.classSession.endTime,
         timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
-        amount: payment.amount / 100,
+        amount: paymentAmount,
         status: booking.status
       },
       manageBookingUrl: buildStudioAccountUrl({ subdomain, requestOrigin: request.nextUrl.origin })
@@ -396,7 +398,7 @@ export async function POST(
         date: booking.classSession.startTime,
         location: booking.classSession.location.name,
         teacher: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
-        price: payment.amount / 100,
+        price: paymentAmount,
       },
     })
   } catch (error) {
@@ -404,7 +406,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 

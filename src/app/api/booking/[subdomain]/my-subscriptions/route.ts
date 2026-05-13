@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 
 export async function GET(
@@ -116,6 +117,7 @@ export async function GET(
 
             const firstItem = subscription.items.data[0]
             const unitAmount = firstItem?.price?.unit_amount ?? 0
+            const currency = subscription.currency || studio.stripeCurrency || "usd"
             const currentPeriodEnd =
               (subscription as { current_period_end?: number }).current_period_end
 
@@ -132,8 +134,8 @@ export async function GET(
                 ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
                 : "Assigned Teacher",
               locationName: classSession?.location.name || "Studio",
-              pricePerCycle: unitAmount / 100,
-              currency: subscription.currency || studio.stripeCurrency || "usd",
+              pricePerCycle: toMajorCurrencyAmount(unitAmount, currency),
+              currency,
               stripeSubscriptionId: subscription.id,
               stripeConnectedAccountId: syncTarget.stripeAccountId,
               nextChargeAt:
@@ -200,7 +202,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-
 
 
 

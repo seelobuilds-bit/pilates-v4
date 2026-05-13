@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { 
   Calendar, 
@@ -149,11 +150,9 @@ function SubscriptionPaymentForm({
       return new Intl.NumberFormat(undefined, {
         style: "currency",
         currency: (currency || "usd").toUpperCase(),
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(amount / 100)
+      }).format(toMajorCurrencyAmount(amount, currency))
     } catch {
-      return `${(amount / 100).toFixed(2)}`
+      return `${toMajorCurrencyAmount(amount, currency)}`
     }
   }, [amount, currency])
 

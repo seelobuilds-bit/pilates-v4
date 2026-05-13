@@ -63,6 +63,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:automation:review`, `pnpm test:teacher-reviews`, and review request cron config checks
 - `pnpm test:support-conversations` and `pnpm test:growth-academy:registration`
 - `pnpm test:store:inventory` and `pnpm test:store:inventory-reservations`
+- `pnpm test:currency` for Stripe minor-unit conversion across USD/EUR/GBP/CAD/AUD/NZD and zero-decimal JPY/KRW/VND after routing booking/subscription/webhook boundary math through the shared currency helper.
 - `pnpm test:mobile-invoice-gates`, `pnpm test:mobile-marketing:segments`, and `pnpm test:smoke:mobile:auth-routing`
 - React Native route parity pass: `pnpm test:smoke:mobile:auth-routing`, `pnpm test:smoke:mobile:routing`, `pnpm --dir mobile typecheck`, `pnpm --dir mobile lint`, and `pnpm typecheck` after adding client Plans route access, teacher Reports/Inbox tab visibility, and live client Vault list/detail API wiring.
 - Reporting metric drilldown pass: `pnpm test:reporting:metric-drilldown`, `pnpm typecheck`, and `pnpm lint` after adding `/api/studio/reports/metrics/[metricId]` with summary, series, and row-level detail output and wiring the owner report modal to consume row details.
@@ -107,6 +108,7 @@ Latest local QA commands/checks that passed:
 | Stripe refund webhook | PASS | Real refund + signed webhook | Payment became `REFUNDED`; booking became `CANCELLED`. |
 | Cancellation policy outcomes | PASS/PARTIAL | `pnpm test:cancellation:policy` + web/mobile typecheck/lint | Web and mobile cancellation routes now share policy semantics; mobile now withholds credits inside late/no-refund windows, promotes waitlist after cancellation, and shows the policy outcome message in-app. Needs real Stripe refund/provider QA. |
 | Multi-Stripe routing helper | PASS | `pnpm test:multi-stripe-routing` | Pure routing coverage passed. |
+| Booking/subscription minor-unit conversion | PASS/PARTIAL | `pnpm test:currency`, typecheck/build | Booking PaymentIntent, Checkout Session, vault subscription, class-pack auto-renew, confirm-payment, session readback, and Stripe webhook refund/invoice paths now use the shared minor-unit helper for two-decimal and zero-decimal currencies. Needs deployed Stripe test-mode confirmation for zero-decimal currencies. |
 | Multi-location multi-account live QA | BLOCKED | Need test studio with two connected accounts/locations | Not yet manually verified against two real connected accounts. |
 | Staging/prod webhooks | BLOCKED | Need public deployed endpoints and Stripe dashboard secrets | Local webhook passed; deployed webhook must be configured per environment. |
 | Native Tap to Pay | TODO | Needs Stripe Terminal/Tap to Pay SDK | Current implementation is not true native Tap to Pay. |
@@ -166,7 +168,7 @@ Latest local QA commands/checks that passed:
 | Studio-created products | PARTIAL | Routes/components exist | Needs create/edit/publish/purchase QA. |
 | Client profile product purchase | PARTIAL | Components/routes exist | Needs card-on-file and in-store payment QA. |
 | Public store | PARTIAL | Routes build | Needs checkout/payment QA if launch-critical. |
-| Store currency handling | PARTIAL/PASS | Type/build and previous route checks | Needs manual currency audit. |
+| Store currency handling | PARTIAL/PASS | Type/build, previous route checks, `pnpm test:currency` | Staff/profile purchase routes already use the helper; public store checkout remains non-payment pending-order flow. Needs browser and live payment-path QA. |
 | Product inventory editing | PASS/PARTIAL | `pnpm test:store:inventory` | Create/edit/archive/publish/inventory validation has local logic coverage. Needs browser and live payment checkout QA. |
 | Store stock reservations | PASS/PARTIAL | `pnpm test:store:inventory-reservations` | Public checkout/staff purchase reservation logic decrements/restores stock and handles out-of-stock after post-decrement DB state. Needs full payment-path QA. |
 | Booking add-ons | TODO | Not complete | Future work. |

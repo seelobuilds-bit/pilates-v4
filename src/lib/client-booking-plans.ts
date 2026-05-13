@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 import { calculatePlatformFee, getStripe } from "@/lib/stripe"
 import { resolveAccountScopedStripeCustomerId } from "@/lib/stripe-customer-logic"
+import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 
 type UpsertPackPlanInput = {
   studioId: string
@@ -181,13 +182,14 @@ export async function triggerClientPackAutoRenew(planId: string) {
   }
 
   const stripe = getStripe()
-  const amountInCents = Math.round(plan.pricePerCycle * 100)
-  const applicationFee = calculatePlatformFee(amountInCents)
+  const currency = normalizeCurrencyCode(plan.currency)
+  const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
+  const applicationFee = calculatePlatformFee(amountMinor)
 
   const payment = await db.payment.create({
     data: {
-      amount: amountInCents,
-      currency: plan.currency || "usd",
+      amount: amountMinor,
+      currency,
       status: "PENDING",
       description: `${plan.title} auto-renew`,
       applicationFee,
@@ -200,8 +202,8 @@ export async function triggerClientPackAutoRenew(planId: string) {
   try {
     const paymentIntent = await stripe.paymentIntents.create(
       {
-        amount: amountInCents,
-        currency: plan.currency || "usd",
+        amount: amountMinor,
+        currency,
         customer: stripeCustomerId,
         payment_method: plan.stripePaymentMethodId,
         confirm: true,

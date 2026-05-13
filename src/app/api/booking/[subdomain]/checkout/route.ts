@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe, calculatePlatformFee } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
+import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 
@@ -156,9 +157,9 @@ export async function POST(
       },
     })
 
-    // Calculate amounts (price is stored in dollars, Stripe needs cents)
-    const amountInCents = Math.round(classSession.classType.price * 100)
-    const platformFee = calculatePlatformFee(amountInCents)
+    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const amountMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
+    const platformFee = calculatePlatformFee(amountMinor)
 
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     let attributedTrackingCode: string | null = null
@@ -186,7 +187,7 @@ export async function POST(
       line_items: [
         {
           price_data: {
-            currency: paymentAccount.currency || studio.stripeCurrency || "usd",
+            currency,
             product_data: {
               name: classSession.classType.name,
               description: `${new Date(classSession.startTime).toLocaleDateString()} at ${new Date(classSession.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} with ${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
@@ -195,7 +196,7 @@ export async function POST(
                 classSessionId: classSession.id,
               },
             },
-            unit_amount: amountInCents,
+            unit_amount: amountMinor,
           },
           quantity: 1,
         },
@@ -224,8 +225,8 @@ export async function POST(
     // Create pending payment record
     await db.payment.create({
       data: {
-        amount: amountInCents,
-        currency: paymentAccount.currency || studio.stripeCurrency || "usd",
+        amount: amountMinor,
+        currency,
         status: "PENDING",
         stripeCheckoutSessionId: checkoutSession.id,
         stripeConnectedAccountId: paymentAccount.accountId,
