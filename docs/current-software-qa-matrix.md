@@ -15,7 +15,7 @@ Status meanings:
 | Area | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
-| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier previously checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the configured database. Latest local rerun correctly fails until `add_demo_feature_visibility_config.sql` adds `PlatformSetting.demoFeatureVisibilityConfig`; `add_client_marketing_consent.sql` must also be applied before exercising explicit marketing consent fields, and form audit-event SQL remains pending for legal evidence. |
+| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier checks required standalone SQL effects, public-table RLS, and flagged grants. Latest local rerun correctly fails until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied; the failure output now also reports pending optional form audit-event rollout plus RLS/grant totals, including 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-13. |
 | Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 43 existing warnings remain on the integrated branch. |
@@ -30,7 +30,7 @@ Status meanings:
 Latest local QA commands/checks that passed:
 
 - `pnpm exec prisma validate`
-- `pnpm db:verify:sql-rls`
+- `pnpm db:verify:sql-rls` historically passed before the latest pending demo visibility/marketing consent SQL additions; the latest expected-fail run is documented below.
 - `pnpm typecheck`
 - `pnpm lint` with warnings only
 - `pnpm build`

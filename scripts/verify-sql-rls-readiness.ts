@@ -380,6 +380,9 @@ async function verifyFlaggedGrants() {
 async function main() {
   const failures: string[] = []
   const pending: string[] = []
+  const pendingReasons = readinessChecks.flatMap((check) =>
+    check.required === false && check.pendingReason ? [check.pendingReason] : []
+  )
 
   for (const check of readinessChecks) {
     const absoluteSqlPath = path.join(repoRoot, check.sqlFile)
@@ -411,6 +414,14 @@ async function main() {
   if (failures.length > 0) {
     console.error("SQL/RLS readiness verification failed:")
     for (const failure of failures) console.error(`- ${failure}`)
+    if (pending.length > 0) {
+      console.error(`- pending additive rollout checks: ${pending.length}`)
+      for (const item of pending) console.error(`  - ${item}`)
+      for (const reason of pendingReasons) console.error(`  - ${reason}`)
+    }
+    console.error(`- public tables checked for RLS: ${rls.total}`)
+    console.error(`- public tables with RLS disabled: ${rls.disabled}`)
+    console.error(`- flagged anon/authenticated grants: ${flaggedGrantCount}`)
     await prisma.$disconnect()
     process.exit(1)
   }
@@ -420,7 +431,6 @@ async function main() {
   if (pending.length > 0) {
     console.log(`- pending additive rollout checks: ${pending.length}`)
     for (const item of pending) console.log(`  - ${item}`)
-    const pendingReasons = readinessChecks.flatMap((check) => check.required === false && check.pendingReason ? [check.pendingReason] : [])
     for (const reason of pendingReasons) console.log(`  - ${reason}`)
   }
   console.log(`- public tables checked for RLS: ${rls.total}`)

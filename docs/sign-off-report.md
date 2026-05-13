@@ -102,7 +102,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:mobile-client-store`: pass.
 - `pnpm test:ios-native-workflow`: pass.
 - `pnpm test:demo-feature-visibility`: pass.
-- `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig` and `Client` marketing consent columns until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied.
+- `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, and two marketing-consent indexes until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied. The failure output also reports pending optional `ClientFormAuditEvent` rollout plus RLS/grant totals: 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
 - `pnpm test:smoke:mobile:routing`: pass.
