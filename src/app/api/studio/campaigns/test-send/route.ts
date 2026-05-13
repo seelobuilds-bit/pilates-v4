@@ -1,0 +1,83 @@
+import { NextRequest, NextResponse } from "next/server"
+import { sendEmail, sendSMS } from "@/lib/communications"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { renderMarketingPreviewVariables } from "@/lib/marketing-message-preview"
+import { getSession } from "@/lib/session"
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function normalizeChannel(value: unknown) {
+  return String(value || "").toUpperCase()
+}
+
+function normalizeRecipient(channel: string, value: unknown) {
+  const recipient = typeof value === "string" ? value.trim() : ""
+  if (!recipient) return ""
+  if (channel === "EMAIL") return recipient.toLowerCase()
+  return recipient
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const session = await getSession()
+
+    if (!session?.user?.studioId || session.user.role !== "OWNER") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+
+    const studioId = session.user.studioId
+    const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
+    if (disabledResponse) return disabledResponse
+
+    const body = await request.json()
+    const channel = normalizeChannel(body.channel)
+    const to = normalizeRecipient(channel, body.to || (channel === "EMAIL" ? session.user.email : ""))
+    const subject = typeof body.subject === "string" ? body.subject.trim() : ""
+    const messageBody = typeof body.body === "string" ? body.body.trim() : ""
+    const htmlBody = typeof body.htmlBody === "string" && body.htmlBody.trim() ? body.htmlBody : null
+
+    if (channel !== "EMAIL" && channel !== "SMS") {
+      return NextResponse.json({ error: "Channel must be EMAIL or SMS" }, { status: 400 })
+    }
+
+    if (!to || (channel === "EMAIL" && !EMAIL_PATTERN.test(to))) {
+      return NextResponse.json({ error: channel === "EMAIL" ? "Enter a valid email address" : "Enter a phone number" }, { status: 400 })
+    }
+
+    if (!messageBody || (channel === "EMAIL" && !subject)) {
+      return NextResponse.json({ error: "Subject and message content are required before sending a test" }, { status: 400 })
+    }
+
+    const renderedBody = renderMarketingPreviewVariables(messageBody)
+
+    if (channel === "EMAIL") {
+      const renderedSubject = `[Test] ${renderMarketingPreviewVariables(subject)}`
+      const result = await sendEmail(studioId, {
+        to,
+        subject: renderedSubject,
+        body: renderedBody,
+        htmlBody: htmlBody ? renderMarketingPreviewVariables(htmlBody) : undefined,
+      })
+
+      if (!result.success) {
+        return NextResponse.json({ error: result.error || "Failed to send test email" }, { status: 502 })
+      }
+
+      return NextResponse.json({ success: true, channel, messageId: result.messageId })
+    }
+
+    const result = await sendSMS(studioId, {
+      to,
+      body: `[Test] ${renderedBody}`,
+    })
+
+    if (!result.success) {
+      return NextResponse.json({ error: result.error || "Failed to send test SMS" }, { status: 502 })
+    }
+
+    return NextResponse.json({ success: true, channel, messageId: result.messageId })
+  } catch (error) {
+    console.error("Error sending marketing test message:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+  }
+}

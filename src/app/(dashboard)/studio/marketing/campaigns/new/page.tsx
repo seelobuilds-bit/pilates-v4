@@ -22,7 +22,8 @@ import {
   Sparkles,
   FileText,
   Check,
-  MapPin
+  MapPin,
+  Loader2
 } from "lucide-react"
 
 interface Template {
@@ -87,6 +88,9 @@ export default function NewCampaignPage() {
   const [templates, setTemplates] = useState<Template[]>([])
   const [allClientCount, setAllClientCount] = useState(0)
   const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
+  const [testRecipient, setTestRecipient] = useState("")
+  const [testSending, setTestSending] = useState<"EMAIL" | "SMS" | null>(null)
+  const [testSendStatus, setTestSendStatus] = useState<string | null>(null)
   
   const [campaign, setCampaign] = useState({
     name: "",
@@ -280,6 +284,56 @@ export default function NewCampaignPage() {
       alert(error instanceof Error ? error.message : "Failed to create campaign")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleTestSend = async (channel: "EMAIL" | "SMS") => {
+    const recipient = testRecipient.trim()
+    if (!recipient) {
+      setTestSendStatus(channel === "EMAIL" ? "Enter an email address for the test send." : "Enter a phone number for the test send.")
+      return
+    }
+
+    const payload =
+      channel === "EMAIL"
+        ? {
+            channel,
+            to: recipient,
+            subject: campaign.emailSubject,
+            body: campaign.emailBody,
+            htmlBody:
+              campaign.emailMode === "html"
+                ? campaign.emailHtmlBody
+                : buildMarketingEmailHtml({
+                    subject: campaign.emailSubject,
+                    preheader: campaign.emailPreheader,
+                    body: campaign.emailBody,
+                    branding: studioBranding,
+                  }),
+          }
+        : {
+            channel,
+            to: recipient,
+            body: campaign.smsBody,
+          }
+
+    setTestSending(channel)
+    setTestSendStatus(null)
+    try {
+      const res = await fetch("/api/studio/campaigns/test-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to send test")
+      }
+      setTestSendStatus(`${channel === "EMAIL" ? "Email" : "SMS"} test sent to ${recipient}.`)
+    } catch (error) {
+      setTestSendStatus(error instanceof Error ? error.message : "Failed to send test")
+    } finally {
+      setTestSending(null)
     }
   }
 
@@ -768,6 +822,45 @@ export default function NewCampaignPage() {
                       </p>
                     </div>
                   </div>
+                </div>
+
+                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="mb-3 flex flex-col gap-1">
+                    <h3 className="font-medium text-gray-900">Test Send</h3>
+                    <p className="text-sm text-gray-500">Send this draft to one inbox or phone before scheduling it.</p>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+                    <Input
+                      value={testRecipient}
+                      onChange={(event) => setTestRecipient(event.target.value)}
+                      placeholder={campaign.type === "sms" ? "+15551234567" : "owner@example.com"}
+                    />
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      {(campaign.type === "email" || campaign.type === "both") && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleTestSend("EMAIL")}
+                          disabled={testSending !== null || !campaign.emailSubject || !campaign.emailBody}
+                        >
+                          {testSending === "EMAIL" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
+                          Email test
+                        </Button>
+                      )}
+                      {(campaign.type === "sms" || campaign.type === "both") && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleTestSend("SMS")}
+                          disabled={testSending !== null || !campaign.smsBody}
+                        >
+                          {testSending === "SMS" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MessageSquare className="mr-2 h-4 w-4" />}
+                          SMS test
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {testSendStatus ? <p className="mt-3 text-sm text-gray-600">{testSendStatus}</p> : null}
                 </div>
               </div>
             </CardContent>

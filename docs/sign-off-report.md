@@ -61,6 +61,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - Marketing automation stop-condition hardening continued: stop-on-booking pending jobs are now proactively cancelled when a matching client books, stop-on-reply remains scoped to later pending jobs in the same run, and GitHub `quality` now runs the automation review regression.
 - Marketing editor hardening continued: campaign create/edit now uses a shared email/SMS composer with raw HTML editing, live sandboxed email preview, SMS preview, variable substitution, and studio color/font branded generated HTML.
 - Marketing template management hardening continued: saved message templates now use live studio-scoped APIs for list/create/detail/edit/delete, campaign prefill uses those templates instead of hard-coded fixtures, and campaign/automation template linking now validates studio ownership plus email/SMS channel before storing `templateId`.
+- Marketing test-send hardening continued: campaign create/detail now expose owner-only one-recipient email/SMS test sends through a marketing-gated API that uses studio routing, renders preview variables, labels outbound tests, and avoids campaign stat mutation.
 - Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
 - `pnpm test:schedule:timezone`: pass.
 - `pnpm test:cancellation:policy`: pass.
@@ -72,6 +73,7 @@ This is not an unconditional production sign-off. Production still requires prov
 - `pnpm test:automation:review`: pass.
 - `pnpm test:marketing:editor`: pass.
 - `pnpm test:marketing:templates`: pass.
+- `pnpm test:marketing:test-send`: pass.
 - `pnpm test:teacher-reviews`: pass.
 - `pnpm test:support-conversations`: pass.
 - `pnpm test:client-notes`: pass.

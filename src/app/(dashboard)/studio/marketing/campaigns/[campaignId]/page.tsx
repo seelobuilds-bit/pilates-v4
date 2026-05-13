@@ -127,6 +127,9 @@ export default function CampaignDetailPage({
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
+  const [testRecipient, setTestRecipient] = useState("")
+  const [testSending, setTestSending] = useState(false)
+  const [testSendStatus, setTestSendStatus] = useState<string | null>(null)
 
   const canEdit = campaign != null && campaign.status !== "SENT" && campaign.status !== "SENDING"
 
@@ -256,6 +259,52 @@ export default function CampaignDetailPage({
       setError("Failed to save campaign")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleTestSend = async () => {
+    if (!campaign || !form) return
+
+    const recipient = testRecipient.trim()
+    if (!recipient) {
+      setTestSendStatus(campaign.channel === "EMAIL" ? "Enter an email address for the test send." : "Enter a phone number for the test send.")
+      return
+    }
+
+    const subject = editing ? form.subject : campaign.subject || ""
+    const body = editing ? form.body : campaign.body
+    const htmlBody =
+      campaign.channel === "EMAIL"
+        ? editing
+          ? form.emailMode === "html"
+            ? form.htmlBody
+            : buildMarketingEmailHtml({ subject: form.subject, body: form.body, branding: studioBranding })
+          : campaign.htmlBody || buildMarketingEmailHtml({ subject: campaign.subject, body: campaign.body, branding: studioBranding })
+        : null
+
+    setTestSending(true)
+    setTestSendStatus(null)
+    try {
+      const res = await fetch("/api/studio/campaigns/test-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel: campaign.channel,
+          to: recipient,
+          subject,
+          body,
+          htmlBody,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to send test")
+      }
+      setTestSendStatus(`${campaign.channel === "EMAIL" ? "Email" : "SMS"} test sent to ${recipient}.`)
+    } catch (err) {
+      setTestSendStatus(err instanceof Error ? err.message : "Failed to send test")
+    } finally {
+      setTestSending(false)
     }
   }
 
@@ -515,6 +564,29 @@ export default function CampaignDetailPage({
         <div>
           <Card className="border-0 shadow-sm">
             <CardContent className="space-y-4 p-6">
+              <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                <div>
+                  <h2 className="font-semibold text-gray-900">Test Send</h2>
+                  <p className="text-sm text-gray-500">Send this campaign to one {campaign.channel === "EMAIL" ? "inbox" : "phone"} without changing campaign stats.</p>
+                </div>
+                <Input
+                  value={testRecipient}
+                  onChange={(event) => setTestRecipient(event.target.value)}
+                  placeholder={campaign.channel === "EMAIL" ? "owner@example.com" : "+15551234567"}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleTestSend}
+                  disabled={testSending || (campaign.channel === "EMAIL" && !(editing ? form.subject : campaign.subject)) || !(editing ? form.body : campaign.body)}
+                  className="w-full"
+                >
+                  {testSending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                  Send test
+                </Button>
+                {testSendStatus ? <p className="text-sm text-gray-600">{testSendStatus}</p> : null}
+              </div>
+
               <h2 className="text-lg font-semibold text-gray-900">Campaign Details</h2>
               <div>
                 <p className="text-sm text-gray-500">Channel</p>

@@ -131,6 +131,9 @@ jobs:
       - name: Marketing templates regression
         run: pnpm test:marketing:templates
 
+      - name: Marketing test-send regression
+        run: pnpm test:marketing:test-send
+
       - name: Automation review regression
         run: pnpm test:automation:review
 
