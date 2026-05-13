@@ -20,6 +20,7 @@ Status meanings:
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-13. |
 | Web lint | PASS/PARTIAL | `pnpm lint` | 0 errors; 43 existing warnings remain on the integrated branch. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
+| Cron and monitor inventory | PASS/PARTIAL | `pnpm test:cron-inventory` | Five cron routes are inventoried in `docs/operational-cron-inventory.md`; four are scheduled in `vercel.json`, and `/api/cron/automations` is documented as external/manual until a target scheduler is configured. Needs staging/prod scheduler and alert verification. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |

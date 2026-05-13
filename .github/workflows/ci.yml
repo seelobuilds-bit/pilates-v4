@@ -161,6 +161,9 @@ jobs:
       - name: Client notes regression
         run: pnpm test:client-notes
 
+      - name: Cron inventory regression
+        run: pnpm test:cron-inventory
+
       - name: Reporting smoke
         timeout-minutes: 10
         run: pnpm test:smoke:reporting

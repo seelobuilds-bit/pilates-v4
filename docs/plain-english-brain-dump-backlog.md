@@ -91,7 +91,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 ### General Platform
 
 - Do a broad performance pass across dashboard, reporting, and booking pages.
-- Create a full cron inventory and operational monitor list.
+- Verify the cron inventory and operational monitor list in staging/prod. `docs/operational-cron-inventory.md` now lists every cron route, Vercel schedule, required secret, and monitor expectation with `pnpm test:cron-inventory` coverage; live scheduler/alert configuration still needs environment verification.
 - Finish mobile parity for all first-class web features.
 - Remove submenu scrollbars where possible without breaking small screens.
 - Continue visual polish for dropdown overlays/date pickers so studio color is used consistently.
