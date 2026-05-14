@@ -145,11 +145,12 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` and Vercel preview passed before provider/device QA.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub-hosted `iOS Native Smoke` passed Swift package and simulator app build on macOS after the workflow was expanded to `staging` PRs.
+- Latest PR #185 GitHub Actions attempt after handoff-only doc updates did not start because GitHub reported failed account payments or a spending-limit issue; billing must be fixed and both `quality` and `iOS Native Smoke` rerun before any staging merge decision.
 
 ## Known Gaps / Risks
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
-- Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete.
+- Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete. Current staging PR checks are additionally blocked by GitHub account billing/spending-limit until a human fixes billing and reruns the jobs.
 - The read-only SQL/RLS verifier now passes against the staging database after `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` were applied on 2026-05-14. It still needs to be run explicitly against production before any production rollout.
 - The provider/device preflight currently documents exact missing environment variables and evidence flags with `pnpm qa:provider-preflight:report`; strict mode must pass before treating provider QA, device QA, authenticated staging QA, or production smoke readiness as complete.
 - Demo-specific feature visibility now has staging SQL applied; production SQL must remain untouched until final production rollout approval.
@@ -172,7 +173,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 ## Sign-Off Decision
 
 - **No-Go for main merge today**:
-  - PR #185 is green for local/CI/Vercel evidence, but it has not been merged to `staging`.
+  - PR #185 has prior green local/CI/Vercel evidence, but the latest GitHub Actions attempt is blocked by account billing/spending-limit and it has not been merged to `staging`.
   - SQL rollout is now complete in staging, but production SQL/RLS is not verified for this PR and must not be touched until production rollout approval.
   - Provider QA, real-device QA, authenticated staging browser QA, and production smoke/log monitoring are still incomplete.
   - Human QA should now focus on the items marked `PARTIAL`, `BLOCKED`, or `TODO` in `/Users/charlie/Development/pilates-v4/docs/current-software-qa-matrix.md`.
