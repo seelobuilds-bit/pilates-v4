@@ -17,7 +17,7 @@ Production was not touched. `main` should still not be touched until staging is 
 ## Current Repo State
 
 - Current branch: `codex/platform-completion-integration`
-- Current commit: `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
+- Current commit: verify with `git rev-parse HEAD` after pulling `origin/codex/platform-completion-integration`
 - Current PR: #185, `codex/platform-completion-integration` -> `staging`
 - PR #185 status: open draft, merge state clean, latest checks green
 - PR #184: `staging` -> `main`, open draft, green but should not be merged yet
@@ -88,7 +88,7 @@ Important branches:
 
 - `codex/platform-completion-integration`
   - Active integration branch for PR #185.
-  - Current commit: `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
+  - Current commit: verify with `git rev-parse HEAD` after pulling the branch.
   - Contains the large platform-completion integration work.
   - Keep and continue from here.
 
@@ -96,7 +96,7 @@ Open PRs:
 
 - PR #185: `codex/platform-completion-integration` -> `staging`
   - Purpose: integrate the large platform-completion work into staging.
-  - Status: open draft, clean, checks green at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`.
+  - Status: open draft, clean, checks green at the latest inspected PR head; re-run `gh pr checks 185` before any merge decision.
   - Next: authenticated preview/staging QA, then merge to staging if approved.
 
 - PR #184: `staging` -> `main`
@@ -477,7 +477,7 @@ Use this prompt to resume work:
 Repo: /Users/charlie/Development/pilates-v4
 Current branch: codex/platform-completion-integration
 Current PR: #185, codex/platform-completion-integration -> staging
-Current commit: dbe2a5ed300dac48f9f00c04b566ebdd270465e5
+Current commit: run `git rev-parse HEAD` after pulling `origin/codex/platform-completion-integration`
 
 Do not touch production.
 Do not merge PR #184/main.
@@ -493,9 +493,10 @@ Latest checks after SQL:
 - SQL/RLS verifier passed against staging
 - Prisma validate passed
 - SQL rollout coverage passed
-- PR #185 latest GitHub `quality` check passed at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
-- PR #185 latest Vercel deployment passed at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
-- PR #185 latest iOS Native Smoke check passed at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
+- PR #185 latest GitHub `quality` check passed at the latest inspected PR head
+- PR #185 latest Vercel deployment passed at the latest inspected PR head
+- PR #185 latest iOS Native Smoke check passed at the latest inspected PR head
+- Before merge, re-check with `gh pr checks 185` and a fresh PR preview smoke
 - PR #185 preview core smoke passed
 - PR #185 preview anonymous owner/content/mobile protection smoke passed
 - PR #185 preview public/demo route sweep passed
