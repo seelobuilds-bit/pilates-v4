@@ -10,6 +10,27 @@ Status meanings:
 - BLOCKED: Needs credentials, external provider setup, deployed URL, real device, or human account action.
 - TODO: Still needs implementation or deliberate future work.
 
+## Continuation Blocker Map
+
+Use `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md` as the canonical access/blocker/approval map. Its matrix separates:
+
+- Approval-only blockers.
+- Credential/account blockers.
+- Provider setup blockers.
+- Test data blockers.
+- Device/manual QA blockers.
+- Production-only blockers.
+- Future-goal items that should not block the current platform-completion goal unless Charlie explicitly brings them into scope.
+
+When staging QA continues, skip blocked rows, continue through every unblocked real staging item, and finish with one consolidated blocker report. Do not touch production, `main`, or PR #184 without explicit approval.
+
+Minimum unblock requirements:
+
+- PR #185 staging merge: green current PR checks, usable Vercel preview, latest required commits pushed, no unresolved GitHub merge/review gate, and Charlie's explicit approval.
+- Staging QA: post-merge staging SQL/RLS rerun, HQ/owner/teacher/client/demo/public booking/mobile/embed access, test tenant data, provider setup or accepted skips, and device access for mobile scope.
+- Dual GBP/EUR certification: NI/GBP and Ireland/EUR locations, two charges-enabled Stripe connected test accounts, location/account/default routing configured, staging webhooks, dashboard evidence, and test-mode payment approval only.
+- Production/main: explicit production approval, production SQL/RLS/env/deploy/smoke/monitoring approval, and later PR #184/main approval.
+
 ## Platform Gates And Build Health
 
 | Area | Status | QA Scope | Notes |

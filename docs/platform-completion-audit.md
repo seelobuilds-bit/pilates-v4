@@ -16,6 +16,27 @@ Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticate
 
 Resume instruction: follow the "Resume Protocol / No-Loop Rules" and "Priority Order On Resume" sections in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`. Do not create more audit/checklist/docs work unless a real gate changes state. When an item is blocked by approval, credentials, provider setup, Stripe/test accounts, staging accounts, devices, manual QA, or production approval, record it, skip it for now, continue through the remaining unblocked real goal work, and finish with one consolidated blocker report.
 
+Canonical blocker map: `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md` now contains the full Access / Blocker / Approval Matrix. That matrix separates approval-only blockers, credential/account blockers, provider setup blockers, test data blockers, device/manual QA blockers, production-only blockers, and future-goal items that should not block the current platform-completion goal.
+
+## Next Continuation Rules
+
+1. Work only on PR #185 and `staging` unless Charlie explicitly approves production or `main`.
+2. Record blocked approval, credential, provider, test account, test data, device, or production rows and continue to the next unblocked real staging item.
+3. Do not stop at the first blocker.
+4. Do not loop on extra docs, polish, repeated checks, or tiny cleanup.
+5. Continue until every unblocked real staging item has been attempted.
+6. Produce one consolidated blocker report at the end.
+7. Do not touch production, `main`, or PR #184 without explicit approval.
+
+## Minimum Gate Summary
+
+| Outcome | Minimum requirement |
+| --- | --- |
+| Merge PR #185 into `staging` | Current PR checks green, Vercel preview usable, latest required commits pushed, no GitHub branch-protection/review block, and Charlie explicitly approves the staging-only merge. |
+| Complete staging QA | Post-merge staging SQL/RLS rerun, staging role credentials, test tenant data, provider setup or explicit skips, and mobile/device access if mobile is in current scope. |
+| Certify dual GBP/EUR studio | NI/GBP and Ireland/EUR locations, two charges-enabled Stripe connected test accounts, location/account assignments, default/fallback review, staging webhook secret/events, test payment method, Stripe dashboard evidence, and approval for test-mode payments only. |
+| Start production/main work | Explicit production/main approval, staging/provider/device gates passed or explicitly skipped/futured, production SQL/RLS approval/access, env verification, deploy/smoke/monitoring approval, and later PR #184/main approval. |
+
 ## Core Integration Evidence
 
 | Requirement | Evidence | Status |

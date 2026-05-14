@@ -11,6 +11,26 @@ Release is **not yet ready for main merge or production**. Local verification, s
 
 This is not a production sign-off. Production still requires provider/webhook verification, explicit confirmation that the target staging and production databases have every required SQL file applied, real-device QA, and approved production smoke.
 
+## Continuation And Blocker Map
+
+The canonical access/blocker/approval map is in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md` under "Access / Blocker / Approval Matrix". Use that matrix before continuing staging QA.
+
+Continuation rules:
+
+1. Work only on PR #185 and `staging` unless Charlie explicitly approves production or `main`.
+2. Record any approval, credential, provider setup, test account, test data, device, manual QA, or production-only blocker and continue to the next unblocked staging item.
+3. Do not stop at the first blocker.
+4. Do not loop on extra docs, polish, repeated checks, or tiny cleanup.
+5. At the end, produce one consolidated blocker report.
+6. Do not touch production, `main`, or PR #184 without explicit approval.
+
+Minimum blockers by outcome:
+
+- PR #185 staging merge: needs green current PR checks, usable Vercel preview, latest required commits pushed, no unresolved GitHub branch-protection/review gate, and Charlie's explicit staging-merge approval.
+- Staging QA: needs role credentials/cookies, test tenant data, provider setup or explicit skips, post-merge staging SQL/RLS rerun, and device/mobile access if mobile is in scope.
+- Dual GBP/EUR certification: needs two configured locations, two charges-enabled Stripe connected test accounts, location/account assignments, webhook endpoint/signing secret/events, test payment methods, Stripe dashboard evidence, and approval for test-mode payments only.
+- Production/main: remains production-only and blocked until Charlie explicitly approves production SQL/RLS, env verification, deploy, smoke, monitoring, and later PR #184/main work.
+
 ## Completed Remediation Scope
 
 - Launch-readiness QA matrix and plain-English deferred backlog refreshed.

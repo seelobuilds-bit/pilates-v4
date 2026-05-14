@@ -8,7 +8,7 @@ This evidence log captures the latest local and PR-preview checks run after the 
 
 ## Current State
 
-- Current branch head when this log was last updated: `a597c6536c2987ec765803b6567066016be9a0d2`.
+- Latest validated PR evidence head before this docs-only blocker-map update: `d43946806a52659cb8aac917b8894ea1fe0ec3c2`.
 - Tracked worktree was clean.
 - Unrelated untracked file still present and untouched: `figma-instagram-grid.js`.
 - PR #185 remained open and draft.
@@ -166,6 +166,8 @@ Important limitation:
 
 ## Provider And Human Blockers
 
+For the complete current access/blocker/approval map, use `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md` under "Access / Blocker / Approval Matrix". That checklist is the source of truth for approval-only blockers, credential/account blockers, provider setup blockers, test data blockers, device/manual QA blockers, production-only blockers, and future-goal items. When work resumes, do not rerun QA just to refresh this log unless code, config, SQL, provider setup, branch head, credentials, or target environment changed.
+
 `pnpm qa:provider-preflight:report` still reports 13 blocked categories:
 
 - Core app/session role users
@@ -185,6 +187,8 @@ Important limitation:
 ## Merge And Launch Decision
 
 PR #185 still needs an explicit merge decision and authenticated/provider/device QA before it can be treated as launch-ready.
+
+Next continuation should work only on PR #185 and `staging`, skip blocked rows while continuing all unblocked staging work, and finish with one consolidated blocker report. Production, `main`, and PR #184 remain untouched until Charlie explicitly approves them.
 
 Do not merge PR #184 to `main` and do not touch production until:
 

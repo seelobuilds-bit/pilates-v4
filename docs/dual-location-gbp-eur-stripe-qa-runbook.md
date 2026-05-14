@@ -5,6 +5,8 @@ Scope: staging-only validation for a real studio with one Northern Ireland locat
 
 This runbook is required before enabling live payments for a dual-location GBP/EUR studio. It does not approve production rollout by itself.
 
+The canonical blocker/access map for this runbook is the "Access / Blocker / Approval Matrix" in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`. If any access item below is missing, record it in the consolidated blocker report, skip the blocked test, and continue with any unblocked staging work.
+
 ## Safety Rules
 
 - Do not touch production while running this plan.
@@ -15,6 +17,7 @@ This runbook is required before enabling live payments for a dual-location GBP/E
 
 ## Required Access
 
+- Charlie approval to run Stripe test-mode payments only, plus explicit confirmation that no live payments will be run.
 - Staging owner/HQ account that can create or edit studios, locations, feature flags, pricing, and payment settings.
 - Staging Supabase access for read-only verification where needed.
 - Stripe test-mode dashboard access with Connect enabled.
@@ -22,6 +25,7 @@ This runbook is required before enabling live payments for a dual-location GBP/E
   - Northern Ireland account, assigned to GBP.
   - Ireland account, assigned to EUR.
 - Staging Stripe webhook endpoint and signing secret.
+- Required webhook events configured for payment success, payment failure, checkout completion/expiry, refund, subscription invoice paid/failed, and subscription updates/cancellation where applicable.
 - Test client account and test payment method.
 - Optional but recommended: owner, teacher, and client browser sessions for end-to-end role checks.
 
@@ -171,3 +175,4 @@ No-go if any of the following are true:
 - Refunds do not use the original account.
 - Reports silently mix GBP and EUR.
 - Webhooks cannot reconcile connected-account events on staging.
+- Charlie has not approved test-mode payment QA or has not explicitly confirmed that no live payments will be run.
