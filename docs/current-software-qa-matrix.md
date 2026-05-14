@@ -1,6 +1,6 @@
 # Current Software QA Matrix
 
-Date: 2026-05-13
+Date: 2026-05-14
 Branch: codex/platform-completion-integration
 
 Status meanings:
@@ -15,18 +15,18 @@ Status meanings:
 | Area | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
-| SQL/RLS verifier | PASS/PARTIAL | `pnpm db:verify:sql-rls` | Read-only verifier checks required standalone SQL effects, public-table RLS, and flagged grants. Latest local rerun correctly fails until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied; the failure output now also reports pending optional form audit-event rollout plus RLS/grant totals, including 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants. |
+| SQL/RLS verifier | PASS/PARTIAL | `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` | Staging-only SQL rollout was applied on 2026-05-14 for demo feature visibility, marketing consent, and form audit events. The read-only verifier now passes against the configured staging database with 25 standalone SQL files checked, 119 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants. Production still has not been touched or reverified for this PR. |
 | SQL rollout coverage guard | PASS | `pnpm test:sql-rollout-coverage` | Static guard checks every `prisma/sql/add_*.sql` file is represented in the SQL/RLS verifier and rollout checklist, including form request versioning and signed evidence columns/indexes. |
 | Provider/device QA preflight | BLOCKED/PARTIAL | `pnpm qa:provider-preflight:report`; `pnpm test:provider-preflight` | Local report-only preflight now enumerates missing provider env and explicit evidence flags for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict mode is expected to fail until real provider/device/staging evidence flags are present. |
 | Platform completion audit guard | PASS | `pnpm test:platform-audit` | Static regression checks that `docs/platform-completion-audit.md` still covers the named docs, prompt phases 1-11, required local QA gates, provider/device blockers, mobile/native codebases, package scripts, and CI workflow evidence. |
 | CI launch-standard gates | PASS/PARTIAL | PR #185 `quality` workflow | CI now explicitly runs Prisma schema validation, whitespace check, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, form evidence/storage/audit/security, store reservation, booking add-on, mobile schedule credit booking, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit regressions in addition to typecheck/lint/build/reporting/mobile/store checks. Provider/device/staging gates remain blocked outside CI. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
-| Web production build | PASS | `pnpm build` | Passing locally on 2026-05-13. |
+| Web production build | PASS | `pnpm build` | Passing locally on 2026-05-14 after the staging SQL unblock. |
 | Web lint | PASS | `pnpm lint` | 0 errors and 0 warnings after removing stale unused imports, helpers, and assignments from the integrated branch. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
 | Cron and monitor inventory | PASS/PARTIAL | `pnpm test:cron-inventory` | Five cron routes are inventoried in `docs/operational-cron-inventory.md`; four are scheduled in `vercel.json`, and `/api/cron/automations` is documented as external/manual until a target scheduler is configured. Needs staging/prod scheduler and alert verification. |
-| React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed in launch-readiness QA. |
-| React Native lint | PASS | `pnpm --dir mobile lint` | Passed in launch-readiness QA. |
+| React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed locally on 2026-05-14. |
+| React Native lint | PASS | `pnpm --dir mobile lint` | Passed locally on 2026-05-14. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |
 | iOS app simulator build | PASS | `xcodebuild ... CurrentNativeApp ... iphonesimulator` | Passed after Xcode fix. |
 | Swift tests | PASS/PARTIAL | `swift test` | Native feature availability decoding and role tab gating now have Swift unit coverage. Device QA still pending. |
@@ -34,14 +34,15 @@ Status meanings:
 Latest local QA commands/checks that passed:
 
 - `pnpm exec prisma validate`
-- `pnpm db:verify:sql-rls` historically passed before the latest pending demo visibility/marketing consent SQL additions; the latest expected-fail run is documented below.
+- `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` passed against staging on 2026-05-14 after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`.
 - `pnpm typecheck`
-- `pnpm lint` with warnings only
+- `pnpm lint`
 - `pnpm build`
+- PR #185 preview core smoke on 2026-05-14: `TEST_BASE_URL=https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed landing, login, book demo, demo store, and protected debug Stripe checks.
 - Draft PR #184 Vercel preview: pass
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass
-- `pnpm test:feature-gates` on the integration branch: 13 feature keys, 16 dashboard route guards, 17 mobile links, 96 API route/helper checks
+- `pnpm test:feature-gates` on the integration branch: 13 feature keys, 16 dashboard route guards, 17 mobile links, 99 API route/helper checks
 - `pnpm db:verify:sql-rls` on `codex/platform-completion-safety-sql-rls`
 - `pnpm test:multi-stripe-routing`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
@@ -83,7 +84,7 @@ Latest local QA commands/checks that passed:
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: Vercel preview passed on 2026-05-12.
 - Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality`, Vercel preview, and `iOS Native Smoke` passed on 2026-05-13 after adding CI coverage for mobile client Store and iOS workflow guards.
 - `pnpm test:demo-feature-visibility` for demo-only feature visibility layering, live-studio non-leakage, HQ settings/API/source coverage, and CI registration.
-- `pnpm db:verify:sql-rls` now reports `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` missing from the currently configured database; apply these SQL files before promoting the demo visibility and marketing-consent slices.
+- `pnpm qa:provider-preflight:report` still reports missing manual evidence flags for staging SQL/RLS, provider QA, device QA, authenticated staging QA, and production smoke. The staging SQL verifier itself now passes, but the sign-off evidence flags are intentionally not set.
 
 ## HQ / Admin
 
@@ -105,7 +106,7 @@ Latest local QA commands/checks that passed:
 | Teacher login | PASS | Mobile API smoke teacher login + authenticated route smoke | Web rendered teacher pages passed via session cookie. |
 | Client login | PASS | Booking browser login + mobile client smoke | Client booking login worked locally. |
 | Feature-gated direct routes | PASS/PARTIAL | `pnpm test:feature-gates` + runtime checks | Integrated matrix now covers 13 feature keys, 16 dashboard route guards, 17 mobile links, 96 local route/helper checks, and teacher-inbox social-tab hiding when Social is disabled, including forms, marketing, social, store, vault, dashboard links, mobile bootstrap, and direct routes. Manual visual checks still useful. |
-| Demo account isolation | PASS/PARTIAL | `pnpm test:demo-feature-visibility` + source coverage | Demo-specific feature visibility controls now exist in HQ settings and apply only when the resolved studio is the configured demo studio. Demo overrides do not leak into live studios and cannot override global/studio disables. Needs `add_demo_feature_visibility_config.sql` rollout plus browser/staging QA for previous demo-account takeover regression. |
+| Demo account isolation | PASS/PARTIAL | `pnpm test:demo-feature-visibility` + source coverage | Demo-specific feature visibility controls now exist in HQ settings and apply only when the resolved studio is the configured demo studio. Demo overrides do not leak into live studios and cannot override global/studio disables. Staging SQL rollout is now applied; browser/staging QA for previous demo-account takeover regression remains. |
 
 ## Booking / Payments / Stripe
 

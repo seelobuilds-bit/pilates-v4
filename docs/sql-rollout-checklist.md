@@ -26,23 +26,28 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_module_toggles.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_waitlist_notification_channels.sql`
 
-## Pending additive rollout
-- `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - add before treating form legal evidence as complete. App code records sent/opened/signed/signed-copy/evidence-export events once the table exists, and logs a warning instead of breaking form flows until rollout is complete.
-- `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - required before promoting the demo-specific feature visibility control slice because `PlatformSetting.demoFeatureVisibilityConfig` is read by platform settings, module access, and mobile/public bootstrap paths.
-- `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - required before promoting explicit marketing consent because campaign and automation delivery now read `Client.marketingEmailOptIn` and `Client.marketingSmsOptIn`.
+## Applied to staging on 2026-05-14
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - applied to staging before PR #185 preview/staging QA so app code can record sent/opened/signed/signed-copy/evidence-export events.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - applied to staging to add `PlatformSetting.demoFeatureVisibilityConfig` for demo-specific feature visibility controls.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - applied to staging for default-off email/SMS marketing consent columns and indexes.
+
+## Pending production rollout
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - do not apply to production until final production rollout approval.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - do not apply to production until final production rollout approval.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - do not apply to production until final production rollout approval.
 
 ## Verified in the current configured database
 - `pnpm db:verify:sql-rls` on 2026-05-12 checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the database currently configured by `.env.local`. Required rollout checks passed; `add_client_form_audit_events.sql` is reported as pending because the additive table has not yet been applied to the configured database.
 - `pnpm db:verify:sql-rls` on 2026-05-13 was rerun after adding demo-specific feature visibility and marketing consent, and correctly failed because the currently configured database is missing `PlatformSetting.demoFeatureVisibilityConfig`, the four `Client` marketing consent columns, and the two marketing consent indexes. The same run also reported the optional `ClientFormAuditEvent` table/index/constraint checks as pending additive rollout, while still checking 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants.
 - `pnpm db:verify:sql-rls` was rerun again on 2026-05-13 after the studio email routing guard. The result is unchanged: demo feature visibility SQL, marketing consent SQL, and additive form audit-event SQL are still pending in the currently configured database; public-table RLS/grant checks still report 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.
-- Apply `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` and `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql`, then rerun the verifier before promoting demo-specific feature visibility or consent-filtered marketing delivery.
+- `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` on 2026-05-14 passed against staging after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`. The run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
 2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_multi_stripe_accounts.sql` for multi-Stripe, `add_client_form_audit_events.sql` for form legal-evidence audit events, `add_demo_feature_visibility_config.sql` for demo-specific feature visibility, and `add_client_marketing_consent.sql` for consent-filtered marketing delivery.
-3. Run `pnpm db:verify:sql-rls` against the staging database and production database before promoting SQL-dependent code.
+3. Run `pnpm db:verify:sql-rls` against the staging database again after PR #185 merges to `staging`; run it against production only after explicit production rollout approval.
 4. Re-check homepage demo embed, Growth Academy event registration, review flow, booking timezone rendering, marketing segment targeting, Wave 5 class flows/training, Wave 6 store/commerce, Wave 7 forms/waivers, and social inspiration flows.
 5. Merge `staging` into `main`.
 6. Verify production endpoints that depend on schema updates.

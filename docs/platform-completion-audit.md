@@ -1,6 +1,6 @@
 # Platform Completion Audit
 
-Date: 2026-05-13
+Date: 2026-05-14
 Branch: `codex/platform-completion-integration`
 PR: https://github.com/seelobuilds-bit/pilates-v4/pull/185
 
@@ -10,7 +10,7 @@ This audit maps the full platform-completion prompt to concrete evidence. It is 
 
 Status: NOT COMPLETE.
 
-Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are green, but the prompt requires staging authenticated role QA, real provider QA, real multi-account Stripe verification, physical device QA, and production smoke/log monitoring. Those are still blocked by missing credentials, devices, provider dashboards, live test accounts, or explicit release approval.
+Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticated Vercel preview smoke are green, but the prompt requires staging authenticated role QA, real provider QA, real multi-account Stripe verification, physical device QA, and production smoke/log monitoring. Those are still blocked by missing credentials, devices, provider dashboards, live test accounts, or explicit release approval.
 
 ## Core Integration Evidence
 
@@ -23,7 +23,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | Integrate cluster branches | All local `codex/platform-completion-*` cluster branches are ancestors of `codex/platform-completion-integration`. | PASS |
 | CI on integration PR | PR #185 GitHub `quality`, Vercel, Vercel Preview Comments, and Swift package/simulator build are the live integration validation lane and must be checked on the current PR head before merging to `staging`. Latest inspected run was green before this audit-guard slice. | PASS/PARTIAL |
 | Vercel preview | PR #185 Vercel preview passed: `https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app`. | PASS |
-| Preview unauthenticated smoke | `TEST_BASE_URL=preview pnpm test:smoke` passed; mobile invalid-token check passed; booking/reporting deeper checks skipped without tenant/cookies. | PARTIAL |
+| Preview unauthenticated smoke | `TEST_BASE_URL=https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed on 2026-05-14 after staging SQL rollout. Booking/reporting deeper checks still need tenant/cookies. | PARTIAL |
 | Existing mobile codebases inspected | `mobile/` React Native/Expo and `ios-swift/` Swift native foundations were inspected; both still require real-device release QA. | PARTIAL |
 | Package scripts and CI inspected | `package.json`, `mobile/package.json`, and `.github/workflows/*` were inspected and now include web, mobile, Swift, provider-preflight, and platform-audit guard coverage. | PASS/PARTIAL |
 
@@ -49,7 +49,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 | `pnpm exec prisma validate` | PASS | Local integrated branch. |
 | PR #185 `quality` CI launch gates | PASS/PARTIAL | CI now explicitly runs Prisma schema validation, whitespace check, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, forms evidence/storage/audit/security, store reservation, booking add-on, mobile schedule credit booking, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit guards. This remains local/CI evidence only; provider/device/staging gates still require real external QA. |
 | `pnpm test:sql-rollout-coverage` | PASS | Static guard now checks every `prisma/sql/add_*.sql` file is represented in the SQL/RLS verifier and rollout checklist, including form request versioning and signed evidence probes. |
-| `pnpm db:verify:sql-rls` | BLOCKED/PARTIAL | Latest local rerun on 2026-05-13 correctly fails because the configured database is missing `PlatformSetting.demoFeatureVisibilityConfig`, `Client.marketingEmailOptIn`, `Client.marketingSmsOptIn`, `Client.marketingConsentSource`, `Client.marketingConsentUpdatedAt`, and the two marketing-consent indexes. It also reports pending additive `ClientFormAuditEvent` table/index/FK rollout, while still checking 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants. Needs SQL rollout plus explicit staging/prod verifier runs. |
+| `pnpm db:verify:sql-rls` | PASS/PARTIAL | `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` passed against staging on 2026-05-14 after applying demo feature visibility, marketing consent, and form audit-event SQL. Latest run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants. Production SQL/RLS remains unverified for this PR. |
 | `pnpm qa:provider-preflight:report` | BLOCKED/PARTIAL | Report-only provider/device readiness preflight now lists the exact missing env and manual evidence flags for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict `pnpm qa:provider-preflight` must pass before launch sign-off. |
 | `pnpm test:feature-gates` | PASS | 13 feature keys, 16 dashboard guards, 17 mobile links, 96 route/helper checks. |
 | `pnpm test:multi-stripe-routing` | PASS | Logic coverage; not a substitute for two real connected Stripe accounts. |
@@ -73,8 +73,8 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 
 | Phase | Prompt requirement | Evidence | Status |
 | --- | --- | --- | --- |
-| 1 | HQ/studio/demo feature visibility and direct route/API/mobile coverage | Feature-gate matrix expanded to route/helper checks; demo-specific visibility resolver and regression coverage exist. Promotion is blocked until `add_demo_feature_visibility_config.sql` is applied and browser/staging QA proves demo visibility does not leak. | PARTIAL |
-| 1 | SQL/RLS verifier, standalone SQL, public table RLS | `pnpm db:verify:sql-rls` now expected-fails against the configured DB because demo visibility and marketing consent SQL are not applied; public-table RLS/grant checks still report 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants. Staging/prod URLs still need explicit runs. | BLOCKED/PARTIAL |
+| 1 | HQ/studio/demo feature visibility and direct route/API/mobile coverage | Feature-gate matrix expanded to route/helper checks; demo-specific visibility resolver and regression coverage exist. Staging SQL is now applied; browser/staging QA still needs to prove demo visibility does not leak. | PARTIAL |
+| 1 | SQL/RLS verifier, standalone SQL, public table RLS | `pnpm db:verify:sql-rls` now passes against staging after the approved SQL rollout; public-table RLS/grant checks report 119 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants. Production URL still needs explicit run before production rollout. | PASS/PARTIAL |
 | 2 | Booking flow settings, timezone consistency, waitlist, credits, cancellation | Timezone, cancellation, waitlist notification, mobile cancellation logic, structured client cancellation previews, payment-currency cancellation email formatting, and React Native credit-vs-web-checkout schedule actions are covered locally. Browser, email/SMS, Stripe refund, profile credit movement, real-device mobile booking, and full credit UX staging QA remain. | PARTIAL |
 | 3 | Clients, profiles, inbox, communications | Client profile thread targeting and inbox formatting tests pass. Real inbound replies, unread browser behavior, and provider delivery remain. | PARTIAL |
 | 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash, JSON export, generated PDF export, private artifact upload attempt, signed-copy PDF link, standalone evidence verifier, same-origin/throttling guards, studio sender routing regression, and app-level audit event writes exist. Audit SQL rollout, live durable storage verification, and live Resend delivery remain incomplete. | PARTIAL |
@@ -90,7 +90,7 @@ Reason: local automated QA, CI, and unauthenticated Vercel preview smoke are gre
 
 | Area | Missing evidence | Required next action |
 | --- | --- | --- |
-| SQL/RLS rollout | Demo feature visibility SQL, marketing consent SQL, and form audit-event SQL are absent from the currently configured DB; staging/prod verifier runs are not complete. | Apply `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` to the correct staging DB first; rerun `pnpm db:verify:sql-rls` with explicit staging and production URLs before merge/deploy. |
+| SQL/RLS rollout | Demo feature visibility SQL, marketing consent SQL, and form audit-event SQL are applied and verified on staging. Production verifier run is not complete and production was not touched. | Rerun `pnpm db:verify:sql-rls` against staging after PR #185 merges to `staging`; run against production only after explicit production rollout approval. |
 | Provider/device preflight | Strict provider/device preflight is blocked until required env and evidence flags are present. | Run `pnpm qa:provider-preflight:report` to list exact missing credentials, dashboards, devices, role QA, and smoke sign-offs; strict `pnpm qa:provider-preflight` must pass before final sign-off. |
 | Stripe payments/webhooks | Real deployed webhook success/refund/subscription reconciliation, plus two connected test accounts by location/currency. | Provide/create two Stripe connected test accounts, webhook secrets for staging, and valid test tenant. |
 | Resend email | Real delivery, inbound replies, resend signed copy, and reply-to inbox behavior. | Provide staging Resend domain/inbound config and test inboxes. |

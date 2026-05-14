@@ -1,13 +1,13 @@
 # Release Sign-Off Report
 
-Date: 2026-05-13
+Date: 2026-05-14
 Project: Pilates v4
 Branch: codex/platform-completion-integration
 Commit: latest `origin/staging` plus integrated platform-completion clusters
 
 ## Summary
 
-Release is **not yet ready for main merge or production**. Local verification and PR #185 checks are useful evidence, but SQL rollout, staging validation, provider QA, device QA, and production smoke are still incomplete.
+Release is **not yet ready for main merge or production**. Local verification, staging SQL verification, and PR #185 checks are useful evidence, but authenticated staging validation, provider QA, device QA, and production smoke are still incomplete.
 
 This is not a production sign-off. Production still requires provider/webhook verification, explicit confirmation that the target staging and production databases have every required SQL file applied, real-device QA, and approved production smoke.
 
@@ -27,7 +27,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Cluster B cancellation work continued: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging. Client booking-list previews now include structured refund/credit policy data before cancellation, and cancellation emails use payment-currency formatting for refund amounts.
 - Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
 - Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
-- Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table still needs staging/prod rollout before this can count as legal-grade audit evidence.
+- Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table has been applied to staging; production rollout plus live storage/provider QA are still required before this can count as legal-grade audit evidence.
 - React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store now exposes client-safe listing/detail screens with web checkout handoff.
 - React Native schedule credit booking tightened: schedule list/detail now receive available-credit action metadata, explain whether a paid class will use 1 credit or needs web checkout, and call the native booking endpoint when credits are available.
 - Mobile compliance link parity tightened: shared bootstrap now emits an account-deletion URL, React Native Profile exposes support/privacy/terms/account deletion from bootstrap metadata, Swift Profile decodes the same deletion handoff while staying backwards-compatible with older link payloads, and the web account destination now shows an explicit non-destructive deletion request panel with policy and prefilled support email handoff.
@@ -52,7 +52,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - `pnpm lint`: pass with 0 errors and 0 warnings after warning-baseline cleanup.
 - `pnpm test:currency`: pass.
 - `pnpm exec prisma validate`: pass.
-- `pnpm db:verify:sql-rls`: expected fail on the currently configured database until pending additive SQL is applied. Latest rerun on 2026-05-13 reports missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, two marketing consent indexes, and pending additive `ClientFormAuditEvent` rollout. It still checks 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants.
+- `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls`: pass against staging on 2026-05-14 after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`. Latest run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants. Production was not touched.
 - `pnpm qa:provider-preflight:report`: report-only provider/device readiness preflight. It enumerates the exact env/evidence flags still required for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict `pnpm qa:provider-preflight` remains blocked until those credentials, dashboards, devices, and sign-offs are actually present.
 - `pnpm test:platform-audit`: pass. Static guard confirms the completion audit covers named docs, phases 1-11, required local QA gates, provider/device blockers, mobile/native codebases, package scripts, and CI workflow evidence.
 - `pnpm test:sql-rollout-coverage`: pass. Static guard confirms every standalone `prisma/sql/add_*.sql` file is represented in the SQL/RLS verifier and rollout checklist, including form request versioning and signed evidence storage.
@@ -75,7 +75,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Marketing template management hardening continued: saved message templates now use live studio-scoped APIs for list/create/detail/edit/delete, campaign prefill uses those templates instead of hard-coded fixtures, and campaign/automation template linking now validates studio ownership plus email/SMS channel before storing `templateId`.
 - Marketing test-send hardening continued: campaign create/detail now expose owner-only one-recipient email/SMS test sends through a marketing-gated API that uses studio routing, renders preview variables, labels outbound tests, and avoids campaign stat mutation.
 - Studio email sender routing now has a dedicated regression for the notify-domain fallback and verified-custom-domain rule. Form request records persist the resolved sender, and form request/signed-copy client emails use studio routing. Live Resend delivery and inbound reply verification remain required.
-- Marketing reachability and consent hardening continued: `Client` now has default-off email/SMS marketing opt-in fields, owner/client signup/profile surfaces can record consent, campaign plus automation sends filter by reachability and consent before sending/counting, signed public opt-out links clear email/SMS consent, and the Twilio SMS inbound webhook clears consent for STOP-style replies while cancelling reply-sensitive automations. This slice requires `add_client_marketing_consent.sql`, browser QA, provider delivery QA, and legal copy/policy review before production blasts.
+- Marketing reachability and consent hardening continued: `Client` now has default-off email/SMS marketing opt-in fields, owner/client signup/profile surfaces can record consent, campaign plus automation sends filter by reachability and consent before sending/counting, signed public opt-out links clear email/SMS consent, and the Twilio SMS inbound webhook clears consent for STOP-style replies while cancelling reply-sensitive automations. The staging SQL is applied; browser QA, provider delivery QA, and legal copy/policy review remain required before production blasts.
 - Teacher review moderation hardening continued: owner-configured auto-publish thresholds are exposed in studio settings, default 5-star publishing keeps 4-star and below reviews private until approval, and the moderation API now rejects direct approve/reject attempts unless the review was actually submitted with a rating. This still needs staging browser/provider QA.
 - Operational cron readiness continued: `docs/operational-cron-inventory.md` now inventories all five cron routes, Vercel schedules, required secrets, and launch monitoring expectations, with `pnpm test:cron-inventory` added to CI. Staging/prod scheduler and alert verification remain required.
 - Store archive safety continued: owner product deletion now archives/unpublishes the studio product and removes it from booking add-ons instead of hard-deleting rows that sold order items still reference. Browser and live payment-path QA remain required.
@@ -114,7 +114,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - `pnpm test:mobile-compliance-links`: pass, including bootstrap/mobile/Swift links and the web account deletion-request destination.
 - `pnpm test:ios-native-workflow`: pass.
 - `pnpm test:demo-feature-visibility`: pass.
-- `pnpm db:verify:sql-rls`: expected fail for missing `PlatformSetting.demoFeatureVisibilityConfig`, four `Client` marketing consent columns, and two marketing-consent indexes until `add_demo_feature_visibility_config.sql` and `add_client_marketing_consent.sql` are applied. The failure output also reports pending optional `ClientFormAuditEvent` rollout plus RLS/grant totals: 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.
+- PR #185 preview core smoke on 2026-05-14: `TEST_BASE_URL=https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed landing, login, book demo, demo store, and protected debug Stripe checks after the staging SQL fix.
 - `pnpm test:payments:tap-to-pay-placeholder`: pass.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
@@ -148,9 +148,9 @@ This is not a production sign-off. Production still requires provider/webhook ve
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
 - Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete.
-- The read-only SQL/RLS verifier currently expected-fails against the configured database until `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` are applied. It still needs to be run explicitly against staging and production connection URLs before final rollout.
+- The read-only SQL/RLS verifier now passes against the staging database after `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` were applied on 2026-05-14. It still needs to be run explicitly against production before any production rollout.
 - The provider/device preflight currently documents exact missing environment variables and evidence flags with `pnpm qa:provider-preflight:report`; strict mode must pass before treating provider QA, device QA, authenticated staging QA, or production smoke readiness as complete.
-- Demo-specific feature visibility depends on `add_demo_feature_visibility_config.sql`; apply it to staging/prod before promoting this slice.
+- Demo-specific feature visibility now has staging SQL applied; production SQL must remain untouched until final production rollout approval.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
@@ -170,7 +170,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 
 - **No-Go for main merge today**:
   - PR #185 is green for local/CI/Vercel evidence, but it has not been merged to `staging`.
-  - SQL rollout is incomplete in the currently configured database.
+  - SQL rollout is now complete in staging, but production SQL/RLS is not verified for this PR and must not be touched until production rollout approval.
   - Provider QA, real-device QA, authenticated staging browser QA, and production smoke/log monitoring are still incomplete.
   - Human QA should now focus on the items marked `PARTIAL`, `BLOCKED`, or `TODO` in `/Users/charlie/Development/pilates-v4/docs/current-software-qa-matrix.md`.
 
