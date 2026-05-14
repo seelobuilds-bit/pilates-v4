@@ -391,6 +391,7 @@ Safe live today:
 
 Minimum staging test checklist before live use:
 
+- Follow `docs/dual-location-gbp-eur-stripe-qa-runbook.md` as the source checklist.
 - Create NI and Ireland locations.
 - Create GBP and EUR Stripe connected test accounts.
 - Assign NI location to GBP account.
