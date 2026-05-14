@@ -493,6 +493,8 @@ Latest checks after SQL:
 - Prisma validate passed
 - SQL rollout coverage passed
 - PR #185 preview core smoke passed
+- PR #185 preview anonymous owner/content/mobile protection smoke passed
+- PR #185 preview public/demo route sweep passed
 - Web typecheck passed
 - Web lint passed
 - Web production build passed

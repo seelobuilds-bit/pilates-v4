@@ -39,6 +39,8 @@ Latest local QA commands/checks that passed:
 - `pnpm lint`
 - `pnpm build`
 - PR #185 preview core smoke on 2026-05-14: `TEST_BASE_URL=https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed landing, login, book demo, demo store, and protected debug Stripe checks.
+- PR #185 preview owner/content/mobile unauthenticated smoke on 2026-05-14: anonymous `/studio` and gated studio content routes redirect to login, invalid mobile bearer token is rejected, and authenticated owner/mobile checks are skipped because no `TEST_OWNER_COOKIE` or mobile role credentials are configured.
+- PR #185 preview public/demo route sweep on 2026-05-14: `/`, `/login`, `/book-demo`, `/price-comparison`, policies, `/demo/schedule`, `/demo/classes`, `/demo/clients`, `/demo/marketing`, `/demo/reports`, `/demo/store`, `/demo/settings`, `/demo/vault`, `/demo/inbox`, `/demo/leaderboards`, `/demo/class-flows`, and `/demo/community` returned acceptable 200/redirect statuses.
 - Draft PR #184 Vercel preview: pass
 - Draft PR #184 GitHub `quality` workflow: pass
 - Draft PR #184 dedicated `Reporting Smoke` workflow: pass

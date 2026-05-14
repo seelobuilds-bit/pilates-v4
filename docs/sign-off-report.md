@@ -115,6 +115,8 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - `pnpm test:ios-native-workflow`: pass.
 - `pnpm test:demo-feature-visibility`: pass.
 - PR #185 preview core smoke on 2026-05-14: `TEST_BASE_URL=https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed landing, login, book demo, demo store, and protected debug Stripe checks after the staging SQL fix.
+- PR #185 preview owner/content/mobile unauthenticated smoke on 2026-05-14: anonymous owner/studio-content surfaces redirect to login, invalid mobile bearer token is rejected, and authenticated owner/mobile checks remain skipped until cookies or role credentials are provided.
+- PR #185 preview public/demo route sweep on 2026-05-14: public marketing pages and demo schedule/classes/clients/marketing/reports/store/settings/vault/inbox/leaderboards/class-flows/community surfaces returned acceptable 200/redirect statuses.
 - `pnpm test:payments:tap-to-pay-placeholder`: pass.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
 - `pnpm test:smoke:mobile:auth-routing`: pass.
@@ -155,6 +157,7 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
 - Report drilldown UI now consumes the new row-level contract locally, and the common day/week/month/year aggregation helper has focused local coverage; it still needs authenticated browser QA on staging.
+- PR #185 preview public/demo route smoke is green, but authenticated owner, teacher, client, HQ, mobile, and provider-backed checks still need real cookies/credentials.
 - Store revenue now has local reporting coverage, including net/gross refund modes and selected-location connected-account filtering, but staging still needs a known-dataset browser check across paid, partially refunded, fully refunded, currency-filtered, and connected-account/location-attributed store orders.
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds, credit restore/forfeit profile verification, and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
