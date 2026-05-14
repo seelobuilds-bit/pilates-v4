@@ -8,12 +8,13 @@ This evidence log captures the latest local and PR-preview checks run after the 
 
 ## Current State
 
-- Current branch head when this log was last updated: `37585e0c469bb7398da4052ba401bdf332c97fea`.
+- Current branch head when this log was last updated: `a597c6536c2987ec765803b6567066016be9a0d2`.
 - Tracked worktree was clean.
 - Unrelated untracked file still present and untouched: `figma-instagram-grid.js`.
 - PR #185 remained open and draft.
 - Vercel and Vercel Preview Comments passed on PR #185.
 - PR #185 `quality`, Vercel, Vercel Preview Comments, and `iOS Native Smoke` passed on this head.
+- Fresh PR #185 preview core smoke passed against `https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app`.
 
 ## Database And Schema
 
