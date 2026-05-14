@@ -6,6 +6,10 @@ const root = process.cwd()
 const audit = readFileSync(join(root, "docs/platform-completion-audit.md"), "utf8")
 const qaMatrix = readFileSync(join(root, "docs/current-software-qa-matrix.md"), "utf8")
 const signOff = readFileSync(join(root, "docs/sign-off-report.md"), "utf8")
+const promptChecklist = readFileSync(
+  join(root, "docs/platform-completion-prompt-artifact-checklist-2026-05-14.md"),
+  "utf8",
+)
 const ciWorkflow = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
 
 assert.match(audit, /Status: NOT COMPLETE\./, "completion audit should not imply launch completion")
@@ -23,6 +27,7 @@ const namedDocs = [
   "docs/mobile-compliance-checklist.md",
   "docs/swift-ios-foundation.md",
   "docs/studio-branding-app-foundation.md",
+  "docs/platform-completion-prompt-artifact-checklist-2026-05-14.md",
 ]
 
 for (const docPath of namedDocs) {
@@ -97,6 +102,34 @@ assert.match(
   /pnpm qa:provider-preflight:report/,
   "sign-off report should include provider/device preflight evidence",
 )
+
+const checklistRequiredMarkers = [
+  "Phase 1: Platform Safety And Feature Visibility",
+  "Phase 2: Booking, Schedule, Waitlist, Credits, Cancellation",
+  "Phase 3: Clients, Profiles, Inbox, Communications",
+  "Phase 4: Forms, Waivers, Signing, Legal Evidence",
+  "Phase 5: Marketing, Reviews, Growth Academy, Social",
+  "Phase 6: Store, Commerce, Products, Payments, Currency",
+  "Phase 7: Multi-Stripe Accounts And Dual GBP/EUR Studio",
+  "Phase 8: Reporting, Dashboard, Analytics, Leaderboards",
+  "Phase 9: React Native / Expo",
+  "Phase 10: Swift iOS",
+  "Phase 11: HQ Onboarding And App Generation",
+  "Double Stripe GBP/EUR live-certification",
+  "two real connected Stripe accounts",
+  "Northern Ireland/GBP",
+  "Ireland/EUR",
+  "Production SQL/RLS",
+  "Production smoke and 24h logs",
+]
+
+for (const marker of checklistRequiredMarkers) {
+  assert.match(
+    promptChecklist,
+    new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    `prompt checklist should cover ${marker}`,
+  )
+}
 
 const requiredCiCommands = [
   "pnpm exec prisma validate",

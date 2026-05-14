@@ -6,6 +6,8 @@ PR: https://github.com/seelobuilds-bit/pilates-v4/pull/185
 
 This audit maps the full platform-completion prompt to concrete evidence. It is not a production sign-off. The goal is not complete until every item is either implemented and verified at the required level, or explicitly accepted as blocked with the missing credential, device, account, provider setup, or follow-up action.
 
+Detailed prompt-to-artifact checklist: `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`.
+
 ## Current Verdict
 
 Status: NOT COMPLETE.
@@ -43,6 +45,7 @@ Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticate
 | `docs/mobile-compliance-checklist.md` | Read during initial inspection; compliance remains pending real build/store review. | PARTIAL |
 | `docs/swift-ios-foundation.md` | Updated with Swift feature decoding/defaults and test evidence. | PASS/PARTIAL |
 | `docs/studio-branding-app-foundation.md` | Read during initial inspection; HQ app package generation improved, real launch package still pending. | PARTIAL |
+| `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md` | Added as the granular prompt-to-artifact map covering every phase, named gate, provider/device blocker, dual-location GBP/EUR Stripe certification item, and exact "done means" next action. | PASS/PARTIAL |
 
 ## Required Commands And Current Evidence
 
