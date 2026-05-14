@@ -12,7 +12,7 @@ The platform-completion work is paused, not complete. The main integration branc
 
 The immediate SQL blocker has been fixed on staging only. The staging database now has the three missing SQL additions, including `PlatformSetting.demoFeatureVisibilityConfig`, so the earlier Prisma `P2022` preview error should be resolved.
 
-PR #185 is still not merged. It remains a draft PR from `codex/platform-completion-integration` to `staging`. Its earlier GitHub checks were green, but the latest GitHub Actions attempt did not start because GitHub reported failed account payments or a spending-limit issue. Fix billing and rerun PR #185 `quality` plus iOS Native Smoke before any merge decision. The Vercel preview path and core unauthenticated smoke test have passed.
+PR #185 is still not merged. It remains a draft PR from `codex/platform-completion-integration` to `staging`. The latest inspected PR #185 `quality`, Vercel, Vercel Preview Comments, and iOS Native Smoke checks passed. The Vercel preview path and core unauthenticated smoke test have also passed. Authenticated staging QA, provider QA, real-device QA, and production approval remain outstanding.
 
 Production was not touched. `main` should still not be touched until staging is fully validated with authenticated role QA, provider QA, real-device QA, dual-location Stripe QA, and final production approval.
 
@@ -21,7 +21,7 @@ Production was not touched. `main` should still not be touched until staging is 
 - Current branch: `codex/platform-completion-integration`
 - Current commit: verify with `git rev-parse HEAD` after pulling `origin/codex/platform-completion-integration`
 - Current PR: #185, `codex/platform-completion-integration` -> `staging`
-- PR #185 status: open draft, merge state clean; latest GitHub Actions jobs are blocked by account billing/spending-limit and must be rerun
+- PR #185 status: open draft, latest inspected checks green; re-check merge state and checks before any merge decision
 - PR #184: `staging` -> `main`, open draft, green but should not be merged yet
 - Local tracked worktree: clean at latest pushed handoff checkpoint
 - Untracked unrelated file: `figma-instagram-grid.js`
@@ -497,8 +497,8 @@ Latest checks after SQL:
 - Prisma validate passed
 - SQL rollout coverage passed
 - Earlier PR #185 GitHub `quality`, Vercel, and iOS Native Smoke checks passed before the latest docs-only handoff updates
-- Latest PR #185 GitHub Actions attempt is blocked by GitHub account billing/spending-limit before jobs start
-- Before merge, fix GitHub billing, rerun PR #185 checks with `gh pr checks 185`, and run a fresh PR preview smoke
+- Latest inspected PR #185 `quality`, Vercel, Vercel Preview Comments, and iOS Native Smoke checks passed
+- Before merge, rerun `gh pr checks 185` and a fresh PR preview smoke
 - PR #185 preview core smoke passed
 - PR #185 preview anonymous owner/content/mobile protection smoke passed
 - PR #185 preview public/demo route sweep passed

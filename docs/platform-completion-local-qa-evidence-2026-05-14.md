@@ -4,16 +4,16 @@ Date: 2026-05-14
 Branch: `codex/platform-completion-integration`
 PR: #185, `codex/platform-completion-integration` -> `staging`
 
-This evidence log captures the latest local and PR-preview checks run after the staging SQL unblock. It is not a launch sign-off because GitHub Actions, authenticated staging QA, provider QA, real-device QA, and production smoke remain blocked or incomplete.
+This evidence log captures the latest local and PR-preview checks run after the staging SQL unblock. It is not a launch sign-off because authenticated staging QA, provider QA, real-device QA, and production smoke remain blocked or incomplete.
 
 ## Current State
 
-- Current branch head when this log was written: `feffa09f8f6a7c9a0fc7451368fb4d06fed75052`.
+- Current branch head when this log was last updated: `37585e0c469bb7398da4052ba401bdf332c97fea`.
 - Tracked worktree was clean.
 - Unrelated untracked file still present and untouched: `figma-instagram-grid.js`.
 - PR #185 remained open and draft.
 - Vercel and Vercel Preview Comments passed on PR #185.
-- GitHub `quality` and `iOS Native Smoke` failed before running checks because GitHub reported a billing/spending-limit issue.
+- PR #185 `quality`, Vercel, Vercel Preview Comments, and `iOS Native Smoke` passed on this head.
 
 ## Database And Schema
 
@@ -182,11 +182,10 @@ Important limitation:
 
 ## Merge And Launch Decision
 
-PR #185 is not merge-ready while GitHub Actions is blocked and authenticated/provider/device QA is incomplete.
+PR #185 still needs an explicit merge decision and authenticated/provider/device QA before it can be treated as launch-ready.
 
 Do not merge PR #184 to `main` and do not touch production until:
 
-- GitHub billing/spending-limit is fixed.
 - PR #185 checks rerun and pass.
 - Authenticated staging QA passes.
 - The dual-location GBP/EUR Stripe runbook passes with two real connected Stripe test accounts.

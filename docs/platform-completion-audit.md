@@ -10,7 +10,7 @@ This audit maps the full platform-completion prompt to concrete evidence. It is 
 
 Status: NOT COMPLETE.
 
-Reason: local automated QA, staging SQL/RLS verification, and unauthenticated Vercel preview smoke have passed, but the latest PR #185 GitHub Actions jobs are blocked by a GitHub billing/spending-limit account issue and must be rerun after that is fixed. The prompt also requires staging authenticated role QA, real provider QA, real multi-account Stripe verification, physical device QA, and production smoke/log monitoring. Those are still blocked by missing credentials, devices, provider dashboards, live test accounts, or explicit release approval.
+Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticated Vercel preview smoke have passed, but the prompt also requires staging authenticated role QA, real provider QA, real multi-account Stripe verification, physical device QA, and production smoke/log monitoring. Those are still blocked by missing credentials, devices, provider dashboards, live test accounts, or explicit release approval.
 
 ## Core Integration Evidence
 
@@ -21,7 +21,7 @@ Reason: local automated QA, staging SQL/RLS verification, and unauthenticated Ve
 | Preserve unrelated branches/worktrees | Worktrees remain separate; no deletion/cleanup of `codex/preview-homepage` or `feature/nyp-custom-embed-theme`. | PASS |
 | Preserve unrelated untracked file | `/Users/charlie/Development/pilates-v4/figma-instagram-grid.js` remains untracked and untouched. | PASS |
 | Integrate cluster branches | All local `codex/platform-completion-*` cluster branches are ancestors of `codex/platform-completion-integration`. | PASS |
-| CI on integration PR | PR #185 GitHub `quality`, Vercel, Vercel Preview Comments, and Swift package/simulator build are the live integration validation lane and must be checked on the current PR head before merging to `staging`. The latest GitHub Actions attempt did not start because GitHub reported failed account payments or a spending-limit issue; fix billing and rerun before any merge decision. | BLOCKED/PARTIAL |
+| CI on integration PR | PR #185 GitHub `quality`, Vercel, Vercel Preview Comments, and Swift package/simulator build are the live integration validation lane and must be checked on the current PR head before merging to `staging`. Latest inspected checks passed on the local QA evidence head. | PASS/PARTIAL |
 | Vercel preview | PR #185 Vercel preview passed: `https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app`. | PASS |
 | Preview unauthenticated smoke | `TEST_BASE_URL=https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed on 2026-05-14 after staging SQL rollout. Booking/reporting deeper checks still need tenant/cookies. | PARTIAL |
 | Preview protected-route smoke | PR #185 preview owner/content/mobile unauthenticated smoke passed on 2026-05-14: anonymous owner surfaces redirect to login and invalid mobile bearer tokens are rejected. Authenticated owner/mobile role checks are skipped until credentials are provided. | PARTIAL |
