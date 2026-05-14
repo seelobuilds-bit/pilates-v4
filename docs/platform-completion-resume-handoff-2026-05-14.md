@@ -17,13 +17,13 @@ Production was not touched. `main` should still not be touched until staging is 
 ## Current Repo State
 
 - Current branch: `codex/platform-completion-integration`
-- Current commit: `22ac694526b088b516b7fdb7a8a4c50e48cc9273`
+- Current commit: `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
 - Current PR: #185, `codex/platform-completion-integration` -> `staging`
 - PR #185 status: open draft, merge state clean, latest checks green
 - PR #184: `staging` -> `main`, open draft, green but should not be merged yet
-- Local tracked worktree: clean before this report file was created
+- Local tracked worktree: clean at latest pushed handoff checkpoint
 - Untracked unrelated file: `figma-instagram-grid.js`
-- This report file is intentionally newly generated for handoff
+- This report file is intentionally maintained as the current resume handoff
 
 ## Staging SQL Fix Completed
 
@@ -88,7 +88,7 @@ Important branches:
 
 - `codex/platform-completion-integration`
   - Active integration branch for PR #185.
-  - Current commit: `22ac694526b088b516b7fdb7a8a4c50e48cc9273`
+  - Current commit: `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
   - Contains the large platform-completion integration work.
   - Keep and continue from here.
 
@@ -96,7 +96,7 @@ Open PRs:
 
 - PR #185: `codex/platform-completion-integration` -> `staging`
   - Purpose: integrate the large platform-completion work into staging.
-  - Status: open draft, clean, checks green.
+  - Status: open draft, clean, checks green at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`.
   - Next: authenticated preview/staging QA, then merge to staging if approved.
 
 - PR #184: `staging` -> `main`
@@ -477,7 +477,7 @@ Use this prompt to resume work:
 Repo: /Users/charlie/Development/pilates-v4
 Current branch: codex/platform-completion-integration
 Current PR: #185, codex/platform-completion-integration -> staging
-Current commit: 22ac694526b088b516b7fdb7a8a4c50e48cc9273
+Current commit: dbe2a5ed300dac48f9f00c04b566ebdd270465e5
 
 Do not touch production.
 Do not merge PR #184/main.
@@ -493,6 +493,9 @@ Latest checks after SQL:
 - SQL/RLS verifier passed against staging
 - Prisma validate passed
 - SQL rollout coverage passed
+- PR #185 latest GitHub `quality` check passed at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
+- PR #185 latest Vercel deployment passed at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
+- PR #185 latest iOS Native Smoke check passed at `dbe2a5ed300dac48f9f00c04b566ebdd270465e5`
 - PR #185 preview core smoke passed
 - PR #185 preview anonymous owner/content/mobile protection smoke passed
 - PR #185 preview public/demo route sweep passed
