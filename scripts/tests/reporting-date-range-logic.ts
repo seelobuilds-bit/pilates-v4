@@ -49,6 +49,28 @@ function run() {
   )
   assert.equal(missingEnd.days, 7)
 
+  const fixedNow = new Date('2026-03-03T15:30:00.000Z')
+  const oneDayPreset = resolveReportRange(
+    { days: '1' },
+    { defaultDays: 30, maxDays: 365, now: fixedNow }
+  )
+  assert.equal(oneDayPreset.days, 1)
+  assert.equal(oneDayPreset.startDate.getHours(), 0)
+  assert.equal(oneDayPreset.startDate.getMinutes(), 0)
+  assert.equal(oneDayPreset.startDate.toDateString(), fixedNow.toDateString())
+  assert.equal(oneDayPreset.reportEndDate.toISOString(), fixedNow.toISOString())
+  assert.equal(oneDayPreset.responseEndDate.toISOString(), fixedNow.toISOString())
+  assert.equal(oneDayPreset.previousStartDate.toDateString(), new Date('2026-03-02T00:00:00.000Z').toDateString())
+
+  const sevenDayPreset = resolveReportRange(
+    { days: '7' },
+    { defaultDays: 30, maxDays: 365, now: fixedNow }
+  )
+  assert.equal(sevenDayPreset.days, 7)
+  assert.equal(sevenDayPreset.startDate.getHours(), 0)
+  assert.equal(sevenDayPreset.startDate.toDateString(), new Date('2026-02-25T00:00:00.000Z').toDateString())
+  assert.equal(sevenDayPreset.previousStartDate.toDateString(), new Date('2026-02-18T00:00:00.000Z').toDateString())
+
   const entityCustom = resolveEntityReportDateRange(
     new URLSearchParams({ startDate: '2026-03-01', endDate: '2026-03-03' }),
     { defaultDays: 30, allowedDays: [7, 30, 90] }

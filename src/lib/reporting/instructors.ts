@@ -32,7 +32,24 @@ type TeacherLike = {
   }
 }
 
-type InstructorRow = {
+export type InstructorReportSortField =
+  | "name"
+  | "classes"
+  | "students"
+  | "attendance"
+  | "avgFill"
+  | "revenue"
+  | "rating"
+  | "retention"
+
+export type InstructorReportSortDirection = "asc" | "desc"
+
+export type InstructorReportSort = {
+  field: InstructorReportSortField
+  direction: InstructorReportSortDirection
+}
+
+export type InstructorRow = {
   id: string
   name: string
   classes: number
@@ -49,6 +66,49 @@ type InstructorRow = {
 type PreviousClassCountRow = {
   teacherId: string
   _count: unknown
+}
+
+type SortableInstructorReportRow = Pick<
+  InstructorRow,
+  "name" | "classes" | "students" | "attendance" | "avgFill" | "revenue" | "rating" | "retention"
+>
+
+export function nextInstructorReportSort(
+  current: InstructorReportSort,
+  field: InstructorReportSortField
+): InstructorReportSort {
+  return {
+    field,
+    direction:
+      current.field === field
+        ? current.direction === "asc"
+          ? "desc"
+          : "asc"
+        : field === "name"
+          ? "asc"
+          : "desc",
+  }
+}
+
+export function sortInstructorReportRows<TInstructor extends SortableInstructorReportRow>(
+  rows: TInstructor[],
+  sort: InstructorReportSort
+) {
+  return [...rows].sort((left, right) => {
+    const direction = sort.direction === "asc" ? 1 : -1
+
+    if (sort.field === "name") {
+      return left.name.localeCompare(right.name) * direction
+    }
+
+    if (sort.field === "rating") {
+      const leftValue = left.rating ?? -1
+      const rightValue = right.rating ?? -1
+      return (leftValue - rightValue) * direction
+    }
+
+    return (left[sort.field] - right[sort.field]) * direction
+  })
 }
 
 export function buildPreviousClassCountByTeacherId(rows: PreviousClassCountRow[]) {

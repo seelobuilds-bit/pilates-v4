@@ -4,6 +4,8 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { evaluateStoredSegment } from "@/lib/segments"
+import { canReachMarketingClient, marketingReachabilityWhere } from "@/lib/marketing/reachability"
+import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
   if (segmentIds.length === 0) return []
@@ -29,6 +31,21 @@ async function resolveLocationForStudio(studioId: string, locationId: unknown) {
     where: {
       studioId,
       id: locationId,
+    },
+    select: {
+      id: true,
+    },
+  })
+}
+
+async function resolveTemplateForStudio(studioId: string, templateId: unknown, channel: unknown) {
+  if (typeof templateId !== "string" || templateId.trim().length === 0) return null
+
+  return db.messageTemplate.findFirst({
+    where: {
+      studioId,
+      id: templateId,
+      type: channel === "SMS" ? "SMS" : "EMAIL",
     },
     select: {
       id: true,
@@ -122,6 +139,11 @@ export async function PATCH(
     if (body.locationId && !location) {
       return NextResponse.json({ error: "Location was not found" }, { status: 404 })
     }
+    const hasTemplateField = Object.prototype.hasOwnProperty.call(body, "templateId")
+    const template = hasTemplateField ? await resolveTemplateForStudio(studioId, body.templateId, body.channel) : null
+    if (hasTemplateField && body.templateId && !template) {
+      return NextResponse.json({ error: "Template was not found" }, { status: 404 })
+    }
 
     const existingCampaign = await db.campaign.findFirst({
       where: { id: campaignId, studioId },
@@ -148,7 +170,7 @@ export async function PATCH(
           targetAll: body.targetAll,
           segmentId: segments[0]?.id || null,
           locationId: location?.id || null,
-          templateId: body.templateId,
+          ...(hasTemplateField ? { templateId: template?.id || null } : {}),
           scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null,
           status: body.scheduledAt ? "SCHEDULED" : "DRAFT",
         },
@@ -269,6 +291,12 @@ export async function POST(
       return NextResponse.json({ error: "Campaign already sent" }, { status: 400 })
     }
 
+    if (campaign.channel !== "EMAIL" && campaign.channel !== "SMS") {
+      return NextResponse.json({ error: "Campaign channel must be email or SMS to send." }, { status: 400 })
+    }
+
+    const campaignChannel = campaign.channel
+
     // Update status to sending
     await db.campaign.update({
       where: { id: campaignId },
@@ -304,6 +332,7 @@ export async function POST(
       where: {
         studioId,
         isActive: true,
+        ...marketingReachabilityWhere(campaignChannel),
         ...(campaign.locationId
           ? {
               bookings: {
@@ -318,34 +347,66 @@ export async function POST(
         ...(allowedClientIds ? { id: { in: [...allowedClientIds] } } : {}),
       },
     })
+    const reachableClients = clients.filter((client) => canReachMarketingClient(campaignChannel, client))
+
+    if (reachableClients.length === 0) {
+      await db.campaign.update({
+        where: { id: campaignId },
+        data: { status: campaign.scheduledAt ? "SCHEDULED" : "DRAFT" },
+      })
+      return NextResponse.json({ error: "No reachable recipients for this campaign channel." }, { status: 400 })
+    }
 
     let sentCount = 0
     let failedCount = 0
 
     // Send to each client
-    for (const client of clients) {
+    for (const client of reachableClients) {
       try {
-        if (campaign.channel === "EMAIL") {
+        if (campaignChannel === "EMAIL") {
           if (!client.email) continue
+          const optOutUrl = buildMarketingOptOutUrl({
+            studioId,
+            clientId: client.id,
+            channel: "EMAIL",
+            email: client.email,
+          })
+          const message = appendMarketingOptOut({
+            body: campaign.body,
+            htmlBody: campaign.htmlBody,
+            channel: "EMAIL",
+            optOutUrl,
+          })
           
           const result = await sendEmail(studioId, {
             to: client.email,
             toName: `${client.firstName} ${client.lastName}`.trim(),
             subject: campaign.subject || "Message from your studio",
-            body: campaign.body,
-            htmlBody: campaign.htmlBody || undefined,
+            body: message.body,
+            htmlBody: message.htmlBody || undefined,
             clientId: client.id,
           })
           
           if (result.success) sentCount++
           else failedCount++
-        } else if (campaign.channel === "SMS") {
+        } else if (campaignChannel === "SMS") {
           if (!client.phone) continue
+          const optOutUrl = buildMarketingOptOutUrl({
+            studioId,
+            clientId: client.id,
+            channel: "SMS",
+            email: client.email,
+          })
+          const message = appendMarketingOptOut({
+            body: campaign.body,
+            channel: "SMS",
+            optOutUrl,
+          })
           
           const result = await sendSMS(studioId, {
             to: client.phone,
             toName: `${client.firstName} ${client.lastName}`,
-            body: campaign.body,
+            body: message.body,
             clientId: client.id,
           })
           
@@ -364,7 +425,7 @@ export async function POST(
       data: {
         status: "SENT",
         sentAt: new Date(),
-        totalRecipients: clients.length,
+        totalRecipients: reachableClients.length,
         sentCount,
         failedCount,
       },
@@ -372,7 +433,7 @@ export async function POST(
 
     return NextResponse.json({ 
       success: true,
-      totalRecipients: clients.length,
+      totalRecipients: reachableClients.length,
       sentCount,
       failedCount,
     })

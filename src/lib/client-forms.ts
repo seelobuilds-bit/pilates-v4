@@ -1,8 +1,10 @@
-import { createHash, randomUUID } from "crypto"
+import { randomUUID } from "crypto"
 import { sendSMS } from "@/lib/communications"
 import { getStudioFromAddress, sendPlatformEmail, sendStudioEmail } from "@/lib/email"
 import { db } from "@/lib/db"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { recordClientFormAuditEvent } from "@/lib/client-form-audit"
+export { buildSignedFormEvidenceHash } from "@/lib/form-evidence"
 
 export type FormDeliveryChannel = "EMAIL" | "SMS" | "MANUAL"
 
@@ -50,23 +52,6 @@ export type FormStudioDeliveryRecord = {
 
 export function buildPublicFormUrl(baseUrl: string, token: string) {
   return new URL(`/forms/${token}`, baseUrl).toString()
-}
-
-function stableJsonStringify(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => stableJsonStringify(entry)).join(",")}]`
-  }
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJsonStringify((value as Record<string, unknown>)[key])}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value)
-}
-
-export function buildSignedFormEvidenceHash(evidence: unknown) {
-  return createHash("sha256").update(stableJsonStringify(evidence)).digest("hex")
 }
 
 export function resolveFormContact(studio: FormStudioDeliveryRecord, template: FormTemplateDeliveryRecord) {
@@ -135,19 +120,21 @@ function buildSignedCopyBody(params: {
   client: FormClientDeliveryRecord
   template: FormTemplateDeliveryRecord
   copyUrl: string
+  pdfUrl: string
   studio: FormStudioDeliveryRecord
 }) {
-  const { client, template, copyUrl, studio } = params
-  return `A signed copy of ${template.title} is ready for ${client.firstName} ${client.lastName}.\n\nView signed copy: ${copyUrl}\n\n${studio.name}`
+  const { client, template, copyUrl, pdfUrl, studio } = params
+  return `A signed copy of ${template.title} is ready for ${client.firstName} ${client.lastName}.\n\nView signed copy: ${copyUrl}\nDownload evidence PDF: ${pdfUrl}\n\n${studio.name}`
 }
 
 function buildSignedCopyHtml(params: {
   client: FormClientDeliveryRecord
   template: FormTemplateDeliveryRecord
   copyUrl: string
+  pdfUrl: string
   studio: FormStudioDeliveryRecord
 }) {
-  const { template, copyUrl, studio } = params
+  const { template, copyUrl, pdfUrl, studio } = params
   const safeTitle = escapeHtml(template.title)
   const safeStudioName = escapeHtml(studio.name)
   const brandColor = resolveStudioPrimaryColor(studio.primaryColor)
@@ -157,6 +144,9 @@ function buildSignedCopyHtml(params: {
       <p style="margin:0 0 16px">A signed copy of ${safeTitle} is now available.</p>
       <p style="margin:0 0 20px">
         <a href="${copyUrl}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:${brandColor};color:#fff;text-decoration:none;font-weight:600">Open signed copy</a>
+      </p>
+      <p style="margin:0 0 20px">
+        <a href="${pdfUrl}" style="color:${brandColor};font-weight:600">Download evidence PDF</a>
       </p>
       <p style="margin:0;color:#475569">${safeStudioName}</p>
     </div>
@@ -280,6 +270,24 @@ export async function createClientFormRequest(params: {
     }
   }
 
+  await recordClientFormAuditEvent({
+    type: "REQUEST_SENT",
+    studioId: studio.id,
+    clientId: client.id,
+    templateId: template.id,
+    requestId: created.id,
+    actorUserId: initiatedByUserId || null,
+    metadata: {
+      deliveryChannel,
+      notificationSent: sendNotification,
+      subject: created.subject,
+      sentFromEmail: created.sentFromEmail,
+      recipientEmail: created.recipientEmail,
+      recipientPhone: created.recipientPhone,
+      expiresAt: created.expiresAt?.toISOString() || null,
+    },
+  })
+
   return { created, publicUrl }
 }
 
@@ -292,8 +300,9 @@ export async function sendSignedCopy(params: {
 }) {
   const { studio, client, template, token, baseUrl } = params
   const copyUrl = buildPublicFormUrl(baseUrl, token)
-  const body = buildSignedCopyBody({ client, template, copyUrl, studio })
-  const html = buildSignedCopyHtml({ client, template, copyUrl, studio })
+  const pdfUrl = new URL(`/api/forms/${token}/evidence?format=pdf`, baseUrl).toString()
+  const body = buildSignedCopyBody({ client, template, copyUrl, pdfUrl, studio })
+  const html = buildSignedCopyHtml({ client, template, copyUrl, pdfUrl, studio })
   const contact = resolveFormContact(studio, template)
 
   const results = await Promise.all([
@@ -320,5 +329,5 @@ export async function sendSignedCopy(params: {
       return [result.error || "Failed to send signed form copy"]
     })
 
-  return { copyUrl, sent: errors.length === 0, errors }
+  return { copyUrl, pdfUrl, sent: errors.length === 0, errors }
 }

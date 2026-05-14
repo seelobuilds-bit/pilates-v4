@@ -2,6 +2,24 @@ import { runDbQueries } from "@/lib/db-query-mode"
 import { db } from "@/lib/db"
 import { fetchStudioReportClassSessionsWindow } from "./studio-report-base-query"
 
+function paidStoreOrderDateWindow(startDate: Date, endDate: Date) {
+  return [
+    {
+      paidAt: {
+        gte: startDate,
+        lt: endDate,
+      },
+    },
+    {
+      paidAt: null,
+      createdAt: {
+        gte: startDate,
+        lt: endDate,
+      },
+    },
+  ]
+}
+
 export async function loadMobileOwnerReportData(args: {
   studioId: string
   currentStart: Date
@@ -107,6 +125,66 @@ export async function loadMobileOwnerReportData(args: {
             },
           },
         }),
+      () =>
+        db.merchOrder.findMany({
+          where: {
+            store: { studioId },
+            paymentStatus: "paid",
+            OR: paidStoreOrderDateWindow(currentStart, periodEnd),
+          },
+          select: {
+            id: true,
+            orderNumber: true,
+            paymentStatus: true,
+            total: true,
+            studioEarnings: true,
+            paidAt: true,
+            createdAt: true,
+            store: {
+              select: {
+                storeName: true,
+              },
+            },
+            payment: {
+              select: {
+                status: true,
+                refundedAmount: true,
+                currency: true,
+                stripeConnectedAccountId: true,
+              },
+            },
+          },
+        }),
+      () =>
+        db.merchOrder.findMany({
+          where: {
+            store: { studioId },
+            paymentStatus: "paid",
+            OR: paidStoreOrderDateWindow(previousStart, currentStart),
+          },
+          select: {
+            id: true,
+            orderNumber: true,
+            paymentStatus: true,
+            total: true,
+            studioEarnings: true,
+            paidAt: true,
+            createdAt: true,
+            store: {
+              select: {
+                storeName: true,
+              },
+            },
+            payment: {
+              select: {
+                status: true,
+                refundedAmount: true,
+                currency: true,
+                stripeConnectedAccountId: true,
+              },
+            },
+          },
+        }),
     ]),
     fetchStudioReportClassSessionsWindow({
       studioId,
@@ -115,11 +193,21 @@ export async function loadMobileOwnerReportData(args: {
     }),
   ])
 
-  const [bookings, previousBookings, classSessions, currentClientRows, previousNewClients] = baseRows
+  const [
+    bookings,
+    previousBookings,
+    classSessions,
+    currentClientRows,
+    previousNewClients,
+    storeOrders,
+    previousStoreOrders,
+  ] = baseRows
 
   const currentBase = {
     bookings,
     previousBookings,
+    storeOrders,
+    previousStoreOrders,
     classSessions,
     studioClients: currentClientRows,
     newClients: currentClientRows.length,

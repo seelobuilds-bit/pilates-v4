@@ -15,8 +15,11 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
+import { formatCurrency } from "@/lib/utils"
 import { 
   Calendar, 
   MapPin, 
@@ -47,6 +50,8 @@ import {
   Wallet,
   Send
 } from "lucide-react"
+
+const ACCOUNT_DELETION_SUPPORT_EMAIL = "support@thecurrent.app"
 
 // Stripe Payment Wrapper for subscriptions
 function SubscriptionPaymentWrapper({
@@ -149,11 +154,9 @@ function SubscriptionPaymentForm({
       return new Intl.NumberFormat(undefined, {
         style: "currency",
         currency: (currency || "usd").toUpperCase(),
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(amount / 100)
+      }).format(toMajorCurrencyAmount(amount, currency))
     } catch {
-      return `${(amount / 100).toFixed(2)}`
+      return `${toMajorCurrencyAmount(amount, currency)}`
     }
   }, [amount, currency])
 
@@ -666,6 +669,8 @@ interface ClientInfo {
   lastName: string
   email: string
   phone?: string
+  marketingEmailOptIn: boolean
+  marketingSmsOptIn: boolean
   credits?: number
 }
 
@@ -732,6 +737,7 @@ interface Order {
   orderNumber: string
   status: string
   totalAmount: number
+  currency: string
   createdAt: string
   items: Array<{
     quantity: number
@@ -785,6 +791,9 @@ export default function AccountPage() {
   const searchParams = useSearchParams()
   const subdomain = params.subdomain as string
   const queryFontParam = searchParams.get("font")
+  const requestSource = searchParams.get("source")
+  const accountIntent = searchParams.get("intent")
+  const showDeletionRequestPanel = requestSource === "mobile" && accountIntent === "deletion-request"
 
   const [client, setClient] = useState<ClientInfo | null>(null)
   const [studio, setStudio] = useState<Studio | null>(null)
@@ -814,7 +823,13 @@ export default function AccountPage() {
 
   // Edit profile state
   const [editingProfile, setEditingProfile] = useState(false)
-  const [profileForm, setProfileForm] = useState({ firstName: "", lastName: "", phone: "" })
+  const [profileForm, setProfileForm] = useState({
+    firstName: "",
+    lastName: "",
+    phone: "",
+    marketingEmailOptIn: false,
+    marketingSmsOptIn: false,
+  })
   const [savingProfile, setSavingProfile] = useState(false)
 
   // Subscription modal state
@@ -868,6 +883,34 @@ export default function AccountPage() {
     fetchData()
   }, [subdomain])
 
+  useEffect(() => {
+    if (showDeletionRequestPanel && client) {
+      setActiveTab("profile")
+    }
+  }, [client, showDeletionRequestPanel])
+
+  const accountDeletionMailto = useMemo(() => {
+    if (!client || !studio) {
+      return `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}`
+    }
+
+    const subject = `Account deletion request for ${studio.name}`
+    const body = [
+      "Hi Current support,",
+      "",
+      "I would like to request account deletion for this studio account.",
+      "",
+      `Studio: ${studio.name} (${subdomain})`,
+      `Client: ${client.firstName} ${client.lastName}`,
+      `Email: ${client.email}`,
+      client.phone ? `Phone: ${client.phone}` : null,
+      "",
+      "Please verify this request and tell me if any legal, payment, waiver, or booking records must be retained.",
+    ].filter(Boolean).join("\n")
+
+    return `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+  }, [client, studio, subdomain])
+
   async function fetchData() {
     try {
       // Get studio info
@@ -887,7 +930,9 @@ export default function AccountPage() {
         setProfileForm({
           firstName: clientData.firstName,
           lastName: clientData.lastName,
-          phone: clientData.phone || ""
+          phone: clientData.phone || "",
+          marketingEmailOptIn: clientData.marketingEmailOptIn === true,
+          marketingSmsOptIn: clientData.marketingSmsOptIn === true,
         })
 
         // Fetch all client data in parallel
@@ -1246,6 +1291,19 @@ export default function AccountPage() {
               </p>
             </CardHeader>
             <CardContent className="pt-6">
+              {showDeletionRequestPanel && (
+                <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-left">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                    <div className="space-y-1">
+                      <p className="font-medium text-amber-950">Account deletion request</p>
+                      <p className="text-sm text-amber-900">
+                        Sign in first so we can match the request to the right client profile. Deletion is reviewed before any studio, booking, payment, or legal evidence records are changed.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
               <form onSubmit={handleAuth} className="space-y-4">
                 {authError && (
                   <div className="p-3 text-sm text-red-600 bg-red-50 rounded-lg border border-red-100">
@@ -2218,7 +2276,9 @@ export default function AccountPage() {
                             </div>
                           </div>
                           <div className="text-right">
-                            <p className="font-semibold text-gray-900">${order.totalAmount.toFixed(2)}</p>
+                            <p className="font-semibold text-gray-900">
+                              {formatCurrency(order.totalAmount, order.currency || studio.stripeCurrency || "usd")}
+                            </p>
                             <Badge variant="secondary">{order.status}</Badge>
                           </div>
                         </div>
@@ -2246,6 +2306,32 @@ export default function AccountPage() {
 
           {/* Profile Tab */}
           <TabsContent value="profile">
+            {showDeletionRequestPanel && (
+              <Card className="mb-6 border-amber-200 bg-amber-50 shadow-sm">
+                <CardContent className="p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex items-start gap-3">
+                      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                      <div className="space-y-1">
+                        <h3 className="font-semibold text-amber-950">Account deletion request</h3>
+                        <p className="text-sm text-amber-900">
+                          This starts a non-destructive review request for {studio.name}. Current support verifies the requester and retention requirements before any profile, booking, payment, waiver, or legal evidence records are changed.
+                        </p>
+                        <Link href="/data-deletion" className="inline-flex text-sm font-medium text-amber-950 underline">
+                          Review the data deletion policy
+                        </Link>
+                      </div>
+                    </div>
+                    <Button asChild variant="outline" className="w-full border-amber-300 bg-white text-amber-950 hover:bg-amber-100 sm:w-auto">
+                      <a href={accountDeletionMailto} className="shrink-0">
+                        <Mail className="mr-2 h-4 w-4" />
+                        Email request
+                      </a>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             <Card className="border-0 shadow-sm">
               <CardHeader className="pb-3">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2288,6 +2374,23 @@ export default function AccountPage() {
                         placeholder="(555) 123-4567"
                       />
                     </div>
+                    <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+                      <p className="text-sm font-medium text-gray-900">Studio updates</p>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">Email marketing</span>
+                        <Switch
+                          checked={profileForm.marketingEmailOptIn}
+                          onCheckedChange={(checked) => setProfileForm({ ...profileForm, marketingEmailOptIn: checked })}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-4">
+                        <span className="text-sm text-gray-700">SMS marketing</span>
+                        <Switch
+                          checked={profileForm.marketingSmsOptIn}
+                          onCheckedChange={(checked) => setProfileForm({ ...profileForm, marketingSmsOptIn: checked })}
+                        />
+                      </label>
+                    </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <Button 
                         onClick={handleSaveProfile}
@@ -2328,6 +2431,18 @@ export default function AccountPage() {
                         <div>
                           <p className="text-xs text-gray-500">Phone</p>
                           <p className="text-sm font-medium">{client.phone || "Not provided"}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg md:col-span-2">
+                        <Mail className="h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="text-xs text-gray-500">Marketing consent</p>
+                          <p className="text-sm font-medium">
+                            {[
+                              client.marketingEmailOptIn ? "Email" : null,
+                              client.marketingSmsOptIn ? "SMS" : null,
+                            ].filter(Boolean).join(" and ") || "Not opted in"}
+                          </p>
                         </div>
                       </div>
                     </div>

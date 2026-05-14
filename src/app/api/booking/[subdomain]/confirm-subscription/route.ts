@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 
 // POST - Confirm subscription payment and create subscription
@@ -164,7 +165,7 @@ export async function POST(
         status: "active",
         currentPeriodStart: now,
         currentPeriodEnd: periodEnd,
-        paidAmount: payment.amount / 100,
+        paidAmount: toMajorCurrencyAmount(payment.amount, payment.currency),
         stripeConnectedAccountId: connectedAccountId,
       },
       include: {
@@ -207,7 +208,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm subscription" }, { status: 500 })
   }
 }
-
 
 
 

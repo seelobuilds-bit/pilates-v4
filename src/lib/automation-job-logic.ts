@@ -1,6 +1,31 @@
 import { BookingStatus } from "@prisma/client"
+import { hasStopOnReplyMarker } from "./automation-metadata"
 
 export const AUTOMATION_MESSAGE_SUCCESS_STATUSES = ["SENT", "DELIVERED", "OPENED", "CLICKED"] as const
+export const CANCELLABLE_AUTOMATION_JOB_STATUSES = ["PENDING", "PROCESSING"] as const
+
+type ReplyStopAutomationJob = {
+  id: string
+  status: string
+  automationId: string
+  studioId: string
+  clientId: string
+  triggeredAt: Date
+  runAt: Date
+  stepOrder: number
+  sentAt?: Date | null
+  automation: {
+    body: string | null
+  }
+}
+
+type BookingStopAutomationJob = {
+  status: string
+  studioId: string
+  clientId: string
+  triggeredAt: Date
+  stopOnBooking: boolean
+}
 
 export type ReviewMilestoneBooking = {
   id: string
@@ -67,4 +92,44 @@ export function isReviewRequestMilestone(params: {
 
 export function isAutomationMessageTerminalSuccess(status: string | null | undefined) {
   return AUTOMATION_MESSAGE_SUCCESS_STATUSES.includes(status as (typeof AUTOMATION_MESSAGE_SUCCESS_STATUSES)[number])
+}
+
+export function shouldCancelPendingAutomationJobForReply(params: {
+  candidate: ReplyStopAutomationJob
+  repliedJob: ReplyStopAutomationJob
+}) {
+  const { candidate, repliedJob } = params
+
+  if (!repliedJob.sentAt) return false
+  if (!hasStopOnReplyMarker(repliedJob.automation.body)) return false
+  if (!CANCELLABLE_AUTOMATION_JOB_STATUSES.includes(candidate.status as (typeof CANCELLABLE_AUTOMATION_JOB_STATUSES)[number])) {
+    return false
+  }
+  if (candidate.id === repliedJob.id) return false
+  if (candidate.studioId !== repliedJob.studioId) return false
+  if (candidate.clientId !== repliedJob.clientId) return false
+  if (candidate.automationId !== repliedJob.automationId) return false
+  if (candidate.triggeredAt.getTime() !== repliedJob.triggeredAt.getTime()) return false
+
+  return candidate.stepOrder > repliedJob.stepOrder || candidate.runAt.getTime() > repliedJob.runAt.getTime()
+}
+
+export function shouldCancelPendingAutomationJobForBooking(params: {
+  candidate: BookingStopAutomationJob
+  booking: {
+    studioId: string
+    clientId: string
+    createdAt: Date
+  }
+}) {
+  const { candidate, booking } = params
+
+  if (!candidate.stopOnBooking) return false
+  if (!CANCELLABLE_AUTOMATION_JOB_STATUSES.includes(candidate.status as (typeof CANCELLABLE_AUTOMATION_JOB_STATUSES)[number])) {
+    return false
+  }
+  if (candidate.studioId !== booking.studioId) return false
+  if (candidate.clientId !== booking.clientId) return false
+
+  return booking.createdAt.getTime() > candidate.triggeredAt.getTime()
 }

@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { normalizeStockQuantityInput } from "@/lib/store/inventory"
 import { formatCurrency } from "@/lib/utils"
 import {
   ShoppingBag,
@@ -34,7 +35,6 @@ import {
   Coffee,
   Link2,
   Copy,
-  Smartphone,
   Users
 } from "lucide-react"
 
@@ -48,12 +48,14 @@ interface Product {
   subcategory: string | null
   brandName?: string | null
   isThirdPartyBrand?: boolean
+  createdByStudioId?: string | null
   baseCost: number
   suggestedRetail: number
   images: string[]
   canAddLogo: boolean
   logoPlacement: string[]
   inStock: boolean
+  leadTimeDays: number
   isFeatured: boolean
   variants: ProductVariant[]
   _count: { studioProducts: number }
@@ -176,6 +178,8 @@ export default function StudioStorePage() {
   const [showCustomProduct, setShowCustomProduct] = useState(false)
   const [savingCustomProduct, setSavingCustomProduct] = useState(false)
   const [savingEmbedProductId, setSavingEmbedProductId] = useState<string | null>(null)
+  const [savingInventoryProductId, setSavingInventoryProductId] = useState<string | null>(null)
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null)
   
   // Settings form
   const [storeSettings, setStoreSettings] = useState({
@@ -305,6 +309,11 @@ export default function StudioStorePage() {
   async function saveCustomProduct() {
     setSavingCustomProduct(true)
     try {
+      const normalizedStockQuantity = normalizeStockQuantityInput(customProductForm.stockQuantity)
+      if (!normalizedStockQuantity.ok) {
+        throw new Error(normalizedStockQuantity.error)
+      }
+
       const res = await fetch("/api/store/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -319,8 +328,7 @@ export default function StudioStorePage() {
           price: Number(customProductForm.price) || 0,
           compareAtPrice: customProductForm.compareAtPrice ? Number(customProductForm.compareAtPrice) : null,
           inStock: customProductForm.inStock,
-          stockQuantity:
-            customProductForm.stockQuantity === "" ? null : Number(customProductForm.stockQuantity),
+          stockQuantity: normalizedStockQuantity.quantity,
           showOnBookingEmbed: customProductForm.showOnBookingEmbed,
           bookingEmbedLabel: customProductForm.bookingEmbedLabel || null,
           customTitle: customProductForm.name,
@@ -387,6 +395,97 @@ export default function StudioStorePage() {
       alert(err instanceof Error ? err.message : "Failed to update booking add-on")
     }
     setSavingEmbedProductId(null)
+  }
+
+  function updateInventoryDraft(studioProductId: string, variantId: string, stockQuantity: string) {
+    const normalizedStockQuantity = normalizeStockQuantityInput(stockQuantity)
+    if (!normalizedStockQuantity.ok) return
+
+    setStore((prev) =>
+      prev
+        ? {
+            ...prev,
+            products: prev.products.map((product) =>
+              product.id === studioProductId
+                ? {
+                    ...product,
+                    variants: product.variants.map((studioVariant) =>
+                      studioVariant.variant.id === variantId
+                        ? {
+                            ...studioVariant,
+                            variant: {
+                              ...studioVariant.variant,
+                              stockQuantity: normalizedStockQuantity.quantity,
+                              inStock:
+                                normalizedStockQuantity.quantity === null
+                                  ? studioVariant.variant.inStock
+                                  : normalizedStockQuantity.quantity > 0,
+                            },
+                          }
+                        : studioVariant
+                    ),
+                    product: {
+                      ...product.product,
+                      inStock: product.variants.some((studioVariant) =>
+                        studioVariant.variant.id === variantId
+                          ? normalizedStockQuantity.quantity === null
+                            ? studioVariant.variant.inStock
+                            : normalizedStockQuantity.quantity > 0
+                          : studioVariant.variant.inStock
+                      ),
+                    },
+                  }
+                : product
+            ),
+          }
+        : prev
+    )
+  }
+
+  async function saveInventoryProduct(studioProductId: string, variantId: string, stockQuantity: string) {
+    const normalizedStockQuantity = normalizeStockQuantityInput(stockQuantity)
+    if (!normalizedStockQuantity.ok) {
+      alert(normalizedStockQuantity.error)
+      await fetchData()
+      return
+    }
+
+    setSavingInventoryProductId(studioProductId)
+    try {
+      const res = await fetch("/api/store/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studioProductId,
+          variantInventory: [
+            {
+              variantId,
+              stockQuantity: normalizedStockQuantity.quantity,
+            },
+          ],
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to update inventory")
+      }
+
+      const updated = await res.json()
+      setStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              products: prev.products.map((product) => (product.id === studioProductId ? updated : product)),
+            }
+          : prev
+      )
+    } catch (err) {
+      console.error("Failed to update inventory:", err)
+      alert(err instanceof Error ? err.message : "Failed to update inventory")
+      await fetchData()
+    }
+    setSavingInventoryProductId(null)
   }
 
   async function saveTiktokConnection() {
@@ -472,6 +571,36 @@ export default function StudioStorePage() {
     }
   }
 
+  async function updateOrderStatus(orderId: string, status: string) {
+    setSavingOrderId(orderId)
+    try {
+      const res = await fetch("/api/store/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, status }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error || "Failed to update fulfillment status")
+      }
+
+      const data = await res.json()
+      setStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              orders: prev.orders.map((order) => (order.id === orderId ? { ...order, ...data.order } : order)),
+            }
+          : prev
+      )
+    } catch (err) {
+      console.error("Failed to update order status:", err)
+      alert(err instanceof Error ? err.message : "Failed to update fulfillment status")
+    }
+    setSavingOrderId(null)
+  }
+
   async function openSampleOrder() {
     setShowSampleOrder(true)
     // Fetch catalog for sample selection
@@ -531,6 +660,7 @@ export default function StudioStorePage() {
     return labels[cat] || cat
   }
 
+  const bookingAddOnCount = store?.products.filter((product) => product.isActive && product.showOnBookingEmbed).length || 0
   const drinksCount = store?.products.filter((product) => product.product.category === "DRINKS").length || 0
   const thirdPartyCount =
     store?.products.filter((product) => product.product.isThirdPartyBrand).length || 0
@@ -597,7 +727,7 @@ export default function StudioStorePage() {
       </div>
 
       {/* Stats */}
-      <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-6">
         <Card className="border-0 shadow-sm">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
@@ -607,6 +737,36 @@ export default function StudioStorePage() {
               <div>
                 <p className="text-3xl font-bold text-gray-900">{stats.totalProducts}</p>
                 <p className="text-sm text-gray-500">Products</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-emerald-100 flex items-center justify-center">
+                <Coffee className="h-6 w-6 text-emerald-600" />
+              </div>
+              <div>
+                <p className="text-3xl font-bold text-gray-900">{bookingAddOnCount}</p>
+                <p className="text-sm text-gray-500">Booking Add-ons</p>
+                <p className="text-xs text-gray-400">{drinksCount} drink product{drinksCount === 1 ? "" : "s"}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center">
+                <Users className="h-6 w-6 text-slate-600" />
+              </div>
+              <div>
+                <p className="text-3xl font-bold text-gray-900">{thirdPartyCount}</p>
+                <p className="text-sm text-gray-500">Partner Brands</p>
+                <p className="text-xs text-gray-400">Vendor-managed stock</p>
               </div>
             </div>
           </CardContent>
@@ -797,6 +957,56 @@ export default function StudioStorePage() {
                       )}
                     </div>
 
+                    {sp.product.createdByStudioId ? (
+                      <div className="mb-4 rounded-xl border border-slate-200 bg-white p-3">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-medium text-slate-900">Inventory</p>
+                            <p className="text-xs text-slate-500">Leave blank for manual/unlimited stock.</p>
+                          </div>
+                          {savingInventoryProductId === sp.id && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                        </div>
+                        <div className="space-y-2">
+                          {sp.variants.map((studioVariant) => (
+                            <div key={studioVariant.variant.id} className="grid grid-cols-[minmax(0,1fr)_96px] items-center gap-3">
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-medium text-slate-700">{studioVariant.variant.name}</p>
+                                <p className="text-xs text-slate-500">
+                                  {studioVariant.variant.inStock ? "Available" : "Out of stock"}
+                                </p>
+                              </div>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={1}
+                                value={studioVariant.variant.stockQuantity ?? ""}
+                                onChange={(event) => updateInventoryDraft(sp.id, studioVariant.variant.id, event.target.value)}
+                                onBlur={(event) => void saveInventoryProduct(sp.id, studioVariant.variant.id, event.target.value)}
+                                disabled={savingInventoryProductId === sp.id}
+                                aria-label={`Stock for ${studioVariant.variant.name}`}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : sp.product.isThirdPartyBrand ? (
+                      <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <div className="mb-2 flex items-start gap-2">
+                          <Users className="mt-0.5 h-4 w-4 text-slate-500" />
+                          <div>
+                            <p className="text-sm font-medium text-slate-900">Vendor-managed inventory</p>
+                            <p className="text-xs text-slate-500">
+                              {sp.product.brandName || "The partner brand"} controls stock availability for this catalog product.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
+                          <span>Status: {sp.product.inStock ? "Available from vendor" : "Out of stock at vendor"}</span>
+                          <span>Lead time: {sp.product.leadTimeDays || 7} day{(sp.product.leadTimeDays || 7) === 1 ? "" : "s"}</span>
+                        </div>
+                      </div>
+                    ) : null}
+
                     <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
@@ -920,6 +1130,22 @@ export default function StudioStorePage() {
                         <p className="mt-2 text-xs text-gray-500">
                           Payment {order.paymentStatus}
                         </p>
+                        <div className="mt-3 w-full sm:w-40">
+                          <Select
+                            value={order.status}
+                            onValueChange={(value) => updateOrderStatus(order.id, value)}
+                            disabled={savingOrderId === order.id}
+                          >
+                            <SelectTrigger className="h-8 bg-white text-xs">
+                              <SelectValue placeholder="Fulfillment" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="PROCESSING">Processing</SelectItem>
+                              <SelectItem value="SHIPPED">Shipped</SelectItem>
+                              <SelectItem value="DELIVERED">Delivered</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                         {order.clientId && (
                           <Link href={`/studio/clients/${order.clientId}`} className="mt-2 inline-block text-xs font-medium" style={brandLinkStyle}>
                             View client profile

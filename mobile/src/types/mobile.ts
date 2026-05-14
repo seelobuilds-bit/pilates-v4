@@ -67,6 +67,7 @@ export interface MobileStudioAppFeatures {
 export interface MobileStudioAppLinks {
   bookingUrl: string
   accountUrl: string
+  accountDeletionUrl?: string | null
   embedUrl: string
 }
 
@@ -195,6 +196,11 @@ export interface MobileScheduleItem {
   id: string
   bookingId?: string
   bookingStatus?: string
+  availableCredits?: number
+  canBook?: boolean
+  canCheckoutOnWeb?: boolean
+  bookingActionLabel?: string | null
+  bookingActionDescription?: string | null
   startTime: string
   endTime: string
   capacity: number
@@ -271,8 +277,11 @@ export interface MobileScheduleDetailResponse {
     createdAt: string
     cancelledAt: string | null
   } | null
+  availableCredits?: number
   canBook?: boolean
   canCheckoutOnWeb?: boolean
+  bookingActionLabel?: string | null
+  bookingActionDescription?: string | null
   recentBookings?: {
     id: string
     status: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW"
@@ -1488,7 +1497,7 @@ export interface MobileStoreSampleOrderSummary {
 }
 
 export interface MobileStoreOverviewResponse {
-  role: "OWNER"
+  role: "OWNER" | "TEACHER" | "CLIENT"
   studio: StudioSummary
   subdomain: string
   filters: {
@@ -1513,8 +1522,9 @@ export interface MobileStoreOverviewResponse {
 }
 
 export interface MobileStoreProductDetailResponse {
-  role: "OWNER"
+  role: "OWNER" | "CLIENT"
   studio: StudioSummary
+  subdomain: string
   product: {
     id: string
     price: number
@@ -1537,7 +1547,7 @@ export interface MobileStoreProductDetailResponse {
       category: string
       images: string[]
       suggestedRetail: number
-      baseCost: number
+      baseCost: number | null
       inStock: boolean
       leadTimeDays: number
       materials: string | null
@@ -1628,6 +1638,29 @@ export interface MobileVaultResponse {
     featuredCourses: number
     totalEnrollments: number
   }
+}
+
+export interface MobileClientVaultCourseSummary {
+  id: string
+  title: string
+  slug: string
+  subtitle: string | null
+  category: string | null
+  thumbnailUrl: string | null
+  updatedAt: string
+  moduleCount: number
+  progressPercent: number
+}
+
+export interface MobileClientVaultResponse {
+  role: "CLIENT"
+  studio: StudioSummary
+  stats: {
+    totalCourses: number
+    inProgressCourses: number
+    completedCourses: number
+  }
+  courses: MobileClientVaultCourseSummary[]
 }
 
 export interface MobileVaultCourseDetailResponse {

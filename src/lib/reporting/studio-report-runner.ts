@@ -10,9 +10,9 @@ import {
 } from "@/lib/reporting/retention-composition"
 import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import { buildStudioReportPayload } from "./studio-report-payload"
-import { isNonRefundableCancellation } from "@/lib/cancellation-policy"
-import { roundTo } from "./metrics"
+import { buildNonRefundableCancellationReportMetrics } from "./non-refundable-cancellations"
 import { buildStudioReportSeries } from "./studio-report-series"
+import type { RevenueRefundMode } from "./store-revenue"
 
 type StudioReportLoadedData = Awaited<ReturnType<typeof loadStudioReportData>>
 
@@ -23,9 +23,10 @@ export async function runStudioReport(args: {
   reportEndDate: Date
   locationId?: string
   currency?: string
+  refundMode?: RevenueRefundMode
   data: StudioReportLoadedData
 }) {
-  const { studioId, days, startDate, reportEndDate, locationId, data } = args
+  const { studioId, days, startDate, reportEndDate, locationId, data, refundMode = "net" } = args
   const {
     bookings,
     previousBookings,
@@ -49,12 +50,19 @@ export async function runStudioReport(args: {
     totalSocialBooked,
     activeClientVisitRows,
     locations,
+    storeOrders,
+    previousStoreOrders,
+    monthlyStoreOrders,
   } = data
 
   const revenue = buildRevenueSummary({
     bookings,
     previousBookings,
     monthlyBookings,
+    storeOrders,
+    previousStoreOrders,
+    monthlyStoreOrders,
+    refundMode,
   })
 
   const classesSummary = buildClassesSummary(classSessions)
@@ -67,18 +75,11 @@ export async function runStudioReport(args: {
     reportEndDate,
   })
 
-  const lateCancellationRows = cancelledBookingsInPeriod.filter(
-    (booking) =>
-      isNonRefundableCancellation(booking.cancellationReason) &&
-      ((booking.payment?.refundedAmount ?? 0) <= 0)
-  )
-  const lateCancellationRevenueKept = lateCancellationRows.reduce(
-    (sum, booking) => sum + (booking.paidAmount || 0),
-    0
-  )
   const totalCapacity = classSessions.reduce((sum, session) => sum + session.capacity, 0)
-  const cancellationFillRate =
-    totalCapacity > 0 ? roundTo((lateCancellationRows.length / totalCapacity) * 100, 1) : 0
+  const lateCancellationMetrics = buildNonRefundableCancellationReportMetrics({
+    cancelledBookingsInPeriod,
+    totalCapacity,
+  })
 
   const marketing = await buildMarketingSummary({
     studioId,
@@ -119,11 +120,13 @@ export async function runStudioReport(args: {
 
   const series = buildStudioReportSeries({
     bookings,
+    storeOrders,
     classSessions,
     studioClients,
     cancelledBookingsInPeriod,
     startDate,
     reportEndDate,
+    refundMode,
   })
 
   return NextResponse.json(
@@ -140,9 +143,9 @@ export async function runStudioReport(args: {
       classes: classesSummary,
       bookings: {
         ...bookingSummary,
-        lateCancellationCount: lateCancellationRows.length,
-        lateCancellationRevenueKept: roundTo(lateCancellationRevenueKept, 2),
-        cancellationFillRate,
+        lateCancellationCount: lateCancellationMetrics.count,
+        lateCancellationRevenueKept: lateCancellationMetrics.revenueKept,
+        cancellationFillRate: lateCancellationMetrics.cancellationFillRate,
       },
       marketing,
       social,

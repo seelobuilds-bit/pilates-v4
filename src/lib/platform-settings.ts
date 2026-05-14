@@ -38,6 +38,7 @@ async function createDefaultSettings() {
       siteLockEnabled: true,
       siteLockPasswordHash,
       featureVisibilityConfig: DEFAULT_STUDIO_FEATURE_VISIBILITY,
+      demoFeatureVisibilityConfig: DEFAULT_STUDIO_FEATURE_VISIBILITY,
     },
   })
 }
@@ -66,12 +67,14 @@ export async function updatePlatformSettings(input: {
   siteLockEnabled: boolean
   siteLockPassword?: string
   featureVisibilityConfig?: unknown
+  demoFeatureVisibilityConfig?: unknown
 }) {
   const current = await getPlatformSettings()
   const data: {
     siteLockEnabled: boolean
     siteLockPasswordHash?: string
     featureVisibilityConfig?: GlobalFeatureVisibilityConfig
+    demoFeatureVisibilityConfig?: GlobalFeatureVisibilityConfig
   } = {
     siteLockEnabled: input.siteLockEnabled,
   }
@@ -83,6 +86,11 @@ export async function updatePlatformSettings(input: {
   const nextFeatureVisibility = sanitizeGlobalFeatureVisibilityInput(input.featureVisibilityConfig)
   if (nextFeatureVisibility) {
     data.featureVisibilityConfig = nextFeatureVisibility
+  }
+
+  const nextDemoFeatureVisibility = sanitizeGlobalFeatureVisibilityInput(input.demoFeatureVisibilityConfig)
+  if (nextDemoFeatureVisibility) {
+    data.demoFeatureVisibilityConfig = nextDemoFeatureVisibility
   }
 
   return db.platformSetting.update({

@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { sendSignedCopy } from "@/lib/client-forms"
+import { recordClientFormAuditEvent } from "@/lib/client-form-audit"
 
 async function requireOwnerAccess(clientId: string, templateId: string) {
   const session = await getSession()
@@ -58,7 +59,7 @@ async function requireOwnerAccess(clientId: string, templateId: string) {
     return { error: NextResponse.json({ error: "Studio not found" }, { status: 404 }) }
   }
 
-  return { client, template, studio }
+  return { client, template, studio, actorUserId: session.user.id }
 }
 
 export async function POST(
@@ -103,6 +104,20 @@ export async function POST(
     if (!result.sent) {
       return NextResponse.json({ error: result.errors[0] || "Failed to resend signed copy" }, { status: 500 })
     }
+
+    await recordClientFormAuditEvent({
+      type: "SIGNED_COPY_SENT",
+      studioId: access.studio.id,
+      clientId,
+      templateId,
+      requestId: latestRequest.id,
+      actorUserId: access.actorUserId,
+      metadata: {
+        copyUrl: result.copyUrl,
+        pdfUrl: result.pdfUrl,
+        automatic: false,
+      },
+    })
 
     return NextResponse.json({ ok: true, copyUrl: result.copyUrl })
   } catch (error) {

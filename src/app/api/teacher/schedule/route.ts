@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
+import { getDatePartsInTimeZone, getZonedWeekRangeUtc, isDateOnly, resolveStudioTimeZone } from "@/lib/timezone"
 
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -16,28 +17,38 @@ export async function GET(request: NextRequest) {
 
   try {
     const teacherId = session.user.teacherId
+    const teacher = await db.teacher.findUnique({
+      where: { id: teacherId },
+      select: {
+        studio: {
+          select: {
+            timezone: true,
+            country: true,
+          },
+        },
+      },
+    })
+    const studioTimeZone = resolveStudioTimeZone({
+      studioTimeZone: teacher?.studio.timezone,
+      country: teacher?.studio.country,
+    })
 
-    const anchorDate = selectedDateParam
-      ? new Date(`${selectedDateParam}T12:00:00`)
-      : new Date()
-    const safeAnchorDate = Number.isNaN(anchorDate.getTime()) ? new Date() : anchorDate
-
-    // Calculate week start and end
-    const currentDay = safeAnchorDate.getDay()
-    const startOfWeek = new Date(safeAnchorDate)
-    startOfWeek.setDate(safeAnchorDate.getDate() - currentDay + (selectedDateParam ? 0 : weekOffset * 7))
-    startOfWeek.setHours(0, 0, 0, 0)
-    
-    const endOfWeek = new Date(startOfWeek)
-    endOfWeek.setDate(startOfWeek.getDate() + 6)
-    endOfWeek.setHours(23, 59, 59, 999)
+    const hasSelectedDate = selectedDateParam && isDateOnly(selectedDateParam)
+    const anchorDate = hasSelectedDate
+      ? selectedDateParam
+      : getDatePartsInTimeZone(new Date(), studioTimeZone).date
+    const weekRange = getZonedWeekRangeUtc({
+      date: anchorDate,
+      timeZone: studioTimeZone,
+      weekOffset: hasSelectedDate ? 0 : weekOffset,
+    })
 
     const classes = await db.classSession.findMany({
       where: {
         teacherId,
         startTime: {
-          gte: startOfWeek,
-          lte: endOfWeek
+          gte: weekRange.start,
+          lte: weekRange.end
         }
       },
       include: {
@@ -72,8 +83,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
-
 
 
 

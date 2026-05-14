@@ -41,6 +41,10 @@ type LeaderboardWithCurrentPeriod = {
   currentPeriod: CurrentPeriodRef | null
 }
 
+const DEFAULT_LEADERBOARD_COLOR = "#e3120b"
+const DARK_FOREGROUND = "#111827"
+const LIGHT_FOREGROUND = "#ffffff"
+
 export const LEADERBOARD_DISPLAY_CATEGORIES: LeaderboardDisplayCategory[] = [
   { id: "content", name: "Content & Social", icon: "Share2" },
   { id: "growth", name: "Growth", icon: "TrendingUp" },
@@ -207,4 +211,72 @@ export function buildUserRanksByLeaderboardId<T extends LeaderboardWithCurrentPe
   }
 
   return ranks
+}
+
+export function normalizeLeaderboardColor(value: string | null | undefined, fallback = DEFAULT_LEADERBOARD_COLOR) {
+  if (typeof value !== "string") return fallback
+
+  const trimmed = value.trim()
+  const shortHexMatch = /^#([0-9a-f]{3})$/i.exec(trimmed)
+  if (shortHexMatch) {
+    return `#${shortHexMatch[1]
+      .split("")
+      .map((part) => `${part}${part}`)
+      .join("")
+      .toLowerCase()}`
+  }
+
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
+    return trimmed.toLowerCase()
+  }
+
+  return fallback
+}
+
+function hexToRgb(color: string) {
+  const normalized = normalizeLeaderboardColor(color)
+  const value = normalized.slice(1)
+  return {
+    r: Number.parseInt(value.slice(0, 2), 16),
+    g: Number.parseInt(value.slice(2, 4), 16),
+    b: Number.parseInt(value.slice(4, 6), 16),
+  }
+}
+
+function linearizeColorChannel(value: number) {
+  const channel = value / 255
+  return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+}
+
+export function getLeaderboardContrastRatio(leftColor: string, rightColor: string) {
+  const left = hexToRgb(leftColor)
+  const right = hexToRgb(rightColor)
+  const leftLuminance =
+    0.2126 * linearizeColorChannel(left.r) +
+    0.7152 * linearizeColorChannel(left.g) +
+    0.0722 * linearizeColorChannel(left.b)
+  const rightLuminance =
+    0.2126 * linearizeColorChannel(right.r) +
+    0.7152 * linearizeColorChannel(right.g) +
+    0.0722 * linearizeColorChannel(right.b)
+  const lighter = Math.max(leftLuminance, rightLuminance)
+  const darker = Math.min(leftLuminance, rightLuminance)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+export function getReadableLeaderboardForegroundColor(backgroundColor: string | null | undefined) {
+  const background = normalizeLeaderboardColor(backgroundColor)
+  const lightContrast = getLeaderboardContrastRatio(background, LIGHT_FOREGROUND)
+  const darkContrast = getLeaderboardContrastRatio(background, DARK_FOREGROUND)
+  return lightContrast >= darkContrast ? LIGHT_FOREGROUND : DARK_FOREGROUND
+}
+
+export function resolveLeaderboardAccentTextColor(
+  accentColor: string | null | undefined,
+  backgroundColor = LIGHT_FOREGROUND
+) {
+  const accent = normalizeLeaderboardColor(accentColor)
+  return getLeaderboardContrastRatio(accent, backgroundColor) >= 4.5
+    ? accent
+    : getReadableLeaderboardForegroundColor(backgroundColor)
 }

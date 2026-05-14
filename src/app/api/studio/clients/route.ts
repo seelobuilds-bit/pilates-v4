@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import bcrypt from "bcryptjs"
+import { marketingConsentCreateData } from "@/lib/marketing/consent"
 
 export async function GET() {
   const session = await getSession()
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { email, firstName, lastName, phone, credits } = body
+    const parsedPhone = typeof phone === "string" ? phone.trim() : null
 
     // Check if client already exists at this studio
     const existingClient = await db.client.findFirst({
@@ -52,9 +54,15 @@ export async function POST(request: NextRequest) {
         email,
         firstName,
         lastName,
-        phone,
+        phone: parsedPhone || null,
         credits: credits || 0,
         password: tempPassword,
+        ...marketingConsentCreateData({
+          emailOptIn: body.marketingEmailOptIn,
+          smsOptIn: body.marketingSmsOptIn,
+          phone: parsedPhone,
+          source: "OWNER",
+        }),
         studioId: session.user.studioId
       }
     })

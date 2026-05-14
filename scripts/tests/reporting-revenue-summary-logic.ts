@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { buildRevenueSummary } from "../../src/lib/reporting/revenue-summary"
 
-const summary = buildRevenueSummary({
+const revenueInput = {
   bookings: [
     {
       status: "CONFIRMED",
@@ -36,6 +36,27 @@ const summary = buildRevenueSummary({
       },
     },
   ],
+  storeOrders: [
+    {
+      id: "order-1",
+      orderNumber: "SO-1001",
+      paymentStatus: "paid",
+      total: 40,
+      paidAt: new Date("2026-03-02T10:00:00.000Z"),
+      createdAt: new Date("2026-03-02T09:55:00.000Z"),
+      store: { storeName: "Studio Store" },
+      payment: { status: "SUCCEEDED", refundedAmount: 5, currency: "eur", stripeConnectedAccountId: "acct_1" },
+    },
+    {
+      id: "order-refunded",
+      orderNumber: "SO-1002",
+      paymentStatus: "paid",
+      total: 100,
+      paidAt: new Date("2026-03-03T10:00:00.000Z"),
+      createdAt: new Date("2026-03-03T09:55:00.000Z"),
+      payment: { status: "REFUNDED", refundedAmount: 100 },
+    },
+  ],
   previousBookings: [
     {
       status: "CONFIRMED",
@@ -50,6 +71,17 @@ const summary = buildRevenueSummary({
       classSession: {
         classType: { price: 100 },
       },
+    },
+  ],
+  previousStoreOrders: [
+    {
+      id: "order-prev",
+      orderNumber: "SO-0999",
+      paymentStatus: "paid",
+      total: 12,
+      paidAt: new Date("2026-02-01T10:00:00.000Z"),
+      createdAt: new Date("2026-02-01T09:55:00.000Z"),
+      payment: { status: "SUCCEEDED", refundedAmount: 0 },
     },
   ],
   monthlyBookings: [
@@ -78,26 +110,57 @@ const summary = buildRevenueSummary({
       },
     },
   ],
+  monthlyStoreOrders: [
+    {
+      id: "order-monthly",
+      orderNumber: "SO-1001",
+      paymentStatus: "paid",
+      total: 40,
+      paidAt: new Date("2026-03-02T10:00:00.000Z"),
+      createdAt: new Date("2026-03-02T09:55:00.000Z"),
+      payment: { status: "SUCCEEDED", refundedAmount: 5 },
+    },
+  ],
   referenceDate: new Date("2026-03-15T12:00:00.000Z"),
-})
+}
 
-assert.equal(summary.total, 75)
-assert.equal(summary.previousTotal, 40)
+const summary = buildRevenueSummary(revenueInput)
+
+assert.equal(summary.total, 110)
+assert.equal(summary.previousTotal, 52)
 
 assert.deepEqual(summary.byLocation, [
   { name: "Central", amount: 45 },
   { name: "North", amount: 30 },
+  { name: "Online store", amount: 35 },
 ])
 assert.deepEqual(summary.byClassType, [
   { name: "Reformer", amount: 45 },
   { name: "Tower", amount: 30 },
+  { name: "Studio Store", amount: 35 },
 ])
 
 assert.equal(summary.monthly.length, 6)
 assert.deepEqual(summary.monthly.map((bucket) => bucket.month), ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar"])
 assert.equal(summary.monthly[4].amount, 35)
-assert.equal(summary.monthly[5].amount, 15)
+assert.equal(summary.monthly[5].amount, 50)
 assert.equal(summary.monthly[4].target, 35)
-assert.equal(summary.monthly[5].target, 15)
+assert.equal(summary.monthly[5].target, 50)
+
+const grossSummary = buildRevenueSummary({ ...revenueInput, refundMode: "gross" })
+assert.equal(grossSummary.total, 215)
+assert.equal(grossSummary.previousTotal, 52)
+assert.deepEqual(grossSummary.byLocation, [
+  { name: "Central", amount: 45 },
+  { name: "North", amount: 30 },
+  { name: "Online store", amount: 140 },
+])
+assert.deepEqual(grossSummary.byClassType, [
+  { name: "Reformer", amount: 45 },
+  { name: "Tower", amount: 30 },
+  { name: "Studio Store", amount: 40 },
+  { name: "Store", amount: 100 },
+])
+assert.equal(grossSummary.monthly[5].amount, 55)
 
 console.log("Reporting revenue summary logic passed")

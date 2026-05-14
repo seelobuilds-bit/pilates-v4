@@ -1,15 +1,35 @@
 # Release Sign-Off Report
 
-Date: 2026-05-12
+Date: 2026-05-14
 Project: Pilates v4
-Branch: staging
-Commit: latest `origin/staging` at time of review
+Branch: codex/platform-completion-integration
+Commit: latest `origin/staging` plus integrated platform-completion clusters
 
 ## Summary
 
-Release is **conditionally ready for main merge review** based on local verification, pushed `origin/staging` state, draft PR validation, and green Vercel/GitHub checks.
+Release is **not yet ready for main merge or production**. Local verification, staging SQL verification, and PR #185 checks are useful evidence, but authenticated staging validation, provider QA, device QA, and production smoke are still incomplete.
 
-This is not an unconditional production sign-off. Production still requires provider/webhook verification and explicit confirmation that the target production database has every required SQL file applied.
+This is not a production sign-off. Production still requires provider/webhook verification, explicit confirmation that the target staging and production databases have every required SQL file applied, real-device QA, and approved production smoke.
+
+## Continuation And Blocker Map
+
+The canonical access/blocker/approval map is in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md` under "Access / Blocker / Approval Matrix". Use that matrix before continuing staging QA.
+
+Continuation rules:
+
+1. Work only on PR #185 and `staging` unless Charlie explicitly approves production or `main`.
+2. Record any approval, credential, provider setup, test account, test data, device, manual QA, or production-only blocker and continue to the next unblocked staging item.
+3. Do not stop at the first blocker.
+4. Do not loop on extra docs, polish, repeated checks, or tiny cleanup.
+5. At the end, produce one consolidated blocker report.
+6. Do not touch production, `main`, or PR #184 without explicit approval.
+
+Minimum blockers by outcome:
+
+- PR #185 staging merge: needs green current PR checks, usable Vercel preview, latest required commits pushed, no unresolved GitHub branch-protection/review gate, and Charlie's explicit staging-merge approval.
+- Staging QA: needs role credentials/cookies, test tenant data, provider setup or explicit skips, post-merge staging SQL/RLS rerun, and device/mobile access if mobile is in scope.
+- Dual GBP/EUR certification: needs two configured locations, two charges-enabled Stripe connected test accounts, location/account assignments, webhook endpoint/signing secret/events, test payment methods, Stripe dashboard evidence, and approval for test-mode payments only.
+- Production/main: remains production-only and blocked until Charlie explicitly approves production SQL/RLS, env verification, deploy, smoke, monitoring, and later PR #184/main work.
 
 ## Completed Remediation Scope
 
@@ -17,41 +37,166 @@ This is not an unconditional production sign-off. Production still requires prov
 - Social/Growth Academy routes now respect the HQ/studio social feature gate.
 - Studio dashboard quick actions and report datapoints now respect feature visibility for inbox, marketing, and reports.
 - Feature-gate matrix expanded to cover social feature keys, studio/teacher dashboard guards, mobile links, and gated social API routes.
+- Demo-specific feature visibility now has a separate HQ-controlled config layer that applies only to the configured demo studio after global and studio-level visibility.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
+- Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change, and the workflow now targets both `staging` and `main` PRs.
+- HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
+- Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
+- Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
+- Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
+- Cluster B cancellation work continued: web/mobile cancellation policy outcomes now share credit restore/forfeit semantics; mobile cancellation also triggers waitlist promotion, cancellation email paths, and in-app outcome messaging. Client booking-list previews now include structured refund/credit policy data before cancellation, and cancellation emails use payment-currency formatting for refund amounts.
+- Integrated the validated client communications, forms evidence, Growth Academy support/registration, marketing/review automation, store inventory/reservation, mobile route gate, multi-Stripe customer scoping, waitlist notification, and leaderboard ordering clusters into `codex/platform-completion-integration`.
+- Forms evidence now includes on-demand signed evidence PDF export, signed-copy emails include the evidence PDF link, and signing attempts private signed-PDF artifact storage when Supabase storage is configured; live storage verification and live email delivery remain blockers.
+- Forms now attempt append-only audit-event recording for request sent, first opened, signed, signed-copy sent, and evidence exported. The additive SQL table has been applied to staging; production rollout plus live storage/provider QA are still required before this can count as legal-grade audit evidence.
+- React Native route parity tightened: client Plans is now accepted by the app route guard, teacher Reports/Inbox tabs respect teacher feature flags, client Vault list/detail use live client-vault APIs, and native client Store now exposes client-safe listing/detail screens with web checkout handoff.
+- React Native schedule credit booking tightened: schedule list/detail now receive available-credit action metadata, explain whether a paid class will use 1 credit or needs web checkout, and call the native booking endpoint when credits are available.
+- Mobile compliance link parity tightened: shared bootstrap now emits an account-deletion URL, React Native Profile exposes support/privacy/terms/account deletion from bootstrap metadata, Swift Profile decodes the same deletion handoff while staying backwards-compatible with older link payloads, and the web account destination now shows an explicit non-destructive deletion request panel with policy and prefilled support email handoff.
+- Teacher inbox feature visibility tightened: the teacher inbox remains hidden/blocked when owner-disabled, and the embedded Social tab now hides when Social is disabled rather than exposing a dead provider surface.
+- GitHub `quality` now runs the mobile client Store regression and the iOS native workflow guard before the production build step.
+- Reporting drilldown hardening continued: `/api/studio/reports/metrics/[metricId]` returns server-backed metric metadata, summary, series, and row-level detail rows for the core owner report metrics, and the owner report modal now fetches and displays those rows using the selected period/location/currency.
+- Commerce currency hardening started: booking/subscription payment creation, confirmation, class-pack auto-renew, session readback, admin cancellation refunds, and Stripe webhook refund/invoice paths now use the shared Stripe minor-unit helper instead of hardcoded `/100` or `*100` math.
+- Public store checkout hardening started: customer storefront orders now create connected-account Stripe Checkout Sessions, link to STORE-origin Payment rows, redirect from the cart to Stripe, and reconcile paid, failed, expired, and refunded order states through Stripe webhooks.
+- Booking add-on hardening started: public and embedded booking checkout now surface products marked for booking embed, including drinks/extras with studio-custom labels, and add them to the Stripe-backed public store cart.
+- Reporting commerce attribution continued: paid store orders now flow into owner web/mobile revenue totals, previous-period comparisons, six-month trends, revenue source rows, and revenue drilldown rows. Owner web reports now support net revenue vs gross sales modes so refunded amounts can be excluded or included consistently in totals, series, and drilldowns.
+- Store dashboard stat alignment continued: web and mobile store revenue cards now sum paid order totals instead of nullable studio earnings, matching the checkout/reporting gross-sales view.
+- Reporting non-refundable cancellation metrics now share one covered calculation path for owner summary, trend series, and drilldown rows, including exclusion of refunded or non-policy cancellations.
+- Reporting instructor table sorting now uses a shared covered helper across live and demo owner reports, including all richer instructor columns.
+- Reporting performance observability now adds `Server-Timing` and `X-Report-Duration-Ms` headers plus structured load/build/fallback timing logs to owner report responses; the owner report page already auto-loads and refreshes on filters/manual return-to-tab behavior.
+- Reporting preset date windows now use calendar-day boundaries so one-day/today-style requests start at local midnight instead of including the previous 24 hours.
+- Leaderboard contrast hardening now normalizes configured colors and chooses readable foreground text for accent panels and text accents in the active studio leaderboard route.
+- Tap-to-pay truth-in-product hardening now keeps pending in-person collection records non-card-present until a real Stripe Terminal/Tap to Pay SDK collection path can reconcile provider evidence.
 
 ## Validation Results
 
 - `pnpm typecheck`: pass.
-- `pnpm lint`: pass with 0 errors and 50 existing warnings.
+- `pnpm lint`: pass with 0 errors and 0 warnings after warning-baseline cleanup.
+- `pnpm test:currency`: pass.
+- `pnpm exec prisma validate`: pass.
+- `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls`: pass against staging on 2026-05-14 after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`. Latest run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants. Production was not touched.
+- `pnpm qa:provider-preflight:report`: report-only provider/device readiness preflight. It enumerates the exact env/evidence flags still required for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict `pnpm qa:provider-preflight` remains blocked until those credentials, dashboards, devices, and sign-offs are actually present.
+- `pnpm test:platform-audit`: pass. Static guard confirms the completion audit covers named docs, phases 1-11, required local QA gates, provider/device blockers, mobile/native codebases, package scripts, and CI workflow evidence.
+- `pnpm test:sql-rollout-coverage`: pass. Static guard confirms every standalone `prisma/sql/add_*.sql` file is represented in the SQL/RLS verifier and rollout checklist, including form request versioning and signed evidence storage.
+- PR #185 `quality` workflow now explicitly includes Prisma schema validation, whitespace, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, forms evidence/storage/audit/security, store reservation, booking add-on, mobile schedule credit booking, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit guards.
+- `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
+- `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
+- `swift test` in `ios-swift/CurrentNativeFoundation`: pass.
+- `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
+- GitHub-hosted `iOS Native Smoke` Swift package and simulator app build: pass.
+- Fresh local `xcodebuild -scheme CurrentNativeApp ... -destination 'generic/platform=iOS Simulator' build`: blocked by this Mac's CoreSimulator/Xcode platform mismatch (`CoreSimulator is out of date`; iOS 26.5 platform not installed).
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.
 - Runtime feature-gate checks: global forms off, studio marketing off, and studio social off passed.
 - Forms browser/API lifecycle QA passed locally.
 - Class-flow teacher contribution off/on/off API QA passed locally.
 - Marketing multi-segment campaign/automation API QA passed locally.
-- Current configured database RLS check: 118 public tables, 0 public tables with RLS disabled.
-- Current configured database schema check: `StudioStripeAccount` exists and critical form snapshot/evidence columns are present.
+- Marketing automation stop-condition hardening continued: stop-on-booking pending jobs are now proactively cancelled when a matching client books, stop-on-reply remains scoped to later pending jobs in the same run, booking-scoped teacher review creation now recovers from concurrent cron races, and GitHub `quality` now runs the automation review regression.
+- Marketing editor hardening continued: campaign create/edit now uses a shared email/SMS composer with raw HTML editing, live sandboxed email preview, SMS preview, variable substitution, and studio color/font branded generated HTML.
+- Marketing template management hardening continued: saved message templates now use live studio-scoped APIs for list/create/detail/edit/delete, campaign prefill uses those templates instead of hard-coded fixtures, and campaign/automation template linking now validates studio ownership plus email/SMS channel before storing `templateId`.
+- Marketing test-send hardening continued: campaign create/detail now expose owner-only one-recipient email/SMS test sends through a marketing-gated API that uses studio routing, renders preview variables, labels outbound tests, and avoids campaign stat mutation.
+- Studio email sender routing now has a dedicated regression for the notify-domain fallback and verified-custom-domain rule. Form request records persist the resolved sender, and form request/signed-copy client emails use studio routing. Live Resend delivery and inbound reply verification remain required.
+- Marketing reachability and consent hardening continued: `Client` now has default-off email/SMS marketing opt-in fields, owner/client signup/profile surfaces can record consent, campaign plus automation sends filter by reachability and consent before sending/counting, signed public opt-out links clear email/SMS consent, and the Twilio SMS inbound webhook clears consent for STOP-style replies while cancelling reply-sensitive automations. The staging SQL is applied; browser QA, provider delivery QA, and legal copy/policy review remain required before production blasts.
+- Teacher review moderation hardening continued: owner-configured auto-publish thresholds are exposed in studio settings, default 5-star publishing keeps 4-star and below reviews private until approval, and the moderation API now rejects direct approve/reject attempts unless the review was actually submitted with a rating. This still needs staging browser/provider QA.
+- Operational cron readiness continued: `docs/operational-cron-inventory.md` now inventories all five cron routes, Vercel schedules, required secrets, and launch monitoring expectations, with `pnpm test:cron-inventory` added to CI. Staging/prod scheduler and alert verification remain required.
+- Store archive safety continued: owner product deletion now archives/unpublishes the studio product and removes it from booking add-ons instead of hard-deleting rows that sold order items still reference. Browser and live payment-path QA remain required.
+- Store fulfillment hardening continued: owner store orders can now move through processing, shipped, and delivered states from the dashboard, and delivered orders mark order line items fulfilled. `pnpm test:store:fulfillment` was added alongside CI store inventory/checkout coverage; browser and live payment-path QA remain required.
+- Store vendor-stock hardening continued: custom product creation preserves brand names and third-party flags, the store dashboard now surfaces booking add-on/drink/partner-brand counts, and third-party catalog products show vendor-managed availability and lead time while API inventory edits remain limited to studio-created products. Browser and live payment-path QA remain required.
+- Client profile commerce hardening continued: bookings, subscriptions/rebilling, and purchase/payment history remain compact behind show-more controls, store order payment rows are deduplicated from generic payment history, vault/store commerce rows preserve their relevant currency, and detail/receipt actions are covered by `pnpm test:client-profile:commerce`. Browser/profile QA remains required.
+- Public client account order history now carries payment/studio currency from the orders API and formats totals through the shared currency helper instead of a hardcoded dollar symbol.
+- Current configured database RLS/schema check: `pnpm db:verify:sql-rls` now verifies required standalone SQL expectations, multi-Stripe tables/columns, form evidence/snapshot columns, feature visibility columns, waitlist notification controls, teacher module toggles, and public-table RLS.
+- `pnpm test:schedule:timezone`: pass.
+- `pnpm test:cancellation:policy`: pass, including structured client booking-list cancellation policy coverage and payment-currency cancellation email formatting guard.
+- `pnpm test:waitlist:notifications`: pass.
+- `pnpm test:client-profile:communications`: pass.
+- `pnpm test:client-profile:commerce`: pass.
+- `pnpm test:mobile-schedule-credit-booking`: pass.
+- `pnpm test:inbox:conversations`: pass.
+- `pnpm test:forms:evidence`: pass.
+- `pnpm test:forms:audit`: pass.
+- `pnpm test:automation:review`: pass.
+- `pnpm test:marketing:editor`: pass.
+- `pnpm test:marketing:templates`: pass.
+- `pnpm test:marketing:test-send`: pass.
+- `pnpm test:marketing:reachability`: pass.
+- `pnpm test:teacher-reviews`: pass.
+- `pnpm test:support-conversations`: pass.
+- `pnpm test:support-widget:layout`: pass.
+- `pnpm test:client-notes`: pass.
+- `pnpm test:growth-academy:registration`: pass.
+- `pnpm test:store:inventory`: pass.
+- `pnpm test:store:inventory-reservations`: pass.
+- `pnpm test:store:checkout`: pass.
+- `pnpm test:booking:add-ons`: pass.
+- `pnpm test:reporting:revenue-summary`: pass.
+- `pnpm test:mobile-invoice-gates`: pass.
+- `pnpm test:mobile-marketing:segments`: pass.
+- `pnpm test:mobile-client-store`: pass.
+- `pnpm test:mobile-compliance-links`: pass, including bootstrap/mobile/Swift links and the web account deletion-request destination.
+- `pnpm test:ios-native-workflow`: pass.
+- `pnpm test:demo-feature-visibility`: pass.
+- PR #185 preview core smoke on 2026-05-14: `TEST_BASE_URL=https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed landing, login, book demo, demo store, and protected debug Stripe checks after the staging SQL fix.
+- PR #185 preview owner/content/mobile unauthenticated smoke on 2026-05-14: anonymous owner/studio-content surfaces redirect to login, invalid mobile bearer token is rejected, and authenticated owner/mobile checks remain skipped until cookies or role credentials are provided.
+- PR #185 preview public/demo route sweep on 2026-05-14: public marketing pages and demo schedule/classes/clients/marketing/reports/store/settings/vault/inbox/leaderboards/class-flows/community surfaces returned acceptable 200/redirect statuses.
+- `pnpm test:payments:tap-to-pay-placeholder`: pass.
+- `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
+- `pnpm test:smoke:mobile:auth-routing`: pass.
+- `pnpm test:smoke:mobile:routing`: pass.
+- `pnpm test:reporting:metric-drilldown`: pass.
+- `pnpm test:reporting:non-refundable-cancellations`: pass.
+- `pnpm test:reporting:mobile-owner-series`: pass.
+- `pnpm test:reporting:date-range`: pass for custom ranges, entity ranges, mobile/studio preset guardrails, and one-day calendar windows.
+- `pnpm test:reporting:studio-owner-metrics`: pass.
+- `pnpm test:smoke:reporting`: pass with authenticated/deployed tail skipped because owner/teacher cookies were not provided.
+- Leaderboard query/response/presentation/score tests: pass, including color normalization and readable-foreground contrast helper coverage.
+- `pnpm test:reporting:drilldown-aggregation`: pass for UTC-safe day/week/month/year drilldown buckets and average-mode fill-rate style metrics.
+- `pnpm test:reporting:location-filters`: pass for owner report location query wiring, selected-location response metadata, drilldown query parity, class/booking/client/cancellation source filters, and connected-account store revenue filtering.
+- `pnpm test:reporting:instructors`: pass for instructor row metrics, richer column data, and shared sort/toggle behavior across every sortable instructor column.
+- `pnpm test:reporting:performance`: pass for reporting timing step measurement, response headers, and structured log payloads.
+- `pnpm test:smoke:reporting`: logic suite pass; authenticated/deployed regression tail skipped 24 checks because owner/teacher cookies were not provided.
+- `pnpm test:booking`: local app reachable; full booking/payment/subscription assertions skipped because default tenant `zenith` was not present.
+- `pnpm test:smoke:mobile`: local app reachable; invalid-token rejection passed and role flows skipped because credentials/subdomain env vars were not provided.
+- `pnpm --dir mobile typecheck`: pass.
+- `pnpm --dir mobile lint`: pass.
+- `git diff --check`: pass.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` workflow passed.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: Vercel preview passed.
 - Draft PR #184 from `staging` to `main`: GitHub `quality` workflow passed.
 - Draft PR #184 from `staging` to `main`: dedicated `Reporting Smoke` workflow passed after replacing stale long-lived cookie secrets with short-lived generated CI cookies.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub `quality` and Vercel preview passed before provider/device QA.
+- Draft PR #185 from `codex/platform-completion-integration` to `staging`: GitHub-hosted `iOS Native Smoke` passed Swift package and simulator app build on macOS after the workflow was expanded to `staging` PRs.
+- Latest inspected PR #185 `quality`, Vercel, Vercel Preview Comments, and iOS Native Smoke checks passed after the local QA evidence ledger was added.
 
 ## Known Gaps / Risks
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
+- Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete. Latest inspected staging PR checks passed, but provider/device/authenticated staging QA remain incomplete.
+- The read-only SQL/RLS verifier now passes against the staging database after `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` were applied on 2026-05-14. It still needs to be run explicitly against production before any production rollout.
+- The provider/device preflight currently documents exact missing environment variables and evidence flags with `pnpm qa:provider-preflight:report`; strict mode must pass before treating provider QA, device QA, authenticated staging QA, or production smoke readiness as complete.
+- Demo-specific feature visibility now has staging SQL applied; production SQL must remain untouched until final production rollout approval.
 - Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
 - Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
-- Forms are functional for beta signing, but not yet court-grade until sealed PDF/object-store artifact storage, append-only audit logs, rate limiting/CSRF/origin hardening, and verification/export endpoints are added.
+- Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
+- Report drilldown UI now consumes the new row-level contract locally, and the common day/week/month/year aggregation helper has focused local coverage; it still needs authenticated browser QA on staging.
+- PR #185 preview public/demo route smoke is green, but authenticated owner, teacher, client, HQ, mobile, and provider-backed checks still need real cookies/credentials.
+- Store revenue now has local reporting coverage, including net/gross refund modes and selected-location connected-account filtering, but staging still needs a known-dataset browser check across paid, partially refunded, fully refunded, currency-filtered, and connected-account/location-attributed store orders.
+- Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds, credit restore/forfeit profile verification, and waitlist notification delivery.
+- Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
 - Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
+- Fresh local Swift simulator build is currently blocked by the local Mac's out-of-date CoreSimulator/iOS platform install; GitHub-hosted macOS iOS smoke is the current fresh simulator build evidence until local Xcode components are updated.
+- Native client Store listing/detail is implemented with web checkout handoff, but full native checkout and real-device purchase QA remain.
+- Public web store checkout now has a Stripe-backed implementation, but completion still requires live Stripe Checkout, deployed webhook, failed/expired checkout, refund, connected-account routing, and stock-race QA on staging.
+- Booking add-ons are available in checkout locally, but completion still requires browser QA and live add-on purchase verification after booking on staging.
+- HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
 
 ## Sign-Off Decision
 
-- **Conditional Go for main merge review**:
-  - `origin/staging` contains the latest launch-readiness cleanup.
-  - Draft PR #184 has green Vercel and GitHub checks.
-  - Local validation is green for the launch-readiness fixes listed above.
+- **No-Go for main merge today**:
+  - PR #185 has green local/CI/Vercel evidence, but it has not been merged to `staging` and authenticated/provider/device QA is still incomplete.
+  - SQL rollout is now complete in staging, but production SQL/RLS is not verified for this PR and must not be touched until production rollout approval.
+  - Provider QA, real-device QA, authenticated staging browser QA, and production smoke/log monitoring are still incomplete.
   - Human QA should now focus on the items marked `PARTIAL`, `BLOCKED`, or `TODO` in `/Users/charlie/Development/pilates-v4/docs/current-software-qa-matrix.md`.
 
 - **Not yet unconditional Go for production operations**:

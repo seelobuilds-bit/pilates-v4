@@ -16,6 +16,12 @@ import {
   type ReportMetricDrilldownKey,
   type ReportMetricSeriesPoint,
 } from "@/components/studio/report-metric-drilldown"
+import {
+  nextInstructorReportSort,
+  sortInstructorReportRows,
+  type InstructorReportSort,
+  type InstructorReportSortField,
+} from "@/lib/reporting/instructors"
 import { 
   DollarSign, 
   Users, 
@@ -156,6 +162,7 @@ const defaultData = {
 
 const CUSTOM_PERIOD_SEPARATOR = " to "
 const DEFAULT_REPORT_PERIOD_DAYS = 30
+type RevenueMode = "net" | "gross"
 
 function toLocalDateInputValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
@@ -170,13 +177,16 @@ function getCustomPeriodRange(period: string) {
   return { startDate, endDate }
 }
 
-function buildReportsQuery(period: string, locationId?: string, currency?: string) {
+function buildReportsQuery(period: string, locationId?: string, currency?: string, revenueMode: RevenueMode = "net") {
   const params = new URLSearchParams()
   if (locationId && locationId !== "all") {
     params.set("locationId", locationId)
   }
   if (currency && currency !== "all") {
     params.set("currency", currency)
+  }
+  if (revenueMode === "gross") {
+    params.set("revenueMode", revenueMode)
   }
   if (period === "today") {
     const today = toLocalDateInputValue(new Date())
@@ -212,13 +222,11 @@ export default function ReportsPage() {
   const [customEndDate, setCustomEndDate] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [currency, setCurrency] = useState("usd")
+  const [revenueMode, setRevenueMode] = useState<RevenueMode>("net")
   const [currencyOptions, setCurrencyOptions] = useState<Array<{ value: string; label: string }>>([])
   const [reportData, setReportData] = useState(defaultData)
   const [selectedMetric, setSelectedMetric] = useState<ReportMetricDrilldownKey | null>(null)
-  const [instructorSort, setInstructorSort] = useState<{
-    field: "name" | "classes" | "students" | "attendance" | "avgFill" | "revenue" | "rating" | "retention"
-    direction: "asc" | "desc"
-  }>({
+  const [instructorSort, setInstructorSort] = useState<InstructorReportSort>({
     field: "classes",
     direction: "desc",
   })
@@ -255,7 +263,7 @@ export default function ReportsPage() {
       if (isManual) setRefreshing(true)
 
       try {
-        const query = buildReportsQuery(requestedPeriod, requestedLocationId, currency)
+        const query = buildReportsQuery(requestedPeriod, requestedLocationId, currency, revenueMode)
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/studio/reports?${query}${query ? "&" : ""}rid=${fetchId}&attempt=${attempt}`, {
             signal: options?.signal,
@@ -484,7 +492,7 @@ export default function ReportsPage() {
         }
       }
     },
-    [currency]
+    [currency, revenueMode]
   )
 
   // Fetch real reports data from API
@@ -628,18 +636,9 @@ export default function ReportsPage() {
     return <Zap className="h-4 w-4 text-blue-500" />
   }
 
-  const toggleInstructorSort = useCallback(
-    (
-      field: "name" | "classes" | "students" | "attendance" | "avgFill" | "revenue" | "rating" | "retention"
-    ) => {
-      setInstructorSort((current) => ({
-        field,
-        direction:
-          current.field === field ? (current.direction === "asc" ? "desc" : "asc") : field === "name" ? "asc" : "desc",
-      }))
-    },
-    []
-  )
+  const toggleInstructorSort = useCallback((field: InstructorReportSortField) => {
+    setInstructorSort((current) => nextInstructorReportSort(current, field))
+  }, [])
 
   const openMetricDrilldown = useCallback((metric: ReportMetricDrilldownKey) => {
     setSelectedMetric(metric)
@@ -702,25 +701,10 @@ export default function ReportsPage() {
           ratedInstructors.length
         ).toFixed(1)
       : "N/A"
-  const sortedInstructors = useMemo(() => {
-    return [...reportData.instructors].sort((left, right) => {
-      const direction = instructorSort.direction === "asc" ? 1 : -1
-
-      if (instructorSort.field === "name") {
-        return left.name.localeCompare(right.name) * direction
-      }
-
-      if (instructorSort.field === "rating") {
-        const leftValue = left.rating ?? -1
-        const rightValue = right.rating ?? -1
-        return (leftValue - rightValue) * direction
-      }
-
-      const leftValue = left[instructorSort.field]
-      const rightValue = right[instructorSort.field]
-      return ((leftValue as number) - (rightValue as number)) * direction
-    })
-  }, [instructorSort.direction, instructorSort.field, reportData.instructors])
+  const sortedInstructors = useMemo(
+    () => sortInstructorReportRows(reportData.instructors, instructorSort),
+    [instructorSort, reportData.instructors]
+  )
   const reportRangeStart = selectedCustomRange?.startDate || null
   const reportRangeEnd = selectedCustomRange?.endDate || null
   const hasOverviewData =
@@ -808,6 +792,18 @@ export default function ReportsPage() {
               </Select>
             </div>
           ) : null}
+          <div className="relative w-full sm:w-auto">
+            <Select value={revenueMode} onValueChange={(value) => setRevenueMode(value as RevenueMode)} disabled={loadingReports}>
+              <SelectTrigger className="w-full bg-white sm:w-[165px]">
+                <DollarSign className="mr-2 h-4 w-4 text-gray-400" />
+                <SelectValue placeholder="Revenue mode" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="net">Net revenue</SelectItem>
+                <SelectItem value="gross">Gross sales</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <Button 
             variant="outline" 
             size="sm" 
@@ -2140,6 +2136,7 @@ export default function ReportsPage() {
           currency={currency}
           defaultStartDate={reportRangeStart}
           defaultEndDate={reportRangeEnd}
+          reportQuery={buildReportsQuery(period, locationId, currency, revenueMode)}
         />
       </Tabs>
     </div>

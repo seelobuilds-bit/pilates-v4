@@ -229,6 +229,7 @@ model PlatformSetting {
   siteLockEnabled      Boolean  @default(true)
   siteLockPasswordHash String?
   featureVisibilityConfig Json?
+  demoFeatureVisibilityConfig Json?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }
@@ -1086,6 +1087,10 @@ model Client {
   staffNotes          String?  @db.Text
   birthday            DateTime?
   isActive            Boolean  @default(true)
+  marketingEmailOptIn Boolean  @default(false)
+  marketingSmsOptIn   Boolean  @default(false)
+  marketingConsentSource String?
+  marketingConsentUpdatedAt DateTime?
   credits             Int      @default(0)
   stripeCustomerId    String?  // Stripe customer ID for this client at this studio
   createdAt           DateTime @default(now())
@@ -1126,6 +1131,8 @@ model Client {
 
   @@unique([email, studioId])
   @@index([studioId, isActive])
+  @@index([studioId, marketingEmailOptIn, isActive])
+  @@index([studioId, marketingSmsOptIn, isActive])
   @@index([studioId, createdAt])
 }
 
@@ -3651,6 +3658,27 @@ model ClientFormRequest {
   @@index([studioId, status, createdAt])
   @@index([clientId, status, createdAt])
   @@index([templateId, status])
+}
+
+model ClientFormAuditEvent {
+  id                String   @id @default(cuid())
+  type              String
+  metadataJson      Json?
+  ipAddress         String?
+  userAgent         String?  @db.Text
+  createdAt         DateTime @default(now())
+
+  studioId          String
+  clientId          String?
+  templateId        String?
+  requestId         String
+  actorUserId       String?
+
+  @@index([studioId, createdAt])
+  @@index([clientId, createdAt])
+  @@index([templateId, createdAt])
+  @@index([requestId, createdAt])
+  @@index([actorUserId, createdAt])
 }
 
 enum OrderFulfillmentMethod {

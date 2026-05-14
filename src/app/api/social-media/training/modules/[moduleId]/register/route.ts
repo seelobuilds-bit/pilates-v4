@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { requireSocialFeatureGate } from "@/lib/social/feature-gate"
+import {
+  isSocialTrainingModuleAtCapacity,
+  SocialTrainingEventFullError,
+} from "@/lib/social/training-registration-logic"
 
 async function resolveRegistrationAccess(moduleId: string) {
   const session = await getSession()
@@ -89,42 +94,70 @@ export async function POST(
   }
 
   try {
-    const existingRegistration = await db.socialEventRegistration.findFirst({
-      where: {
-        moduleId: auth.module.id,
-        OR: [
-          ...(teacherId ? [{ teacherId }] : []),
-          ...(userId ? [{ userId }] : []),
-        ],
-      },
-      select: { id: true },
-    })
-
-    if (!existingRegistration && auth.module.maxAttendees && auth.module._count.registrations >= auth.module.maxAttendees) {
-      return NextResponse.json({ error: "This event is currently full" }, { status: 400 })
-    }
-
-    if (existingRegistration) {
-      await db.socialEventRegistration.update({
-        where: { id: existingRegistration.id },
-        data: { isConfirmed: true },
+    const registrationCount = await db.$transaction(async (tx) => {
+      const existingRegistration = await tx.socialEventRegistration.findFirst({
+        where: {
+          moduleId: auth.module.id,
+          OR: [
+            ...(teacherId ? [{ teacherId }] : []),
+            ...(userId ? [{ userId }] : []),
+          ],
+        },
+        select: { id: true },
       })
-    } else {
-      await db.socialEventRegistration.create({
+
+      if (existingRegistration) {
+        await tx.socialEventRegistration.update({
+          where: { id: existingRegistration.id },
+          data: { isConfirmed: true },
+        })
+        return tx.socialEventRegistration.count({
+          where: { moduleId: auth.module.id },
+        })
+      }
+
+      const currentCount = await tx.socialEventRegistration.count({
+        where: { moduleId: auth.module.id },
+      })
+
+      if (
+        isSocialTrainingModuleAtCapacity({
+          maxAttendees: auth.module.maxAttendees,
+          registrationCount: currentCount,
+        })
+      ) {
+        throw new SocialTrainingEventFullError()
+      }
+
+      await tx.socialEventRegistration.create({
         data: {
           moduleId: auth.module.id,
           ...(teacherId ? { teacherId } : {}),
           ...(!teacherId && userId ? { userId } : {}),
         },
       })
-    }
 
-    const registrationCount = await db.socialEventRegistration.count({
-      where: { moduleId: auth.module.id },
+      return tx.socialEventRegistration.count({
+        where: { moduleId: auth.module.id },
+      })
+    }, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
     })
 
     return NextResponse.json({ success: true, registered: true, registrationCount })
   } catch (error) {
+    if (error instanceof SocialTrainingEventFullError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return NextResponse.json({ error: "Registration changed while you were signing up. Please try again." }, { status: 409 })
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const registrationCount = await db.socialEventRegistration.count({
+        where: { moduleId: auth.module.id },
+      })
+      return NextResponse.json({ success: true, registered: true, registrationCount })
+    }
     console.error("Failed to register for training module:", error)
     return NextResponse.json({ error: "Failed to register" }, { status: 500 })
   }

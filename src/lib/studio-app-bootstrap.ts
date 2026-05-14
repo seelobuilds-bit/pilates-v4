@@ -31,6 +31,7 @@ export type StudioAppBootstrapFeatures = {
 export type StudioAppBootstrapLinks = {
   bookingUrl: string
   accountUrl: string
+  accountDeletionUrl: string
   embedUrl: string
 }
 
@@ -92,6 +93,8 @@ type StudioAppBootstrapSource = {
     featureVisibilityConfig?: unknown
   } | null
   globalFeatureVisibilityConfig?: unknown
+  demoFeatureVisibilityConfig?: unknown
+  isDemoStudio?: boolean
   vaultCourses?: Array<{ id: string }> | null
   merchStore?: { id: string } | null
 }
@@ -103,7 +106,11 @@ export function buildStudioAppBootstrap(args: {
   const { studio, appBaseUrl } = args
   const featureVisibility = applyGlobalFeatureVisibility(
     studio.appConfig?.featureVisibilityConfig,
-    studio.globalFeatureVisibilityConfig
+    studio.globalFeatureVisibilityConfig,
+    {
+      demoValue: studio.demoFeatureVisibilityConfig,
+      isDemoStudio: studio.isDemoStudio,
+    }
   )
   const normalizedBaseUrl = appBaseUrl.trim().replace(/\/+$/, "")
   const bookingBase = `${normalizedBaseUrl}/${studio.subdomain}`
@@ -138,6 +145,7 @@ export function buildStudioAppBootstrap(args: {
     links: {
       bookingUrl: bookingBase,
       accountUrl: `${bookingBase}/account`,
+      accountDeletionUrl: `${bookingBase}/account?source=mobile&intent=deletion-request`,
       embedUrl: `${bookingBase}/embed`,
     },
   }

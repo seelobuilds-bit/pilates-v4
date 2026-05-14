@@ -121,11 +121,15 @@ export async function GET() {
     })
 
     // Get stats
+    const paidOrderRevenue = await db.merchOrder.aggregate({
+      where: { storeId: store.id, paymentStatus: "paid" },
+      _sum: { total: true },
+    })
     const stats = {
       totalProducts: store.products.length,
       activeProducts: store.products.filter(p => p.isActive).length,
       pendingOrders: store.orders.filter(o => o.status === "PENDING" || o.status === "PROCESSING").length,
-      totalRevenue: store.orders.filter(o => o.paymentStatus === "paid").reduce((sum, o) => sum + (o.studioEarnings || 0), 0)
+      totalRevenue: paidOrderRevenue._sum.total || 0
     }
 
     return NextResponse.json({
@@ -204,7 +208,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update store" }, { status: 500 })
   }
 }
-
 
 
 

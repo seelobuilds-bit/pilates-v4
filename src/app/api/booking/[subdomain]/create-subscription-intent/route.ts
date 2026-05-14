@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe, calculatePlatformFee } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
+import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 
@@ -113,6 +114,7 @@ export async function POST(
     const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
       stripe,
       stripeAccountId: paymentAccount.accountId!,
+      legacyStudioStripeAccountId: studio.stripeAccountId,
       client: {
         id: client.id,
         email: client.email,
@@ -128,13 +130,14 @@ export async function POST(
     if (!price) {
       return NextResponse.json({ error: "Plan price not configured" }, { status: 400 })
     }
-    const amountInCents = Math.round(price * 100)
-    const platformFee = calculatePlatformFee(amountInCents)
+    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const amountMinor = toMinorCurrencyAmount(price, currency)
+    const platformFee = calculatePlatformFee(amountMinor)
 
     // Create PaymentIntent
     const paymentIntent = await stripe.paymentIntents.create({
-      amount: amountInCents,
-      currency: paymentAccount.currency || studio.stripeCurrency || "usd",
+      amount: amountMinor,
+      currency,
       customer: stripeCustomerId,
       application_fee_amount: platformFee,
       automatic_payment_methods: {
@@ -155,8 +158,8 @@ export async function POST(
     // Create pending payment record
     const payment = await db.payment.create({
       data: {
-        amount: amountInCents,
-        currency: paymentAccount.currency || studio.stripeCurrency || "usd",
+        amount: amountMinor,
+        currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
         stripeConnectedAccountId: paymentAccount.accountId,
@@ -171,16 +174,14 @@ export async function POST(
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
       connectedAccountId: paymentAccount.accountId,
-      amount: amountInCents,
-      currency: paymentAccount.currency || studio.stripeCurrency || "usd",
+      amount: amountMinor,
+      currency,
     })
   } catch (error) {
     console.error("Error creating subscription payment intent:", error)
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }
-
-
 
 
 

@@ -1,12 +1,25 @@
 import { isAttendedBookingStatus } from "./attendance"
-import { isNonRefundableCancellation } from "@/lib/cancellation-policy"
+import {
+  isReportableNonRefundableCancellation,
+  nonRefundableCancellationRevenueKept,
+} from "./non-refundable-cancellations"
 import { resolveBookingRevenue } from "./revenue"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
+import {
+  type RevenueRefundMode,
+  resolveStoreOrderRevenue,
+  storeRevenueDate,
+  type StoreRevenueOrderLike,
+} from "./store-revenue"
 
 type SeriesBookingLike = {
   status: string
   clientId: string
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+    refundedAmount?: number | null
+  } | null
   classSession: {
     startTime: Date
     classType: {
@@ -80,15 +93,24 @@ function createSeriesPoint(date: string): StudioReportSeriesPoint {
   }
 }
 
+function resolveReportedBookingRevenue(booking: SeriesBookingLike, refundMode: RevenueRefundMode) {
+  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+  if (refundMode === "gross") return gross
+  if (booking.payment?.status === "REFUNDED" || booking.payment?.status === "FAILED") return 0
+  return Math.max(0, gross - (booking.payment?.refundedAmount ?? 0))
+}
+
 export function buildStudioReportSeries(args: {
   bookings: SeriesBookingLike[]
+  storeOrders?: StoreRevenueOrderLike[]
   classSessions: SeriesClassSessionLike[]
   studioClients: SeriesClientLike[]
   cancelledBookingsInPeriod: SeriesLateCancellationLike[]
   startDate: Date
   reportEndDate: Date
+  refundMode?: RevenueRefundMode
 }) {
-  const { bookings, classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate } = args
+  const { bookings, storeOrders = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate, refundMode = "net" } = args
   const map = new Map<string, StudioReportSeriesPoint>()
   const uniqueClientsByDate = new Map<string, Set<string>>()
   const attendanceByDate = new Map<string, { attendance: number; capacity: number }>()
@@ -113,13 +135,20 @@ export function buildStudioReportSeries(args: {
   for (const booking of bookings) {
     const point = ensurePoint(booking.classSession.startTime)
     if (booking.status !== "CANCELLED") {
-      point.revenue += resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+      point.revenue += resolveReportedBookingRevenue(booking, refundMode)
       point.bookings += 1
       if (!uniqueClientsByDate.has(point.date)) {
         uniqueClientsByDate.set(point.date, new Set())
       }
       uniqueClientsByDate.get(point.date)?.add(booking.clientId)
     }
+  }
+
+  for (const order of storeOrders) {
+    const amount = resolveStoreOrderRevenue(order, { refundMode })
+    if (amount <= 0) continue
+    const point = ensurePoint(storeRevenueDate(order))
+    point.revenue += amount
   }
 
   for (const session of classSessions) {
@@ -141,15 +170,12 @@ export function buildStudioReportSeries(args: {
   }
 
   for (const booking of cancelledBookingsInPeriod) {
-    if (
-      !isNonRefundableCancellation(booking.cancellationReason) ||
-      (booking.payment?.refundedAmount ?? 0) > 0
-    ) {
+    if (!isReportableNonRefundableCancellation(booking)) {
       continue
     }
     const point = ensurePoint(booking.classSession.startTime)
     point.lateCancellationCount += 1
-    point.lateCancellationRevenueKept += booking.paidAmount || 0
+    point.lateCancellationRevenueKept += nonRefundableCancellationRevenueKept(booking)
   }
 
   return Array.from(map.values())

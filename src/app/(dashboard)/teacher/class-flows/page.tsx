@@ -405,15 +405,13 @@ export default function TeacherClassFlowsPage() {
     }
   }
 
-  const getRequestKindLabel = (_trainingType: string) => "Training Request"
-
   const getUnifiedRequestKindLabel = (request: TeacherRequest) => {
     if (request.requestKind === "SERVICE") {
       if (request.serviceRequestType === "PHYSIO") return "Physio Request"
       if (request.serviceRequestType === "SOFTWARE_TRAINING") return "Software Training Request"
       return request.serviceLabel?.trim() || "Service Request"
     }
-    return getRequestKindLabel(request.trainingType)
+    return "Training Request"
   }
 
   async function submitContribution() {

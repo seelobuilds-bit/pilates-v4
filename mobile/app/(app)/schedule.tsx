@@ -91,7 +91,6 @@ function ScheduleCard({
   const { date, time } = formatDateRange(item.startTime, item.endTime)
   const teacher = `${item.teacher.firstName} ${item.teacher.lastName}`
   const hasBooking = Boolean(item.bookingId) && item.bookingStatus !== "CANCELLED"
-  const isPaidClass = item.classType.price > 0
 
   return (
     <View style={styles.card}>
@@ -119,6 +118,9 @@ function ScheduleCard({
           </Text>
         </View>
       </View>
+      {isClient && item.bookingActionDescription ? (
+        <Text style={styles.actionHint}>{item.bookingActionDescription}</Text>
+      ) : null}
 
       <View style={styles.cardActions}>
         <Pressable style={styles.detailsButton} onPress={() => onViewDetails(item.id)}>
@@ -134,22 +136,24 @@ function ScheduleCard({
             >
               <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : "Cancel"}</Text>
             </Pressable>
-          ) : isPaidClass ? (
-            <Pressable
-              style={[styles.actionButton, styles.webButton, actionLoading && styles.actionButtonDisabled]}
-              onPress={() => onOpenWebBooking(item.id)}
-              disabled={actionLoading}
-            >
-              <Text style={styles.actionButtonText}>{actionLoading ? "Opening..." : "Pay on web"}</Text>
-            </Pressable>
-          ) : (
+          ) : item.canBook ? (
             <Pressable
               style={[styles.actionButton, styles.bookButton, { backgroundColor: primaryColor }, actionLoading && styles.actionButtonDisabled]}
               onPress={() => onBook(item.id)}
               disabled={actionLoading}
             >
-              <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : "Book now"}</Text>
+              <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : item.bookingActionLabel || "Book now"}</Text>
             </Pressable>
+          ) : item.canCheckoutOnWeb ? (
+            <Pressable
+              style={[styles.actionButton, styles.webButton, actionLoading && styles.actionButtonDisabled]}
+              onPress={() => onOpenWebBooking(item.id)}
+              disabled={actionLoading}
+            >
+              <Text style={styles.actionButtonText}>{actionLoading ? "Opening..." : item.bookingActionLabel || "Pay on web"}</Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.metaText}>Booking unavailable</Text>
           )
         ) : null}
       </View>
@@ -169,6 +173,7 @@ export default function ScheduleScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
   const latestScheduleRequestIdRef = useRef(0)
   const pickerDraftDateRef = useRef<Date | null>(null)
@@ -238,6 +243,7 @@ export default function ScheduleScreen() {
       if (!token) return
       setActionLoadingId(classSessionId)
       setError(null)
+      setNotice(null)
       try {
         await mobileApi.bookClass(token, classSessionId)
         await loadSchedule(true)
@@ -256,9 +262,11 @@ export default function ScheduleScreen() {
       if (!token) return
       setActionLoadingId(bookingId)
       setError(null)
+      setNotice(null)
       try {
-        await mobileApi.cancelBooking(token, bookingId)
+        const result = await mobileApi.cancelBooking(token, bookingId)
         await loadSchedule(true)
+        setNotice(result.message || "Booking cancelled.")
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to cancel booking"
         setError(message)
@@ -278,6 +286,7 @@ export default function ScheduleScreen() {
 
       setActionLoadingId(classSessionId)
       setError(null)
+      setNotice(null)
       const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
       const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(classSessionId)}`
 
@@ -524,6 +533,7 @@ export default function ScheduleScreen() {
       </Modal>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       {loading && items.length === 0 ? <Text style={styles.loading}>Loading schedule...</Text> : null}
 
@@ -798,6 +808,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
+  actionHint: {
+    color: mobileTheme.colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+  },
   cardActions: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -847,5 +862,9 @@ const styles = StyleSheet.create({
   },
   error: {
     color: mobileTheme.colors.danger,
+  },
+  notice: {
+    color: mobileTheme.colors.success,
+    fontWeight: "700",
   },
 })

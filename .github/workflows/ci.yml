@@ -70,17 +70,52 @@ jobs:
       - name: Install mobile dependencies
         run: pnpm --dir mobile install --frozen-lockfile
 
+      - name: Prisma schema validate
+        timeout-minutes: 5
+        run: pnpm exec prisma validate
+
+      - name: Whitespace check
+        run: git diff --check
+
       - name: Typecheck
+        timeout-minutes: 5
         run: pnpm typecheck
 
       - name: Mobile typecheck
+        timeout-minutes: 5
         run: pnpm --dir mobile typecheck
 
       - name: Lint
+        timeout-minutes: 5
         run: pnpm lint
 
       - name: Mobile lint
+        timeout-minutes: 5
         run: pnpm --dir mobile lint
+
+      - name: Feature gate regression
+        run: pnpm test:feature-gates
+
+      - name: Currency minor-unit regression
+        run: pnpm test:currency
+
+      - name: Multi-Stripe routing regression
+        run: pnpm test:multi-stripe-routing
+
+      - name: Booking flow config regression
+        run: pnpm test:booking:flow-config
+
+      - name: Booking vault embed regression
+        run: pnpm test:booking:vault-embed
+
+      - name: Cancellation policy regression
+        run: pnpm test:cancellation:policy
+
+      - name: Schedule timezone regression
+        run: pnpm test:schedule:timezone
+
+      - name: Waitlist notification regression
+        run: pnpm test:waitlist:notifications
 
       - name: Reporting date-range regression
         run: pnpm test:reporting:date-range
@@ -93,6 +128,18 @@ jobs:
 
       - name: Reporting revenue summary regression
         run: pnpm test:reporting:revenue-summary
+
+      - name: Reporting drilldown aggregation regression
+        run: pnpm test:reporting:drilldown-aggregation
+
+      - name: Reporting location filter regression
+        run: pnpm test:reporting:location-filters
+
+      - name: Reporting non-refundable cancellation regression
+        run: pnpm test:reporting:non-refundable-cancellations
+
+      - name: Reporting performance regression
+        run: pnpm test:reporting:performance
 
       - name: Reporting booking summary regression
         run: pnpm test:reporting:booking-summary
@@ -121,6 +168,42 @@ jobs:
       - name: Reporting marketing regression
         run: pnpm test:reporting:marketing
 
+      - name: Marketing editor regression
+        run: pnpm test:marketing:editor
+
+      - name: Marketing templates regression
+        run: pnpm test:marketing:templates
+
+      - name: Marketing test-send regression
+        run: pnpm test:marketing:test-send
+
+      - name: Studio email routing regression
+        run: pnpm test:email-routing
+
+      - name: Forms evidence regression
+        run: pnpm test:forms:evidence
+
+      - name: Forms evidence storage regression
+        run: pnpm test:forms:evidence-storage
+
+      - name: Forms audit regression
+        run: pnpm test:forms:audit
+
+      - name: Public request security regression
+        run: pnpm test:public-request-security
+
+      - name: Provider preflight regression
+        run: pnpm test:provider-preflight
+
+      - name: Platform completion audit regression
+        run: pnpm test:platform-audit
+
+      - name: Marketing reachability regression
+        run: pnpm test:marketing:reachability
+
+      - name: Automation review regression
+        run: pnpm test:automation:review
+
       - name: Reporting social regression
         run: pnpm test:reporting:social
 
@@ -139,16 +222,97 @@ jobs:
       - name: Website and marketing analytics regression
         run: pnpm test:website-marketing:analytics
 
+      - name: Client notes regression
+        run: pnpm test:client-notes
+
+      - name: Client profile communications regression
+        run: pnpm test:client-profile:communications
+
+      - name: Client profile commerce regression
+        run: pnpm test:client-profile:commerce
+
+      - name: Inbox conversation regression
+        run: pnpm test:inbox:conversations
+
+      - name: Support conversation regression
+        run: pnpm test:support-conversations
+
+      - name: Support widget layout regression
+        run: pnpm test:support-widget:layout
+
+      - name: Growth Academy registration regression
+        run: pnpm test:growth-academy:registration
+
+      - name: Cron inventory regression
+        run: pnpm test:cron-inventory
+
+      - name: SQL rollout coverage regression
+        run: pnpm test:sql-rollout-coverage
+
+      - name: Store inventory regression
+        run: pnpm test:store:inventory
+
+      - name: Store inventory reservations regression
+        run: pnpm test:store:inventory-reservations
+
+      - name: Store checkout regression
+        run: pnpm test:store:checkout
+
+      - name: Store fulfillment regression
+        run: pnpm test:store:fulfillment
+
+      - name: Booking add-ons regression
+        run: pnpm test:booking:add-ons
+
+      - name: Tap-to-pay placeholder regression
+        run: pnpm test:payments:tap-to-pay-placeholder
+
       - name: Reporting smoke
+        timeout-minutes: 10
         run: pnpm test:smoke:reporting
 
       - name: Mobile auth-routing smoke
+        timeout-minutes: 5
         run: pnpm test:smoke:mobile:auth-routing
 
       - name: Mobile push-routing smoke
+        timeout-minutes: 5
         run: pnpm test:smoke:mobile:routing
 
+      - name: Mobile schedule credit booking regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-schedule-credit-booking
+
+      - name: Mobile client store regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-client-store
+
+      - name: Mobile compliance links regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-compliance-links
+
+      - name: Mobile marketing segment regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-marketing:segments
+
+      - name: Mobile invoice gate regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-invoice-gates
+
+      - name: Teacher review regression
+        timeout-minutes: 5
+        run: pnpm test:teacher-reviews
+
+      - name: Demo feature visibility regression
+        timeout-minutes: 5
+        run: pnpm test:demo-feature-visibility
+
+      - name: iOS native workflow guard
+        timeout-minutes: 5
+        run: pnpm test:ios-native-workflow
+
       - name: Build
+        timeout-minutes: 10
         env:
           # Use direct DB for SSR/prerender during CI build to avoid pooler timeouts.
           DATABASE_URL: ${{ env.DIRECT_URL }}

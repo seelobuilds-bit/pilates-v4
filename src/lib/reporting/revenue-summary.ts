@@ -4,10 +4,21 @@ import {
   buildMonthlyRevenueBuckets,
 } from "./monthly"
 import { resolveBookingRevenue } from "./revenue"
+import {
+  type RevenueRefundMode,
+  resolveStoreOrderRevenue,
+  storeRevenueDate,
+  storeSourceName,
+  type StoreRevenueOrderLike,
+} from "./store-revenue"
 
 type RevenueBookingLike = {
   status: string
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+    refundedAmount?: number | null
+  } | null
   classSession: {
     startTime?: Date
     classType: {
@@ -28,16 +39,33 @@ type RevenueSummary = {
   monthly: Array<{ month: string; amount: number; target: number }>
 }
 
+function resolveReportedBookingRevenue(booking: RevenueBookingLike, refundMode: RevenueRefundMode) {
+  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+  if (refundMode === "gross") return gross
+  if (booking.payment?.status === "REFUNDED" || booking.payment?.status === "FAILED") return 0
+
+  const refunded = booking.payment?.refundedAmount ?? 0
+  return Math.max(0, gross - refunded)
+}
+
 export function buildRevenueSummary({
   bookings,
   previousBookings,
   monthlyBookings,
+  storeOrders = [],
+  previousStoreOrders = [],
+  monthlyStoreOrders = [],
   referenceDate = new Date(),
+  refundMode = "net",
 }: {
   bookings: RevenueBookingLike[]
   previousBookings: RevenueBookingLike[]
   monthlyBookings: RevenueBookingLike[]
+  storeOrders?: StoreRevenueOrderLike[]
+  previousStoreOrders?: StoreRevenueOrderLike[]
+  monthlyStoreOrders?: StoreRevenueOrderLike[]
   referenceDate?: Date
+  refundMode?: RevenueRefundMode
 }): RevenueSummary {
   const revenueByLocation: Record<string, number> = {}
   const revenueByClassType: Record<string, number> = {}
@@ -45,7 +73,7 @@ export function buildRevenueSummary({
 
   for (const booking of bookings) {
     if (booking.status === "CANCELLED") continue
-    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+    const amount = resolveReportedBookingRevenue(booking, refundMode)
     totalRevenue += amount
 
     const locationName = booking.classSession.location?.name
@@ -59,11 +87,26 @@ export function buildRevenueSummary({
     }
   }
 
-  const previousTotalRevenue = previousBookings.reduce((sum, booking) => {
+  for (const order of storeOrders) {
+    const amount = resolveStoreOrderRevenue(order, { refundMode })
+    if (amount <= 0) continue
+    totalRevenue += amount
+
+    const sourceName = storeSourceName(order)
+    revenueByClassType[sourceName] = (revenueByClassType[sourceName] || 0) + amount
+    revenueByLocation["Online store"] = (revenueByLocation["Online store"] || 0) + amount
+  }
+
+  const previousBookingRevenue = previousBookings.reduce((sum, booking) => {
     if (booking.status === "CANCELLED") return sum
-    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+    const amount = resolveReportedBookingRevenue(booking, refundMode)
     return sum + amount
   }, 0)
+  const previousStoreRevenue = previousStoreOrders.reduce(
+    (sum, order) => sum + resolveStoreOrderRevenue(order, { refundMode }),
+    0
+  )
+  const previousTotalRevenue = previousBookingRevenue + previousStoreRevenue
 
   const monthlyRevenueBuckets = buildMonthlyRevenueBuckets(referenceDate, 6)
   const monthlyRevenueLookup = buildMonthlyBucketLookup(monthlyRevenueBuckets)
@@ -71,13 +114,19 @@ export function buildRevenueSummary({
   for (const booking of monthlyBookings) {
     if (booking.status === "CANCELLED") continue
     if (!booking.classSession.startTime) continue
-    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+    const amount = resolveReportedBookingRevenue(booking, refundMode)
     addRevenueToMonthlyBuckets(monthlyRevenueLookup, new Date(booking.classSession.startTime), amount)
   }
 
+  for (const order of monthlyStoreOrders) {
+    const amount = resolveStoreOrderRevenue(order, { refundMode })
+    if (amount <= 0) continue
+    addRevenueToMonthlyBuckets(monthlyRevenueLookup, storeRevenueDate(order), amount)
+  }
+
   return {
-    total: totalRevenue,
-    previousTotal: previousTotalRevenue,
+    total: Number(totalRevenue.toFixed(2)),
+    previousTotal: Number(previousTotalRevenue.toFixed(2)),
     byLocation: Object.entries(revenueByLocation).map(([name, amount]) => ({ name, amount })),
     byClassType: Object.entries(revenueByClassType).map(([name, amount]) => ({ name, amount })),
     monthly: monthlyRevenueBuckets.map((bucket) => ({

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLocalSearchParams } from "expo-router"
-import { Image, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
+import { mobileConfig } from "@/src/lib/config"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileStoreProductDetailResponse } from "@/src/types/mobile"
 
@@ -37,7 +38,7 @@ function formatDateTime(value: string | null) {
 }
 
 export default function StoreProductDetailScreen() {
-  const { token, user } = useAuth()
+  const { bootstrap, token, user } = useAuth()
   const { productId } = useLocalSearchParams<{ productId?: string }>()
   const primaryColor = getStudioPrimaryColor()
 
@@ -81,6 +82,27 @@ export default function StoreProductDetailScreen() {
 
   const title = data?.product.customTitle || data?.product.catalog.name || "Store Product"
   const image = data?.product.catalog.images?.[0]
+  const isClient = user?.role === "CLIENT"
+  const subdomain = useMemo(
+    () => (data?.subdomain || bootstrap?.studio?.subdomain || user?.studio.subdomain || mobileConfig.studioSubdomain || "").trim().toLowerCase(),
+    [bootstrap?.studio?.subdomain, data?.subdomain, user?.studio.subdomain]
+  )
+
+  const handleOpenCheckout = useCallback(async () => {
+    if (!subdomain || !data?.product.id) {
+      setError("Studio store link is unavailable.")
+      return
+    }
+
+    const base = mobileConfig.apiBaseUrl.replace(/\/$/, "")
+    const url = `${base}/${subdomain}/store/${encodeURIComponent(data.product.id)}?source=mobile`
+
+    try {
+      await Linking.openURL(url)
+    } catch {
+      setError("Unable to open store checkout.")
+    }
+  }, [data?.product.id, subdomain])
 
   return (
     <ScrollView
@@ -113,21 +135,26 @@ export default function StoreProductDetailScreen() {
             {image ? <Image source={{ uri: image }} style={styles.heroImage} /> : null}
             <Text style={styles.metaText}>Price: {formatCurrency(data.product.price, currency)}</Text>
             {data.product.compareAtPrice ? <Text style={styles.metaText}>Compare at: {formatCurrency(data.product.compareAtPrice, currency)}</Text> : null}
-            <Text style={styles.metaText}>Suggested retail: {formatCurrency(data.product.catalog.suggestedRetail, currency)}</Text>
-            <Text style={styles.metaText}>Base cost: {formatCurrency(data.product.catalog.baseCost, currency)}</Text>
+            {!isClient ? <Text style={styles.metaText}>Suggested retail: {formatCurrency(data.product.catalog.suggestedRetail, currency)}</Text> : null}
+            {!isClient && data.product.catalog.baseCost !== null ? <Text style={styles.metaText}>Base cost: {formatCurrency(data.product.catalog.baseCost, currency)}</Text> : null}
             <Text style={styles.metaText}>Stock: {data.product.catalog.inStock ? "In stock" : "Out of stock"}</Text>
-            <Text style={styles.metaText}>Lead time: {data.product.catalog.leadTimeDays} days</Text>
+            {!isClient ? <Text style={styles.metaText}>Lead time: {data.product.catalog.leadTimeDays} days</Text> : null}
             {data.product.customDescription ? <Text style={styles.metaText}>{data.product.customDescription}</Text> : null}
             {!data.product.customDescription && data.product.catalog.shortDescription ? <Text style={styles.metaText}>{data.product.catalog.shortDescription}</Text> : null}
             {data.product.hasCustomLogo ? <Text style={styles.metaText}>Custom logo enabled ({data.product.logoPlacement || "placement not set"})</Text> : null}
+            {isClient ? (
+              <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }]} onPress={() => void handleOpenCheckout()}>
+                <Text style={styles.actionButtonText}>Buy</Text>
+              </Pressable>
+            ) : null}
           </View>
 
-          <View style={styles.sectionCard}>
+          {!isClient ? <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Sales</Text>
             <View style={styles.rowItem}><Text style={styles.rowLabel}>Units Sold</Text><Text style={styles.rowValue}>{data.stats.unitsSold}</Text></View>
             <View style={styles.rowItem}><Text style={styles.rowLabel}>Gross Sales</Text><Text style={styles.rowValue}>{formatCurrency(data.stats.grossSales, currency)}</Text></View>
             <View style={styles.rowItem}><Text style={styles.rowLabel}>Pending Fulfillment Units</Text><Text style={styles.rowValue}>{data.stats.pendingFulfillmentUnits}</Text></View>
-          </View>
+          </View> : null}
 
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Variants</Text>
@@ -137,16 +164,16 @@ export default function StoreProductDetailScreen() {
               data.product.variants.map((item) => (
                 <View key={item.id} style={styles.variantRow}>
                   <Text style={styles.rowLabel}>{item.variant.name}</Text>
-                  <Text style={styles.metaText}>{item.variant.sku}{item.variant.size ? ` • ${item.variant.size}` : ""}{item.variant.color ? ` • ${item.variant.color}` : ""}</Text>
+                  <Text style={styles.metaText}>{isClient ? [item.variant.size, item.variant.color].filter(Boolean).join(" • ") || "Standard option" : `${item.variant.sku}${item.variant.size ? ` • ${item.variant.size}` : ""}${item.variant.color ? ` • ${item.variant.color}` : ""}`}</Text>
                   <Text style={styles.metaText}>
-                    {item.price !== null ? formatCurrency(item.price, currency) : "Uses product price"} • {item.isActive ? "Active" : "Hidden"}
+                    {item.price !== null ? formatCurrency(item.price, currency) : "Uses product price"}{isClient ? "" : ` • ${item.isActive ? "Active" : "Hidden"}`}
                   </Text>
                 </View>
               ))
             )}
           </View>
 
-          <View style={styles.sectionCard}>
+          {!isClient ? <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Recent orders</Text>
             {data.recentOrders.length === 0 ? (
               <Text style={styles.metaText}>No orders for this product yet.</Text>
@@ -161,7 +188,7 @@ export default function StoreProductDetailScreen() {
                 </View>
               ))
             )}
-          </View>
+          </View> : null}
         </>
       ) : (
         <View style={styles.emptyCard}>
@@ -261,5 +288,16 @@ const styles = StyleSheet.create({
   },
   errorText: {
     color: mobileTheme.colors.danger,
+  },
+  actionButton: {
+    borderRadius: mobileTheme.radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    alignItems: "center",
+    marginTop: 4,
+  },
+  actionButtonText: {
+    color: "#fff",
+    fontWeight: "700",
   },
 })

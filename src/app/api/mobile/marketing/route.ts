@@ -4,6 +4,10 @@ import { fallbackAutomationStep, toPersistedStepPayload } from "@/lib/automation
 import { withAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import {
+  normalizeMarketingSegmentIds,
+  resolveTargetAllForSegmentSelection,
+} from "@/lib/marketing/segment-selection"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 
@@ -65,6 +69,21 @@ function normalizeDelayMinutes(input: unknown) {
   const parsed = Number(input)
   if (!Number.isFinite(parsed)) return 0
   return Math.min(10080, Math.max(0, Math.round(parsed)))
+}
+
+async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
+  if (segmentIds.length === 0) return []
+
+  return db.segment.findMany({
+    where: {
+      studioId,
+      id: { in: segmentIds },
+    },
+    select: {
+      id: true,
+      name: true,
+    },
+  })
 }
 
 async function resolveOwnerStudio(request: NextRequest): Promise<{ studio: OwnerStudio } | { error: NextResponse }> {
@@ -134,6 +153,16 @@ export async function GET(request: NextRequest) {
           clickedCount: true,
           failedCount: true,
           createdAt: true,
+          targetSegments: {
+            include: {
+              segment: {
+                select: { id: true, name: true },
+              },
+            },
+          },
+          segment: {
+            select: { id: true, name: true },
+          },
         },
         orderBy: [{ createdAt: "desc" }],
         take: 20,
@@ -151,6 +180,16 @@ export async function GET(request: NextRequest) {
           totalOpened: true,
           totalClicked: true,
           updatedAt: true,
+          targetSegments: {
+            include: {
+              segment: {
+                select: { id: true, name: true },
+              },
+            },
+          },
+          segment: {
+            select: { id: true, name: true },
+          },
           _count: {
             select: {
               steps: true,
@@ -200,6 +239,12 @@ export async function GET(request: NextRequest) {
         clickedCount: campaign.clickedCount,
         failedCount: campaign.failedCount,
         createdAt: campaign.createdAt.toISOString(),
+        segments:
+          campaign.targetSegments.length > 0
+            ? campaign.targetSegments.map((target) => target.segment)
+            : campaign.segment
+              ? [campaign.segment]
+              : [],
       })),
       automations: automations.map((automation) => ({
         id: automation.id,
@@ -213,6 +258,12 @@ export async function GET(request: NextRequest) {
         totalClicked: automation.totalClicked,
         stepCount: automation._count.steps,
         updatedAt: automation.updatedAt.toISOString(),
+        segments:
+          automation.targetSegments.length > 0
+            ? automation.targetSegments.map((target) => target.segment)
+            : automation.segment
+              ? [automation.segment]
+              : [],
       })),
     })
   } catch (error) {
@@ -239,6 +290,10 @@ export async function POST(request: NextRequest) {
       const subjectRaw = String(campaign.subject || "").trim()
       const subject = subjectRaw.length ? subjectRaw : null
       const scheduledAt = campaign.scheduledAt ? parseScheduledAt(campaign.scheduledAt) : null
+      const normalizedSegmentIds = normalizeMarketingSegmentIds({
+        segmentId: campaign.segmentId,
+        segmentIds: campaign.segmentIds,
+      })
 
       if (!name || !channel || !messageBody) {
         return NextResponse.json({ error: "Campaign name, channel, and body are required." }, { status: 400 })
@@ -252,6 +307,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Email campaigns require a subject." }, { status: 400 })
       }
 
+      const segments = await resolveSegmentsForStudio(auth.studio.id, normalizedSegmentIds)
+      if (normalizedSegmentIds.length !== segments.length) {
+        return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
+      }
+
       const createdCampaign = await db.campaign.create({
         data: {
           studioId: auth.studio.id,
@@ -259,9 +319,18 @@ export async function POST(request: NextRequest) {
           channel,
           subject,
           body: messageBody,
-          targetAll: true,
+          targetAll: resolveTargetAllForSegmentSelection({
+            explicitTargetAll: campaign.targetAll,
+            segmentIds: normalizedSegmentIds,
+          }),
+          segmentId: segments[0]?.id || null,
           scheduledAt,
           status: scheduledAt ? "SCHEDULED" : "DRAFT",
+          targetSegments: {
+            create: segments.map((segment) => ({
+              segmentId: segment.id,
+            })),
+          },
         },
         select: {
           id: true,
@@ -277,6 +346,17 @@ export async function POST(request: NextRequest) {
           clickedCount: true,
           failedCount: true,
           createdAt: true,
+          targetAll: true,
+          targetSegments: {
+            include: {
+              segment: {
+                select: { id: true, name: true },
+              },
+            },
+          },
+          segment: {
+            select: { id: true, name: true },
+          },
         },
       })
 
@@ -295,6 +375,13 @@ export async function POST(request: NextRequest) {
           openedCount: createdCampaign.openedCount,
           clickedCount: createdCampaign.clickedCount,
           failedCount: createdCampaign.failedCount,
+          targetAll: createdCampaign.targetAll,
+          segments:
+            createdCampaign.targetSegments.length > 0
+              ? createdCampaign.targetSegments.map((target) => target.segment)
+              : createdCampaign.segment
+                ? [createdCampaign.segment]
+                : [],
           createdAt: createdCampaign.createdAt.toISOString(),
         },
       })
@@ -311,6 +398,10 @@ export async function POST(request: NextRequest) {
       const delayMinutes = normalizeDelayMinutes(automation.delayMinutes)
       const stopOnBooking = Boolean(automation.stopOnBooking)
       const stopOnReply = Boolean(automation.stopOnReply)
+      const normalizedSegmentIds = normalizeMarketingSegmentIds({
+        segmentId: automation.segmentId,
+        segmentIds: automation.segmentIds,
+      })
 
       if (!name || !trigger || !channel || !messageBody) {
         return NextResponse.json(
@@ -321,6 +412,11 @@ export async function POST(request: NextRequest) {
 
       if (channel === "EMAIL" && !subject) {
         return NextResponse.json({ error: "Email automations require a subject." }, { status: 400 })
+      }
+
+      const segments = await resolveSegmentsForStudio(auth.studio.id, normalizedSegmentIds)
+      if (normalizedSegmentIds.length !== segments.length) {
+        return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
       }
 
       const step = fallbackAutomationStep({
@@ -345,7 +441,13 @@ export async function POST(request: NextRequest) {
             stopOnReply,
           }),
           triggerDelay: delayMinutes,
+          segmentId: segments[0]?.id || null,
           status: "DRAFT",
+          targetSegments: {
+            create: segments.map((segment) => ({
+              segmentId: segment.id,
+            })),
+          },
           steps: {
             create: {
               stepId: persistedStep.id,
@@ -369,6 +471,16 @@ export async function POST(request: NextRequest) {
           totalOpened: true,
           totalClicked: true,
           updatedAt: true,
+          targetSegments: {
+            include: {
+              segment: {
+                select: { id: true, name: true },
+              },
+            },
+          },
+          segment: {
+            select: { id: true, name: true },
+          },
           _count: {
             select: {
               steps: true,
@@ -389,6 +501,12 @@ export async function POST(request: NextRequest) {
           totalDelivered: createdAutomation.totalDelivered,
           totalOpened: createdAutomation.totalOpened,
           totalClicked: createdAutomation.totalClicked,
+          segments:
+            createdAutomation.targetSegments.length > 0
+              ? createdAutomation.targetSegments.map((target) => target.segment)
+              : createdAutomation.segment
+                ? [createdAutomation.segment]
+                : [],
           stepCount: createdAutomation._count.steps,
           stopOnBooking,
           stopOnReply,

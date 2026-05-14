@@ -26,9 +26,10 @@ export async function GET(
 
     const decoded = auth.decoded
 
-    if (decoded.role !== "OWNER") {
-      return NextResponse.json({ error: "Store is available for studio owner accounts only" }, { status: 403 })
+    if (!["OWNER", "CLIENT"].includes(decoded.role)) {
+      return NextResponse.json({ error: "Store products are available for studio owners and clients only" }, { status: 403 })
     }
+    const isClient = decoded.role === "CLIENT"
 
     const studio = auth.studio
     const disabledResponse = await requireStudioFeatureGate(studio.id, "storeEnabled", "Store")
@@ -39,8 +40,10 @@ export async function GET(
     const studioProduct = await db.studioProduct.findFirst({
       where: {
         id: studioProductId,
+        ...(isClient ? { isActive: true } : {}),
         store: {
           studioId: studio.id,
+          ...(isClient ? { isEnabled: true } : {}),
         },
       },
       select: {
@@ -77,6 +80,7 @@ export async function GET(
           },
         },
         variants: {
+          where: isClient ? { isActive: true } : {},
           select: {
             id: true,
             price: true,
@@ -113,68 +117,70 @@ export async function GET(
       },
     }
 
-    const [recentOrderItems, aggregatedSales, openOrderItems] = await Promise.all([
-      db.merchOrderItem.findMany({
-        where: orderItemWhere,
-        select: {
-          id: true,
-          quantity: true,
-          unitPrice: true,
-          totalPrice: true,
-          fulfilledQuantity: true,
-          variantName: true,
-          order: {
+    const [recentOrderItems, aggregatedSales, openOrderItems] = isClient
+      ? [[], { _sum: { quantity: 0, totalPrice: 0 } }, []]
+      : await Promise.all([
+          db.merchOrderItem.findMany({
+            where: orderItemWhere,
             select: {
               id: true,
-              orderNumber: true,
-              status: true,
-              paymentStatus: true,
-              customerName: true,
-              customerEmail: true,
-              createdAt: true,
-              shippedAt: true,
-              deliveredAt: true,
+              quantity: true,
+              unitPrice: true,
+              totalPrice: true,
+              fulfilledQuantity: true,
+              variantName: true,
+              order: {
+                select: {
+                  id: true,
+                  orderNumber: true,
+                  status: true,
+                  paymentStatus: true,
+                  customerName: true,
+                  customerEmail: true,
+                  createdAt: true,
+                  shippedAt: true,
+                  deliveredAt: true,
+                },
+              },
             },
-          },
-        },
-        orderBy: {
-          order: {
-            createdAt: "desc",
-          },
-        },
-        take: 30,
-      }),
-      db.merchOrderItem.aggregate({
-        where: {
-          ...orderItemWhere,
-          order: {
-            storeId: studioProduct.storeId,
-            status: {
-              in: NON_CANCELLED_ORDER_STATUSES,
+            orderBy: {
+              order: {
+                createdAt: "desc",
+              },
             },
-          },
-        },
-        _sum: {
-          quantity: true,
-          totalPrice: true,
-        },
-      }),
-      db.merchOrderItem.findMany({
-        where: {
-          ...orderItemWhere,
-          order: {
-            storeId: studioProduct.storeId,
-            status: {
-              in: OPEN_ORDER_STATUSES,
+            take: 30,
+          }),
+          db.merchOrderItem.aggregate({
+            where: {
+              ...orderItemWhere,
+              order: {
+                storeId: studioProduct.storeId,
+                status: {
+                  in: NON_CANCELLED_ORDER_STATUSES,
+                },
+              },
             },
-          },
-        },
-        select: {
-          quantity: true,
-          fulfilledQuantity: true,
-        },
-      }),
-    ])
+            _sum: {
+              quantity: true,
+              totalPrice: true,
+            },
+          }),
+          db.merchOrderItem.findMany({
+            where: {
+              ...orderItemWhere,
+              order: {
+                storeId: studioProduct.storeId,
+                status: {
+                  in: OPEN_ORDER_STATUSES,
+                },
+              },
+            },
+            select: {
+              quantity: true,
+              fulfilledQuantity: true,
+            },
+          }),
+        ])
 
     const pendingFulfillmentUnits = openOrderItems.reduce(
       (sum, item) => sum + Math.max(item.quantity - item.fulfilledQuantity, 0),
@@ -182,8 +188,9 @@ export async function GET(
     )
 
     return NextResponse.json({
-      role: "OWNER",
+      role: decoded.role,
       studio: toMobileStudioSummary(studio),
+      subdomain: studio.subdomain,
       product: {
         id: studioProduct.id,
         price: studioProduct.price,
@@ -208,7 +215,7 @@ export async function GET(
           isThirdPartyBrand: studioProduct.product.isThirdPartyBrand,
           images: studioProduct.product.images || [],
           suggestedRetail: studioProduct.product.suggestedRetail,
-          baseCost: studioProduct.product.baseCost,
+          baseCost: isClient ? null : studioProduct.product.baseCost,
           inStock: studioProduct.product.inStock,
           leadTimeDays: studioProduct.product.leadTimeDays,
           materials: studioProduct.product.materials,

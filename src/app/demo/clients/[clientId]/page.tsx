@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ClientHealthNotesCard } from "@/components/clients/client-health-notes-card"
 import { ClientStorePurchasePanel } from "@/components/clients/client-store-purchase-panel"
@@ -39,7 +40,6 @@ import {
   Activity,
   MessageSquare,
   Send,
-  Check,
   Ban,
   Trash2,
   ExternalLink
@@ -60,6 +60,10 @@ interface Client {
   staffNotes: string | null
   credits: number
   isActive: boolean
+  marketingEmailOptIn: boolean
+  marketingSmsOptIn: boolean
+  marketingConsentSource: string | null
+  marketingConsentUpdatedAt: string | null
   createdAt: string
 }
 
@@ -132,6 +136,7 @@ interface VaultEnrollmentSummary {
     id: string
     title: string
     price: number
+    currency: string
   }
 }
 
@@ -176,6 +181,9 @@ interface MerchOrderSummary {
   paymentStatus: string
   paymentMethod: string | null
   paymentId: string | null
+  payment: {
+    currency: string
+  } | null
   status: string
   paidAt: string | null
   createdAt: string
@@ -279,6 +287,7 @@ export default function ClientDetailPage({
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
+  const [savingMarketingConsent, setSavingMarketingConsent] = useState(false)
   const [activeTab, setActiveTab] = useState("reports")
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
   const [emailSubject, setEmailSubject] = useState("")
@@ -304,10 +313,9 @@ export default function ClientDetailPage({
         params.set("days", reportPeriod === CUSTOM_PERIOD_VALUE ? DEFAULT_REPORT_PERIOD : reportPeriod)
       }
 
-      const [res, moduleRes, messagesRes] = await Promise.all([
+      const [res, moduleRes] = await Promise.all([
         fetch(`/api/demo/clients/${resolvedParams.clientId}?${params.toString()}`),
         fetch("/api/demo/module-access"),
-        fetch(`/api/demo/messages?clientId=${resolvedParams.clientId}`),
       ])
 
       if (!res.ok) {
@@ -322,12 +330,6 @@ export default function ClientDetailPage({
       setNotes(data.notes || [])
       setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
       setCommerce(data.commerce || null)
-      if (messagesRes.ok) {
-        const messagesData = await messagesRes.json()
-        setMessages(messagesData.messages || [])
-      } else {
-        setMessages([])
-      }
       if (moduleRes.ok) {
         const moduleData = await moduleRes.json()
         setFormsEnabled(moduleData?.formsEnabled !== false)
@@ -342,6 +344,22 @@ export default function ClientDetailPage({
       setLoading(false)
     }
   }, [customEndDate, customStartDate, reportPeriod, resolvedParams.clientId])
+
+  const fetchMessages = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/demo/messages?clientId=${resolvedParams.clientId}`)
+      if (!res.ok) {
+        setMessages([])
+        return
+      }
+
+      const data = await res.json()
+      setMessages(data.messages || [])
+    } catch (error) {
+      console.error("Failed to fetch client messages:", error)
+      setMessages([])
+    }
+  }, [resolvedParams.clientId])
 
   useEffect(() => {
     void fetchClient()
@@ -363,6 +381,11 @@ export default function ClientDetailPage({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages, activeTab])
+
+  useEffect(() => {
+    if (activeTab !== "communications") return
+    void fetchMessages()
+  }, [activeTab, fetchMessages])
 
   async function adjustCredits(delta: number) {
     if (!client) return
@@ -444,6 +467,47 @@ export default function ClientDetailPage({
     }
   }
 
+  async function updateMarketingConsent(nextValues: { marketingEmailOptIn?: boolean; marketingSmsOptIn?: boolean }) {
+    if (!client) return
+
+    setSavingMarketingConsent(true)
+    try {
+      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: client.firstName,
+          lastName: client.lastName,
+          phone: client.phone,
+          credits: client.credits,
+          isActive: client.isActive,
+          ...nextValues,
+        }),
+      })
+
+      if (!res.ok) {
+        throw new Error("Failed to update marketing consent")
+      }
+
+      const updatedClient = await res.json()
+      setClient((prev) =>
+        prev
+          ? {
+              ...prev,
+              marketingEmailOptIn: updatedClient.marketingEmailOptIn,
+              marketingSmsOptIn: updatedClient.marketingSmsOptIn,
+              marketingConsentSource: updatedClient.marketingConsentSource,
+              marketingConsentUpdatedAt: updatedClient.marketingConsentUpdatedAt,
+            }
+          : prev
+      )
+    } catch (consentError) {
+      console.error("Failed to update marketing consent:", consentError)
+    } finally {
+      setSavingMarketingConsent(false)
+    }
+  }
+
   async function sendMessage() {
     if (!client || !messageBody.trim()) return
     if (messageType === "email" && !emailSubject.trim()) return
@@ -469,7 +533,7 @@ export default function ClientDetailPage({
       setEmailSubject("")
       setMessageBody("")
       setActiveTab("communications")
-      await fetchClient()
+      await fetchMessages()
     } catch (messageError) {
       console.error("Failed to send message:", messageError)
     } finally {
@@ -1299,7 +1363,7 @@ export default function ClientDetailPage({
                               <p className="text-xs uppercase tracking-wide text-gray-400">Paid</p>
                               <p className="font-medium text-gray-900">
                                 {enrollment.paidAmount !== null
-                                  ? formatCurrency(enrollment.paidAmount, currency)
+                                  ? formatCurrency(enrollment.paidAmount, enrollment.course.currency || currency)
                                   : "Not recorded"}
                               </p>
                             </div>
@@ -1316,6 +1380,7 @@ export default function ClientDetailPage({
 
                     if (item.kind === "merchOrder") {
                       const { order } = item
+                      const orderCurrency = order.payment?.currency || currency
                       return (
                         <div key={order.id} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -1345,7 +1410,7 @@ export default function ClientDetailPage({
                           <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Total</p>
-                              <p className="font-medium text-gray-900">{formatCurrency(order.total, currency)}</p>
+                              <p className="font-medium text-gray-900">{formatCurrency(order.total, orderCurrency)}</p>
                             </div>
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Ordered</p>
@@ -1362,7 +1427,7 @@ export default function ClientDetailPage({
                                       {orderItem.quantity} x {orderItem.productName}
                                       {orderItem.variantName ? ` (${orderItem.variantName})` : ""}
                                     </p>
-                                    <p className="text-gray-500">{formatCurrency(orderItem.totalPrice, currency)}</p>
+                                    <p className="text-gray-500">{formatCurrency(orderItem.totalPrice, orderCurrency)}</p>
                                   </div>
                                 ))}
                               </div>
@@ -1575,6 +1640,32 @@ export default function ClientDetailPage({
                       <p className="text-sm text-gray-500">Phone</p>
                       <p className="font-medium text-gray-900">{client.phone || "Not provided"}</p>
                     </div>
+                  </div>
+                  <div className="space-y-3 rounded-lg bg-gray-50 p-3">
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">Marketing consent</p>
+                      <p className="text-xs text-gray-500">
+                        {client.marketingConsentUpdatedAt
+                          ? `Updated ${new Date(client.marketingConsentUpdatedAt).toLocaleDateString()}`
+                          : "No consent recorded"}
+                      </p>
+                    </div>
+                    <label className="flex items-center justify-between gap-4">
+                      <span className="text-sm text-gray-700">Email marketing</span>
+                      <Switch
+                        checked={client.marketingEmailOptIn}
+                        disabled={savingMarketingConsent}
+                        onCheckedChange={(checked) => void updateMarketingConsent({ marketingEmailOptIn: checked })}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-4">
+                      <span className="text-sm text-gray-700">SMS marketing</span>
+                      <Switch
+                        checked={client.marketingSmsOptIn}
+                        disabled={savingMarketingConsent || !client.phone}
+                        onCheckedChange={(checked) => void updateMarketingConsent({ marketingSmsOptIn: checked })}
+                      />
+                    </label>
                   </div>
                   <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
                     <Calendar className="h-5 w-5 text-gray-400" />

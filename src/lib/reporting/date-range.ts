@@ -36,6 +36,7 @@ type ResolveOptions = {
   defaultDays: number
   maxDays?: number
   allowedDays?: number[]
+  now?: Date
 }
 
 export function parseDateInput(value: string | null | undefined) {
@@ -92,10 +93,11 @@ export function resolveReportRange(input: ReportRangeInput, options: ResolveOpti
   }
 
   const days = parseReportDays(input.days || null, options)
-  const reportEndDate = new Date()
+  const reportEndDate = options.now ? new Date(options.now) : new Date()
   const responseEndDate = new Date(reportEndDate)
   const startDate = new Date(reportEndDate)
-  startDate.setDate(startDate.getDate() - days)
+  startDate.setHours(0, 0, 0, 0)
+  startDate.setDate(startDate.getDate() - (days - 1))
   const previousStartDate = new Date(startDate)
   previousStartDate.setDate(previousStartDate.getDate() - days)
 

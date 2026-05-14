@@ -5,6 +5,7 @@ import { cookies } from "next/headers"
 import { sendSystemTemplateEmail } from "@/lib/email"
 import { createClientToken } from "@/lib/client-auth"
 import { scheduleAutomationJobsForClientSignup } from "@/lib/automation-jobs"
+import { marketingConsentCreateData } from "@/lib/marketing/consent"
 
 export async function POST(
   request: NextRequest,
@@ -64,6 +65,12 @@ export async function POST(
         phone: parsedPhone || null,
         healthIssues: parsedHealthIssues || null,
         classNotes: parsedClassNotes || null,
+        ...marketingConsentCreateData({
+          emailOptIn: body.marketingEmailOptIn,
+          smsOptIn: body.marketingSmsOptIn,
+          phone: parsedPhone,
+          source: "CLIENT_SIGNUP",
+        }),
         studioId: studio.id
       }
     })
@@ -113,6 +120,8 @@ export async function POST(
       lastName: client.lastName,
       email: client.email,
       phone: client.phone,
+      marketingEmailOptIn: client.marketingEmailOptIn,
+      marketingSmsOptIn: client.marketingSmsOptIn,
       credits: client.credits,
       token,
     })

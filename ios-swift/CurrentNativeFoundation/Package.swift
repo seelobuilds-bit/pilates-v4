@@ -16,6 +16,10 @@ let package = Package(
     targets: [
         .target(
             name: "CurrentNativeFoundation"
+        ),
+        .testTarget(
+            name: "CurrentNativeFoundationTests",
+            dependencies: ["CurrentNativeFoundation"]
         )
     ]
 )

@@ -148,6 +148,10 @@ export default function VaultEmbedPage() {
   const primaryColor = resolveStudioPrimaryColor(studio?.primaryColor)
   const vaultFlow = studio?.bookingFlowConfig?.vault
   const fallbackCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
+  const showSubscriptionPlans = vaultFlow?.showSubscriptionPlans !== false && plans.length > 0
+  const showBundles = vaultFlow?.showBundles !== false
+  const showCourses = vaultFlow?.showCourses !== false && courses.length > 0
+  const hasVisibleVaultContent = showSubscriptionPlans || showBundles || showCourses
 
   return (
     <div
@@ -190,7 +194,7 @@ export default function VaultEmbedPage() {
           </Card>
         ) : (
           <>
-            {vaultFlow?.showSubscriptionPlans !== false && plans.length > 0 ? (
+            {showSubscriptionPlans ? (
               <section className="space-y-3">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4" style={{ color: primaryColor }} />
@@ -235,7 +239,7 @@ export default function VaultEmbedPage() {
               </section>
             ) : null}
 
-            {vaultFlow?.showBundles !== false ? (
+            {showBundles ? (
               <Card className="border-0 shadow-sm">
                 <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -254,7 +258,7 @@ export default function VaultEmbedPage() {
               </Card>
             ) : null}
 
-            {vaultFlow?.showCourses !== false ? (
+            {showCourses ? (
               <section className="space-y-3">
                 <div className="flex items-center gap-2">
                   <BookOpen className="h-4 w-4" style={{ color: primaryColor }} />
@@ -304,6 +308,18 @@ export default function VaultEmbedPage() {
                   ))}
                 </div>
               </section>
+            ) : null}
+
+            {!hasVisibleVaultContent ? (
+              <Card className="border-0 shadow-sm">
+                <CardContent className="p-8 text-center">
+                  <BookOpen className="mx-auto mb-3 h-10 w-10 text-gray-300" />
+                  <h2 className="text-lg font-semibold text-gray-900">No vault offers are visible yet</h2>
+                  <p className="mt-2 text-sm text-gray-500">
+                    Add a published course or subscription plan, or turn on the sections you want to share in Booking Flow settings.
+                  </p>
+                </CardContent>
+              </Card>
             ) : null}
           </>
         )}

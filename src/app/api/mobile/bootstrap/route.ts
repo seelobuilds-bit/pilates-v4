@@ -4,6 +4,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
 import { getPlatformSettings } from "@/lib/platform-settings"
+import { isDemoStudioId } from "@/lib/demo-studio"
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
     }
 
     const decoded = auth.decoded
-    const [studio, platformSettings] = await Promise.all([
+    const [studio, platformSettings, isDemoStudio] = await Promise.all([
       db.studio.findUnique({
         where: { id: auth.studio.id },
         select: {
@@ -88,6 +89,7 @@ export async function GET(request: NextRequest) {
         },
       }),
       getPlatformSettings(),
+      isDemoStudioId(auth.studio.id),
     ])
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 401 })
@@ -98,6 +100,8 @@ export async function GET(request: NextRequest) {
       studio: {
         ...studio,
         globalFeatureVisibilityConfig: platformSettings.featureVisibilityConfig,
+        demoFeatureVisibilityConfig: platformSettings.demoFeatureVisibilityConfig,
+        isDemoStudio,
       },
       appBaseUrl,
     })

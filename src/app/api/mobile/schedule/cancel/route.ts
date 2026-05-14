@@ -3,6 +3,17 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
+import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
+import { getStripe } from "@/lib/stripe"
+import {
+  type CancellationRefundStatus,
+  getNonRefundableCancellationHours,
+  resolveBookingCancellationOutcome,
+} from "@/lib/cancellation-policy"
+import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { formatCurrency } from "@/lib/utils"
+import { processWaitlistQueue } from "@/lib/waitlist"
+import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -34,7 +45,14 @@ export async function POST(request: NextRequest) {
 
     const studio = await db.studio.findUnique({
       where: { id: auth.studio.id },
-      select: { id: true, subdomain: true, ownerId: true },
+      select: {
+        id: true,
+        name: true,
+        subdomain: true,
+        ownerId: true,
+        stripeAccountId: true,
+        nonRefundableCancellationHours: true,
+      },
     })
 
     if (!studio || studio.subdomain !== auth.studio.subdomain) {
@@ -59,19 +77,25 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         status: true,
+        notes: true,
         paidAmount: true,
         paymentId: true,
+        payment: true,
         client: {
           select: {
             id: true,
             firstName: true,
             lastName: true,
+            email: true,
+            phone: true,
           },
         },
         classSession: {
           select: {
             id: true,
             startTime: true,
+            endTime: true,
+            timezone: true,
             classType: {
               select: {
                 name: true,
@@ -80,6 +104,18 @@ export async function POST(request: NextRequest) {
             teacher: {
               select: {
                 userId: true,
+                user: {
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
+              },
+            },
+            location: {
+              select: {
+                name: true,
+                timezone: true,
               },
             },
           },
@@ -99,16 +135,126 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cannot cancel a past class booking" }, { status: 400 })
     }
 
-    const shouldRestoreCredit = !booking.paymentId && (booking.paidAmount || 0) > 0
+    const now = new Date()
+    const hoursUntilClass = (booking.classSession.startTime.getTime() - now.getTime()) / (1000 * 60 * 60)
+    const nonRefundableCancellationHours = getNonRefundableCancellationHours(
+      studio.nonRefundableCancellationHours
+    )
+    const isCreditBooking = !booking.paymentId && !booking.payment && (booking.paidAmount || 0) > 0
+    const outcome = resolveBookingCancellationOutcome({
+      hoursUntilClass,
+      nonRefundableCancellationHours,
+      paidAmount: booking.paidAmount,
+      isCreditBooking,
+    })
+
+    const cancellationType = outcome.cancellationType
+    let refundAmount = outcome.refundAmount
+    const lateFeePercent = outcome.lateFeePercent
+    const shouldRestoreCredit = outcome.shouldRestoreCredit
+    let refundStatus: CancellationRefundStatus = outcome.refundStatus
+    let message = outcome.message
+    let refundReference: string | null = null
+
+    if (!isCreditBooking && cancellationType === "LATE") {
+      message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${formatCurrency(
+        refundAmount,
+        booking.payment?.currency || "usd"
+      )}.`
+    }
+
+    if (refundAmount > 0) {
+      if (!booking.payment || !booking.paymentId) {
+        return NextResponse.json(
+          { error: "Unable to process refund automatically for this booking (missing payment record)." },
+          { status: 400 }
+        )
+      }
+
+      if (booking.payment.status === "REFUNDED" || booking.payment.status === "PARTIALLY_REFUNDED") {
+        refundStatus = "ALREADY_REFUNDED"
+        refundAmount = booking.payment.refundedAmount ?? refundAmount
+      } else {
+        const connectedAccountId = booking.payment.stripeConnectedAccountId || studio.stripeAccountId
+        if (!connectedAccountId || !booking.payment.stripePaymentIntentId) {
+          return NextResponse.json(
+            { error: "Unable to process refund automatically for this booking." },
+            { status: 400 }
+          )
+        }
+
+        try {
+          const stripe = getStripe()
+          const refundAmountMinor = toMinorCurrencyAmount(refundAmount, booking.payment.currency)
+          const refund = await stripe.refunds.create(
+            {
+              payment_intent: booking.payment.stripePaymentIntentId,
+              amount: refundAmountMinor,
+            },
+            { stripeAccount: connectedAccountId }
+          )
+
+          const refundedAmount = toMajorCurrencyAmount(refund.amount || refundAmountMinor, booking.payment.currency)
+          const paymentAmountMinor = Math.round(booking.payment.amount || 0)
+          const isFullRefund = (refund.amount || refundAmountMinor) >= paymentAmountMinor
+
+          await db.payment.update({
+            where: { id: booking.payment.id },
+            data: {
+              status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
+              stripeRefundId: refund.id,
+              stripeConnectedAccountId: connectedAccountId,
+              refundedAmount,
+              refundedAt: new Date(),
+              failureMessage: null,
+            },
+          })
+
+          refundReference = refund.id
+          refundStatus = "PROCESSED"
+          refundAmount = refundedAmount
+        } catch (refundError) {
+          const details = refundError instanceof Error ? refundError.message : "Unknown refund error"
+          await db.payment.update({
+            where: { id: booking.payment.id },
+            data: {
+              failureMessage: `Refund failed during mobile cancellation: ${details}`,
+            },
+          })
+          return NextResponse.json(
+            { error: "Failed to process refund. Cancellation was not completed." },
+            { status: 500 }
+          )
+        }
+      }
+    }
+
+    if (refundStatus === "ALREADY_REFUNDED") {
+      message = "Booking cancelled successfully. Your refund was already processed."
+    }
+
+    const cancellationAudit = [
+      `Client cancelled via mobile (${cancellationType})`,
+      `hoursUntilClass=${Math.round(hoursUntilClass * 10) / 10}`,
+      `nonRefundableWindowHours=${nonRefundableCancellationHours}`,
+      `refundStatus=${refundStatus}`,
+      `refundAmount=${refundAmount.toFixed(2)}`,
+      isCreditBooking ? "creditBooking=true" : null,
+      refundReference ? `stripeRefundId=${refundReference}` : null,
+    ]
+      .filter(Boolean)
+      .join("; ")
+
     const cancelled = await db.$transaction(async (tx) => {
       const updatedBooking = await tx.booking.update({
         where: { id: booking.id },
         data: {
           status: "CANCELLED",
           cancelledAt: new Date(),
-          cancellationReason: shouldRestoreCredit
-            ? "Cancelled via mobile app; class credit restored"
-            : "Cancelled via mobile app",
+          cancellationReason: cancellationAudit,
+          notes: booking.notes
+            ? `${booking.notes}\n[${new Date().toISOString()}] ${cancellationAudit}`
+            : `[${new Date().toISOString()}] ${cancellationAudit}`,
         },
         select: {
           id: true,
@@ -129,6 +275,58 @@ export async function POST(request: NextRequest) {
 
       return updatedBooking
     })
+
+    sendBookingCancellationEmail({
+      studioId: studio.id,
+      studioName: studio.name,
+      clientEmail: booking.client.email,
+      clientName: booking.client.firstName,
+      booking: {
+        bookingId: booking.id,
+        className: booking.classSession.classType.name,
+        teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+        locationName: booking.classSession.location.name,
+        startTime: booking.classSession.startTime,
+        endTime: booking.classSession.endTime,
+        timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
+        status: cancelled.status,
+      },
+      refundAmount,
+      refundCurrency: booking.payment?.currency || "usd",
+      cancellationType,
+    }).catch((emailError) => {
+      console.error("Failed to send mobile cancellation email:", emailError)
+    })
+
+    const { promoted } = await processWaitlistQueue(db, {
+      classSessionId: booking.classSession.id,
+      studioId: studio.id,
+    })
+
+    if (promoted) {
+      sendWaitlistNotificationEmail({
+        studioId: studio.id,
+        studioName: studio.name,
+        clientId: promoted.client.id,
+        clientEmail: promoted.client.email,
+        clientPhone: promoted.client.phone,
+        clientName: promoted.client.firstName,
+        className: promoted.classSession.classType.name,
+        teacherName: `${promoted.classSession.teacher.user.firstName} ${promoted.classSession.teacher.user.lastName}`,
+        locationName: promoted.classSession.location.name,
+        startTime: promoted.classSession.startTime,
+        timeZone: promoted.classSession.timezone || promoted.classSession.location.timezone || undefined,
+        position: promoted.position,
+        claimUrl: buildWaitlistClaimUrl({
+          subdomain: studio.subdomain,
+          waitlistId: promoted.id,
+          requestOrigin: request.nextUrl.origin,
+        }),
+        expiresAt: promoted.expiresAt!,
+      }).catch((emailError) => {
+        console.error("Failed to send waitlist notification after mobile cancellation:", emailError)
+      })
+    }
 
     try {
       const targetUserIds = Array.from(new Set([studio.ownerId, booking.classSession.teacher.userId]))
@@ -158,6 +356,14 @@ export async function POST(request: NextRequest) {
       bookingId: cancelled.id,
       status: cancelled.status,
       creditRestored: shouldRestoreCredit,
+      cancellationType,
+      hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+      refundAmount,
+      refundStatus,
+      refundReference,
+      lateFeePercent,
+      message,
+      waitlistNotified: !!promoted,
     })
   } catch (error) {
     console.error("Mobile schedule cancel error:", error)

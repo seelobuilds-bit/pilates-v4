@@ -1,6 +1,8 @@
 import { db } from "@/lib/db"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 import { calculatePlatformFee, getStripe } from "@/lib/stripe"
+import { resolveAccountScopedStripeCustomerId } from "@/lib/stripe-customer-logic"
+import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 
 type UpsertPackPlanInput = {
   studioId: string
@@ -159,18 +161,35 @@ export async function triggerClientPackAutoRenew(planId: string) {
   if (plan.client.credits > 0) return { renewed: false, reason: "credits_remaining" as const }
   const connectedAccountId = plan.stripeConnectedAccountId || plan.studio.stripeAccountId
   if (!connectedAccountId || !plan.studio.stripeChargesEnabled) return { renewed: false, reason: "stripe_unavailable" as const }
-  if (!plan.client.stripeCustomerId || !plan.stripePaymentMethodId || !plan.pricePerCycle || !plan.creditsPerRenewal) {
+  const mappedCustomer = await db.clientStripeCustomer.findUnique({
+    where: {
+      clientId_stripeConnectedAccountId: {
+        clientId: plan.clientId,
+        stripeConnectedAccountId: connectedAccountId,
+      },
+    },
+    select: { stripeCustomerId: true },
+  })
+  const stripeCustomerId = resolveAccountScopedStripeCustomerId({
+    mappedCustomerId: mappedCustomer?.stripeCustomerId,
+    legacyCustomerId: plan.client.stripeCustomerId,
+    connectedAccountId,
+    legacyStudioStripeAccountId: plan.studio.stripeAccountId,
+  })
+
+  if (!stripeCustomerId || !plan.stripePaymentMethodId || !plan.pricePerCycle || !plan.creditsPerRenewal) {
     return { renewed: false, reason: "payment_details_missing" as const }
   }
 
   const stripe = getStripe()
-  const amountInCents = Math.round(plan.pricePerCycle * 100)
-  const applicationFee = calculatePlatformFee(amountInCents)
+  const currency = normalizeCurrencyCode(plan.currency)
+  const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
+  const applicationFee = calculatePlatformFee(amountMinor)
 
   const payment = await db.payment.create({
     data: {
-      amount: amountInCents,
-      currency: plan.currency || "usd",
+      amount: amountMinor,
+      currency,
       status: "PENDING",
       description: `${plan.title} auto-renew`,
       applicationFee,
@@ -183,9 +202,9 @@ export async function triggerClientPackAutoRenew(planId: string) {
   try {
     const paymentIntent = await stripe.paymentIntents.create(
       {
-        amount: amountInCents,
-        currency: plan.currency || "usd",
-        customer: plan.client.stripeCustomerId,
+        amount: amountMinor,
+        currency,
+        customer: stripeCustomerId,
         payment_method: plan.stripePaymentMethodId,
         confirm: true,
         off_session: true,

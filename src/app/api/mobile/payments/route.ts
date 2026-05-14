@@ -267,10 +267,10 @@ export async function POST(request: NextRequest) {
           amount,
           currency,
           status: "PENDING",
-          description: description || "In-person tap to pay",
+          description: description || "In-person collection",
           origin: "TAP_TO_PAY",
           collectionMethod: "TAP_TO_PAY",
-          cardPresent: true,
+          cardPresent: false,
           mobileTapToPayReference: `tap_${Date.now().toString(36)}`,
           stripeConnectedAccountId: paymentAccount.accountId,
         },
@@ -324,6 +324,7 @@ export async function POST(request: NextRequest) {
       const customerId = await ensureStripeCustomerForConnectedAccount({
         stripe,
         stripeAccountId: paymentAccount.accountId!,
+        legacyStudioStripeAccountId: studioRecord.stripeAccountId,
         client,
       })
 

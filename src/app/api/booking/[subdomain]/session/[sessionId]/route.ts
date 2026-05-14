@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 
 // GET - Get booking details from a checkout session
 export async function GET(
@@ -60,7 +61,7 @@ export async function GET(
         time: "Check your email for details",
         location: "See confirmation email", 
         teacher: "Assigned instructor",
-        price: payment.amount / 100
+        price: toMajorCurrencyAmount(payment.amount, payment.currency)
       })
     }
 
@@ -80,7 +81,7 @@ export async function GET(
       }),
       location: session.location.name,
       teacher: `${session.teacher.user.firstName} ${session.teacher.user.lastName}`,
-      price: payment.amount / 100
+      price: toMajorCurrencyAmount(payment.amount, payment.currency)
     })
   } catch (error) {
     console.error("Error fetching session details:", error)

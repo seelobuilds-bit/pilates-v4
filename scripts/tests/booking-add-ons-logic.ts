@@ -1,0 +1,33 @@
+import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import path from "node:path"
+
+const repoRoot = process.cwd()
+
+function readSource(file: string) {
+  const absolutePath = path.join(repoRoot, file)
+  assert.equal(existsSync(absolutePath), true, `Expected ${file} to exist`)
+  return readFileSync(absolutePath, "utf8")
+}
+
+const addOnsPanel = readSource("src/components/booking/booking-add-ons-panel.tsx")
+const bookPage = readSource("src/app/(booking)/[subdomain]/book/page.tsx")
+const embedPage = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
+const storeApi = readSource("src/app/api/booking/[subdomain]/store/route.ts")
+const storeCheckout = readSource("src/app/api/booking/[subdomain]/store/checkout/route.ts")
+
+assert.match(addOnsPanel, /\/api\/booking\/\$\{subdomain\}\/store\?embed=true/, "Booking add-ons should load products from the public embed store API")
+assert.match(addOnsPanel, /showOnBookingEmbed/, "Booking add-ons should respect the store-level embed toggle")
+assert.match(addOnsPanel, /store_cart_\$\{subdomain\}/, "Booking add-ons should write into the same cart used by public store checkout")
+assert.match(addOnsPanel, /studioProductId/, "Booking add-ons should persist studio product IDs for checkout attribution")
+assert.match(addOnsPanel, /variantId/, "Booking add-ons should preserve product variant selection when available")
+assert.match(addOnsPanel, /stockQuantity/, "Booking add-ons should carry stock limits into cart state")
+assert.match(addOnsPanel, /\/\$\{subdomain\}\/store\/cart/, "Booking add-ons should provide a path to paid public checkout")
+assert.match(addOnsPanel, /\/\$\{subdomain\}\/store\/\$\{product\.id\}/, "Booking add-ons should hand off multi-option products to the product detail selector")
+
+assert.match(bookPage, /<BookingAddOnsPanel/, "Public booking checkout should render booking add-ons")
+assert.match(embedPage, /<BookingAddOnsPanel/, "Embedded booking checkout should render booking add-ons")
+assert.match(storeApi, /embedMode \? \{ showOnBookingEmbed: true \} : \{\}/, "Store API should filter embed products by booking add-on visibility")
+assert.match(storeCheckout, /origin:\s*"STORE"/, "Add-on cart checkout should remain store-attributed")
+
+console.log("booking-add-ons-logic passed")

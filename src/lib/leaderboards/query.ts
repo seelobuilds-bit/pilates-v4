@@ -2,6 +2,7 @@ import { LeaderboardCategory, LeaderboardParticipantType } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getDemoStudioId, getDemoTeacherIds } from "@/lib/demo-studio"
 import { enrichLeaderboardRowsWithParticipants } from "./enrichment"
+import { resolveLeaderboardEntryOrderBy } from "./order"
 import {
   collectEntryParticipantIds,
   createStudioParticipantMap,
@@ -33,6 +34,8 @@ export type EnrichedLeaderboardEntry = {
   lastUpdated: Date
   participant: LeaderboardParticipant
 }
+
+type LeaderboardEntryRow = Omit<EnrichedLeaderboardEntry, "participant">
 
 export type EnrichedLeaderboardPeriod = {
   id: string
@@ -167,35 +170,6 @@ export async function loadEnrichedLeaderboards(args: {
         orderBy: { startDate: "desc" as const },
         take: 1,
         include: {
-          entries: {
-            where:
-              participantType === "STUDIO"
-                ? demoStudioId
-                  ? {
-                      studioId: {
-                        not: demoStudioId,
-                      },
-                    }
-                  : undefined
-                : demoTeacherIds.length
-                  ? {
-                      teacherId: {
-                        notIn: demoTeacherIds,
-                      },
-                    }
-                  : undefined,
-            orderBy: { score: "desc" as const },
-            take: 10,
-            select: {
-              id: true,
-              studioId: true,
-              teacherId: true,
-              score: true,
-              rank: true,
-              previousRank: true,
-              lastUpdated: true,
-            },
-          },
           _count: {
             select: { entries: true },
           },
@@ -205,10 +179,59 @@ export async function loadEnrichedLeaderboards(args: {
     orderBy: [{ isFeatured: "desc" as const }, { name: "asc" as const }],
   })
 
-  const allEntries = leaderboards.flatMap((leaderboard) => leaderboard.periods[0]?.entries ?? [])
+  const entriesByPeriodId = new Map<string, LeaderboardEntryRow[]>()
+  await Promise.all(
+    leaderboards.map(async (leaderboard) => {
+      const activePeriod = leaderboard.periods[0]
+      if (!activePeriod) return
+
+      const entries = await db.leaderboardEntry.findMany({
+        where: {
+          periodId: activePeriod.id,
+          ...(participantType === "STUDIO"
+            ? demoStudioId
+              ? {
+                  studioId: {
+                    not: demoStudioId,
+                  },
+                }
+              : {}
+            : demoTeacherIds.length
+              ? {
+                  teacherId: {
+                    notIn: demoTeacherIds,
+                  },
+                }
+              : {}),
+        },
+        orderBy: resolveLeaderboardEntryOrderBy(leaderboard.higherIsBetter),
+        take: 10,
+        select: {
+          id: true,
+          studioId: true,
+          teacherId: true,
+          score: true,
+          rank: true,
+          previousRank: true,
+          lastUpdated: true,
+        },
+      })
+
+      entriesByPeriodId.set(activePeriod.id, entries)
+    })
+  )
+  const leaderboardsWithEntries = leaderboards.map((leaderboard) => ({
+    ...leaderboard,
+    periods: leaderboard.periods.map((period) => ({
+      ...period,
+      entries: entriesByPeriodId.get(period.id) ?? [],
+    })),
+  }))
+
+  const allEntries = leaderboardsWithEntries.flatMap((leaderboard) => leaderboard.periods[0]?.entries ?? [])
   const participantMaps = await loadParticipantMapsForEntries(allEntries)
   const enriched = enrichLeaderboardRowsWithParticipants({
-    leaderboards,
+    leaderboards: leaderboardsWithEntries,
     expectedParticipantCount,
     participantMaps,
   })

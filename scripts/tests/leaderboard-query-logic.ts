@@ -1,6 +1,7 @@
 import { strict as assert } from "assert"
 import { createStudioParticipantMap, createTeacherParticipantMap } from "../../src/lib/leaderboards/presentation"
 import { enrichLeaderboardRowsWithParticipants } from "../../src/lib/leaderboards/enrichment"
+import { resolveLeaderboardEntryOrderBy } from "../../src/lib/leaderboards/order"
 
 const participantMaps = {
   studioById: createStudioParticipantMap([{ id: "studio_1", name: "Studio One", subdomain: "studio-one" }]),
@@ -56,5 +57,15 @@ assert.equal(enriched[0].currentPeriod?.totalEntries, 55)
 assert.equal(enriched[0].currentPeriod?.entries.length, 1)
 assert.equal(enriched[0].currentPeriod?.entries[0].participant?.name, "Studio One")
 assert.equal(enriched[1].currentPeriod, null)
+assert.deepEqual(resolveLeaderboardEntryOrderBy(true), [
+  { rank: { sort: "asc", nulls: "last" } },
+  { score: "desc" },
+  { id: "asc" },
+])
+assert.deepEqual(resolveLeaderboardEntryOrderBy(false), [
+  { rank: { sort: "asc", nulls: "last" } },
+  { score: "asc" },
+  { id: "asc" },
+])
 
 console.log("Leaderboard query logic passed")

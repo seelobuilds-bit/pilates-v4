@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
 export async function GET(
   request: NextRequest,
@@ -15,6 +16,9 @@ export async function GET(
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
+
+    const disabledResponse = await requireStudioFeatureGate(studio.id, "vaultEnabled", "Vault")
+    if (disabledResponse) return disabledResponse
 
     // Get all active subscription plans for this studio
     // Filter to CLIENTS and TEACHERS plans (not STUDIO_OWNERS)
@@ -38,7 +42,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch plans" }, { status: 500 })
   }
 }
-
 
 
 

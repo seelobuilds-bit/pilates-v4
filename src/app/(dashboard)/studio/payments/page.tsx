@@ -176,7 +176,7 @@ export default function PaymentsPage() {
       }
 
       if (collectionMode === "TAP_TO_PAY") {
-        setChargeFeedback(`Tap to pay started. Reference: ${data.payment?.mobileTapToPayReference || "pending"}`)
+        setChargeFeedback(`In-person collection created. Reference: ${data.payment?.mobileTapToPayReference || "pending"}`)
       } else {
         setChargeFeedback(`Charge created successfully. Status: ${data.payment?.status || "PROCESSING"}`)
       }
@@ -621,7 +621,7 @@ export default function PaymentsPage() {
                           className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
                         >
                           <option value="CARD_ON_FILE">Charge by phone / card on file</option>
-                          <option value="TAP_TO_PAY">Tap to pay in person</option>
+                          <option value="TAP_TO_PAY">Create in-person collection</option>
                         </select>
                       </div>
                     </div>
@@ -648,7 +648,7 @@ export default function PaymentsPage() {
                       className="bg-violet-600 hover:bg-violet-700"
                     >
                       {submittingCharge ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
-                      {collectionMode === "TAP_TO_PAY" ? "Start tap to pay" : "Charge client account"}
+                      {collectionMode === "TAP_TO_PAY" ? "Create collection record" : "Charge client account"}
                     </Button>
                   </CardContent>
                 </Card>
@@ -675,9 +675,9 @@ export default function PaymentsPage() {
                         </p>
                       </div>
                       <div className="rounded-xl border bg-gray-50 p-4">
-                        <p className="font-medium text-gray-900">Instructor tap-to-pay</p>
+                        <p className="font-medium text-gray-900">Instructor in-person collection</p>
                         <p className="text-sm text-gray-500 mt-1">
-                          Start an in-person payment record and carry the tap-to-pay reference into the mobile collection flow.
+                          Create a pending in-person payment record and carry its reference into the mobile collection flow.
                         </p>
                       </div>
                     </CardContent>
@@ -698,7 +698,9 @@ export default function PaymentsPage() {
                           </p>
                           <p className="text-sm text-gray-500">{client.email}</p>
                           <p className="text-xs text-gray-500 mt-1">
-                            {client.stripeCustomerId ? "Card profile available" : "Will create Stripe customer on first charge"}
+                            {client.stripeCustomerId
+                              ? "Legacy Stripe profile available; connected accounts use account-specific customer records"
+                              : "Will create Stripe customer on first charge"}
                           </p>
                         </div>
                       ))}

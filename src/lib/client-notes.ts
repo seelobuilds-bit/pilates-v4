@@ -7,9 +7,11 @@ export function normalizeClientNoteContent(value: unknown) {
 }
 
 export function buildClientNoteAuthor(session: Session) {
+  const displayName = `${session.user.firstName ?? ""} ${session.user.lastName ?? ""}`.trim()
+
   return {
     userId: session.user.id,
-    name: `${session.user.firstName} ${session.user.lastName}`.trim(),
-    role: session.user.role,
+    name: displayName || session.user.email || "Studio team",
+    role: session.user.role || "TEAM",
   }
 }

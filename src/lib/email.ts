@@ -10,6 +10,7 @@ import {
   formatFromAddress,
   getStudioEmailRouting,
 } from "@/lib/studio-email-routing"
+import { formatCurrency } from "@/lib/utils"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -1024,9 +1025,10 @@ export async function sendBookingCancellationEmail(params: {
   clientName: string
   booking: BookingDetails
   refundAmount?: number
+  refundCurrency?: string | null
   cancellationType: 'FREE' | 'LATE' | 'NO_REFUND'
 }): Promise<SendEmailResult> {
-  const { studioId, studioName, clientEmail, clientName, booking, refundAmount, cancellationType } = params
+  const { studioId, studioName, clientEmail, clientName, booking, refundAmount, refundCurrency, cancellationType } = params
 
   const timeZone = booking.timeZone || "UTC"
   const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
@@ -1052,7 +1054,7 @@ export async function sendBookingCancellationEmail(params: {
       locationName: booking.locationName,
       teacherName: booking.teacherName,
       studioName,
-      refundAmount: refundAmount ? `$${refundAmount.toFixed(2)}` : "N/A",
+      refundAmount: refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : "N/A",
       cancellationType
     }
   })
@@ -1066,10 +1068,11 @@ export async function sendBookingCancellationEmail(params: {
   // Fall back to hardcoded HTML if template not available
   console.log("[EMAIL] Falling back to hardcoded cancellation email")
   let refundMessage = ''
+  const formattedRefundAmount = refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : null
   if (cancellationType === 'FREE' && refundAmount && refundAmount > 0) {
-    refundMessage = `<p style="color: #059669; font-size: 16px; font-weight: 600;">A full refund of $${refundAmount.toFixed(2)} will be processed within 5-10 business days.</p>`
+    refundMessage = `<p style="color: #059669; font-size: 16px; font-weight: 600;">A full refund of ${formattedRefundAmount} will be processed within 5-10 business days.</p>`
   } else if (cancellationType === 'LATE' && refundAmount && refundAmount > 0) {
-    refundMessage = `<p style="color: #d97706; font-size: 16px;">Due to late cancellation (within 24 hours), a 50% fee applies. You will be refunded $${refundAmount.toFixed(2)}.</p>`
+    refundMessage = `<p style="color: #d97706; font-size: 16px;">Due to late cancellation (within 24 hours), a 50% fee applies. You will be refunded ${formattedRefundAmount}.</p>`
   } else if (cancellationType === 'NO_REFUND') {
     refundMessage = `<p style="color: #dc2626; font-size: 16px;">Due to cancellation within 12 hours of class time, no refund is available per our cancellation policy.</p>`
   }

@@ -17,9 +17,10 @@ export async function GET(request: NextRequest) {
 
     const decoded = auth.decoded
 
-    if (!["OWNER", "TEACHER"].includes(decoded.role)) {
-      return NextResponse.json({ error: "Store is available for studio team accounts only" }, { status: 403 })
+    if (!["OWNER", "TEACHER", "CLIENT"].includes(decoded.role)) {
+      return NextResponse.json({ error: "Store is available for studio accounts only" }, { status: 403 })
     }
+    const isClient = decoded.role === "CLIENT"
 
     const studio = await fetchStudioBrandingSummary(decoded.studioId)
     if (!studio || studio.subdomain !== decoded.studioSubdomain) {
@@ -49,7 +50,7 @@ export async function GET(request: NextRequest) {
       },
     })
 
-    if (!store) {
+    if (!store || (isClient && !store.isEnabled)) {
       return NextResponse.json({
         role: decoded.role,
         studio: studioSummary,
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
 
     const productWhere: Prisma.StudioProductWhereInput = {
       storeId: store.id,
-      ...(status === "active" ? { isActive: true } : {}),
+      ...(status === "active" || isClient ? { isActive: true } : {}),
       ...(search
         ? {
             OR: [
@@ -120,84 +121,94 @@ export async function GET(request: NextRequest) {
         orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }],
         take: 250,
       }),
-      db.merchOrder.findMany({
-        where: { storeId: store.id },
-        select: {
-          id: true,
-          orderNumber: true,
-          status: true,
-          paymentStatus: true,
-          total: true,
-          customerName: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-        take: 12,
-      }),
-      db.sampleOrder.findMany({
-        where: { storeId: store.id },
-        select: {
-          id: true,
-          status: true,
-          total: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-        take: 8,
-      }),
+      isClient
+        ? Promise.resolve([])
+        : db.merchOrder.findMany({
+            where: { storeId: store.id },
+            select: {
+              id: true,
+              orderNumber: true,
+              status: true,
+              paymentStatus: true,
+              total: true,
+              customerName: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: "desc" },
+            take: 12,
+          }),
+      isClient
+        ? Promise.resolve([])
+        : db.sampleOrder.findMany({
+            where: { storeId: store.id },
+            select: {
+              id: true,
+              status: true,
+              total: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: "desc" },
+            take: 8,
+          }),
       db.studioProduct.count({
-        where: { storeId: store.id },
+        where: { storeId: store.id, ...(isClient ? { isActive: true } : {}) },
       }),
       db.studioProduct.count({
         where: { storeId: store.id, isActive: true },
       }),
-      db.merchOrder.count({
-        where: { storeId: store.id, status: { in: ["PENDING", "PROCESSING"] } },
-      }),
-      db.merchOrder.aggregate({
-        where: { storeId: store.id, paymentStatus: "paid" },
-        _sum: { studioEarnings: true },
-      }),
+      isClient
+        ? Promise.resolve(0)
+        : db.merchOrder.count({
+            where: { storeId: store.id, status: { in: ["PENDING", "PROCESSING"] } },
+          }),
+      isClient
+        ? Promise.resolve({ _sum: { total: 0 } })
+        : db.merchOrder.aggregate({
+            where: { storeId: store.id, paymentStatus: "paid" },
+            _sum: { total: true },
+          }),
     ])
 
-    const affiliateLinks = await db.studioStoreAffiliateLink.findMany({
-      where: {
-        storeId: store.id,
-        ...(decoded.role === "TEACHER" && decoded.teacherId ? { teacherId: decoded.teacherId } : {}),
-      },
-      select: {
-        id: true,
-        title: true,
-        affiliateCode: true,
-        destinationUrl: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        studioProduct: {
+    const affiliateLinks = isClient
+      ? []
+      : await db.studioStoreAffiliateLink.findMany({
+          where: {
+            storeId: store.id,
+            ...(decoded.role === "TEACHER" && decoded.teacherId ? { teacherId: decoded.teacherId } : {}),
+          },
           select: {
             id: true,
-            customTitle: true,
-            product: {
+            title: true,
+            affiliateCode: true,
+            destinationUrl: true,
+            isActive: true,
+            createdAt: true,
+            updatedAt: true,
+            studioProduct: {
               select: {
-                name: true,
+                id: true,
+                customTitle: true,
+                product: {
+                  select: {
+                    name: true,
+                  },
+                },
+              },
+            },
+            teacher: {
+              include: {
+                user: {
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
               },
             },
           },
-        },
-        teacher: {
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 100,
-    })
+          orderBy: { updatedAt: "desc" },
+          take: 100,
+        })
 
     return NextResponse.json({
       role: decoded.role,
@@ -210,15 +221,17 @@ export async function GET(request: NextRequest) {
         storeName: store.storeName || `${studio.name} Shop`,
         storeDescription: store.storeDescription,
         accentColor: store.accentColor,
-        connections: store.connections.map((connection) => ({
-          id: connection.id,
-          platform: connection.platform,
-          status: connection.status,
-          displayName: connection.displayName,
-          externalAccountId: connection.externalAccountId,
-          metadata: connection.metadata,
-          updatedAt: connection.updatedAt.toISOString(),
-        })),
+        connections: isClient
+          ? []
+          : store.connections.map((connection) => ({
+              id: connection.id,
+              platform: connection.platform,
+              status: connection.status,
+              displayName: connection.displayName,
+              externalAccountId: connection.externalAccountId,
+              metadata: connection.metadata,
+              updatedAt: connection.updatedAt.toISOString(),
+            })),
         products: products.map((product) => ({
           id: product.id,
           price: product.price,
@@ -275,19 +288,21 @@ export async function GET(request: NextRequest) {
               }
             : null,
         })),
-        availableProducts: products.map((product) => ({
-          id: product.id,
-          name: product.customTitle || product.product.name,
-          category: product.product.category,
-          brandName: product.product.brandName,
-          isThirdPartyBrand: product.product.isThirdPartyBrand,
-        })),
+        availableProducts: isClient
+          ? []
+          : products.map((product) => ({
+              id: product.id,
+              name: product.customTitle || product.product.name,
+              category: product.product.category,
+              brandName: product.product.brandName,
+              isThirdPartyBrand: product.product.isThirdPartyBrand,
+            })),
       },
       stats: {
         totalProducts,
         activeProducts,
         pendingOrders,
-        totalRevenue: revenue._sum.studioEarnings || 0,
+        totalRevenue: revenue._sum.total || 0,
       },
     })
   } catch (error) {

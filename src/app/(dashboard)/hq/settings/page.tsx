@@ -29,7 +29,23 @@ export default function HQSettingsPage() {
   const [featureVisibility, setFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
     DEFAULT_STUDIO_FEATURE_VISIBILITY
   )
+  const [demoFeatureVisibility, setDemoFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
+    DEFAULT_STUDIO_FEATURE_VISIBILITY
+  )
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
+
+  const featureVisibilityItems: Array<{ key: StudioFeatureVisibilityField; title: string }> = [
+    { key: "classFlowsEnabled", title: "Class Flows" },
+    { key: "reportsEnabled", title: "Reports" },
+    { key: "inboxEnabled", title: "Inbox" },
+    { key: "formsEnabled", title: "Forms & Waivers" },
+    { key: "storeEnabled", title: "Store & Commerce" },
+    { key: "marketingEnabled", title: "Marketing" },
+    { key: "communityEnabled", title: "Community" },
+    { key: "socialEnabled", title: "Social Media" },
+    { key: "leaderboardsEnabled", title: "Leaderboards" },
+    { key: "vaultEnabled", title: "Vault" },
+  ]
 
   useEffect(() => {
     try {
@@ -65,12 +81,14 @@ export default function HQSettingsPage() {
           siteLockEnabled?: boolean
           hasSiteLockPassword?: boolean
           featureVisibilityConfig?: StudioFeatureVisibilityConfig
+          demoFeatureVisibilityConfig?: StudioFeatureVisibilityConfig
         }>
       })
       .then((data) => {
         if (typeof data.siteLockEnabled === "boolean") setMaintenanceMode(data.siteLockEnabled)
         if (typeof data.hasSiteLockPassword === "boolean") setHasSiteLockPassword(data.hasSiteLockPassword)
         if (data.featureVisibilityConfig) setFeatureVisibility(data.featureVisibilityConfig)
+        if (data.demoFeatureVisibilityConfig) setDemoFeatureVisibility(data.demoFeatureVisibilityConfig)
       })
       .catch((error) => {
         console.error("Failed to load HQ settings:", error)
@@ -101,6 +119,7 @@ export default function HQSettingsPage() {
           siteLockEnabled: maintenanceMode,
           siteLockPassword: siteLockPassword.trim() || undefined,
           featureVisibilityConfig: featureVisibility,
+          demoFeatureVisibilityConfig: demoFeatureVisibility,
         }),
       })
 
@@ -122,13 +141,33 @@ export default function HQSettingsPage() {
   }
 
   const allFeaturesEnabled = STUDIO_FEATURE_VISIBILITY_FIELDS.every((field) => featureVisibility[field])
+  const allDemoFeaturesEnabled = STUDIO_FEATURE_VISIBILITY_FIELDS.every((field) => demoFeatureVisibility[field])
 
   function handleFeatureToggle(key: StudioFeatureVisibilityField, checked: boolean) {
     setFeatureVisibility((current) => ({ ...current, [key]: checked }))
   }
 
+  function handleDemoFeatureToggle(key: StudioFeatureVisibilityField, checked: boolean) {
+    setDemoFeatureVisibility((current) => ({ ...current, [key]: checked }))
+  }
+
   function handleToggleAllFeatures(checked: boolean) {
     setFeatureVisibility({
+      classFlowsEnabled: checked,
+      reportsEnabled: checked,
+      inboxEnabled: checked,
+      marketingEnabled: checked,
+      communityEnabled: checked,
+      storeEnabled: checked,
+      leaderboardsEnabled: checked,
+      vaultEnabled: checked,
+      socialEnabled: checked,
+      formsEnabled: checked,
+    })
+  }
+
+  function handleToggleAllDemoFeatures(checked: boolean) {
+    setDemoFeatureVisibility({
       classFlowsEnabled: checked,
       reportsEnabled: checked,
       inboxEnabled: checked,
@@ -197,19 +236,8 @@ export default function HQSettingsPage() {
               </div>
               <Switch checked={allFeaturesEnabled} onCheckedChange={handleToggleAllFeatures} />
             </div>
-            {[
-              { key: "classFlowsEnabled", title: "Class Flows" },
-              { key: "reportsEnabled", title: "Reports" },
-              { key: "inboxEnabled", title: "Inbox" },
-              { key: "formsEnabled", title: "Forms & Waivers" },
-              { key: "storeEnabled", title: "Store & Commerce" },
-              { key: "marketingEnabled", title: "Marketing" },
-              { key: "communityEnabled", title: "Community" },
-              { key: "socialEnabled", title: "Social Media" },
-              { key: "leaderboardsEnabled", title: "Leaderboards" },
-              { key: "vaultEnabled", title: "Vault" },
-            ].map((feature) => {
-              const key = feature.key as StudioFeatureVisibilityField
+            {featureVisibilityItems.map((feature) => {
+              const key = feature.key
               return (
                 <div key={feature.key} className="flex items-start justify-between rounded-xl border border-gray-100 bg-white p-4">
                   <div>
@@ -217,6 +245,36 @@ export default function HQSettingsPage() {
                     <p className="text-sm text-gray-500">If disabled here, it disappears across all studios, teachers, and client-facing surfaces.</p>
                   </div>
                   <Switch checked={featureVisibility[key]} onCheckedChange={(checked) => handleFeatureToggle(key, checked)} />
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Shield className="h-5 w-5 text-gray-400" />
+              Demo Account Feature Visibility
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-start justify-between rounded-xl border border-gray-100 bg-gray-50 p-4">
+              <div>
+                <p className="font-medium text-gray-900">Enable all demo account features</p>
+                <p className="text-sm text-gray-500">These controls apply only to the configured demo studio, after global and studio-level feature visibility.</p>
+              </div>
+              <Switch checked={allDemoFeaturesEnabled} onCheckedChange={handleToggleAllDemoFeatures} />
+            </div>
+            {featureVisibilityItems.map((feature) => {
+              const key = feature.key
+              return (
+                <div key={feature.key} className="flex items-start justify-between rounded-xl border border-gray-100 bg-white p-4">
+                  <div>
+                    <p className="font-medium text-gray-900">{feature.title}</p>
+                    <p className="text-sm text-gray-500">If disabled here, demo accounts lose this feature without changing live studio visibility.</p>
+                  </div>
+                  <Switch checked={demoFeatureVisibility[key]} onCheckedChange={(checked) => handleDemoFeatureToggle(key, checked)} />
                 </div>
               )
             })}

@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { headers } from "next/headers"
 import { db } from "@/lib/db"
+import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
+import { restoreVariantStock, type StockReservation } from "@/lib/store/inventory-reservations"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import {
   resyncMembershipExpiringAutomationJobsForClient,
@@ -46,6 +48,12 @@ export async function POST(request: NextRequest) {
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session
         await handleCheckoutComplete(session, event.account || null)
+        break
+      }
+
+      case "checkout.session.expired": {
+        const session = event.data.object as Stripe.Checkout.Session
+        await handleCheckoutExpired(session, event.account || null)
         break
       }
 
@@ -109,6 +117,11 @@ export async function POST(request: NextRequest) {
 }
 
 async function handleCheckoutComplete(session: Stripe.Checkout.Session, connectedAccountId: string | null) {
+  if (session.metadata?.source === "public_store_checkout") {
+    await handleStoreCheckoutComplete(session, connectedAccountId)
+    return
+  }
+
   const { clientId, studioId, classSessionId, trackingCode } = session.metadata || {}
 
   if (!clientId || !studioId || !classSessionId) {
@@ -122,6 +135,8 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
   })
 
   if (payment) {
+    const sessionCurrency = normalizeCurrencyCode(session.currency || payment.currency)
+    const sessionAmount = toMajorCurrencyAmount(session.amount_total || 0, sessionCurrency)
     // Mark payment succeeded (idempotent)
     if (payment.status !== "SUCCEEDED") {
       await db.payment.update({
@@ -170,7 +185,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
       const booking = await tx.booking.create({
         data: {
           status: "CONFIRMED",
-          paidAmount: (session.amount_total || 0) / 100,
+          paidAmount: sessionAmount,
           studioId,
           clientId,
           classSessionId,
@@ -197,7 +212,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
           studioId,
           trackingCode,
           bookingId: result.booking.id,
-          revenue: (session.amount_total || 0) / 100,
+          revenue: sessionAmount,
           fingerprint: result.booking.id
         }).catch((trackingError) => {
           console.error("[WEBHOOK] Failed to track social conversion:", trackingError)
@@ -228,7 +243,7 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
           startTime: result.booking.classSession.startTime,
           endTime: result.booking.classSession.endTime,
           timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
-          amount: (session.amount_total || 0) / 100,
+          amount: sessionAmount,
           status: result.booking.status,
         },
         manageBookingUrl,
@@ -241,6 +256,157 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
       console.log("[WEBHOOK] checkout.session.completed booking skipped:", result.kind)
     }
   }
+}
+
+async function buildMerchOrderStockReservations(orderId: string): Promise<StockReservation[]> {
+  const order = await db.merchOrder.findUnique({
+    where: { id: orderId },
+    select: {
+      items: {
+        select: {
+          quantity: true,
+          variantId: true,
+          variantName: true,
+          variant: {
+            select: {
+              productId: true,
+            },
+          },
+          studioProduct: {
+            select: {
+              productId: true,
+            },
+          },
+        },
+      },
+    },
+  })
+
+  if (!order) return []
+
+  return order.items
+    .filter((item) => item.variantId)
+    .map((item) => ({
+      variantId: item.variantId as string,
+      productId: item.variant?.productId || item.studioProduct.productId,
+      variantName: item.variantName || "selected option",
+      quantity: item.quantity,
+      availableQuantity: item.quantity,
+    }))
+}
+
+async function restoreMerchOrderStock(orderId: string) {
+  const reservations = await buildMerchOrderStockReservations(orderId)
+  if (reservations.length === 0) return
+  await restoreVariantStock(db, reservations)
+}
+
+async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, connectedAccountId: string | null) {
+  const { orderId, paymentId } = session.metadata || {}
+
+  if (!orderId || !paymentId) {
+    console.error("Missing store metadata in checkout session")
+    return
+  }
+
+  const paymentIntentId =
+    typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id || null
+  let receiptUrl: string | null = null
+
+  if (paymentIntentId) {
+    try {
+      const stripe = getStripe()
+      const paymentIntent = await stripe.paymentIntents.retrieve(
+        paymentIntentId,
+        { expand: ["latest_charge"] },
+        { stripeAccount: connectedAccountId || undefined }
+      )
+      const latestCharge =
+        typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
+          ? paymentIntent.latest_charge
+          : null
+      receiptUrl = latestCharge?.receipt_url || null
+    } catch (error) {
+      console.error("[WEBHOOK] Failed to retrieve store checkout payment intent:", error)
+    }
+  }
+
+  await db.$transaction(async (tx) => {
+    const order = await tx.merchOrder.findUnique({
+      where: { id: orderId },
+      select: { id: true, paymentStatus: true, paymentId: true },
+    })
+
+    if (!order || order.paymentId !== paymentId) {
+      console.error("[WEBHOOK] Store checkout order/payment mismatch", { orderId, paymentId })
+      return
+    }
+
+    await tx.payment.update({
+      where: { id: paymentId },
+      data: {
+        status: "SUCCEEDED",
+        stripePaymentIntentId: paymentIntentId,
+        stripeCheckoutSessionId: session.id,
+        stripeConnectedAccountId: connectedAccountId,
+        netAmount: session.amount_total || undefined,
+        receiptUrl,
+      },
+    })
+
+    if (order.paymentStatus !== "paid") {
+      await tx.merchOrder.update({
+        where: { id: orderId },
+        data: {
+          paymentStatus: "paid",
+          paymentMethod: "ONLINE",
+          stripePaymentId: paymentIntentId,
+          paidAt: new Date(),
+          status: "PROCESSING",
+        },
+      })
+    }
+  })
+}
+
+async function handleCheckoutExpired(session: Stripe.Checkout.Session, connectedAccountId: string | null) {
+  if (session.metadata?.source !== "public_store_checkout") return
+  const { orderId, paymentId } = session.metadata || {}
+
+  if (!orderId || !paymentId) {
+    console.error("Missing store metadata in expired checkout session")
+    return
+  }
+
+  const order = await db.merchOrder.findUnique({
+    where: { id: orderId },
+    select: { id: true, paymentId: true, paymentStatus: true, status: true },
+  })
+
+  if (!order || order.paymentId !== paymentId || order.paymentStatus === "paid") return
+
+  if (order.paymentStatus !== "failed" && order.status !== "CANCELLED") {
+    await restoreMerchOrderStock(orderId)
+  }
+
+  await db.payment.update({
+    where: { id: paymentId },
+    data: {
+      status: "FAILED",
+      stripeCheckoutSessionId: session.id,
+      stripeConnectedAccountId: connectedAccountId,
+      failureMessage: "Stripe checkout session expired before payment was completed; inventory restored.",
+    },
+  })
+
+  await db.merchOrder.update({
+    where: { id: orderId },
+    data: {
+      paymentStatus: "failed",
+      status: "CANCELLED",
+      notes: "Stripe checkout session expired before payment was completed; inventory restored.",
+    },
+  })
 }
 
 async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
@@ -268,6 +434,11 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conne
 }
 
 async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
+  if (paymentIntent.metadata?.source === "public_store_checkout") {
+    await handleStorePaymentFailed(paymentIntent, connectedAccountId)
+    return
+  }
+
   const payment = await db.payment.findFirst({
     where: { stripePaymentIntentId: paymentIntent.id },
   })
@@ -284,6 +455,46 @@ async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, connecte
   }
 }
 
+async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
+  const { orderId, paymentId } = paymentIntent.metadata || {}
+  const failureMessage = paymentIntent.last_payment_error?.message || "Stripe payment failed; inventory restored."
+
+  if (!orderId || !paymentId) {
+    console.error("Missing store metadata in failed payment intent")
+    return
+  }
+
+  const order = await db.merchOrder.findUnique({
+    where: { id: orderId },
+    select: { id: true, paymentId: true, paymentStatus: true, status: true },
+  })
+
+  if (!order || order.paymentId !== paymentId || order.paymentStatus === "paid") return
+
+  if (order.paymentStatus !== "failed" && order.status !== "CANCELLED") {
+    await restoreMerchOrderStock(orderId)
+  }
+
+  await db.payment.update({
+    where: { id: paymentId },
+    data: {
+      status: "FAILED",
+      stripePaymentIntentId: paymentIntent.id,
+      stripeConnectedAccountId: connectedAccountId,
+      failureMessage,
+    },
+  })
+
+  await db.merchOrder.update({
+    where: { id: orderId },
+    data: {
+      paymentStatus: "failed",
+      status: "CANCELLED",
+      notes: failureMessage,
+    },
+  })
+}
+
 async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | null) {
   const payment = await db.payment.findFirst({
     where: { stripeChargeId: charge.id },
@@ -292,15 +503,17 @@ async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | 
   if (payment) {
     const refundedAmount = charge.amount_refunded
     const isFullRefund = refundedAmount >= charge.amount
+    const refundCurrency = normalizeCurrencyCode(charge.currency || payment.currency)
+    const refundedMajor = toMajorCurrencyAmount(refundedAmount, refundCurrency)
 
     await db.payment.update({
       where: { id: payment.id },
       data: {
         status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
         stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
-        refundedAmount: refundedAmount / 100,
+        refundedAmount: refundedMajor,
         refundedAt: new Date(),
-        failureMessage: `Stripe webhook refund processed (charge=${charge.id}, refunded=${(refundedAmount / 100).toFixed(2)})`,
+        failureMessage: `Stripe webhook refund processed (charge=${charge.id}, refunded=${refundedMajor.toFixed(2)} ${refundCurrency.toUpperCase()})`,
       },
     })
 
@@ -323,6 +536,21 @@ async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | 
 
         void scheduleAutomationJobsForBookingCancelled(cancelled.id).catch((automationError) => {
           console.error("[WEBHOOK] Failed to schedule cancellation automation jobs:", automationError)
+        })
+      }
+
+      const merchOrder = await db.merchOrder.findFirst({
+        where: { paymentId: payment.id },
+        select: { id: true },
+      })
+
+      if (merchOrder) {
+        await db.merchOrder.update({
+          where: { id: merchOrder.id },
+          data: {
+            paymentStatus: "refunded",
+            status: "REFUNDED",
+          },
         })
       }
     }
@@ -460,8 +688,8 @@ async function handleClassBookingSubscriptionInvoicePayment(
   }
 
   const paymentIntentId = extractInvoicePaymentIntentId(invoice)
-  const paidAmount = (invoice.amount_paid || invoice.amount_due || 0) / 100
-  const currency = invoice.currency || "usd"
+  const currency = normalizeCurrencyCode(invoice.currency || "usd")
+  const paidAmount = toMajorCurrencyAmount(invoice.amount_paid || invoice.amount_due || 0, currency)
 
   let paymentId: string | undefined
   if (paymentIntentId) {
@@ -749,7 +977,7 @@ async function handleInvoicePaymentSucceeded(
   }
 
   if (typeof invoice.amount_paid === "number") {
-    updateData.paidAmount = invoice.amount_paid / 100
+    updateData.paidAmount = toMajorCurrencyAmount(invoice.amount_paid, invoice.currency || "usd")
   }
 
   if (typeof invoice.period_start === "number" && typeof invoice.period_end === "number") {

@@ -1,10 +1,26 @@
+import { BookingStatus } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
+import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 
-function parseDateOrFallback(value: string | null, fallback: Date) {
+const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+function parseDateOrFallback(value: string | null, fallback: Date, timeZone: string) {
   if (!value) return fallback
+  const range = getZonedDateFilterRangeUtc({ startDate: value, timeZone })
+  if (range.gte) return range.gte
+  if (DATE_ONLY_INPUT_PATTERN.test(value)) return fallback
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed
+}
+
+function parseEndDateOrFallback(value: string | null, fallback: Date, timeZone: string) {
+  if (!value) return fallback
+  const range = getZonedDateFilterRangeUtc({ endDate: value, timeZone })
+  if (range.lte) return range.lte
+  if (DATE_ONLY_INPUT_PATTERN.test(value)) return fallback
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? fallback : parsed
 }
@@ -43,6 +59,38 @@ function mapSession(session: {
   }
 }
 
+function resolveClientBookingAction(params: {
+  startTime: Date
+  capacity: number
+  bookedCount: number
+  classPrice: number
+  clientCredits: number
+  bookingStatus?: BookingStatus | null
+}) {
+  const classStartsInFuture = params.startTime > new Date()
+  const hasActiveBooking =
+    !!params.bookingStatus && params.bookingStatus !== "CANCELLED" && params.bookingStatus !== "NO_SHOW"
+  const remainingSpots = Math.max(params.capacity - params.bookedCount, 0)
+  const isFreeClass = params.classPrice <= 0
+  const isPaidClass = params.classPrice > 0
+  const hasCredits = params.clientCredits > 0
+  const canBook = classStartsInFuture && remainingSpots > 0 && !hasActiveBooking && (isFreeClass || hasCredits)
+  const canCheckoutOnWeb = classStartsInFuture && isPaidClass && remainingSpots > 0 && !hasActiveBooking && !hasCredits
+
+  return {
+    availableCredits: params.clientCredits,
+    canBook,
+    canCheckoutOnWeb,
+    bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay on web" : canBook ? "Book now" : null,
+    bookingActionDescription:
+      canBook && isPaidClass
+        ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
+        : canCheckoutOnWeb
+          ? "No class credits available. Continue to web checkout to pay by card."
+          : null,
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
@@ -59,11 +107,15 @@ export async function GET(request: NextRequest) {
     const decoded = auth.decoded
     const studio = auth.studio
     const studioSummary = toMobileStudioSummary(studio)
+    const studioTimeZone = resolveStudioTimeZone({
+      studioTimeZone: studio.timezone,
+      country: studio.country,
+    })
 
-    const from = parseDateOrFallback(request.nextUrl.searchParams.get("from"), new Date())
+    const from = parseDateOrFallback(request.nextUrl.searchParams.get("from"), new Date(), studioTimeZone)
     const defaultTo = new Date(from)
     defaultTo.setDate(defaultTo.getDate() + 14)
-    const to = parseDateOrFallback(request.nextUrl.searchParams.get("to"), defaultTo)
+    const to = parseEndDateOrFallback(request.nextUrl.searchParams.get("to"), defaultTo, studioTimeZone)
     const mode = request.nextUrl.searchParams.get("mode") || "booked"
 
     if (to < from) {
@@ -118,7 +170,7 @@ export async function GET(request: NextRequest) {
     const clientId = decoded.clientId || decoded.sub
 
     if (mode === "all") {
-      const [sessions, bookings] = await Promise.all([
+      const [sessions, bookings, client] = await Promise.all([
         db.classSession.findMany({
           where: {
             studioId: studio.id,
@@ -168,9 +220,19 @@ export async function GET(request: NextRequest) {
             classSessionId: true,
           },
         }),
+        db.client.findFirst({
+          where: {
+            id: clientId,
+            studioId: studio.id,
+          },
+          select: {
+            credits: true,
+          },
+        }),
       ])
 
       const bookingsBySession = new Map(bookings.map((booking) => [booking.classSessionId, booking]))
+      const clientCredits = client?.credits || 0
 
       return NextResponse.json({
         role: "CLIENT",
@@ -184,6 +246,14 @@ export async function GET(request: NextRequest) {
             ...mapSession(session),
             bookingId: booking?.id,
             bookingStatus: booking?.status,
+            ...resolveClientBookingAction({
+              startTime: session.startTime,
+              capacity: session.capacity,
+              bookedCount: session._count.bookings,
+              classPrice: session.classType.price,
+              clientCredits,
+              bookingStatus: booking?.status,
+            }),
           }
         }),
       })

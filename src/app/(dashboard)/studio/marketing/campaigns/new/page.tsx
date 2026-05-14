@@ -7,8 +7,9 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
+import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
 import { 
   ArrowLeft, 
   Mail, 
@@ -21,16 +22,17 @@ import {
   Sparkles,
   FileText,
   Check,
-  MapPin
+  MapPin,
+  Loader2
 } from "lucide-react"
 
 interface Template {
   id: string
   name: string
-  type: "email" | "sms"
-  category: string
-  subject?: string
+  type: "EMAIL" | "SMS"
+  subject?: string | null
   body: string
+  htmlBody?: string | null
 }
 
 interface Location {
@@ -51,46 +53,25 @@ interface SegmentOption {
   clientCount: number
 }
 
-const availableTemplates: Template[] = [
-  {
-    id: "welcome-email",
-    name: "Welcome Email",
-    type: "email",
-    category: "Onboarding",
-    subject: "Welcome to {studioName}!",
-    body: "Hi {firstName},\n\nWelcome to {studioName}! We're so excited to have you join our community.\n\nHere's what you need to know:\n• Arrive 10 minutes early for your first class\n• Wear comfortable clothing\n• We provide all equipment\n• Water bottles are welcome\n\nReady to book your first class? Click below to get started.\n\nSee you on the mat!\n{studioName}"
-  },
-  {
-    id: "promo-discount",
-    name: "Promotion Discount",
-    type: "email",
-    category: "Promotions",
-    subject: "Special offer just for you!",
-    body: "Hi {firstName},\n\nWe have an exclusive offer you won't want to miss!\n\nFor a limited time, enjoy [DISCOUNT]% off your next class pack.\n\nUse code: [CODE]\n\nBook now before this offer expires!\n\n{studioName}"
-  },
-  {
-    id: "birthday-wish",
-    name: "Birthday Wishes",
-    type: "email",
-    category: "Special Events",
-    subject: "🎂 Happy Birthday, {firstName}!",
-    body: "Happy Birthday, {firstName}! 🎉\n\nWe hope your special day is filled with joy and celebration!\n\nAs a birthday gift from us, enjoy a FREE class on us. Just mention this email when you book.\n\nHave a wonderful birthday!\n\nCheers,\n{studioName}"
-  },
-  {
-    id: "class-reminder-sms",
-    name: "Class Reminder SMS",
-    type: "sms",
-    category: "Reminders",
-    body: "Hi {firstName}! Reminder: {className} tomorrow at {time}. See you at {location}! - {studioName}"
-  },
-  {
-    id: "promo-sms",
-    name: "Promo SMS",
-    type: "sms",
-    category: "Promotions",
-    body: "Hi {firstName}! Special offer: Get 20% off your next class. Book now: {bookingLink} - {studioName}"
+type StudioSettingsResponse = {
+  name?: string
+  primaryColor?: string | null
+  logoUrl?: string | null
+  brandingFoundation?: {
+    branding?: {
+      primaryColor?: string
+      canvasColor?: string
+      surfaceColor?: string
+      textPrimary?: string
+      textMuted?: string
+      logoUrl?: string | null
+    }
+    typography?: {
+      displayFontFamily?: string
+      bodyFontFamily?: string
+    }
   }
-]
+}
 
 export default function NewCampaignPage() {
   const router = useRouter()
@@ -104,7 +85,12 @@ export default function NewCampaignPage() {
   const [selectedSmsTemplate, setSelectedSmsTemplate] = useState<string | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
+  const [templates, setTemplates] = useState<Template[]>([])
   const [allClientCount, setAllClientCount] = useState(0)
+  const [studioBranding, setStudioBranding] = useState<MarketingPreviewBranding | null>(null)
+  const [testRecipient, setTestRecipient] = useState("")
+  const [testSending, setTestSending] = useState<"EMAIL" | "SMS" | null>(null)
+  const [testSendStatus, setTestSendStatus] = useState<string | null>(null)
   
   const [campaign, setCampaign] = useState({
     name: "",
@@ -114,6 +100,8 @@ export default function NewCampaignPage() {
     emailSubject: "",
     emailPreheader: "",
     emailBody: "",
+    emailHtmlBody: "",
+    emailMode: "plain" as "plain" | "html",
     smsBody: "",
     scheduleType: "now" as "now" | "scheduled",
     scheduledDate: "",
@@ -123,10 +111,12 @@ export default function NewCampaignPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes, clientsRes] = await Promise.all([
+        const [locationsRes, segmentsRes, clientsRes, settingsRes, templatesRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/clients"),
+          fetch("/api/studio/settings"),
+          fetch("/api/studio/message-templates"),
         ])
 
         if (locationsRes.ok) {
@@ -149,6 +139,26 @@ export default function NewCampaignPage() {
           const data = await segmentsRes.json()
           setSegments(data.segments || [])
         }
+
+        if (settingsRes.ok) {
+          const data = (await settingsRes.json()) as StudioSettingsResponse
+          setStudioBranding({
+            studioName: data.name,
+            primaryColor: data.brandingFoundation?.branding?.primaryColor || data.primaryColor,
+            canvasColor: data.brandingFoundation?.branding?.canvasColor,
+            surfaceColor: data.brandingFoundation?.branding?.surfaceColor,
+            textColor: data.brandingFoundation?.branding?.textPrimary,
+            mutedColor: data.brandingFoundation?.branding?.textMuted,
+            bodyFontFamily: data.brandingFoundation?.typography?.bodyFontFamily,
+            displayFontFamily: data.brandingFoundation?.typography?.displayFontFamily,
+            logoUrl: data.brandingFoundation?.branding?.logoUrl || data.logoUrl,
+          })
+        }
+
+        if (templatesRes.ok) {
+          const data = await templatesRes.json()
+          setTemplates(data.templates || [])
+        }
       } catch (error) {
         console.error("Failed to fetch campaign dependencies:", error)
       }
@@ -156,20 +166,48 @@ export default function NewCampaignPage() {
     fetchDependencies()
   }, [])
 
+  useEffect(() => {
+    if (!preselectedTemplate || templates.length === 0) return
+    const template = templates.find((item) => item.id === preselectedTemplate)
+    if (!template) return
+    if (template.type === "EMAIL") {
+      setCampaign((current) => ({
+        ...current,
+        type: current.type || "email",
+        name: current.name || template.name,
+        emailSubject: template.subject || "",
+        emailBody: template.body,
+        emailHtmlBody: template.htmlBody || "",
+        emailMode: template.htmlBody ? "html" : "plain",
+      }))
+      setSelectedEmailTemplate(template.id)
+    } else {
+      setCampaign((current) => ({
+        ...current,
+        type: current.type || "sms",
+        name: current.name || template.name,
+        smsBody: template.body,
+      }))
+      setSelectedSmsTemplate(template.id)
+    }
+  }, [preselectedTemplate, templates])
+
   const applyEmailTemplate = (templateId: string) => {
-    const template = availableTemplates.find(t => t.id === templateId && t.type === "email")
+    const template = templates.find(t => t.id === templateId && t.type === "EMAIL")
     if (template) {
       setCampaign({
         ...campaign,
         emailSubject: template.subject || "",
-        emailBody: template.body
+        emailBody: template.body,
+        emailHtmlBody: template.htmlBody || "",
+        emailMode: template.htmlBody ? "html" : "plain",
       })
       setSelectedEmailTemplate(templateId)
     }
   }
 
   const applySmsTemplate = (templateId: string) => {
-    const template = availableTemplates.find(t => t.id === templateId && t.type === "sms")
+    const template = templates.find(t => t.id === templateId && t.type === "SMS")
     if (template) {
       setCampaign({
         ...campaign,
@@ -187,7 +225,7 @@ export default function NewCampaignPage() {
           ? new Date(`${campaign.scheduledDate}T${campaign.scheduledTime}:00`).toISOString()
           : null
 
-      const createCampaign = async (channel: "EMAIL" | "SMS", payload: { subject?: string; body: string }) => {
+      const createCampaign = async (channel: "EMAIL" | "SMS", payload: { subject?: string; body: string; templateId?: string | null }) => {
         const res = await fetch("/api/studio/campaigns", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -199,10 +237,21 @@ export default function NewCampaignPage() {
             channel,
             subject: payload.subject || null,
             body: payload.body,
-            htmlBody: null,
+            htmlBody:
+              channel === "EMAIL"
+                ? campaign.emailMode === "html"
+                  ? campaign.emailHtmlBody
+                  : buildMarketingEmailHtml({
+                      subject: campaign.emailSubject,
+                      preheader: campaign.emailPreheader,
+                      body: campaign.emailBody,
+                      branding: studioBranding,
+                    })
+                : null,
             targetAll: campaign.targetAudienceIds.length === 0,
             segmentIds: campaign.targetAudienceIds,
             locationId: campaign.targetLocation === "all" ? null : campaign.targetLocation,
+            templateId: payload.templateId || null,
             scheduledAt,
           }),
         })
@@ -216,8 +265,8 @@ export default function NewCampaignPage() {
       }
 
       if (campaign.type === "both") {
-        await createCampaign("EMAIL", { subject: campaign.emailSubject, body: campaign.emailBody })
-        await createCampaign("SMS", { body: campaign.smsBody })
+        await createCampaign("EMAIL", { subject: campaign.emailSubject, body: campaign.emailBody, templateId: selectedEmailTemplate })
+        await createCampaign("SMS", { body: campaign.smsBody, templateId: selectedSmsTemplate })
         router.push("/studio/marketing?tab=campaigns")
         return
       }
@@ -225,8 +274,8 @@ export default function NewCampaignPage() {
       const created = await createCampaign(
         campaign.type === "sms" ? "SMS" : "EMAIL",
         campaign.type === "sms"
-          ? { body: campaign.smsBody }
-          : { subject: campaign.emailSubject, body: campaign.emailBody }
+          ? { body: campaign.smsBody, templateId: selectedSmsTemplate }
+          : { subject: campaign.emailSubject, body: campaign.emailBody, templateId: selectedEmailTemplate }
       )
 
       router.push(`/studio/marketing/campaigns/${created.id}`)
@@ -235,6 +284,56 @@ export default function NewCampaignPage() {
       alert(error instanceof Error ? error.message : "Failed to create campaign")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleTestSend = async (channel: "EMAIL" | "SMS") => {
+    const recipient = testRecipient.trim()
+    if (!recipient) {
+      setTestSendStatus(channel === "EMAIL" ? "Enter an email address for the test send." : "Enter a phone number for the test send.")
+      return
+    }
+
+    const payload =
+      channel === "EMAIL"
+        ? {
+            channel,
+            to: recipient,
+            subject: campaign.emailSubject,
+            body: campaign.emailBody,
+            htmlBody:
+              campaign.emailMode === "html"
+                ? campaign.emailHtmlBody
+                : buildMarketingEmailHtml({
+                    subject: campaign.emailSubject,
+                    preheader: campaign.emailPreheader,
+                    body: campaign.emailBody,
+                    branding: studioBranding,
+                  }),
+          }
+        : {
+            channel,
+            to: recipient,
+            body: campaign.smsBody,
+          }
+
+    setTestSending(channel)
+    setTestSendStatus(null)
+    try {
+      const res = await fetch("/api/studio/campaigns/test-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to send test")
+      }
+      setTestSendStatus(`${channel === "EMAIL" ? "Email" : "SMS"} test sent to ${recipient}.`)
+    } catch (error) {
+      setTestSendStatus(error instanceof Error ? error.message : "Failed to send test")
+    } finally {
+      setTestSending(null)
     }
   }
 
@@ -262,8 +361,8 @@ export default function NewCampaignPage() {
     }
   }
 
-  const emailTemplates = availableTemplates.filter(t => t.type === "email")
-  const smsTemplates = availableTemplates.filter(t => t.type === "sms")
+  const emailTemplates = templates.filter(t => t.type === "EMAIL")
+  const smsTemplates = templates.filter(t => t.type === "SMS")
 
   // Get recipient count based on selected location
   const selectedLocation = locations.find(l => l.id === campaign.targetLocation)
@@ -531,57 +630,29 @@ export default function NewCampaignPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <Label>Subject Line</Label>
-                      <Input
-                        value={campaign.emailSubject}
-                        onChange={(e) => {
-                          setCampaign({ ...campaign, emailSubject: e.target.value })
-                          setSelectedEmailTemplate(null)
-                        }}
-                        placeholder="Enter a compelling subject line"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Preview Text (optional)</Label>
-                      <Input
-                        value={campaign.emailPreheader}
-                        onChange={(e) => setCampaign({ ...campaign, emailPreheader: e.target.value })}
-                        placeholder="Text that appears after the subject in inbox"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Email Body</Label>
-                      <Textarea
-                        value={campaign.emailBody}
-                        onChange={(e) => {
-                          setCampaign({ ...campaign, emailBody: e.target.value })
-                          setSelectedEmailTemplate(null)
-                        }}
-                        placeholder="Write your email message here..."
-                        rows={10}
-                        className="font-mono text-sm"
-                      />
-                    </div>
-
-                    <div className="p-3 bg-gray-100 rounded-lg">
-                      <p className="text-xs font-medium text-gray-600 mb-2">Available Variables:</p>
-                      <div className="flex flex-wrap gap-2">
-                        {["{firstName}", "{lastName}", "{studioName}", "{bookingLink}"].map((v) => (
-                          <code 
-                            key={v} 
-                            className="text-xs bg-white px-2 py-1 rounded border border-gray-200 cursor-pointer hover:bg-violet-50"
-                            onClick={() => setCampaign({ ...campaign, emailBody: campaign.emailBody + v })}
-                          >
-                            {v}
-                          </code>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                  <MarketingMessageComposer
+                    channel="EMAIL"
+                    subject={campaign.emailSubject}
+                    preheader={campaign.emailPreheader}
+                    body={campaign.emailBody}
+                    htmlBody={campaign.emailHtmlBody}
+                    emailMode={campaign.emailMode}
+                    branding={studioBranding}
+                    onSubjectChange={(value) => {
+                      setCampaign({ ...campaign, emailSubject: value })
+                      setSelectedEmailTemplate(null)
+                    }}
+                    onPreheaderChange={(value) => setCampaign({ ...campaign, emailPreheader: value })}
+                    onBodyChange={(value) => {
+                      setCampaign({ ...campaign, emailBody: value })
+                      setSelectedEmailTemplate(null)
+                    }}
+                    onHtmlBodyChange={(value) => {
+                      setCampaign({ ...campaign, emailHtmlBody: value })
+                      setSelectedEmailTemplate(null)
+                    }}
+                    onEmailModeChange={(value) => setCampaign({ ...campaign, emailMode: value })}
+                  />
                 </CardContent>
               </Card>
             )}
@@ -627,41 +698,14 @@ export default function NewCampaignPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <Label>Message</Label>
-                        <span className={`text-xs ${
-                          campaign.smsBody.length > 160 ? "text-red-500" : "text-gray-500"
-                        }`}>
-                          {campaign.smsBody.length}/160 characters
-                        </span>
-                      </div>
-                      <Textarea
-                        value={campaign.smsBody}
-                        onChange={(e) => {
-                          setCampaign({ ...campaign, smsBody: e.target.value })
-                          setSelectedSmsTemplate(null)
-                        }}
-                        placeholder="Write your SMS message here..."
-                        rows={4}
-                        maxLength={320}
-                      />
-                      {campaign.smsBody.length > 160 && (
-                        <p className="text-xs text-amber-600">
-                          Messages over 160 characters will be sent as multiple texts
-                        </p>
-                      )}
-                    </div>
-
-                    {/* SMS Preview */}
-                    <div className="p-4 bg-gray-900 rounded-xl">
-                      <p className="text-xs text-gray-400 mb-2">Preview</p>
-                      <div className="bg-blue-500 text-white p-3 rounded-2xl rounded-bl-none max-w-xs text-sm">
-                        {campaign.smsBody || "Your message will appear here..."}
-                      </div>
-                    </div>
-                  </div>
+                  <MarketingMessageComposer
+                    channel="SMS"
+                    body={campaign.smsBody}
+                    onBodyChange={(value) => {
+                      setCampaign({ ...campaign, smsBody: value })
+                      setSelectedSmsTemplate(null)
+                    }}
+                  />
                 </CardContent>
               </Card>
             )}
@@ -778,6 +822,45 @@ export default function NewCampaignPage() {
                       </p>
                     </div>
                   </div>
+                </div>
+
+                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="mb-3 flex flex-col gap-1">
+                    <h3 className="font-medium text-gray-900">Test Send</h3>
+                    <p className="text-sm text-gray-500">Send this draft to one inbox or phone before scheduling it.</p>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+                    <Input
+                      value={testRecipient}
+                      onChange={(event) => setTestRecipient(event.target.value)}
+                      placeholder={campaign.type === "sms" ? "+15551234567" : "owner@example.com"}
+                    />
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      {(campaign.type === "email" || campaign.type === "both") && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleTestSend("EMAIL")}
+                          disabled={testSending !== null || !campaign.emailSubject || !campaign.emailBody}
+                        >
+                          {testSending === "EMAIL" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
+                          Email test
+                        </Button>
+                      )}
+                      {(campaign.type === "sms" || campaign.type === "both") && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleTestSend("SMS")}
+                          disabled={testSending !== null || !campaign.smsBody}
+                        >
+                          {testSending === "SMS" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MessageSquare className="mr-2 h-4 w-4" />}
+                          SMS test
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {testSendStatus ? <p className="mt-3 text-sm text-gray-600">{testSendStatus}</p> : null}
                 </div>
               </div>
             </CardContent>

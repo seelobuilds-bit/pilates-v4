@@ -43,6 +43,19 @@ async function resolveFormTemplateForStudio(studioId: string, formTemplateId: un
   })
 }
 
+async function resolveMessageTemplateForStudio(studioId: string, templateId: unknown, channel: unknown) {
+  if (typeof templateId !== "string" || !templateId.trim()) return null
+
+  return db.messageTemplate.findFirst({
+    where: {
+      id: templateId.trim(),
+      studioId,
+      type: channel === "SMS" ? "SMS" : "EMAIL",
+    },
+    select: { id: true },
+  })
+}
+
 function normalizeReviewRequestFrequency(value: unknown) {
   if (value === undefined || value === null || value === "") return undefined
 
@@ -200,6 +213,10 @@ export async function POST(request: NextRequest) {
 
     const firstStep = steps[0]
     const persistedSteps = toPersistedStepPayload(steps)
+    const resolvedMessageTemplate = await resolveMessageTemplateForStudio(studioId, templateId, firstStep.channel)
+    if (typeof templateId === "string" && templateId.trim() && !resolvedMessageTemplate) {
+      return NextResponse.json({ error: "Template was not found" }, { status: 404 })
+    }
 
     const created = await db.automation.create({
       data: {
@@ -220,7 +237,7 @@ export async function POST(request: NextRequest) {
         reviewRequestFrequency: normalizeReviewRequestFrequency(reviewRequestFrequency),
         locationId: locationId || null,
         segmentId: segments[0]?.id || null,
-        templateId: templateId || null,
+        templateId: resolvedMessageTemplate?.id || null,
         formTemplateId: resolvedFormTemplate?.id || null,
         status: "DRAFT",
         targetSegments: {

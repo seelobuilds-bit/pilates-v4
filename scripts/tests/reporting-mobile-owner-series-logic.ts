@@ -22,6 +22,17 @@ const series = buildMobileOwnerSeries({
       },
     },
   ],
+  storeOrders: [
+    {
+      id: "order-1",
+      orderNumber: "SO-1001",
+      paymentStatus: "paid",
+      total: 18,
+      paidAt: new Date("2026-03-01T16:00:00.000Z"),
+      createdAt: new Date("2026-03-01T15:55:00.000Z"),
+      payment: { status: "SUCCEEDED", refundedAmount: 3 },
+    },
+  ],
   sessions: [
     {
       startTime: new Date("2026-03-01T08:00:00.000Z"),
@@ -34,7 +45,7 @@ const series = buildMobileOwnerSeries({
 
 assert.equal(series.length, 4)
 assert.deepEqual(series[0].metrics, {
-  revenue: 20,
+  revenue: 35,
   bookings: 1,
   classes: 1,
   "fill-rate": 20,

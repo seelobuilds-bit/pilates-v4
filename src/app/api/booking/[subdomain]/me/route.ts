@@ -41,6 +41,8 @@ export async function GET(
       lastName: client.lastName,
       email: client.email,
       phone: client.phone,
+      marketingEmailOptIn: client.marketingEmailOptIn,
+      marketingSmsOptIn: client.marketingSmsOptIn,
       credits: client.credits,
     })
   } catch {

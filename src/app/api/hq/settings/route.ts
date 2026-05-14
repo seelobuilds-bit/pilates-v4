@@ -16,6 +16,7 @@ export async function GET() {
     siteLockEnabled: settings.siteLockEnabled,
     hasSiteLockPassword: Boolean(settings.siteLockPasswordHash),
     featureVisibilityConfig: resolveGlobalFeatureVisibilityConfig(settings.featureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY),
+    demoFeatureVisibilityConfig: resolveGlobalFeatureVisibilityConfig(settings.demoFeatureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY),
   })
 }
 
@@ -29,6 +30,7 @@ export async function PATCH(request: Request) {
     siteLockEnabled?: boolean
     siteLockPassword?: string
     featureVisibilityConfig?: unknown
+    demoFeatureVisibilityConfig?: unknown
   } | null
 
   if (typeof body?.siteLockEnabled !== "boolean") {
@@ -39,11 +41,13 @@ export async function PATCH(request: Request) {
     siteLockEnabled: body.siteLockEnabled,
     siteLockPassword: body.siteLockPassword,
     featureVisibilityConfig: body.featureVisibilityConfig,
+    demoFeatureVisibilityConfig: body.demoFeatureVisibilityConfig,
   })
 
   return NextResponse.json({
     siteLockEnabled: nextSettings.siteLockEnabled,
     hasSiteLockPassword: Boolean(nextSettings.siteLockPasswordHash),
     featureVisibilityConfig: resolveGlobalFeatureVisibilityConfig(nextSettings.featureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY),
+    demoFeatureVisibilityConfig: resolveGlobalFeatureVisibilityConfig(nextSettings.demoFeatureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY),
   })
 }

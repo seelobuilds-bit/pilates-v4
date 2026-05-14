@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getStripe, calculatePlatformFee } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
+import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { lockClassSession } from "@/lib/db-locks"
@@ -247,6 +248,7 @@ export async function POST(
     const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
       stripe,
       stripeAccountId: paymentAccount.accountId!,
+      legacyStudioStripeAccountId: studio.stripeAccountId,
       client: {
         id: client.id,
         email: client.email,
@@ -272,17 +274,18 @@ export async function POST(
       }
     }
 
-    const unitClassPriceCents = Math.round(classSession.classType.price * 100)
-    const currency = paymentAccount.currency || studio.stripeCurrency || "usd"
+    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
 
     if (bookingType === "recurring") {
-      const recurringAmountCents = Math.round(
+      const recurringAmountMinor = toMinorCurrencyAmount(
         calculateBookingFlowPrice({
           basePrice: classSession.classType.price,
           bookingType,
           flow: bookingFlow,
           offerId: bookingOffer.id,
-        }) * 100
+        }),
+        currency
       )
 
       const existingSubscriptions = await stripe.subscriptions.list(
@@ -351,7 +354,7 @@ export async function POST(
             {
               price_data: {
                 currency,
-                unit_amount: recurringAmountCents,
+                unit_amount: recurringAmountMinor,
                 recurring: {
                   interval: recurringInterval,
                   interval_count: recurringIntervalCount,
@@ -427,7 +430,8 @@ export async function POST(
             creditsPurchased: "1",
             packSize: "",
             autoRenew: "false",
-            unitClassPriceCents: String(recurringAmountCents),
+            unitClassPriceCents: String(recurringAmountMinor),
+            unitClassPriceMinor: String(recurringAmountMinor),
             recurringInterval,
             recurringIntervalCount: String(recurringIntervalCount),
             stripeSubscriptionId: weeklySubscription.id,
@@ -446,7 +450,7 @@ export async function POST(
 
       const payment = await db.payment.create({
         data: {
-          amount: recurringAmountCents,
+          amount: recurringAmountMinor,
           currency,
           status: "PENDING",
           stripePaymentIntentId: expandedPaymentIntent.id,
@@ -462,7 +466,7 @@ export async function POST(
         paymentIntentId: expandedPaymentIntent.id,
         paymentId: payment.id,
         connectedAccountId: paymentAccount.accountId,
-        amount: recurringAmountCents,
+        amount: recurringAmountMinor,
         currency,
         bookingType: "recurring",
         offerId: bookingOffer.id,
@@ -477,19 +481,19 @@ export async function POST(
       creditsPurchased = packSize
     }
 
-    const totalDollars = calculateBookingFlowPrice({
+    const totalAmount = calculateBookingFlowPrice({
       basePrice: classSession.classType.price,
       bookingType,
       flow: bookingFlow,
       packSize,
       offerId: bookingOffer.id,
     })
-    const amountInCents = Math.round(totalDollars * 100)
-    const platformFee = calculatePlatformFee(amountInCents)
+    const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+    const platformFee = calculatePlatformFee(amountMinor)
 
     const paymentIntent = await stripe.paymentIntents.create(
       {
-        amount: amountInCents,
+        amount: amountMinor,
         currency,
         customer: stripeCustomerId,
         application_fee_amount: platformFee,
@@ -511,7 +515,8 @@ export async function POST(
           creditsPurchased: String(creditsPurchased),
           packSize: bookingType === "pack" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
-          unitClassPriceCents: String(unitClassPriceCents),
+          unitClassPriceCents: String(unitClassPriceMinor),
+          unitClassPriceMinor: String(unitClassPriceMinor),
           waitlistClaimId: validWaitlistClaimId || "",
           ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
         },
@@ -523,7 +528,7 @@ export async function POST(
 
     const payment = await db.payment.create({
       data: {
-        amount: amountInCents,
+        amount: amountMinor,
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
@@ -539,7 +544,7 @@ export async function POST(
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
       connectedAccountId: paymentAccount.accountId,
-      amount: amountInCents,
+      amount: amountMinor,
       currency,
       bookingType,
       offerId: bookingOffer.id,

@@ -4,6 +4,7 @@ import { getDemoStudioId } from "@/lib/demo-studio"
 import { resolveDefaultEntityReportDateRange } from "@/lib/reporting/date-range"
 import { buildClientEntityResponse } from "@/lib/reporting/entity-response"
 import { loadClientEntityReport } from "@/lib/reporting/entity-loaders"
+import { marketingConsentUpdateData } from "@/lib/marketing/consent"
 
 export async function GET(
   request: NextRequest,
@@ -78,6 +79,12 @@ export async function PATCH(
         credits,
         isActive: typeof body?.isActive === "boolean" ? body.isActive : existingClient.isActive,
         staffNotes: typeof body?.staffNotes === "string" ? body.staffNotes.trim() || null : existingClient.staffNotes,
+        ...marketingConsentUpdateData({
+          body,
+          current: existingClient,
+          phone: typeof body?.phone === "string" ? body.phone : existingClient.phone,
+          source: "OWNER",
+        }),
       },
     })
 

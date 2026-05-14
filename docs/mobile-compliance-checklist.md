@@ -91,4 +91,5 @@ Before release, confirm:
 - [ ] Privacy/data safety answers updated from current code paths
 - [ ] App review notes prepared and attached
 - [ ] In-app account deletion handoff verified on device
+  - Local source coverage exists via `pnpm test:mobile-compliance-links`: bootstrap emits `links.accountDeletionUrl`, React Native Profile exposes support/privacy/terms/account deletion links, Swift Profile decodes the same handoff, and the web account destination shows the non-destructive deletion request panel. This checkbox still requires physical/simulator device verification.
 - [ ] Distribution assignments configured (ABM + Managed Google Play)

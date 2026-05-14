@@ -5,7 +5,7 @@ import {
   AutomationTrigger,
   BookingStatus,
   Client,
-  MessageChannel,
+  Prisma,
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
@@ -13,14 +13,19 @@ import { generateReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/ema
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
+import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
+import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import {
   AUTOMATION_MESSAGE_SUCCESS_STATUSES,
+  CANCELLABLE_AUTOMATION_JOB_STATUSES,
   getAutomationSegmentTargets,
   getReviewRequestMilestoneCount,
+  shouldCancelPendingAutomationJobForBooking,
+  shouldCancelPendingAutomationJobForReply,
 } from "./automation-job-logic"
 
 export {
@@ -28,10 +33,10 @@ export {
   getReviewRequestMilestoneCount,
   isAutomationMessageTerminalSuccess,
   isReviewRequestMilestone,
+  shouldCancelPendingAutomationJobForBooking,
 } from "./automation-job-logic"
 
 const ACTIVE_BOOKING_STATUSES: BookingStatus[] = ["CONFIRMED", "COMPLETED"]
-const CANCELLABLE_JOB_STATUSES = ["PENDING", "PROCESSING"] as const
 const DAY_IN_MS = 24 * 60 * 60 * 1000
 const MAX_AUTOMATION_JOB_ATTEMPTS = 5
 const STALE_PROCESSING_JOB_MS = 15 * 60 * 1000
@@ -278,16 +283,26 @@ async function createTeacherReviewForBooking(booking: NonNullable<BookingRecord>
     return booking.teacherReview
   }
 
-  return db.teacherReview.create({
-    data: {
-      reviewToken: createTeacherReviewToken(),
-      studioId: booking.studioId,
-      teacherId: booking.classSession.teacherId,
-      clientId: booking.clientId,
-      classSessionId: booking.classSessionId,
-      bookingId: booking.id,
-    },
-  })
+  try {
+    return await db.teacherReview.create({
+      data: {
+        reviewToken: createTeacherReviewToken(),
+        studioId: booking.studioId,
+        teacherId: booking.classSession.teacherId,
+        clientId: booking.clientId,
+        classSessionId: booking.classSessionId,
+        bookingId: booking.id,
+      },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const existing = await db.teacherReview.findUnique({ where: { bookingId: booking.id } })
+      if (existing) {
+        return existing
+      }
+    }
+    throw error
+  }
 }
 
 async function automationMatchesClientSegment(automation: AutomationWithSteps, clientId: string) {
@@ -358,10 +373,6 @@ function buildBirthdayOccurrence(birthday: Date, year: number, timeZone: string)
   })
 }
 
-function sameUtcMonthAndDay(left: Date, right: Date) {
-  return left.getUTCMonth() === right.getUTCMonth() && left.getUTCDate() === right.getUTCDate()
-}
-
 function sameMonthAndDayInTimeZone(left: Date, right: Date, timeZone: string) {
   return (
     formatDateInTimeZone(left, timeZone, { month: "2-digit", day: "2-digit" }) ===
@@ -380,7 +391,7 @@ async function cancelPendingJobsForTrigger(params: {
       studioId: params.studioId,
       clientId: params.clientId,
       trigger: params.trigger,
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
     },
     data: {
       status: "CANCELLED",
@@ -1123,7 +1134,7 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
       studioId,
       clientId,
       trigger: "REVIEW_REQUEST",
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
       ...(desiredIdempotencyKeys.length > 0
         ? {
             idempotencyKey: { notIn: desiredIdempotencyKeys },
@@ -1157,20 +1168,25 @@ export async function scheduleAutomationJobsForClientSignup(clientId: string) {
 }
 
 export async function scheduleAutomationJobsForBookingCreated(bookingId: string) {
+  const booking = await db.booking.findUnique({
+    where: { id: bookingId },
+    select: { studioId: true, clientId: true, createdAt: true },
+  })
+  if (!booking) return 0
+
+  await cancelPendingAutomationJobsForClientBooking({
+    studioId: booking.studioId,
+    clientId: booking.clientId,
+    bookingCreatedAt: booking.createdAt,
+    reason: "Stopped because client booked",
+  })
+
   const [confirmed, reminders, followUps, reviews, inactive] = await Promise.all([
     queueBookingEventJobs(bookingId, "BOOKING_CONFIRMED"),
     queueBookingEventJobs(bookingId, "CLASS_REMINDER"),
     queueBookingEventJobs(bookingId, "CLASS_FOLLOWUP"),
-    (async () => {
-      const booking = await db.booking.findUnique({ where: { id: bookingId }, select: { studioId: true, clientId: true } })
-      if (!booking) return 0
-      return resyncReviewJobsForClient(booking.studioId, booking.clientId)
-    })(),
-    (async () => {
-      const booking = await db.booking.findUnique({ where: { id: bookingId }, select: { studioId: true, clientId: true } })
-      if (!booking) return 0
-      return queueInactiveJobsForClient(booking.studioId, booking.clientId)
-    })(),
+    resyncReviewJobsForClient(booking.studioId, booking.clientId),
+    queueInactiveJobsForClient(booking.studioId, booking.clientId),
   ])
 
   return confirmed + reminders + followUps + reviews + inactive
@@ -1211,7 +1227,7 @@ export async function cancelPendingAutomationJobsForBooking(bookingId: string, r
   const result = await db.automationJob.updateMany({
     where: {
       bookingId,
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
       trigger: { in: ["BOOKING_CONFIRMED", "CLASS_REMINDER", "CLASS_FOLLOWUP", "REVIEW_REQUEST"] },
     },
     data: {
@@ -1228,11 +1244,149 @@ export async function cancelPendingAutomationJobsForAutomation(automationId: str
   const result = await db.automationJob.updateMany({
     where: {
       automationId,
-      status: { in: [...CANCELLABLE_JOB_STATUSES] },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
     },
     data: {
       status: "CANCELLED",
       cancelledAt: new Date(),
+      skippedReason: reason,
+    },
+  })
+
+  return result.count
+}
+
+export async function cancelPendingAutomationJobsForClientBooking(params: {
+  studioId: string
+  clientId: string
+  bookingCreatedAt: Date
+  reason?: string
+}) {
+  const now = new Date()
+  const candidates = await db.automationJob.findMany({
+    where: {
+      studioId: params.studioId,
+      clientId: params.clientId,
+      stopOnBooking: true,
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+      triggeredAt: { lt: params.bookingCreatedAt },
+    },
+    select: {
+      id: true,
+      status: true,
+      studioId: true,
+      clientId: true,
+      triggeredAt: true,
+      stopOnBooking: true,
+    },
+  })
+
+  const cancellableIds = candidates
+    .filter((candidate) =>
+      shouldCancelPendingAutomationJobForBooking({
+        candidate,
+        booking: {
+          studioId: params.studioId,
+          clientId: params.clientId,
+          createdAt: params.bookingCreatedAt,
+        },
+      })
+    )
+    .map((job) => job.id)
+
+  if (cancellableIds.length === 0) return 0
+
+  const result = await db.automationJob.updateMany({
+    where: {
+      id: { in: cancellableIds },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+    },
+    data: {
+      status: "CANCELLED",
+      cancelledAt: now,
+      processedAt: now,
+      skippedReason: params.reason || "Stopped because client booked",
+    },
+  })
+
+  return result.count
+}
+
+export async function cancelPendingAutomationJobsForReply(params: {
+  studioId: string
+  clientId: string
+  replyToJobId?: string | null
+  reason?: string
+}) {
+  const now = new Date()
+  const reason = params.reason || "Stopped because client replied"
+
+  const repliedJobs = params.replyToJobId
+    ? await db.automationJob.findMany({
+        where: {
+          id: params.replyToJobId,
+          studioId: params.studioId,
+          clientId: params.clientId,
+          sentAt: { not: null },
+        },
+        include: {
+          automation: {
+            select: { body: true },
+          },
+        },
+      })
+    : await db.automationJob.findMany({
+        where: {
+          studioId: params.studioId,
+          clientId: params.clientId,
+          sentAt: { not: null, lte: now },
+        },
+        include: {
+          automation: {
+            select: { body: true },
+          },
+        },
+        orderBy: { sentAt: "desc" },
+        take: 25,
+      })
+
+  if (repliedJobs.length === 0) return 0
+
+  const candidates = await db.automationJob.findMany({
+    where: {
+      studioId: params.studioId,
+      clientId: params.clientId,
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+    },
+    include: {
+      automation: {
+        select: { body: true },
+      },
+    },
+  })
+
+  const cancellableIds = candidates
+    .filter((candidate) =>
+      repliedJobs.some((repliedJob) =>
+        shouldCancelPendingAutomationJobForReply({
+          candidate,
+          repliedJob,
+        })
+      )
+    )
+    .map((job) => job.id)
+
+  if (cancellableIds.length === 0) return 0
+
+  const result = await db.automationJob.updateMany({
+    where: {
+      id: { in: cancellableIds },
+      status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
+    },
+    data: {
+      status: "CANCELLED",
+      cancelledAt: now,
+      processedAt: now,
       skippedReason: reason,
     },
   })
@@ -1272,7 +1426,7 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
         where: {
           automationId,
           trigger: "REVIEW_REQUEST",
-          status: { in: [...CANCELLABLE_JOB_STATUSES] },
+          status: { in: [...CANCELLABLE_AUTOMATION_JOB_STATUSES] },
         },
         select: { clientId: true },
         distinct: ["clientId"],
@@ -1389,6 +1543,49 @@ export async function syncAutomationJobsForAutomation(automationId: string) {
     }
   }
   return total
+}
+
+export async function resyncReviewRequestAutomationJobs(options: {
+  studioId?: string | null
+  limit?: number
+} = {}) {
+  const limit = Math.min(Math.max(Math.round(options.limit ?? 50), 1), 200)
+  const automations = await db.automation.findMany({
+    where: {
+      status: "ACTIVE",
+      trigger: "REVIEW_REQUEST",
+      ...(options.studioId ? { studioId: options.studioId } : {}),
+    },
+    select: {
+      id: true,
+      studioId: true,
+      name: true,
+    },
+    orderBy: {
+      updatedAt: "desc",
+    },
+    take: limit,
+  })
+
+  let queuedJobs = 0
+  const results: Array<{ automationId: string; studioId: string; name: string; queuedJobs: number }> = []
+
+  for (const automation of automations) {
+    const count = await syncAutomationJobsForAutomation(automation.id)
+    queuedJobs += count
+    results.push({
+      automationId: automation.id,
+      studioId: automation.studioId,
+      name: automation.name,
+      queuedJobs: count,
+    })
+  }
+
+  return {
+    automationCount: automations.length,
+    queuedJobs,
+    results,
+  }
 }
 
 async function shouldSkipForBooking(job: AutomationJob) {
@@ -1637,6 +1834,25 @@ async function sendAutomationJob(jobId: string) {
     return { handled: true, status: "skipped" as const }
   }
 
+  if ((job.channel === "EMAIL" || job.channel === "SMS") && !canReachMarketingClient(job.channel, job.client)) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      skippedReason: "Marketing consent not recorded",
+      processedAt: new Date(),
+    })
+    return { handled: true, status: "skipped" as const }
+  }
+
+  const optOutUrl =
+    job.channel === "EMAIL" || job.channel === "SMS"
+      ? buildMarketingOptOutUrl({
+          studioId: job.studioId,
+          clientId: job.clientId,
+          channel: job.channel,
+          email: job.client.email,
+        })
+      : null
+
   if (job.automation.formTemplate) {
     if (!moduleAccess.formsEnabled) {
       await markJob(job.id, {
@@ -1706,6 +1922,17 @@ async function sendAutomationJob(jobId: string) {
   if (vars.formLink && !job.body.includes("{{formLink}}")) {
     renderedBody = `${renderedBody}\n\nComplete ${vars.formTitle || "your form"}: ${vars.formLink}`.trim()
     renderedHtmlBody = `${renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`}<p><a href="${vars.formLink}">Complete ${vars.formTitle || "your form"}</a></p>`
+  }
+
+  if (job.channel === "EMAIL" || job.channel === "SMS") {
+    const message = appendMarketingOptOut({
+      body: renderedBody,
+      htmlBody: renderedHtmlBody,
+      channel: job.channel,
+      optOutUrl,
+    })
+    renderedBody = message.body
+    renderedHtmlBody = message.htmlBody
   }
 
   const studioEmailConfig = job.channel === "EMAIL" ? await getStudioFromAddress(job.studioId) : null

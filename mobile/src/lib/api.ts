@@ -10,6 +10,7 @@ import type {
   MobileClientDetailResponse,
   MobileClientPlanCancelResponse,
   MobileClientPlansResponse,
+  MobileClientVaultResponse,
   MobileClientsResponse,
   MobileInboxResponse,
   MobileInboxThreadResponse,
@@ -522,6 +523,13 @@ export const mobileApi = {
     })
   },
 
+  clientVault(token: string) {
+    return request<MobileClientVaultResponse>("/api/mobile/client-vault", {
+      method: "GET",
+      token,
+    })
+  },
+
   vaultCourseDetail(token: string, courseId: string) {
     return request<MobileVaultCourseDetailResponse>(`/api/mobile/vault/courses/${courseId}`, {
       method: "GET",
@@ -589,7 +597,17 @@ export const mobileApi = {
   },
 
   cancelBooking(token: string, bookingId: string) {
-    return request<{ success: boolean; bookingId?: string; status?: string }>("/api/mobile/schedule/cancel", {
+    return request<{
+      success: boolean
+      bookingId?: string
+      status?: string
+      creditRestored?: boolean
+      cancellationType?: "FREE" | "LATE" | "NO_REFUND"
+      refundAmount?: number
+      refundStatus?: string
+      message?: string
+      waitlistNotified?: boolean
+    }>("/api/mobile/schedule/cancel", {
       method: "POST",
       token,
       body: JSON.stringify({ bookingId }),

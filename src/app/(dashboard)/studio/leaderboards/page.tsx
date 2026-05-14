@@ -6,6 +6,11 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
+  getReadableLeaderboardForegroundColor,
+  normalizeLeaderboardColor,
+  resolveLeaderboardAccentTextColor,
+} from "@/lib/leaderboards/presentation"
+import {
   Trophy,
   Medal,
   Award,
@@ -181,6 +186,8 @@ export default function StudioLeaderboardsPage() {
     return score.toLocaleString()
   }
 
+  const leaderboardAccentColor = (color: string | null) => normalizeLeaderboardColor(color)
+
   if (loading) {
     return (
       <div className="h-[calc(100vh-4rem)] flex items-center justify-center">
@@ -300,7 +307,7 @@ export default function StudioLeaderboardsPage() {
               >
                 <div 
                   className="h-2"
-                  style={{ backgroundColor: lb.color || "#e3120b" }}
+                  style={{ backgroundColor: leaderboardAccentColor(lb.color) }}
                 />
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between mb-3">
@@ -398,9 +405,12 @@ export default function StudioLeaderboardsPage() {
                       <div className="flex min-w-0 items-center gap-3">
                         <div 
                           className="shrink-0 rounded-lg border border-gray-200 p-2"
-                          style={{ backgroundColor: `${lb.color || "#e3120b"}20` }}
+                          style={{ backgroundColor: `${leaderboardAccentColor(lb.color)}20` }}
                         >
-                          <Target className="h-5 w-5" style={{ color: lb.color || "#e3120b" }} />
+                          <Target
+                            className="h-5 w-5"
+                            style={{ color: resolveLeaderboardAccentTextColor(lb.color) }}
+                          />
                         </div>
                         <div className="min-w-0">
                           <h3 className="font-semibold text-gray-900">{lb.name}</h3>
@@ -486,7 +496,7 @@ export default function StudioLeaderboardsPage() {
           >
             <div 
               className="h-3"
-              style={{ backgroundColor: selectedLeaderboard.color || "#e3120b" }}
+              style={{ backgroundColor: leaderboardAccentColor(selectedLeaderboard.color) }}
             />
             <CardHeader>
               <div className="flex items-start justify-between">
@@ -598,7 +608,7 @@ export default function StudioLeaderboardsPage() {
                       <div className="text-right">
                         <p 
                           className="font-bold"
-                          style={{ color: selectedLeaderboard.color || "#e3120b" }}
+                          style={{ color: resolveLeaderboardAccentTextColor(selectedLeaderboard.color) }}
                         >
                           {formatScore(entry.score, selectedLeaderboard.metricUnit)}
                         </p>
@@ -613,7 +623,10 @@ export default function StudioLeaderboardsPage() {
               {myRanks[selectedLeaderboard.id] && (
                 <div 
                   className="p-4 rounded-xl text-white"
-                  style={{ backgroundColor: selectedLeaderboard.color || "#e3120b" }}
+                  style={{
+                    backgroundColor: leaderboardAccentColor(selectedLeaderboard.color),
+                    color: getReadableLeaderboardForegroundColor(selectedLeaderboard.color),
+                  }}
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -665,7 +678,6 @@ export default function StudioLeaderboardsPage() {
     </div>
   )
 }
-
 
 
 
