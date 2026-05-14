@@ -28,7 +28,7 @@ Status meanings:
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed locally on 2026-05-14. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed locally on 2026-05-14. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |
-| iOS app simulator build | PASS | `xcodebuild ... CurrentNativeApp ... iphonesimulator` | Passed after Xcode fix. |
+| iOS app simulator build | PASS/PARTIAL | GitHub `iOS Native Smoke`; local `xcodebuild ... CurrentNativeApp ... iphonesimulator` | GitHub-hosted macOS CI passed the Swift package and simulator app build on PR #185. Fresh local rerun on 2026-05-14 is blocked by this Mac's CoreSimulator/Xcode platform mismatch (`CoreSimulator is out of date`; iOS 26.5 platform not installed). |
 | Swift tests | PASS/PARTIAL | `swift test` | Native feature availability decoding and role tab gating now have Swift unit coverage. Device QA still pending. |
 
 Latest local QA commands/checks that passed:
@@ -60,7 +60,7 @@ Latest local QA commands/checks that passed:
 - HQ app package manifest artifact/validation pass: `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`
 - HQ app package prep dry-run: `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`
 - Swift test pass: `swift test` in `ios-swift/CurrentNativeFoundation`
-- Swift feature-gated workspace/navigation pass: `swift build` in `ios-swift/CurrentNativeFoundation` and `xcodebuild ... CurrentNativeApp ... iphonesimulator`
+- Swift feature-gated workspace/navigation pass: `swift build` in `ios-swift/CurrentNativeFoundation`; GitHub-hosted `iOS Native Smoke` passed the CurrentNativeApp simulator build. Fresh local `xcodebuild ... CurrentNativeApp ... iphonesimulator` is blocked by the local CoreSimulator/Xcode platform mismatch.
 - `pnpm test:schedule:timezone` for studio-local date filtering, Dublin DST boundaries, and invalid date-only input
 - `pnpm test:cancellation:policy` for free/late/no-refund windows and credit restore/forfeit outcomes
 - `pnpm test:waitlist:notifications` for waitlist email/SMS/chat reachability decisions

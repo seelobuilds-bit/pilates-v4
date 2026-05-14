@@ -142,6 +142,7 @@ Limitations:
 
 - Mobile role checks skipped without role credentials/tokens.
 - Owner authenticated checks skipped without `TEST_OWNER_COOKIE`.
+- Fresh local `xcodebuild -project ios-swift/CurrentNativeApp.xcodeproj -scheme CurrentNativeApp -destination 'generic/platform=iOS Simulator' build` on 2026-05-14 is blocked by this Mac's CoreSimulator/Xcode platform mismatch (`CoreSimulator is out of date`; iOS 26.5 platform not installed). PR #185 GitHub `iOS Native Smoke` is the current simulator app build evidence.
 - Physical iPhone/Android QA, EAS builds, push delivery, Swift physical-device QA, and private distribution remain blocked.
 
 ## HQ Onboarding And App Package

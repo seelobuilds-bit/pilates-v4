@@ -68,7 +68,7 @@ Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticate
 | `pnpm build` | PASS | Local and PR #185 CI. |
 | `swift test` | PASS | 2 feature availability tests. |
 | `swift build` | PASS | Native foundation package. |
-| `xcodebuild ... iOS Simulator` | PASS | Simulator build succeeded locally. |
+| `xcodebuild ... iOS Simulator` | BLOCKED/PARTIAL | GitHub-hosted `iOS Native Smoke` passed the Swift package and simulator app build on PR #185. Fresh local rerun on 2026-05-14 is blocked by this Mac's CoreSimulator/Xcode platform mismatch (`CoreSimulator is out of date`; iOS 26.5 platform not installed). |
 | `git diff --check` | PASS | Local integrated branch. |
 
 ## Phase Audit

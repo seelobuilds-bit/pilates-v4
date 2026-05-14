@@ -64,7 +64,8 @@ This is not a production sign-off. Production still requires provider/webhook ve
 - `pnpm test:multi-stripe-routing`: pass.
 - `swift test` in `ios-swift/CurrentNativeFoundation`: pass.
 - `swift build` in `ios-swift/CurrentNativeFoundation`: pass.
-- `xcodebuild -scheme CurrentNativeApp ... -destination 'generic/platform=iOS Simulator' build`: pass.
+- GitHub-hosted `iOS Native Smoke` Swift package and simulator app build: pass.
+- Fresh local `xcodebuild -scheme CurrentNativeApp ... -destination 'generic/platform=iOS Simulator' build`: blocked by this Mac's CoreSimulator/Xcode platform mismatch (`CoreSimulator is out of date`; iOS 26.5 platform not installed).
 - Authenticated mobile smoke on `http://localhost:3100`: 33 passed, 0 failed, 0 skipped.
 - Runtime feature-gate checks: global forms off, studio marketing off, and studio social off passed.
 - Forms browser/API lifecycle QA passed locally.
