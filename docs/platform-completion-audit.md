@@ -14,7 +14,7 @@ Status: NOT COMPLETE.
 
 Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticated Vercel preview smoke have passed, but the prompt also requires staging authenticated role QA, real provider QA, real multi-account Stripe verification, physical device QA, and production smoke/log monitoring. Those are still blocked by missing credentials, devices, provider dashboards, live test accounts, or explicit release approval.
 
-Resume instruction: follow the "Resume Protocol / No-Loop Rules" and "Priority Order On Resume" sections in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`. Do not create more audit/checklist/docs work unless a real gate changes state, and stop at the first missing external blocker.
+Resume instruction: follow the "Resume Protocol / No-Loop Rules" and "Priority Order On Resume" sections in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`. Do not create more audit/checklist/docs work unless a real gate changes state. When an item is blocked by approval, credentials, provider setup, Stripe/test accounts, staging accounts, devices, manual QA, or production approval, record it, skip it for now, continue through the remaining unblocked real goal work, and finish with one consolidated blocker report.
 
 ## Core Integration Evidence
 

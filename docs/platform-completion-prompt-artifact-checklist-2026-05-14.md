@@ -24,15 +24,16 @@ Use this section when manually resuming the active platform-completion goal. The
 3. Do not repeat checks unless code, config, SQL, branch head, provider setup, credentials, or target environment changed.
 4. Do not push documentation-only commits unless they record a real completed gate or correct materially wrong launch-readiness evidence.
 5. Do not trigger GitHub Actions unnecessarily. In particular, avoid pushing doc-only churn while the goal is blocked by external inputs.
-6. If the next step requires user approval, credentials, provider setup, test accounts, real devices, or production approval, stop and report the blocker instead of looking for more local polish.
-7. If PR #185 is ready for manual preview or staging merge approval, stop and ask for approval.
-8. If all Codex-owned work is done and only provider/manual work remains, report the goal as blocked by external inputs instead of continuing to loop.
-9. The goal is only complete when every checklist row is PASS, or explicitly accepted as BLOCKED/FUTURE by the user.
-10. Production and `main` work are forbidden until explicitly approved.
+6. If a step requires user approval, credentials, provider setup, Stripe accounts, staging accounts, real devices, production approval, or manual QA, record that blocker clearly, skip that item for now, and continue to the next unblocked real goal item.
+7. Do not stop at the first blocker. Continue until every unblocked real launch-readiness item has either been completed or verified as already complete.
+8. If PR #185 is ready for manual preview or staging merge approval, record that approval as a blocker, continue any other unblocked preparation work, and include it in the consolidated blocker report.
+9. If all Codex-owned work is done and only provider/manual work remains, report the goal as blocked by external inputs instead of continuing to loop.
+10. The goal is only complete when every checklist row is PASS, or explicitly accepted as BLOCKED/FUTURE by the user.
+11. Production and `main` work are forbidden until explicitly approved.
 
 ## Priority Order On Resume
 
-1. Confirm PR #185 latest status, head commit, mergeability, and checks.
+1. Wait for PR #185 checks to be green, then confirm latest status, head commit, mergeability, and checks.
 2. Confirm PR #185 preview/manual review status.
 3. If the user approves preview and staging merge, merge PR #185 into `staging` only.
 4. After merge, rerun staging SQL/RLS verification.
@@ -41,11 +42,21 @@ Use this section when manually resuming the active platform-completion goal. The
 7. Run dual-location GBP/EUR Stripe QA if two connected test accounts and webhook credentials are available.
 8. Run Resend/Twilio/provider QA only if credentials are available.
 9. Run mobile/device QA only if devices, EAS access, or TestFlight/private distribution access is available.
-10. Stop at the first missing external blocker and tell the user exactly what is needed.
+10. For unavailable credentials, provider setup, Stripe/test accounts, staging accounts, devices, manual QA, or approvals, record the blocker, skip that item, and continue through the remaining unblocked real goal work.
+11. When no unblocked work remains, give one consolidated blocker report instead of looping on extra docs, checklists, audit files, repeated checks, or tiny polish tasks.
 
 ## Blocker Handoff Format
 
-When blocked, report only:
+When all unblocked work is complete, report blockers grouped by:
+
+- Approval needed
+- Credentials needed
+- Provider setup needed
+- Stripe/test accounts needed
+- Device/manual QA needed
+- Production approval needed
+
+For each blocker, report only:
 
 - What is blocked
 - Why it is blocked
