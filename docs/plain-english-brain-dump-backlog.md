@@ -15,7 +15,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Add TikTok Shop connection and teacher affiliate workflows later; this is intentionally not part of the current launch-critical path.
 - Browser-QA the new campaign composer. Campaign create/edit now has raw HTML editing, live email preview, SMS preview, variable substitution, and studio color/font branded generated HTML with `pnpm test:marketing:editor` coverage.
 - Browser-QA saved reusable marketing template management and campaign test-send controls. Templates now list/create/edit/detail/delete against live studio `MessageTemplate` records and can prefill campaigns, with `pnpm test:marketing:templates` coverage; one-recipient email/SMS test sends now have `pnpm test:marketing:test-send` coverage, but real delivery still needs provider QA.
-- Browser-QA and policy-review explicit marketing consent before production marketing blasts. Campaigns and automations now filter/count only reachable opted-in email/SMS clients, append signed opt-out links, and clear SMS consent for STOP-style Twilio inbound replies with `pnpm test:marketing:reachability` coverage, but `add_client_marketing_consent.sql` must be applied and the final legal copy/policy still needs human review.
+- Browser-QA and policy-review explicit marketing consent before production marketing blasts. Campaigns and automations now filter/count only reachable opted-in email/SMS clients, append signed opt-out links, and clear SMS consent for STOP-style Twilio inbound replies with `pnpm test:marketing:reachability` coverage. The staging SQL is applied; production SQL rollout, provider QA, and final legal copy/policy still need human review before production blasts.
 - Device-QA mobile marketing multi-segment create/detail behavior if mobile marketing management is launch-critical; API parity now has local coverage.
 
 ### Reviews And Automations
@@ -75,7 +75,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Verify generated signed evidence PDFs land in private Supabase storage on staging/prod; on-demand PDF export and app-level upload attempts now exist, but live storage needs provider QA.
 - Make resend-copy delivery prove the generated PDF link reaches the client in real email.
 - Add expanded external legal evidence verification beyond the current JSON/PDF evidence hash export.
-- Roll out `add_client_form_audit_events.sql` to staging/prod, then staging-QA append-only form audit events for sent/opened/signed/resent/evidence-exported forms with provider IDs where available.
+- `add_client_form_audit_events.sql` is now applied to staging. Next, staging-QA append-only form audit events for sent/opened/signed/resent/evidence-exported forms with provider IDs where available; production SQL rollout remains pending until final production approval.
 - Browser/staging-QA the public form abuse-protection layer. Same-origin POST checks and per-IP in-memory throttles now cover public form open, public form submit, and evidence verification with `pnpm test:public-request-security`; production-grade edge/WAF limits still need deployment review.
 - Add more form-builder field types and conditional fields.
 - Keep running the read-only SQL/RLS verifier against each staging/prod database before deploys; it now checks standalone SQL expectations and public-table RLS coverage, but it does not replace human rollout approval.
@@ -101,7 +101,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 - Finish mobile parity for all first-class web features.
 - Remove submenu scrollbars where possible without breaking small screens.
 - Continue visual polish for dropdown overlays/date pickers so studio color is used consistently.
-- Roll out and browser-QA the new demo-specific feature visibility controls. The HQ controls and resolver layer now exist, and local regression coverage proves demo overrides do not leak into live studios; `add_demo_feature_visibility_config.sql` still needs staging/prod rollout.
+- Browser-QA the new demo-specific feature visibility controls. The HQ controls and resolver layer now exist, local regression coverage proves demo overrides do not leak into live studios, and staging SQL is applied; production SQL rollout remains pending until final production approval.
 
 ## List 2: Exists Now, But Still Needs Full QA Or Polish
 
@@ -127,6 +127,7 @@ This is the plain-English version of the remaining work from the brain dump. It 
 
 - The local connected-account Stripe payment, webhook success, refund webhook, booking confirmation flow, and `pnpm test:multi-stripe-routing` passed.
 - The SQL/RLS verifier now checks multi-Stripe tables, account-scoped columns, and the key account foreign key in the currently configured database.
+- The real studio launch path must explicitly cover the Northern Ireland GBP location and Ireland EUR location with two connected Stripe accounts, separate customer mappings where needed, correct booking/store/manual/subscription routing, original-account refunds/cancellations, deployed webhook reconciliation, and location/currency-separated reports.
 - Still needs staging/prod webhook setup and staging/prod verification with public webhook URLs.
 - Still needs a real multi-location, multi-account studio QA where location A routes to account A and location B routes to account B.
 

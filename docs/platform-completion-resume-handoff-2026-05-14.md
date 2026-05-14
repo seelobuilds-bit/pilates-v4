@@ -436,6 +436,7 @@ Still blocked:
 
 These should become separate future goals or projects:
 
+- Real studio onboarding plus dual-location GBP/EUR Stripe launch, covering the Northern Ireland GBP location, Ireland EUR location, two connected Stripe accounts, account-scoped customers, booking/store/manual/subscription payment routing, refunds/cancellations, webhook reconciliation, and reporting separation.
 - Competitor import/migration system.
 - Mindbody/Momence/LegitFit import tooling.
 - Automated CSV/XLSX client/member mapping.
