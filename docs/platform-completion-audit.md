@@ -6,13 +6,15 @@ PR: https://github.com/seelobuilds-bit/pilates-v4/pull/185
 
 This audit maps the full platform-completion prompt to concrete evidence. It is not a production sign-off. The goal is not complete until every item is either implemented and verified at the required level, or explicitly accepted as blocked with the missing credential, device, account, provider setup, or follow-up action.
 
-Detailed prompt-to-artifact checklist: `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`.
+Detailed prompt-to-artifact checklist and mandatory resume rules: `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`.
 
 ## Current Verdict
 
 Status: NOT COMPLETE.
 
 Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticated Vercel preview smoke have passed, but the prompt also requires staging authenticated role QA, real provider QA, real multi-account Stripe verification, physical device QA, and production smoke/log monitoring. Those are still blocked by missing credentials, devices, provider dashboards, live test accounts, or explicit release approval.
+
+Resume instruction: follow the "Resume Protocol / No-Loop Rules" and "Priority Order On Resume" sections in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`. Do not create more audit/checklist/docs work unless a real gate changes state, and stop at the first missing external blocker.
 
 ## Core Integration Evidence
 
