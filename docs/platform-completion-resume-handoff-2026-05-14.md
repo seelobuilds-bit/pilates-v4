@@ -4,6 +4,8 @@ Generated: 2026-05-14, Europe/Dublin
 
 This report is a plain-English handoff for resuming the paused platform-completion goal. It reflects the repo and PR state after the staging-only SQL fix was applied.
 
+Latest detailed local QA evidence is captured in `docs/platform-completion-local-qa-evidence-2026-05-14.md`.
+
 ## Executive Summary
 
 The platform-completion work is paused, not complete. The main integration branch is `codex/platform-completion-integration`, which is PR #185 into `staging`.
