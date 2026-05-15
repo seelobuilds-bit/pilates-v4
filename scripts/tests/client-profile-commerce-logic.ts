@@ -138,6 +138,12 @@ assert.match(
 )
 
 assert.match(
+  publicAccountSource,
+  /order\.items\.map\(\(item, index\) => \([\s\S]*item\.product\.name[\s\S]*x\{item\.quantity\}/,
+  "public account order history should render line-item names and quantities, not only item counts",
+)
+
+assert.match(
   pageSource,
   /href=\{`\/studio\/store\?tab=orders&orderId=\$\{order\.id\}`\}/,
   "store order rows should link to the order detail surface",

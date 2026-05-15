@@ -2282,6 +2282,22 @@ export default function AccountPage() {
                             <Badge variant="secondary">{order.status}</Badge>
                           </div>
                         </div>
+                        {order.items.length > 0 && (
+                          <div className="mt-4 border-t pt-4">
+                            <p className="mb-2 text-xs font-medium uppercase text-gray-500">Order items</p>
+                            <div className="space-y-2">
+                              {order.items.map((item, index) => (
+                                <div
+                                  key={`${order.id}-${item.product.name}-${index}`}
+                                  className="flex items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2 text-sm"
+                                >
+                                  <span className="min-w-0 truncate text-gray-700">{item.product.name}</span>
+                                  <span className="shrink-0 font-medium text-gray-900">x{item.quantity}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
                   ))}
