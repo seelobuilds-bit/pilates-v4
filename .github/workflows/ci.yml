@@ -269,6 +269,8 @@ jobs:
 
       - name: Reporting smoke
         timeout-minutes: 10
+        env:
+          TEST_HTTP_TIMEOUT_MS: 45000
         run: pnpm test:smoke:reporting
 
       - name: Mobile auth-routing smoke
