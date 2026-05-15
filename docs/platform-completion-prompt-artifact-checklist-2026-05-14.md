@@ -409,7 +409,7 @@ When this work continues later:
 | `docs/platform-completion-cluster-plan.md` | Cluster structure inspected and executed through integration branch. | PASS/PARTIAL | No further cluster splitting needed unless new implementation work starts. |
 | Mobile release docs | `docs/mobile-private-apps.md`, `docs/mobile-private-release-runbook.md`, and `docs/mobile-compliance-checklist.md` inspected. | PARTIAL | Must be completed with EAS builds, devices, store/private release setup. |
 | Swift foundation docs | `docs/swift-ios-foundation.md` records Swift bootstrap/navigation foundation. | PASS/PARTIAL | Add real-device/TestFlight evidence when available. |
-| Studio app foundation docs | `docs/studio-branding-app-foundation.md` inspected; app package dry-runs pass. | PARTIAL | Attach real studio launch artifacts after onboarding data is final. |
+| Studio app foundation docs | `docs/studio-branding-app-foundation.md` inspected; app package dry-runs pass, and a staging-env demo artifact generation run produced manifest/assets/Expo env/Swift config/release brief to `/tmp/pilates-current-demo-app-prep-20260516-fixed`. | PASS/PARTIAL | Attach real launch-studio artifacts after onboarding data is final; do not block current staging QA on mobile/device release execution. |
 | Dual-location Stripe runbook | `docs/dual-location-gbp-eur-stripe-qa-runbook.md` created and linked. | PASS/PARTIAL | Execute it on staging with two real connected Stripe test accounts. |
 | Local QA evidence ledger | `docs/platform-completion-local-qa-evidence-2026-05-14.md` records latest local/preview evidence. | PASS/PARTIAL | Append provider/device/staging-auth evidence later. |
 
@@ -424,7 +424,7 @@ When this work continues later:
 | `pnpm --dir mobile typecheck` | Passed locally and in PR #185 CI. | PASS | Rerun after mobile changes. |
 | `pnpm --dir mobile lint` | Passed locally and in PR #185 CI. | PASS | Rerun after mobile changes. |
 | `pnpm test:feature-gates` | Passed locally and in CI. | PASS/PARTIAL | Still needs authenticated browser role sweep. |
-| `pnpm test:multi-stripe-routing` | Passed locally and in CI; staging now also has two connected Stripe test accounts and deployed webhook reconciliation evidence. | PASS/PARTIAL | Subscription/failure/store checkout paths still need targeted staging checks. |
+| `pnpm test:multi-stripe-routing` | Passed locally and in CI; staging now also has two connected Stripe test accounts and deployed webhook reconciliation evidence. | PASS/PARTIAL | Staging test-mode routing is covered for booking/refund/failure/subscription/manual charge/store/reporting; production/live account review remains production-only. |
 | Full reporting regression suite | Reporting tests and CI quality pass; strict authenticated staging rerun with refreshed owner/teacher cookies passed 24/0/0 with data and integrity required. Fresh GitHub reruns on `be8c1679` passed for dedicated Reporting Smoke, CI, and iOS Native Smoke after the reporting smoke timeout was tuned to 45 seconds. | PASS/PARTIAL | Manual report presentation review remains useful before production, but the PR-based reporting timeout is no longer a current blocker. |
 | Mobile smoke suite | Local/preview invalid-token and route smoke pass; role checks skip without credentials. | PARTIAL | Provide mobile role credentials/tokens and run on staging. |
 | Booking/payment/subscription tests | Booking flow, currency, cancellation, add-on, and multi-Stripe logic pass. Staging booking payment success, refund, failed payment, GBP/EUR recurring subscription create/confirm, 5-pack purchase, credit booking, hosted store Checkout success/expiry, and dual-currency report filters pass. | PASS/PARTIAL | Manual report/dashboard presentation review remains. |
@@ -579,8 +579,8 @@ When this work continues later:
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Studio creation/migration source/branding/typography/app config/readiness checklist | Manifest/app package dry-runs pass for demo studio. | PASS/PARTIAL | Real studio onboarding QA with actual locations, staff, Stripe, email, social, app config. |
-| Manifest, Expo env/config, Swift plist/xcconfig, assets, release brief, status | Dry-run scripts pass and EAS project/env now exist. | FUTURE/PARTIAL | Skipped for current goal; generate real mobile/native artifacts when mobile is back in scope. |
+| Studio creation/migration source/branding/typography/app config/readiness checklist | Manifest/app package dry-runs pass for demo studio; staging-env artifact generation to `/tmp` passes for `current-demo-admin` with app package ready, no validation errors, and both GBP/EUR Stripe test accounts included. | PASS/PARTIAL | Real studio onboarding QA with actual launch-studio locations, staff, email, social, and migration data remains future/manual. |
+| Manifest, Expo env/config, Swift plist/xcconfig, assets, release brief, status | Staging-env artifact generation created `studio-onboarding-manifest.json`, app assets, `.env.studio.current-demo-admin`, release checklist, Swift plist/xcconfig, and `mobile-release-brief.md` under `/tmp/pilates-current-demo-app-prep-20260516-fixed`; the CLI exporter now selects `multiStripeAccountsEnabled` and `stripeAccounts` so payment readiness matches the HQ onboarding API. | PASS/PARTIAL | Mobile builds/devices/TestFlight remain skipped/future; repeat artifact generation for the real launch studio when mobile release returns to scope. |
 | Current staff can onboard without tribal knowledge | Docs/checklists improved. | PARTIAL | Human dry-run with real studio and migration data. |
 | Competitor/member import automation | Not currently launch-certified. | FUTURE/PARTIAL | Future goal unless user makes import automation part of immediate launch. |
 
@@ -607,8 +607,8 @@ When this work continues later:
 2. Post-merge staging SQL/RLS verifier has passed; rerun only if SQL/config changes.
 3. HQ, owner, teacher, client, and public booking/API access are available for `current-demo-admin`; embed/manual browser checks can continue where useful.
 4. Dual Northern Ireland/GBP and Ireland/EUR Stripe test-mode booking/refund/store/reporting certification has passed on staging.
-5. Continue targeted checks for true mailbox-to-Resend receiving/body-fetch behavior if launch-critical and manual browser surfaces where not yet covered. If Instagram is launch-critical, the Vercel staging redirect is now fixed; next confirm the callback in Meta dashboard allowed redirects, then run real OAuth/dashboard/webhook checks.
+5. Continue targeted checks for true mailbox-to-Resend receiving/body-fetch behavior only if launch-critical and manual browser surfaces where still useful. If Instagram is launch-critical, the Vercel staging redirect is now fixed; next confirm the callback in Meta dashboard allowed redirects, then run real OAuth/dashboard/webhook checks.
 6. Keep Twilio, TikTok, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA as future/skipped items for now.
-7. Migration automation rehearsal remains blocked until real export files/source mapping are provided, unless Charlie explicitly moves it to a future goal.
+7. Migration automation rehearsal is future/blocked until real export files/source mapping are provided.
 8. The GitHub PR-based Reporting Smoke timeout lane has passed after the 45-second timeout tune; current deployed-staging strict reporting evidence also passes. PR #184/main still must not be merged without approval.
 9. Only then consider production SQL/RLS, production deploy, production smoke, and 24-hour log monitoring after explicit production approval.

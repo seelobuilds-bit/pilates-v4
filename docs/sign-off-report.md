@@ -7,7 +7,7 @@ Commit: latest `origin/staging` plus integrated platform-completion clusters
 
 ## Summary
 
-Release is **not yet ready for main merge or production**. PR #185, PR #186, and PR #187 are merged to `staging`; post-merge staging SQL/RLS verification passed, authenticated staging/API checks passed where credentials are available, Resend approved-inbox delivery passed, and dual GBP/EUR Stripe test-mode booking/refund/webhook/recurring/manual-charge/non-refundable-cancellation certification passed. Production/main remain blocked, migration exports are missing, Instagram still needs provider-dashboard OAuth/webhook/manual behavior evidence if launch-critical, and TikTok/Twilio/mobile-device/Apple/Swift physical QA are explicitly skipped for now.
+Release is **not yet ready for main merge or production**. PR #185, PR #186, and PR #187 are merged to `staging`; post-merge staging SQL/RLS verification passed, authenticated staging/API checks passed where credentials are available, Resend approved-inbox delivery passed, dual GBP/EUR Stripe test-mode booking/refund/webhook/recurring/manual-charge/non-refundable-cancellation certification passed, and HQ onboarding app-package artifact generation now passes for the demo studio with both GBP/EUR test accounts included. Production/main remain blocked, migration exports are missing, Instagram still needs provider-dashboard OAuth/webhook/manual behavior evidence if launch-critical, and TikTok/Twilio/mobile-device/Apple/Swift physical QA are explicitly skipped for now.
 
 This is not a production sign-off. Production still requires provider/webhook verification, explicit confirmation that the target staging and production databases have every required SQL file applied, and approved production smoke. TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA are skipped for now and should not block the current staging continuation.
 
@@ -40,7 +40,7 @@ Minimum blockers by outcome:
 - Demo-specific feature visibility now has a separate HQ-controlled config layer that applies only to the configured demo studio after global and studio-level visibility.
 - Forms, class-flow teacher contribution, marketing segments, mobile smoke, multi-Stripe routing, build, typecheck, lint, and RLS/schema readiness were rechecked locally.
 - Native iOS has a dedicated macOS CI workflow for Swift package and simulator app builds when iOS files change, and the workflow now targets both `staging` and `main` PRs.
-- HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; real prep runs write an app-package summary JSON.
+- HQ onboarding manifest/app package readiness now surfaces validation errors, expected artifacts, release checklist links, payment readiness, and prep commands; a staging-env demo artifact run generated the manifest, assets, Expo env, Swift config, release checklist, and release brief into `/tmp/pilates-current-demo-app-prep-20260516-fixed` with `appPackageReady=true`, `validationErrors=[]`, and both GBP/EUR Stripe test connected accounts included.
 - Swift native feature availability now matches the bootstrap payload, decodes newly added flags with backwards-compatible defaults, and role tabs hide disabled modules before simulator/device QA.
 - Added a read-only `pnpm db:verify:sql-rls` verifier for required standalone SQL expectations and public-table RLS coverage.
 - Platform completion Cluster B started: schedule date-only filters now resolve against studio/location timezones instead of server-local midnight, with dedicated DST regression coverage.
@@ -88,6 +88,7 @@ Minimum blockers by outcome:
 - Authenticated mobile API smoke was rerun after a staging-only demo credential refresh for owner `demo@thecurrent.app` and teacher `amelia.ross@demo.com`; the rerun passed 33/0/0 for owner, teacher, and client `seelobuilds@gmail.com`. Expo/EAS builds and physical-device QA remain skipped.
 - HQ API smoke: HQ settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe account APIs returned 200 on staging.
 - Fresh HQ API smoke with current route names returned 200 for settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe-account APIs.
+- HQ app-package CLI generation now matches the HQ onboarding API for payments: `current-demo-admin` manifest generation to `/tmp/pilates-current-demo-app-prep-20260516-fixed` returned payment readiness true, multi-Stripe enabled, default GBP account `acct_1TXLFIJz0l5vhl75`, and EUR account `acct_1TXLFRJw6CeZq6W1`.
 - Dual GBP/EUR Stripe test-mode certification: GBP account `acct_1TXLFIJz0l5vhl75` and EUR account `acct_1TXLFRJw6CeZq6W1` are active/charges-enabled in Stripe test mode, mapped to QA locations, and verified through deployed booking payment confirmation, full refund, and webhook reconciliation.
 - Account-scoped Stripe customer separation: approved client `seelobuilds@gmail.com` has separate customers `cus_UWO4ogIaHr9wqJ` on GBP account `acct_1TXLFIJz0l5vhl75` and `cus_UWPfLz2CUFFcya` on EUR account `acct_1TXLFRJw6CeZq6W1`; each customer exists in its own connected account and returns `resource_missing` in the opposite account.
 - Resend staging delivery: `notify.thecurrent.app` verified; marketing test-send to `charlie@thecurrent.app` delivered with Resend message `4ec70ba5-9638-45af-b8b4-b0381a625ebb`. Follow-up owner test-send to approved inbox `seelobuilds@gmail.com` also delivered with Resend message `1c2eb34b-9170-4641-8113-98f118298601`; campaign count stayed unchanged before/after, so no real campaign blast was sent.
@@ -111,6 +112,7 @@ Minimum blockers by outcome:
 - PR #185 `quality` workflow now explicitly includes Prisma schema validation, whitespace, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, forms evidence/storage/audit/security, store reservation, booking add-on, mobile schedule credit booking, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit guards.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
 - `pnpm onboarding:apps -- --manifest releases/current-demo-admin/studio-onboarding-manifest.json --dry-run`: pass.
+- 2026-05-16 staging-env app-package artifact generation to `/tmp/pilates-current-demo-app-prep-20260516-fixed`: pass for manifest, app assets, Expo env, Swift plist/xcconfig, release checklist, and mobile release brief.
 - `pnpm build`: pass.
 - `pnpm test:feature-gates`: pass.
 - `pnpm test:multi-stripe-routing`: pass.
@@ -220,7 +222,7 @@ Minimum blockers by outcome:
 - Native client Store listing/detail is implemented with web checkout handoff, but full native checkout and real-device purchase QA remain.
 - Public web store checkout has a Stripe-backed implementation; failed/expired checkout, hosted Checkout success, deployed webhook handling, connected-account routing, and relevant refund evidence have staging coverage. Owner/public profile and order browser review now has deployed evidence; stock-race QA remains future/manual.
 - Booking add-ons are available in checkout; staging browser QA shows the `Staging QA Water` add-on with an Add control. Full add-on provider/payment polish remains optional before production.
-- HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
+- HQ app package artifact generation has passed for the demo studio in `/tmp` with staging env values and both GBP/EUR Stripe test accounts. Real launch-studio artifact generation still needs final launch-studio data and should be attached to the release packet when mobile/native release work returns to scope.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
 
 ## Sign-Off Decision

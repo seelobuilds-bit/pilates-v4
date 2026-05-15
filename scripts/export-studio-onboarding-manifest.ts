@@ -33,6 +33,31 @@ async function main() {
       logoUrl: true,
       logoScale: true,
       stripeCurrency: true,
+      multiStripeAccountsEnabled: true,
+      stripeAccounts: {
+        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          label: true,
+          stripeAccountId: true,
+          currency: true,
+          country: true,
+          businessName: true,
+          isDefault: true,
+          status: true,
+          chargesEnabled: true,
+          payoutsEnabled: true,
+          detailsSubmitted: true,
+          onboardingComplete: true,
+          locationId: true,
+          location: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      },
       owner: {
         select: {
           email: true,
