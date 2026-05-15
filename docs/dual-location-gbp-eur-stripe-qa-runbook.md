@@ -22,7 +22,7 @@ Status: PASS/PARTIAL for staging test mode. Not a production/live-payment approv
 - Result: both deployed public booking payments routed to the correct connected account and currency, both confirmed bookings, both full refunds reconciled through the webhook, and both bookings ended `CANCELLED` with payments `REFUNDED`.
 - Additional unrefunded report probes: GBP PaymentIntent `pi_3TXLcnJz0l5vhl750YE86kNn`, app payment `cmp6y03pl000orvtkb2pmmuoq`; EUR PaymentIntent `pi_3TXLd4Jw6CeZq6W10tEC8QYf`, app payment `cmp6y0h66000wrvtk7opbdp58`.
 - Reporting result: June 2026 owner reports returned 200; GBP location+currency filter showed `QA Northern Ireland GBP` revenue `34`, EUR location+currency filter showed `QA Ireland EUR` revenue `34`, and EUR currency-only isolated the Ireland row. Unfiltered combined multi-currency presentation still needs manual UI review.
-- Remaining partial items: subscription, failed-payment, store checkout, non-refundable cancellation, report screenshot/manual dashboard comparison, combined multi-currency presentation review, and production/live-account review.
+- Remaining partial items: recurring subscription staging-alias retest after the invoice-refresh fix, hosted store Checkout success, non-refundable cancellation, report screenshot/manual dashboard comparison, combined multi-currency presentation review, and production/live-account review. Failed-payment and store Checkout expiry paths have passed in test mode.
 
 ## Safety Rules
 
@@ -110,7 +110,7 @@ Done means every refund and cancellation outcome uses the original account and c
 6. Run a manual EUR charge for the client.
 7. Confirm both charges reconcile to the correct connected account and client profile.
 
-Done means recurring and staff-initiated payments follow the same account/currency rules as public bookings.
+Current evidence: the recurring subscription invoice-refresh fix passed on Vercel preview `https://pilates-v4-1938whtnd-soulflow.vercel.app` for GBP account `acct_1TXLFIJz0l5vhl75` with PaymentIntent `pi_3TXMKxJz0l5vhl7506Xd4Ebn`, booking `cmp6zmz0h000eo3p06bu6mgcp`, and canceled test subscription `sub_1TXMKwJz0l5vhl75GBIdSzHl`. Done means rerunning this on the staging alias, then covering EUR recurring and staff-initiated payments so they follow the same account/currency rules as public bookings.
 
 ## Store And Add-On Tests
 

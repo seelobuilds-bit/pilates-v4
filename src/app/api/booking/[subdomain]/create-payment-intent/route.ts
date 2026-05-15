@@ -5,6 +5,10 @@ import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import {
+  resolveSubscriptionInvoicePaymentIntent,
+  subscriptionLatestInvoiceId,
+} from "@/lib/stripe-subscription-invoice"
 import { lockClassSession } from "@/lib/db-locks"
 import {
   expireWaitlistHolds,
@@ -388,15 +392,20 @@ export async function POST(
         }
       )
 
-      const latestInvoice = weeklySubscription.latest_invoice
-      const expandedInvoice = latestInvoice && typeof latestInvoice !== "string" ? latestInvoice : null
-      const rawPaymentIntent = (
-        expandedInvoice as (Stripe.Invoice & { payment_intent?: string | Stripe.PaymentIntent | null }) | null
-      )?.payment_intent
-      const expandedPaymentIntent =
-        rawPaymentIntent && typeof rawPaymentIntent !== "string" ? rawPaymentIntent : null
+      let subscriptionPaymentIntent = resolveSubscriptionInvoicePaymentIntent(weeklySubscription.latest_invoice)
+      if (!subscriptionPaymentIntent) {
+        const latestInvoiceId = subscriptionLatestInvoiceId(weeklySubscription.latest_invoice)
+        const refreshedInvoice = latestInvoiceId
+          ? await stripe.invoices.retrieve(
+              latestInvoiceId,
+              { expand: ["payment_intent", "confirmation_secret"] },
+              { stripeAccount: paymentAccount.accountId! }
+            )
+          : null
+        subscriptionPaymentIntent = resolveSubscriptionInvoicePaymentIntent(refreshedInvoice)
+      }
 
-      if (!expandedPaymentIntent?.client_secret) {
+      if (!subscriptionPaymentIntent) {
         await stripe.subscriptions.cancel(
           weeklySubscription.id,
           {},
@@ -414,7 +423,7 @@ export async function POST(
         (weeklySubscription as Stripe.Subscription & { current_period_end?: number }).current_period_end
 
       await stripe.paymentIntents.update(
-        expandedPaymentIntent.id,
+        subscriptionPaymentIntent.id,
         {
           metadata: {
             clientId: client.id,
@@ -453,7 +462,7 @@ export async function POST(
           amount: recurringAmountMinor,
           currency,
           status: "PENDING",
-          stripePaymentIntentId: expandedPaymentIntent.id,
+          stripePaymentIntentId: subscriptionPaymentIntent.id,
           stripeConnectedAccountId: paymentAccount.accountId,
           description: `${classSession.classType.name} - ${recurringLabel}`,
           studioId: studio.id,
@@ -462,8 +471,8 @@ export async function POST(
       })
 
       return NextResponse.json({
-        clientSecret: expandedPaymentIntent.client_secret,
-        paymentIntentId: expandedPaymentIntent.id,
+        clientSecret: subscriptionPaymentIntent.clientSecret,
+        paymentIntentId: subscriptionPaymentIntent.id,
         paymentId: payment.id,
         connectedAccountId: paymentAccount.accountId,
         amount: recurringAmountMinor,
