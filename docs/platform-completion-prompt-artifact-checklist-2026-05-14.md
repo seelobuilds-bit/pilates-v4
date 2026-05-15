@@ -500,7 +500,7 @@ When this work continues later:
 | Secure token/no double sign/admin immutability | Forms evidence tests pass. | PASS/PARTIAL | Staging sign/admin browser QA. |
 | Signer metadata/timestamps | Audit/evidence tests pass. | PASS/PARTIAL | Live record inspection after staging sign. |
 | Immutable snapshot, hash, audit log, PDF artifact | Forms evidence/storage/audit tests pass. | PASS/PARTIAL | Supabase private bucket upload/resend/export verification. |
-| Public signing page branding/mobile | Functional path exists. | PARTIAL | Visual QA on staging/mobile. |
+| Public signing page branding/mobile | Fresh staging-only manual request `cmp7fo5tx0001kfjkr3mgjezs` rendered `/forms/a0e149bb-add2-4755-bdfe-8d70116e9359` on deployed desktop and mobile, public API returned 200, request moved to `OPENED`, required fields/signature/submit CTA rendered, and screenshots were captured. | PASS | No action for current staging QA. |
 
 ## Phase 5: Marketing, Reviews, Growth Academy, Social
 
