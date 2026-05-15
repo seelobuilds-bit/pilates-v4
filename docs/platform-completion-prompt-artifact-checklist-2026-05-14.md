@@ -495,7 +495,7 @@ When this work continues later:
 | --- | --- | --- | --- |
 | Required form fields | Builder/lifecycle evidence tests and UI exist. | PASS/PARTIAL | Browser create/send/sign QA with every field. |
 | Template edit/delete freezes sent/signed forms | Forms lifecycle/evidence tests pass. | PASS/PARTIAL | Staging browser QA with profile records. |
-| Send to profile/automation/signup and resend signed copy | Routes and tests partially cover send/resend. | PARTIAL | Real Resend delivery and automation/signup QA. |
+| Send to profile/automation/signup and resend signed copy | Completed staging request `cmp6y98h00013rvtk5amvy9fa` already had delivered request/signed-copy evidence; follow-up owner resend-signed-copy returned `ok=true` for approved inbox `charlie@thecurrent.app` and created manual `SIGNED_COPY_SENT` audit event `cmp7fs4gj000012wihx57dipc` with copy/PDF URLs. | PASS/PARTIAL | Automation/signup-triggered form delivery remains optional unless launch-critical; manual resend copy is covered on staging. |
 | Sender domain rules | `pnpm test:email-routing` passes. | PASS/PARTIAL | Verified Resend domain/inbox QA. |
 | Secure token/no double sign/admin immutability | Forms evidence tests pass. | PASS/PARTIAL | Staging sign/admin browser QA. |
 | Signer metadata/timestamps | Audit/evidence tests pass. | PASS/PARTIAL | Live record inspection after staging sign. |
