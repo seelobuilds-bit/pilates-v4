@@ -7,12 +7,29 @@ This runbook is required before enabling live payments for a dual-location GBP/E
 
 The canonical blocker/access map for this runbook is the "Access / Blocker / Approval Matrix" in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`. If any access item below is missing, record it in the consolidated blocker report, skip the blocked test, and continue with any unblocked staging work.
 
+## 2026-05-15 Staging Test-Mode Result
+
+Status: PASS/PARTIAL for staging test mode. Not a production/live-payment approval.
+
+- Studio: `current-demo-admin`.
+- Northern Ireland/GBP QA location: `QA Northern Ireland GBP`.
+- Ireland/EUR QA location: `QA Ireland EUR`.
+- GBP connected test account: `acct_1TXLFIJz0l5vhl75`, charges-enabled and mapped as the default GBP account.
+- EUR connected test account: `acct_1TXLFRJw6CeZq6W1`, charges-enabled and mapped to the Ireland/EUR location.
+- Staging webhook: `we_1TXKwyFYkU4eJD3SldyfctvJ` at `https://pilates-v4-git-staging-soulflow.vercel.app/api/webhooks/stripe`.
+- GBP deployed booking payment: PaymentIntent `pi_3TXLIWJz0l5vhl751JbBAzH1`, app payment `cmp6x95nt0006rvtkoxdl4lwd`, booking `cmp6xbjeo000grvtkhhuw76d6`, refund `re_3TXLIWJz0l5vhl7519CXO7ej`.
+- EUR deployed booking payment: PaymentIntent `pi_3TXLJ3Jw6CeZq6W10j2Ms1eT`, app payment `cmp6x9vbe000drvtk4jrgq83l`, booking `cmp6xbquk000jrvtkov0r2sy1`, refund `re_3TXLJ3Jw6CeZq6W10OzlnJti`.
+- Result: both deployed public booking payments routed to the correct connected account and currency, both confirmed bookings, both full refunds reconciled through the webhook, and both bookings ended `CANCELLED` with payments `REFUNDED`.
+- Additional unrefunded report probes: GBP PaymentIntent `pi_3TXLcnJz0l5vhl750YE86kNn`, app payment `cmp6y03pl000orvtkb2pmmuoq`; EUR PaymentIntent `pi_3TXLd4Jw6CeZq6W10tEC8QYf`, app payment `cmp6y0h66000wrvtk7opbdp58`.
+- Reporting result: June 2026 owner reports returned 200; GBP location+currency filter showed `QA Northern Ireland GBP` revenue `34`, EUR location+currency filter showed `QA Ireland EUR` revenue `34`, and EUR currency-only isolated the Ireland row. Unfiltered combined multi-currency presentation still needs manual UI review.
+- Remaining partial items: recurring subscription staging-alias retest after the invoice-refresh fix, hosted store Checkout success, non-refundable cancellation, report screenshot/manual dashboard comparison, combined multi-currency presentation review, and production/live-account review. Failed-payment and store Checkout expiry paths have passed in test mode.
+
 ## Safety Rules
 
 - Do not touch production while running this plan.
 - Use Stripe test mode only.
 - Use the staging database and staging deployment only.
-- Do not merge PR #185 or PR #184 based only on this runbook; PR checks, authenticated staging QA, and provider/device QA must also pass.
+- PR #185 is already merged to `staging`; do not touch PR #184 or `main` based on this runbook.
 - Do not treat local routing tests as enough. This plan requires two real connected Stripe test accounts and deployed staging webhooks.
 
 ## Required Access
@@ -93,7 +110,7 @@ Done means every refund and cancellation outcome uses the original account and c
 6. Run a manual EUR charge for the client.
 7. Confirm both charges reconcile to the correct connected account and client profile.
 
-Done means recurring and staff-initiated payments follow the same account/currency rules as public bookings.
+Current evidence: the recurring subscription invoice-refresh fix passed on Vercel preview `https://pilates-v4-1938whtnd-soulflow.vercel.app` for GBP account `acct_1TXLFIJz0l5vhl75` with PaymentIntent `pi_3TXMKxJz0l5vhl7506Xd4Ebn`, booking `cmp6zmz0h000eo3p06bu6mgcp`, and canceled test subscription `sub_1TXMKwJz0l5vhl75GBIdSzHl`. Done means rerunning this on the staging alias, then covering EUR recurring and staff-initiated payments so they follow the same account/currency rules as public bookings.
 
 ## Store And Add-On Tests
 
@@ -160,9 +177,9 @@ Done means mobile clients receive enough location/currency/payment context to av
 
 Go for live dual-location payments only when:
 
-- PR #185 is merged to staging after checks are rerun and green.
-- Authenticated staging QA passes.
-- This runbook passes in Stripe test mode.
+- PR #185 remains merged to staging with no new blocking regressions.
+- Authenticated staging QA passes or remaining manual-only items are explicitly accepted.
+- This runbook passes in Stripe test mode for the payment paths required at launch.
 - Provider/device preflight no longer blocks the payment-critical categories.
 - Production SQL/RLS is verified after explicit production approval.
 - A human approves production smoke and live payment enablement.

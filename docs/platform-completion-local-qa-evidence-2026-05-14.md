@@ -6,12 +6,42 @@ PR: #185, `codex/platform-completion-integration` -> `staging`
 
 This evidence log captures the latest local and PR-preview checks run after the staging SQL unblock. It is not a launch sign-off because authenticated staging QA, provider QA, real-device QA, and production smoke remain blocked or incomplete.
 
+## 2026-05-15 Staging Continuation Evidence
+
+- PR #185 merged into `staging`; latest staging commit: `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`.
+- Vercel staging Preview alias `https://pilates-v4-git-staging-soulflow.vercel.app` is Ready on deployment `dpl_DUM9jRvbpM1b9XqtiDC9Mtr3fYcv`.
+- Post-merge `SQL_RLS_DATABASE_URL="$SUPABASE_STAGING_DIRECT_URL" pnpm db:verify:sql-rls` passed: 25 SQL files, 119 public tables, 0 disabled RLS tables, 0 flagged grants.
+- `TEST_BASE_URL=https://pilates-v4-git-staging-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed.
+- `TEST_BASE_URL=https://pilates-v4-git-staging-soulflow.vercel.app TEST_BOOKING_SUBDOMAIN=current-demo-admin TEST_HTTP_TIMEOUT_MS=25000 pnpm test:booking` passed.
+- Authenticated owner smoke passed 6/6, studio-content smoke passed 12/12, and reporting regression smoke passed 22/22 with 2 data-presence skips.
+- Authenticated mobile API smoke using synthetic `current-demo-admin` owner, teacher, and client credentials passed 33/33 with 0 failures and 0 skips.
+- HQ API smoke returned 200 for settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe-account APIs.
+- HQ onboarding manifest API reports payment readiness true with GBP/GB account `acct_1TXLFIJz0l5vhl75` and EUR/IE account `acct_1TXLFRJw6CeZq6W1`.
+- Dual GBP/EUR Stripe staging certification passed in test mode: deployed public booking created GBP and EUR PaymentIntents on the correct connected accounts, test-card confirmation succeeded, booking confirmation created bookings, full refunds were issued, and webhook reconciliation set both payments to `REFUNDED` and both bookings to `CANCELLED`.
+- Additional paid report probes were left unrefunded as staging test data: GBP PaymentIntent `pi_3TXLcnJz0l5vhl750YE86kNn`, payment `cmp6y03pl000orvtkb2pmmuoq`; EUR PaymentIntent `pi_3TXLd4Jw6CeZq6W10tEC8QYf`, payment `cmp6y0h66000wrvtk7opbdp58`.
+- June 2026 owner reports returned 200 and proved location/currency separation for the QA rows: GBP location+currency filter showed `QA Northern Ireland GBP` revenue `34`, EUR location+currency filter showed `QA Ireland EUR` revenue `34`, and EUR currency-only filter isolated the Ireland/EUR row. The unfiltered combined view includes both currencies numerically, so manual UI copy/review is still needed before calling combined multi-currency reporting production-ready.
+- Stripe staging webhook endpoint `we_1TXKwyFYkU4eJD3SldyfctvJ` points to `https://pilates-v4-git-staging-soulflow.vercel.app/api/webhooks/stripe` with required checkout/payment/refund/subscription/failure events.
+- Resend domain `notify.thecurrent.app` is verified; marketing test-send to approved inbox `charlie@thecurrent.app` delivered with message `4ec70ba5-9638-45af-b8b4-b0381a625ebb`.
+- Live forms/evidence QA passed against staging: form request `cmp6y98h00013rvtk5amvy9fa` was emailed to approved inbox `charlie@thecurrent.app`, opened, signed, stored as private evidence PDF in `uploads-private`, exported as verified JSON and PDF, and generated audit events `REQUEST_SENT`, `REQUEST_OPENED`, `REQUEST_SIGNED`, `EVIDENCE_PDF_STORED`, `SIGNED_COPY_SENT`, and `EVIDENCE_EXPORTED`.
+- Resend delivery for the live forms path passed: form request email `5e386575-2697-4f2c-8393-ffad84a81f58` and signed-copy email `80babe0e-1c0b-4176-abcd-197407b2741c` both show `last_event=delivered`.
+- Supabase Storage API shows public `uploads` and private `uploads-private` buckets; the live signed-form artifact was stored at `studio/cmmfcmhps0002iunvpv87ctds/forms/cmp6y98h00013rvtk5amvy9fa/signed-evidence-0bf86310073f.pdf`.
+- Authenticated Instagram provider status reports Instagram ready with webhook verify token configured, QStash follow-up config ready, and trending library content present; TikTok remains missing and skipped.
+- `pnpm test:email-routing`, `pnpm test:marketing:test-send`, `pnpm test:forms:evidence`, `pnpm test:forms:evidence-storage`, `pnpm test:forms:audit`, `pnpm test:store:inventory`, `pnpm test:store:inventory-reservations`, `pnpm test:store:checkout`, `pnpm test:store:fulfillment`, `pnpm test:booking:add-ons`, and `pnpm test:cron-inventory` passed.
+- Staging cron auth returned 200 for `/api/cron/leaderboards`, `/api/cron/review-requests?limit=1`, and `/api/cron/automations`; the automation runner processed 0 jobs and sent nothing.
+- Store checkout expiry/webhook QA passed: staging QA product `cmp6ybj970005k0ui0i33cvau` created a GBP Stripe Checkout Session through the public store path; expiring the session reconciled order `cmp6ybo6f001jrvtk0gff7z4b` to `CANCELLED` and payment `cmp6yboiz001nrvtkmtuspz5j` to `FAILED` with inventory-restored notes. A second success-path attempt was safely expired after hosted Stripe Checkout did not expose card fields to Playwright automation; full hosted Checkout success remains manual/browser-blocked.
+- Booking failed-payment webhook QA passed: GBP PaymentIntent `pi_3TXLqHJz0l5vhl750vFNKXvP` on connected account `acct_1TXLFIJz0l5vhl75` was confirmed with Stripe declined-card test method, app payment `cmp6yi0n00021rvtk2g063rn6` reconciled to `FAILED` with failure message `Your card was declined.`, and no booking was created.
+- Booking recurring subscription QA originally failed on staging: `bookingType=recurring` for `current-demo-admin` returned `Could not initialize weekly subscription payment. Please try again.` Stripe created subscription `sub_1TXLwOJz0l5vhl75OxQmYTC3` and invoice `in_1TXLwOJz0l5vhl75hcVylcKQ`; the invoice exposes a `confirmation_secret` of type `payment_intent` but no expanded `payment_intent`.
+- Follow-up recurring subscription fix passed on Vercel preview `https://pilates-v4-1938whtnd-soulflow.vercel.app`: the route resolved Stripe invoice `confirmation_secret`, created PaymentIntent `pi_3TXMKxJz0l5vhl7506Xd4Ebn`, confirmed it with `pm_card_visa`, and `/api/booking/current-demo-admin/confirm-payment` created booking `cmp6zmz0h000eo3p06bu6mgcp` with payment `cmp6zmtt1000bo3p0pu31ijod`. Test subscription `sub_1TXMKwJz0l5vhl75GBIdSzHl` was active before cleanup and then canceled in Stripe test mode. Merge to staging and rerun against the staging alias before marking staging certified.
+- Full automation cron plumbing passed safely: DB inspection found 0 pending automation jobs, and `/api/cron/automations` returned 200 with `processed=0`, `sent=0`, `skipped=0`, and `failed=0`.
+- Migration rehearsal remains blocked: no real studio export files/source mapping were found, only synthetic login CSVs.
+- TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, Swift physical QA, production SQL/RLS, production deploy, production smoke, PR #184, and `main` remain untouched/out of scope.
+
 ## Current State
 
 - Latest validated PR evidence head before this docs-only blocker-map update: `d43946806a52659cb8aac917b8894ea1fe0ec3c2`.
 - Tracked worktree was clean.
 - Unrelated untracked file still present and untouched: `figma-instagram-grid.js`.
-- PR #185 remained open and draft.
+- PR #185 was open/draft at the time of the 2026-05-14 evidence; it is now merged to `staging` as of the 2026-05-15 continuation.
 - Vercel and Vercel Preview Comments passed on PR #185.
 - PR #185 `quality`, Vercel, Vercel Preview Comments, and `iOS Native Smoke` passed on this head.
 - Fresh PR #185 preview core smoke passed against `https://pilates-v4-git-codex-platform-completion-integration-soulflow.vercel.app`.
@@ -141,7 +171,7 @@ PR-preview mobile/owner smoke:
 Limitations:
 
 - Mobile role checks skipped without role credentials/tokens.
-- Owner authenticated checks skipped without `TEST_OWNER_COOKIE`.
+- Owner authenticated checks previously skipped without `TEST_OWNER_COOKIE`; staging owner cookies are now available and owner/studio-content smoke passed.
 - Fresh local `xcodebuild -project ios-swift/CurrentNativeApp.xcodeproj -scheme CurrentNativeApp -destination 'generic/platform=iOS Simulator' build` on 2026-05-14 is blocked by this Mac's CoreSimulator/Xcode platform mismatch (`CoreSimulator is out of date`; iOS 26.5 platform not installed). PR #185 GitHub `iOS Native Smoke` is the current simulator app build evidence.
 - Physical iPhone/Android QA, EAS builds, push delivery, Swift physical-device QA, and private distribution remain blocked.
 
@@ -168,32 +198,26 @@ Important limitation:
 
 For the complete current access/blocker/approval map, use `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md` under "Access / Blocker / Approval Matrix". That checklist is the source of truth for approval-only blockers, credential/account blockers, provider setup blockers, test data blockers, device/manual QA blockers, production-only blockers, and future-goal items. When work resumes, do not rerun QA just to refresh this log unless code, config, SQL, provider setup, branch head, credentials, or target environment changed.
 
-`pnpm qa:provider-preflight:report` still reports 13 blocked categories:
+`pnpm qa:provider-preflight:report` without staging env/evidence flags still reports 13 blocked categories. With the cached staging env and evidence flags for completed checks, report-only preflight now passes core app/session and still reports the remaining production, skipped, or partial provider/manual categories:
 
-- Core app/session role users
-- SQL/RLS evidence flags
-- Stripe payments/webhooks/two connected accounts/refunds/subscriptions
-- Resend email delivery/inbound
-- Twilio SMS send/reply/STOP
-- Supabase private evidence storage
-- Automation scheduler/cron secrets
-- Instagram OAuth/webhooks
-- TikTok OAuth/webhooks/TikTok Shop
-- Expo/mobile push/build credentials
-- Swift/private release evidence
-- Authenticated staging QA
-- Production smoke readiness
+- Production SQL/RLS and production smoke readiness.
+- Resend inbound reply evidence remains partial; form request, signed-copy, marketing, and booking receipt delivery to approved inboxes now pass.
+- Twilio SMS send/reply/STOP, skipped for now.
+- Supabase live signed-form artifact upload/resend/export evidence now passes.
+- Automation reply-stop evidence remains partial; the full automation runner itself now passed safely with zero due jobs and zero sends.
+- Instagram OAuth/webhook/auto-DM dashboard behavior.
+- TikTok OAuth/webhooks/TikTok Shop, skipped for now.
+- Expo/mobile push/build credentials and devices, skipped for now.
+- Swift/private release evidence, skipped for now.
 
 ## Merge And Launch Decision
 
-PR #185 still needs an explicit merge decision and authenticated/provider/device QA before it can be treated as launch-ready.
+PR #185 has been merged into `staging`. It no longer needs a staging merge decision, but it still is not a production/main launch sign-off.
 
-Next continuation should work only on PR #185 and `staging`, skip blocked rows while continuing all unblocked staging work, and finish with one consolidated blocker report. Production, `main`, and PR #184 remain untouched until Charlie explicitly approves them.
+Next continuation should work only on `staging`, skip blocked rows while continuing all unblocked staging work, and finish with one consolidated blocker report. Production, `main`, and PR #184 remain untouched until Charlie explicitly approves them.
 
 Do not merge PR #184 to `main` and do not touch production until:
 
-- PR #185 checks rerun and pass.
-- Authenticated staging QA passes.
-- The dual-location GBP/EUR Stripe runbook passes with two real connected Stripe test accounts.
+- Remaining targeted staging/provider/manual checks are complete or accepted as blocked/future.
 - Provider/device preflight blockers are cleared or explicitly accepted.
 - Production SQL/RLS and production smoke are explicitly approved.

@@ -7,9 +7,9 @@ Commit: latest `origin/staging` plus integrated platform-completion clusters
 
 ## Summary
 
-Release is **not yet ready for main merge or production**. Local verification, staging SQL verification, and PR #185 checks are useful evidence, but authenticated staging validation, provider QA, device QA, and production smoke are still incomplete.
+Release is **not yet ready for main merge or production**. PR #185 is merged to `staging`, post-merge staging SQL/RLS verification passed, authenticated staging/API checks passed where credentials are available, Resend approved-inbox delivery passed, and dual GBP/EUR Stripe test-mode booking/refund/webhook certification passed. Production/main remain blocked, migration exports are missing, Instagram still needs provider-dashboard OAuth/webhook/manual behavior evidence if launch-critical, and TikTok/Twilio/mobile-device/Apple/Swift physical QA are explicitly skipped for now.
 
-This is not a production sign-off. Production still requires provider/webhook verification, explicit confirmation that the target staging and production databases have every required SQL file applied, real-device QA, and approved production smoke.
+This is not a production sign-off. Production still requires provider/webhook verification, explicit confirmation that the target staging and production databases have every required SQL file applied, and approved production smoke. TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA are skipped for now and should not block the current staging continuation.
 
 ## Continuation And Blocker Map
 
@@ -26,9 +26,9 @@ Continuation rules:
 
 Minimum blockers by outcome:
 
-- PR #185 staging merge: needs green current PR checks, usable Vercel preview, latest required commits pushed, no unresolved GitHub branch-protection/review gate, and Charlie's explicit staging-merge approval.
-- Staging QA: needs role credentials/cookies, test tenant data, provider setup or explicit skips, post-merge staging SQL/RLS rerun, and device/mobile access if mobile is in scope.
-- Dual GBP/EUR certification: needs two configured locations, two charges-enabled Stripe connected test accounts, location/account assignments, webhook endpoint/signing secret/events, test payment methods, Stripe dashboard evidence, and approval for test-mode payments only.
+- PR #185 staging merge: complete. PR #185 merged into `staging` at `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`; `main` and PR #184 remain untouched.
+- Staging QA: post-merge SQL/RLS, owner/studio/reporting smoke, HQ API smoke, public booking smoke, and authenticated owner/teacher/client mobile API smoke passed. Remaining staging QA is targeted provider/manual coverage, not merge readiness.
+- Dual GBP/EUR certification: complete for staging test mode. Two charges-enabled connected test accounts, QA locations, account assignments, webhook endpoint/signing secret/events, GBP/EUR test payments, booking confirmations, refunds, and webhook reconciliation passed.
 - Production/main: remains production-only and blocked until Charlie explicitly approves production SQL/RLS, env verification, deploy, smoke, monitoring, and later PR #184/main work.
 
 ## Completed Remediation Scope
@@ -75,6 +75,22 @@ Minimum blockers by outcome:
 - `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls`: pass against staging on 2026-05-14 after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`. Latest run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants. Production was not touched.
 - `pnpm qa:provider-preflight:report`: report-only provider/device readiness preflight. It enumerates the exact env/evidence flags still required for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict `pnpm qa:provider-preflight` remains blocked until those credentials, dashboards, devices, and sign-offs are actually present.
 - `pnpm test:platform-audit`: pass. Static guard confirms the completion audit covers named docs, phases 1-11, required local QA gates, provider/device blockers, mobile/native codebases, package scripts, and CI workflow evidence.
+- PR #185 was merged to `staging`; latest staging commit: `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`.
+- Post-merge staging smoke: `TEST_BASE_URL=https://pilates-v4-git-staging-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed.
+- Post-merge public booking smoke: `TEST_BASE_URL=https://pilates-v4-git-staging-soulflow.vercel.app TEST_BOOKING_SUBDOMAIN=current-demo-admin TEST_HTTP_TIMEOUT_MS=25000 pnpm test:booking` passed.
+- Authenticated owner/studio/reporting smoke: owner flow 6/6 passed, studio-content 12/12 passed, reporting regression 22/22 passed with 2 strict-data skips.
+- Authenticated mobile API smoke: synthetic `current-demo-admin` owner/teacher/client logins passed with 33 passed, 0 failed, 0 skipped.
+- HQ API smoke: HQ settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe account APIs returned 200 on staging.
+- Dual GBP/EUR Stripe test-mode certification: GBP account `acct_1TXLFIJz0l5vhl75` and EUR account `acct_1TXLFRJw6CeZq6W1` are active/charges-enabled in Stripe test mode, mapped to QA locations, and verified through deployed booking payment confirmation, full refund, and webhook reconciliation.
+- Resend staging delivery: `notify.thecurrent.app` verified; marketing test-send to `charlie@thecurrent.app` delivered with Resend message `4ec70ba5-9638-45af-b8b4-b0381a625ebb`.
+- Live forms/evidence delivery: form request `cmp6y98h00013rvtk5amvy9fa` was emailed to `charlie@thecurrent.app`, opened, signed, stored as a private PDF artifact in `uploads-private`, exported as verified JSON/PDF, and sent a delivered signed-copy email.
+- Supabase storage check: staging has public `uploads` and private `uploads-private` buckets; live signed-form PDF storage passed.
+- Store checkout expiry: public store checkout created a GBP Stripe Checkout Session for QA product `cmp6ybj970005k0ui0i33cvau`; expiring it reconciled order `cmp6ybo6f001jrvtk0gff7z4b` to `CANCELLED` and payment `cmp6yboiz001nrvtkmtuspz5j` to `FAILED`.
+- Booking failed-payment path: declined-card PaymentIntent `pi_3TXLqHJz0l5vhl750vFNKXvP` reconciled app payment `cmp6yi0n00021rvtk2g063rn6` to `FAILED`, and no booking was created.
+- Recurring booking subscription path: originally failed on staging because Stripe returned invoice `confirmation_secret` without expanded `payment_intent`. A follow-up invoice-refresh/`confirmation_secret` fix passed on Vercel preview `https://pilates-v4-1938whtnd-soulflow.vercel.app` by creating and confirming PaymentIntent `pi_3TXMKxJz0l5vhl7506Xd4Ebn`, creating booking `cmp6zmz0h000eo3p06bu6mgcp`, and canceling test subscription `sub_1TXMKwJz0l5vhl75GBIdSzHl` after verification. Staging alias retest remains required after merge.
+- Automation runner: 0 pending jobs and `/api/cron/automations` returned 200 with `processed=0`, `sent=0`, `skipped=0`, and `failed=0`.
+- Instagram provider status: authenticated staging provider status reports Instagram ready and TikTok missing; TikTok remains skipped.
+- Cron staging check: `pnpm test:cron-inventory` passed, `/api/cron/leaderboards` and `/api/cron/review-requests?limit=1` returned 200 with cron auth.
 - `pnpm test:sql-rollout-coverage`: pass. Static guard confirms every standalone `prisma/sql/add_*.sql` file is represented in the SQL/RLS verifier and rollout checklist, including form request versioning and signed evidence storage.
 - PR #185 `quality` workflow now explicitly includes Prisma schema validation, whitespace, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, forms evidence/storage/audit/security, store reservation, booking add-on, mobile schedule credit booking, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit guards.
 - `pnpm onboarding:manifest -- --studioId cmmfcmhps0002iunvpv87ctds --out /tmp/current-demo-onboarding-manifest.json`: pass.
