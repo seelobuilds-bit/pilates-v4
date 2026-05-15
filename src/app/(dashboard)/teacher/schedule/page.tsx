@@ -585,7 +585,7 @@ export default function TeacherSchedulePage() {
                 {weekDates.map((date, i) => {
                   const dayClasses = classesByDay[i]
                   const dayBlocked = blockedByDay[i]
-                  const isToday = new Date().toDateString() === date.toDateString()
+                  const isToday = formatInputDate(date) === todayDate
                   return (
                     <div
                       key={i}
@@ -596,7 +596,13 @@ export default function TeacherSchedulePage() {
                       <div className="mb-3 flex items-center justify-between">
                         <div>
                           <p className="text-sm font-semibold text-gray-900">{dayNames[i]}</p>
-                          <p className="text-xs text-gray-500">{date.toLocaleDateString()}</p>
+                          <p className="text-xs text-gray-500">
+                            {date.toLocaleDateString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </p>
                         </div>
                         <Badge variant="secondary" className="text-xs">
                           {dayClasses.length} class{dayClasses.length === 1 ? "" : "es"}
@@ -665,7 +671,7 @@ export default function TeacherSchedulePage() {
                 <div className="grid min-w-[840px] grid-cols-7 gap-3">
               {/* Day Headers */}
               {weekDates.map((date, i) => {
-                const isToday = new Date().toDateString() === date.toDateString()
+                const isToday = formatInputDate(date) === todayDate
                 const hasBlockedTime = blockedByDay[i].length > 0
                 return (
                   <div key={i} className={`text-center p-3 rounded-xl ${isToday ? 'bg-violet-100' : hasBlockedTime ? 'bg-red-50' : 'bg-gray-50'}`}>
@@ -951,7 +957,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
 
 
 

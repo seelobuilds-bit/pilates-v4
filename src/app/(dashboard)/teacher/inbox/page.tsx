@@ -222,7 +222,8 @@ export default function TeacherInboxPage() {
       const res = await fetch('/api/teacher/clients')
       if (res.ok) {
         const data = await res.json()
-        setClients(data.map((c: { id: string; firstName: string; lastName: string; email: string; phone?: string }) => ({
+        const teacherClients = Array.isArray(data) ? data : data.clients || []
+        setClients(teacherClients.map((c: { id: string; firstName: string; lastName: string; email: string; phone?: string }) => ({
           id: c.id,
           firstName: c.firstName,
           lastName: c.lastName,
