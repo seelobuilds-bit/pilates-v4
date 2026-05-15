@@ -427,7 +427,7 @@ When this work continues later:
 | Booking/payment/subscription tests | Booking flow, currency, cancellation, add-on, and multi-Stripe logic pass. Staging booking payment success, refund, failed payment, GBP/EUR recurring subscription create/confirm, 5-pack purchase, credit booking, hosted store Checkout success/expiry, and dual-currency report filters pass. | PASS/PARTIAL | Manual report/dashboard presentation review remains. |
 | Forms lifecycle tests | Evidence, audit, storage-path, public security, live private storage, and approved-inbox Resend delivery pass. | PASS/PARTIAL | Manual browser polish and production rollout remain. |
 | Marketing/automation tests | Editor, templates, reachability, test-send logic, review automation, staging automation cron auth, and signed inbound reply-stop behavior pass. | PASS/PARTIAL | Real SMS delivery remains skipped; true mailbox-to-Resend receiving/body-fetch behavior remains manual/provider partial. |
-| Store/payment tests | Inventory, reservations, checkout, fulfillment tests pass. Deployed Stripe Checkout expiry and hosted success both reconcile through staging. | PASS/PARTIAL | Manual browser/profile order review remains useful before production. |
+| Store/payment tests | Inventory, reservations, checkout, fulfillment tests pass. Deployed Stripe Checkout expiry and hosted success both reconcile through staging. Staging browser review now shows the paid order in public account, owner Store Orders, and owner client-commerce surfaces. | PASS/PARTIAL | Deeper receipt/provider polish remains useful before production. |
 | `git diff --check` | Passed after latest doc edits. | PASS | Rerun before every commit. |
 | PR #185 CI | `quality`, Vercel, Vercel Preview Comments, and Swift CI pass. | PASS/PARTIAL | Check again after every push and before merge. |
 
@@ -520,9 +520,9 @@ When this work continues later:
 | --- | --- | --- | --- |
 | Studio products create/edit/archive/publish/image/variants/inventory/third-party | Store inventory tests and UI exist. | PASS/PARTIAL | Browser QA with image upload and real products. |
 | Stock decrement/out-of-stock/fulfillment | Store reservation/fulfillment tests pass. | PASS/PARTIAL | Live checkout failure/success webhook QA. |
-| Public store listing/detail/cart/checkout/success/failure/profile attribution | Store checkout logic passes; staging hosted Stripe Checkout success and expiry both reconcile through deployed webhooks. Public account Orders tab shows the paid QA order, amount, and processing status. | PASS/PARTIAL | Public order detail/line-item presentation and client-profile commerce tab rendering remain manual/presentation partial. |
+| Public store listing/detail/cart/checkout/success/failure/profile attribution | Store checkout logic passes; staging hosted Stripe Checkout success and expiry both reconcile through deployed webhooks. Public account Orders, owner Store Orders, and owner client-commerce all show the paid QA order, amount, status, and product/order controls. | PASS/PARTIAL | Deeper receipt/provider polish remains useful before production. |
 | Staff purchase/card on file/in-store/manual/rollback/receipt | Routes/components exist. | PARTIAL | Staging Stripe/provider QA. |
-| Booking add-ons | `pnpm test:booking:add-ons` passes. | PASS/PARTIAL | Browser and live checkout QA. |
+| Booking add-ons | `pnpm test:booking:add-ons` passes; staging public booking checkout browser QA shows `Staging QA Water` add-on with Add control. | PASS/PARTIAL | Live add-on payment/provider polish remains useful before production. |
 | Currency USD/CAD/AUD/GBP/EUR/NZD/zero-decimal | `pnpm test:currency` passes. | PASS/PARTIAL | Real Stripe confirmation for GBP/EUR and zero-decimal paths. |
 | True Tap to Pay | Placeholder guard exists. | BLOCKED/TODO | Implement and QA Stripe Terminal/Tap to Pay SDK path if launch-critical. |
 
