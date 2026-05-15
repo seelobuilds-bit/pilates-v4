@@ -622,7 +622,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
       )}
 
       {/* Navigation */}
-      <nav className="sidebar-scroll flex-1 overflow-y-auto px-3 py-2 space-y-4">
+      <nav className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2 space-y-4">
         {activeGroups.map((group) => (
           <div key={group.title} className="space-y-1">
             {!isCompact && activeGroups.length > 1 && (
@@ -651,7 +651,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
       </nav>
 
       {/* User Profile */}
-      <div className={cn("border-t border-gray-100", isCompact ? "p-2" : "p-3")}>
+      <div className={cn("flex-shrink-0 border-t border-gray-100", isCompact ? "p-2" : "p-3")}>
         <div className={cn("flex items-center px-3 py-2", isCompact ? "justify-center" : "gap-3")}>
           <div className="w-9 h-9 rounded-full bg-violet-100 flex items-center justify-center text-sm font-medium text-violet-700">
             {sidebarInitials}
