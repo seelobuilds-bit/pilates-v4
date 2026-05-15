@@ -485,7 +485,7 @@ When this work continues later:
 | Currency display in profile commerce | Currency propagation tests pass. | PASS/PARTIAL | Multi-currency staging dataset QA. |
 | Actual client chat thread and send from profile | Communications/inbox tests pass. | PASS/PARTIAL | Real inbound replies and unread clearing on staging. |
 | Teacher inbox disable/quick pills/mobile spacing | Feature gate and layout tests pass. | PASS/PARTIAL | Browser/mobile visual QA and real sends. |
-| Support widget avoids CTA overlap | `pnpm test:support-widget:layout` passes. | PASS/PARTIAL | Mobile viewport browser spot-check. |
+| Support widget avoids CTA overlap | `pnpm test:support-widget:layout` passes; staging owner browser spot-check loaded `/studio/clients/cmp6x9t3y0008rvtkgfaw708k` and `/studio/clients` at 390x844 and 375x667. | PASS/PARTIAL | Bottom-of-scroll profile/list actions had 0 launcher overlaps and the opened support panel stayed inside the mobile viewport. The launcher remains a floating overlay while scrolling, so keep general visual polish as non-blocking. |
 
 ## Phase 4: Forms, Waivers, Signing, Legal Evidence
 
