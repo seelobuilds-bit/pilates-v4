@@ -8,6 +8,47 @@ This is the granular closeout map for the active platform-completion goal. It ma
 
 This is not a production sign-off. The goal remains not complete until every row is either verified at the required level or deliberately accepted as blocked with the missing human, credential, provider, device, or account action.
 
+## 2026-05-15 Staging-Only Continuation Update
+
+Charlie has approved full staging-only continuation for the active platform-completion goal. This approval includes PR #185 staging-only work, staging env verification, staging SQL/RLS verification, staging-safe QA, authenticated staging QA, staging-only test data creation/modification, Stripe test-mode payments, test emails to approved test inboxes, staging automation tests, Instagram provider QA, and migration automation rehearsal if export files are available. TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA are skipped for now.
+
+Hard boundaries remain unchanged: do not touch `main`, do not touch production, do not apply production SQL, do not deploy production, do not merge PR #184, do not run live payments, do not send real marketing blasts, and do not delete branches, worktrees, or files.
+
+Current known state from the 2026-05-15 staging continuation:
+
+- PR #185 was merged into `staging` only. Latest staging merge commit recorded in the continuation thread: `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`.
+- Post-merge staging SQL/RLS verification passed: 25 standalone SQL files checked, 119 public tables checked, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
+- Core staging smoke passed for landing, login, demo booking/store, and protected debug Stripe boundary checks.
+- Local env has staging database access, Stripe test-mode key, Resend key/webhook values, storage bucket names, and `NEXTAUTH_SECRET`.
+- Local env has production database URLs, but production remains out of scope and must not be used.
+- `SUPABASE_SERVICE_ROLE_KEY` is a placeholder locally, so Supabase admin/storage API checks need the real staging service-role key unless DB-level verification is enough.
+- Vercel CLI is installed, authenticated, and linked to `soulflow/pilates-v4`. Use Vercel env listings for staging/Preview env presence and shape only; do not print secret values.
+- Vercel Preview env listing confirms deployed env names for Supabase service role, Supabase private storage bucket, Stripe secret/publishable keys, Resend, NextAuth/JWT, automation/QStash, cron, demo studio settings, and Instagram social/trending configuration.
+- Vercel env listing did not show Twilio env vars, TikTok OAuth env vars, Expo/EAS/mobile build tokens, Apple/TestFlight signing credentials, or explicit dual GBP/EUR Stripe account IDs.
+- Charlie approved skipping TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA for now. Treat these as skipped current blockers, not blockers for the rest of staging QA.
+- Staging DB is reachable and contains a usable `current-demo-admin` dataset: 1 owner, 6 active teachers, 64 active clients, 3 locations, 6 class types, future sessions, bookings, payments, email config, and SMS config.
+- Existing helper scripts can generate authenticated NextAuth cookies for HQ admin, owner, and teacher from the staging DB plus `NEXTAUTH_SECRET`.
+- Client/public booking credentials may require a staging-only test user/password reset or disposable client creation. Charlie has approved creating/modifying staging-only test data for this.
+- Local `TEST_BOOKING_SUBDOMAIN=zenith` does not match a staging studio found during DB inspection. Use `current-demo-admin` unless Charlie provides a different target tenant.
+- Stripe test-mode platform access works. `current-demo-admin` now has two real connected Stripe accounts represented by active location-assigned `StudioStripeAccount` rows: Northern Ireland/GBP account `acct_1TXLFIJz0l5vhl75` on `QA Northern Ireland GBP`, and Ireland/EUR account `acct_1TXLFRJw6CeZq6W1` on `QA Ireland EUR`.
+- Stripe webhook setup is now complete for staging/test mode: endpoint `we_1TXKwyFYkU4eJD3SldyfctvJ` points to `https://pilates-v4-git-staging-soulflow.vercel.app/api/webhooks/stripe` with 10 required events, Vercel Preview branch `staging` has `STRIPE_WEBHOOK_SECRET`, and the staging Preview alias was redeployed to deployment `dpl_DUM9jRvbpM1b9XqtiDC9Mtr3fYcv`.
+- Dual GBP/EUR staging Stripe certification passed in test mode: deployed public booking created GBP and EUR PaymentIntents on the correct connected accounts, Stripe test-card confirmations succeeded, deployed payment confirmation created confirmed bookings, full refunds were issued in Stripe test mode, and deployed webhooks reconciled both payments to `REFUNDED` and both bookings to `CANCELLED`.
+- Dual GBP/EUR reporting filters passed with additional unrefunded staging report probes: GBP location+currency reported `34` for `QA Northern Ireland GBP`, EUR location+currency reported `34` for `QA Ireland EUR`, and EUR currency-only isolated the Ireland row. The unfiltered combined multi-currency presentation still needs manual UI review before production.
+- Resend local credentials are present. Resend API lists verified domain `notify.thecurrent.app` in `eu-west-1`, and a staging marketing test-send to `charlie@thecurrent.app` returned Resend message `4ec70ba5-9638-45af-b8b4-b0381a625ebb` with `last_event=delivered`.
+- Live staging forms/evidence QA passed: form request `cmp6y98h00013rvtk5amvy9fa` was emailed to `charlie@thecurrent.app`, opened, signed, stored in private Supabase bucket `uploads-private`, exported as verified JSON/PDF, and sent a delivered signed-copy email.
+- Public store checkout expiry QA passed: staging QA product `cmp6ybj970005k0ui0i33cvau` created a GBP Stripe Checkout Session, and session expiry reconciled order `cmp6ybo6f001jrvtk0gff7z4b` to `CANCELLED` and payment `cmp6yboiz001nrvtkmtuspz5j` to `FAILED`. Hosted Checkout success remains manual/browser-blocked because Stripe's hosted card fields were not exposed to Playwright automation.
+- Booking failed-payment webhook QA passed: declined-card PaymentIntent `pi_3TXLqHJz0l5vhl750vFNKXvP` reconciled app payment `cmp6yi0n00021rvtk2g063rn6` to `FAILED`, and no booking was created.
+- Booking recurring subscription QA is currently failing on staging: the weekly recurring booking route returns `Could not initialize weekly subscription payment. Please try again.` Stripe creates an incomplete/void subscription invoice with `confirmation_secret` but no expanded `payment_intent`, while the route currently expects `latest_invoice.payment_intent`.
+- Full automation cron plumbing passed safely: there were 0 pending automation jobs, `/api/cron/automations` returned 200 with `processed=0`, `sent=0`, `skipped=0`, and `failed=0`.
+- Approved staging email QA recipient inboxes: `charlie@thecurrent.app` for owner/studio/teacher paths and `seelobuilds@gmail.com` for client/public booking paths. These may be used for booking confirmations, form request/signed-copy emails, test marketing/template sends, and inbox/reply checks where possible. Do not send to real customer lists or run real marketing blasts.
+- Resend inbound route pre-resume check: unauthenticated GET to the deployed inbound endpoint returns 404, matching the route's production behavior; live inbound reply QA still needs a real inbound webhook event or authenticated/staging-safe check.
+- Twilio env vars are not present locally. Staging DB has verified SMS config rows, but SMS send/reply/STOP QA is skipped for now.
+- Instagram provider config is present on staging: authenticated owner provider status returns `instagram.ready=true`, webhook verify token configured, QStash follow-up config ready, and trending library content present. Full Instagram OAuth/webhook/auto-DM/manual dashboard QA remains a provider-dashboard/manual blocker. TikTok OAuth/webhook/Shop QA is skipped for now.
+- Migration automation is current-goal staging work if source/export files are available. No real local migration export files were found in the repo/workspace pre-resume scan; only synthetic login CSVs are present. If export files/source mapping remain missing, record migration as blocked and continue other staging QA.
+- Swift physical/TestFlight QA is skipped for now. GitHub iOS Native Smoke remains the current Swift build/simulator evidence until mobile/Swift work is brought back into scope.
+- Expo/EAS project was created for `@seelo/current-template` with project ID `c1b85739-4865-4662-928a-9fbfa0c583b4`, and EAS preview env vars were added for the staging API URL, `current-demo-admin` studio config, bundle/package IDs, and `EXPO_PROJECT_ID`. Do not run EAS/mobile builds for the current goal unless Charlie brings mobile back into scope.
+- `prisma/synthetic-batches/current-demo-admin-logins.csv` exists with 26 login rows, and the staging DB has 1 owner, 6 teachers, and 64 clients with passwords for `current-demo-admin`. Authenticated mobile API smoke using owner, teacher, and client synthetic credentials passed with 33 passed, 0 failed, and 0 skipped. Do not print credentials in reports.
+
 Status values:
 
 - PASS: implemented and covered by local, CI, staging, or documented evidence at the stated level.
@@ -19,7 +60,7 @@ Status values:
 
 Use this section when manually resuming the active platform-completion goal. The purpose is to move only toward real launch-readiness gates, not to create more meta-work.
 
-1. Continue the goal only on real launch-readiness gates: staging merge readiness, staging SQL/RLS verification, authenticated staging QA, provider QA, real-device QA, dual-location GBP/EUR Stripe certification, or production readiness after explicit approval.
+1. Continue the goal only on real launch-readiness gates still in current scope: staging merge readiness, staging SQL/RLS verification, authenticated staging QA, provider QA, dual-location GBP/EUR Stripe certification, or production readiness after explicit approval.
 2. Do not keep creating extra docs, checklists, audit maps, or evidence files unless a real gate changes state.
 3. Do not repeat checks unless code, config, SQL, branch head, provider setup, credentials, or target environment changed.
 4. Do not push documentation-only commits unless they record a real completed gate or correct materially wrong launch-readiness evidence.
@@ -33,17 +74,19 @@ Use this section when manually resuming the active platform-completion goal. The
 
 ## Priority Order On Resume
 
-1. Wait for PR #185 checks to be green, then confirm latest status, head commit, mergeability, and checks.
-2. Confirm PR #185 preview/manual review status.
-3. If the user approves preview and staging merge, merge PR #185 into `staging` only.
-4. After merge, rerun staging SQL/RLS verification.
-5. Run staging-safe validation.
-6. Run authenticated staging QA if credentials are available.
-7. Run dual-location GBP/EUR Stripe QA if two connected test accounts and webhook credentials are available.
-8. Run Resend/Twilio/provider QA only if credentials are available.
-9. Run mobile/device QA only if devices, EAS access, or TestFlight/private distribution access is available.
-10. For unavailable credentials, provider setup, Stripe/test accounts, staging accounts, devices, manual QA, or approvals, record the blocker, skip that item, and continue through the remaining unblocked real goal work.
-11. When no unblocked work remains, give one consolidated blocker report instead of looping on extra docs, checklists, audit files, repeated checks, or tiny polish tasks.
+1. Confirm the branch/worktree state and latest `staging` commit. PR #185 has already been merged to `staging`; do not repeat the merge and do not touch PR #184/main.
+2. Use authenticated Vercel CLI access to check staging/Preview env presence/shape only and redact all values.
+3. Use `current-demo-admin` as the default staging test tenant unless Charlie provides another target.
+4. Generate HQ, owner, and teacher staging cookies from the staging DB/NEXTAUTH secret where needed.
+5. Create or modify staging-only test data where needed to unblock client/public booking/forms/store/reporting QA.
+6. Run staging-safe validation and authenticated staging QA.
+7. Run dual-location GBP/EUR Stripe QA if two connected test accounts, webhook config, and location assignments are available; otherwise record the Stripe/account blocker and continue.
+8. Run Resend/provider QA only when credentials and approved test inboxes are available; skip Twilio for now.
+9. Run Instagram provider QA if credentials and dashboard setup are available; skip TikTok for now.
+10. Run migration automation rehearsal if source/export files and mapping are available; otherwise record migration blockers and continue.
+11. Skip React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA for now.
+12. For unavailable credentials, provider setup, Stripe/test accounts, staging accounts, devices, manual QA, or approvals, record the blocker, skip that item, and continue through the remaining unblocked real goal work.
+13. When no unblocked work remains, give one consolidated blocker report instead of looping on extra docs, checklists, audit files, repeated checks, or tiny polish tasks.
 
 ## Blocker Handoff Format
 
@@ -74,17 +117,18 @@ Use this matrix as the canonical continuation map. When a row is blocked by appr
 
 | Item | Available / Missing / Unknown / Approval needed | Where it is configured or where to check it | What it is needed for | What test/action it unlocks | Whether it blocks PR #185 merge to staging | Whether it blocks current staging QA | Whether it blocks dual GBP/EUR certification | Whether it blocks production only | Exact action needed from Charlie |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Charlie's explicit approval to merge PR #185 into staging | Approval needed | GitHub PR #185 and this thread | Human release gate for staging integration | Merge PR #185 into `staging` only | Yes | No, unless staging QA is required only after merge | No | No | Say explicitly: "Approve merging PR #185 into staging." |
-| Approval to run Stripe test-mode payments | Approval needed | This thread and Stripe staging/test dashboard | Payment/refund/subscription certification without live money | Execute Stripe test-mode booking, store, refund, subscription, and manual charge tests | No | Yes for payment paths | Yes | No | Approve Stripe test-mode payments and confirm test mode only. |
-| Explicit confirmation that no live payments will be run | Approval needed | This thread | Payment safety guard | Proceed with only Stripe test-mode QA | No | Yes for payment paths | Yes | No | Confirm no live payments may be run during staging QA. |
-| Approval to send test emails only | Approval needed | This thread and Resend staging/test domain | Email delivery and inbound QA safety guard | Run test form, marketing, booking, and notification email sends | No | Yes for email paths | No | No | Approve test-only email sends and no real customer sends. |
-| Explicit confirmation that no real marketing blasts will be sent | Approval needed | This thread and marketing campaign UI | Marketing safety guard | Test single-recipient/send-to-test-inbox marketing only | No | Yes for marketing delivery | No | No | Confirm no real marketing blasts may be sent. |
-| Approval to send test SMS only | Approval needed | This thread and Twilio staging/test number | SMS delivery and STOP/reply QA safety guard | Run test SMS, inbound reply, and STOP tests | No | Yes for SMS paths | No | No | Approve test-only SMS sends. |
-| Approval to skip social provider QA if not launch-critical | Approval needed | This thread and launch scope decision | Scope decision for Instagram/TikTok blockers | Mark social provider QA blocked or future without stopping current staging QA | No | No if accepted as skipped/future | No | No | Decide whether Instagram/TikTok QA is launch-critical. |
-| Approval to run staging automation tests | Approval needed | This thread, Vercel cron, external scheduler/QStash if used | Prevent unintended scheduled sends/jobs | Run staging automation/cron tests safely | No | Yes for automation paths | No | No | Approve staging automation test runs and any test-send limits. |
-| Approval to build/test mobile preview builds | Approval needed | This thread, Expo/EAS, TestFlight/private release setup | Mobile QA execution gate | Build and install EAS preview builds or Swift private/TestFlight builds | No | Yes for mobile paths | Partial | No | Approve mobile preview build/test execution. |
-| Approval to skip Swift physical/TestFlight QA if not launch-critical | Approval needed | This thread and launch scope decision | Scope decision for Swift native blockers | Mark Swift physical/TestFlight QA blocked or future | No | No if accepted as skipped/future | No | No | Decide whether Swift physical/TestFlight QA is launch-critical. |
-| Approval on whether migration automation is part of this current goal or should be a future goal | Approval needed | This thread and migration launch scope | Scope boundary for competitor import work | Mark migration automation as current staging QA or future-goal item | No | Only if made current goal | No | No | Decide current-goal vs future-goal for migration automation. |
+| Charlie's explicit approval to merge PR #185 into staging | Available | GitHub PR #185 and this thread | Human release gate for staging integration | PR #185 staging-only merge | No; PR #185 has already been merged to `staging` | No | No | No | No action now; do not repeat the merge. |
+| Approval to run Stripe test-mode payments | Available | This thread and Stripe staging/test dashboard | Payment/refund/subscription certification without live money | Execute Stripe test-mode booking, store, refund, subscription, and manual charge tests | No | Yes for payment paths until run | Yes until certified | No | No approval action; still provide/confirm connected test accounts and webhook setup. |
+| Explicit confirmation that no live payments will be run | Available | This thread | Payment safety guard | Proceed with only Stripe test-mode QA | No | No | No | No | No action; live payments remain forbidden. |
+| Approval to send test emails only | Available | This thread and Resend staging/test domain | Email delivery and inbound QA safety guard | Run test form, marketing, booking, and notification email sends to approved test inboxes | No | No for approval; email paths still need execution | No | No | Use approved test inboxes only: `charlie@thecurrent.app` and `seelobuilds@gmail.com`. |
+| Explicit confirmation that no real marketing blasts will be sent | Available | This thread and marketing campaign UI | Marketing safety guard | Test single-recipient/send-to-test-inbox marketing only | No | No | No | No | No action; real marketing blasts remain forbidden. |
+| Approval to send test SMS only | Skipped for now | This thread and Twilio staging/test number | SMS delivery and STOP/reply QA safety guard | Twilio SMS send/reply/STOP QA later | No | No for current staging QA | No | No | No action now; revisit when Twilio is back in scope. |
+| Instagram provider QA launch scope | Available/current goal | This thread and launch scope decision | Scope decision for Instagram blockers | Attempt Instagram provider QA when credentials/setup exist; otherwise record current-goal provider blocker and continue | No | Yes for Instagram provider QA only; do not block other unblocked staging QA | No | No | Provide Instagram dashboard setup if Vercel env is not enough. |
+| Approval to run staging automation tests | Available | This thread, Vercel cron, external scheduler/QStash if used | Prevent unintended scheduled sends/jobs | Run staging automation/cron tests safely | No | Yes for automation paths until run | No | No | No approval action; provide scheduler/env/log access if missing. |
+| Approval to build/test mobile preview builds | Skipped for now | This thread, Expo/EAS, TestFlight/private release setup | Mobile QA execution gate | Build and install EAS preview builds later | No | No for current staging QA | No | No | No action now; revisit when mobile is back in scope. |
+| Swift physical/TestFlight QA launch scope | Skipped for now | This thread and launch scope decision | Scope decision for Swift native blockers | Swift physical/TestFlight QA later | No | No for current staging QA | No | No | No action now; revisit after Apple Developer/TestFlight access exists and Swift is back in scope. |
+| Migration automation launch scope | Available/current goal | This thread and migration launch scope | Scope boundary for competitor import work | Attempt migration automation rehearsal if export files/source mapping exist; otherwise record blocker and continue | No | Yes for migration rehearsal only | No | No | Provide migration export files/source mapping if available. |
+| Staging-only test data creation/modification | Available | This thread, staging DB, staging auth, scripts/seeds | Unblock client/public booking/forms/store/reporting QA without waiting for real credentials | Create/reset disposable staging-only users, tenant settings, forms, store products, bookings, report fixtures, and dual-location test data as needed | No | No; this unblocks staging QA | Yes for dual-location dataset/setup | No | No approval action; keep changes staging-only and report what was changed. |
 | Explicit production approval | Approval needed | This thread and production rollout plan | Any production access or change | Production SQL/RLS, env verification, deploy, smoke, monitoring | No | No | No | Yes | Explicitly approve production work when ready. |
 | Production SQL/RLS application approval | Approval needed | This thread, production DB URL, SQL rollout checklist | Applying SQL to production | Run approved production SQL/RLS rollout and verifier | No | No | No | Yes | Approve production SQL/RLS application. |
 | Production deploy approval | Approval needed | This thread, Vercel production deploy controls | Shipping code to production | Run production deploy | No | No | No | Yes | Approve production deploy. |
@@ -102,16 +146,16 @@ Use this matrix as the canonical continuation map. When a row is blocked by appr
 | Staging client login | Missing | Staging auth client user, secure credential store | Booking, profile, forms, store, inbox, payments | Authenticated client staging QA | No | Yes | Yes | No | Provide client staging login/cookie. |
 | Demo studio/test user login | Missing | Demo studio auth records and demo tenant config | Demo isolation and demo feature visibility QA | Authenticated demo role sweep | No | Yes | No | No | Provide demo studio test credentials/cookies. |
 | Public booking test user | Missing | Staging test client or public signup path | Public booking, checkout, waitlist, forms | End-to-end public booking QA | No | Yes | Yes | No | Provide or create a disposable public booking test user. |
-| Mobile auth/test token or credentials | Missing | Mobile smoke env vars, staging auth, secure credential store | React Native role QA and mobile API smoke | Owner/teacher/client mobile staging QA | No | Yes | Partial | No | Provide mobile owner/teacher/client credentials or tokens. |
+| Mobile auth/test token or credentials | Skipped for now | Mobile smoke env vars, staging auth, secure credential store | React Native role QA and mobile API smoke | Owner/teacher/client mobile staging QA later | No | No for current staging QA | No | No | No action now; revisit when mobile is back in scope. |
 | Embed test access | Missing | Staging embed route, demo/current tenant, optional embed auth/test data | Booking/vault embed QA | Public and embedded booking/vault checks | No | Yes | Partial | No | Provide target tenant/subdomain and any embed access requirements. |
 | Owner report access | Missing | Owner staging login and report permissions | Owner report browser QA | Report dashboard/drilldown/currency checks | No | Yes | Yes | No | Provide owner account with report access. |
 | Teacher report access | Missing | Teacher staging login and teacher report feature flag | Teacher report visibility and gating | Teacher report QA | No | Yes | No | No | Provide teacher account with report access or confirm feature disabled. |
-| Mobile report access | Missing | Mobile credentials/tokens and report-enabled tenant | Mobile owner/teacher report checks | Mobile reporting QA | No | Yes | Partial | No | Provide mobile report-capable credentials. |
-| Expo/EAS access | Missing | Expo/EAS project/team | React Native preview builds | EAS build/install QA | No | Yes for mobile QA | Partial | No | Provide Expo/EAS access or build artifacts. |
-| EAS project configured | Missing/Unknown | Expo/EAS project settings | Mobile preview build readiness | EAS build and device install QA | No | Yes for mobile QA | Partial | No | Confirm/configure the EAS project. |
-| Apple developer access | Missing | Apple Developer team/App Store Connect | Swift signing/private release/TestFlight | Signed iOS/private release QA | No | Only if Swift launch-critical | No | No | Provide Apple developer access or signed build. |
-| Signing/team access | Missing | Xcode project signing settings, Apple Developer team | Native iOS device/TestFlight build | Archive/sign/install QA | No | Only if Swift launch-critical | No | No | Provide signing team access or signed build. |
-| TestFlight/private release access | Missing | App Store Connect/TestFlight or private distribution | Swift iOS beta QA | TestFlight/private install QA | No | Only if Swift launch-critical | No | No | Provide TestFlight/private release access. |
+| Mobile report access | Skipped for now | Mobile credentials/tokens and report-enabled tenant | Mobile owner/teacher report checks | Mobile reporting QA later | No | No for current staging QA | No | No | No action now; revisit when mobile is back in scope. |
+| Expo/EAS access | Available but skipped for now | Expo account `seelo`, project `@seelo/current-template` | React Native preview builds | EAS build/install QA later | No | No for current staging QA | No | No | No action now; do not run mobile builds unless mobile is brought back into scope. |
+| EAS project configured | Available but skipped for now | Expo project ID `c1b85739-4865-4662-928a-9fbfa0c583b4`; EAS preview env | Mobile preview build readiness | EAS build and device install QA later | No | No for current staging QA | No | No | No action now; keep as future/mobile follow-up evidence. |
+| Apple developer access | Skipped for now | Apple Developer team/App Store Connect | Swift signing/private release/TestFlight | Signed iOS/private release QA later | No | No for current staging QA | No | No | Paid Apple Developer account needed later. |
+| Signing/team access | Skipped for now | Xcode project signing settings, Apple Developer team | Native iOS device/TestFlight build | Archive/sign/install QA later | No | No for current staging QA | No | No | Revisit after Apple Developer account exists. |
+| TestFlight/private release access | Skipped for now | App Store Connect/TestFlight or private distribution | Swift iOS beta QA | TestFlight/private install QA later | No | No for current staging QA | No | No | Revisit after Apple Developer account exists. |
 | Production DB URL/access | Missing/Approval needed | Production secret store and SQL rollout env | Production SQL/RLS verification | Production verifier/apply steps | No | No | No | Yes | Provide only after production approval. |
 | Production DB URL/access is needed later only | Available | Production remains out of current staging scope | Keep current work staging-only | Prevents production access during staging QA | No | No | No | Yes | Do not provide/use until production phase is approved. |
 
@@ -119,34 +163,35 @@ Use this matrix as the canonical continuation map. When a row is blocked by appr
 
 | Item | Available / Missing / Unknown / Approval needed | Where it is configured or where to check it | What it is needed for | What test/action it unlocks | Whether it blocks PR #185 merge to staging | Whether it blocks current staging QA | Whether it blocks dual GBP/EUR certification | Whether it blocks production only | Exact action needed from Charlie |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| NI/GBP Stripe connected test account | Missing | Stripe Connect test dashboard and app payment settings | GBP location payment routing | NI booking/store/refund/subscription tests | No | Yes for payment QA | Yes | No | Create/provide GBP connected test account. |
-| Ireland/EUR Stripe connected test account | Missing | Stripe Connect test dashboard and app payment settings | EUR location payment routing | Ireland booking/store/refund/subscription tests | No | Yes for payment QA | Yes | No | Create/provide EUR connected test account. |
+| NI/GBP Stripe connected test account | Available | Stripe Connect test dashboard and app payment settings | GBP location payment routing | NI booking/store/refund/subscription tests | No | No for setup; recurring subscription route still fails separately | No for completed booking/refund/report filters | No | No account action; account `acct_1TXLFIJz0l5vhl75` is charges-enabled in test mode. |
+| Ireland/EUR Stripe connected test account | Available | Stripe Connect test dashboard and app payment settings | EUR location payment routing | Ireland booking/store/refund/subscription tests | No | No for setup; recurring subscription route still fails separately | No for completed booking/refund/report filters | No | No account action; account `acct_1TXLFRJw6CeZq6W1` is charges-enabled in test mode. |
 | Both accounts charges-enabled in test mode | Unknown | Stripe connected account capability/status pages | Test payments on both accounts | PaymentIntent/Checkout Session confirmation | No | Yes for payment QA | Yes | No | Confirm both connected accounts are charges-enabled in test mode. |
-| Stripe staging webhook endpoint | Missing/Unknown | Stripe dashboard webhook endpoint for staging deployment | Deployed webhook reconciliation | Payment success/failure/refund/subscription/store checkout event QA | No | Yes for payment QA | Yes | No | Configure/provide staging Stripe webhook endpoint. |
-| Stripe staging webhook signing secret | Missing | Stripe dashboard webhook signing secret in staging env | Signed webhook verification | Deployed webhook QA | No | Yes for payment QA | Yes | No | Provide/configure staging webhook signing secret. |
-| Webhook events configured for payment success/failure/refund/subscription/store checkout | Missing/Unknown | Stripe dashboard webhook event selection | Full payment reconciliation | Webhook success/failure/refund/subscription/store QA | No | Yes for payment QA | Yes | No | Configure required Stripe webhook event set. |
+| Stripe staging webhook endpoint | Available | Stripe dashboard webhook endpoint for staging deployment | Deployed webhook reconciliation | Payment success/failure/refund/subscription/store checkout event QA | No | No for setup; still must be exercised by test payments | Yes until certified | No | No action; endpoint `we_1TXKwyFYkU4eJD3SldyfctvJ` configured. |
+| Stripe staging webhook signing secret | Available | Vercel Preview branch `staging` env | Signed webhook verification | Deployed webhook QA | No | No for setup; still must be exercised by test payments | Yes until certified | No | No action; staging Preview redeployed after env add. |
+| Webhook events configured for payment success/failure/refund/subscription/store checkout | Available | Stripe dashboard webhook event selection | Full payment reconciliation | Webhook success/failure/refund/subscription/store QA | No | No for setup; still must be exercised by test payments | Yes until certified | No | No action; 10 required event types configured. |
 | Location-to-Stripe-account assignment | Missing/Unknown | Studio/HQ payment settings and DB records | Correct account routing by location | NI/GBP and Ireland/EUR payment routing tests | No | Yes for payment QA | Yes | No | Assign each test location to its intended Stripe test account. |
 | Account default/fallback configuration | Missing/Unknown | Studio/HQ payment settings and DB records | Prevent wrong-account fallback | Default/fallback routing and ambiguity checks | No | Yes for payment QA | Yes | No | Configure/confirm the default/fallback account behavior. |
-| Test card/payment method availability | Available/Unknown | Stripe test card docs and staging Stripe mode | Test-mode payments | Booking/store/subscription/manual charge tests | No | Yes for payment QA | Yes | No | Confirm allowed test card/payment methods. |
+| Test card/payment method availability | Available | Stripe test card docs and staging Stripe mode | Test-mode payments | Booking/store/subscription/manual charge tests | No | No for cards; hosted store Checkout success remains manual/browser-blocked | No for completed booking/refund/report filters | No | No card action; `pm_card_visa` and declined-card test methods were used successfully. |
 | Ability to inspect Stripe dashboard for connected-account customer/payment/refund records | Missing | Stripe dashboard access | Verify account-scoped customer/payment/refund records | Dual-account evidence capture | No | Yes for payment QA | Yes | No | Provide Stripe dashboard read access or screenshots/exports. |
 | Supabase private evidence storage bucket | Missing/Unknown | Supabase storage buckets and staging env | Legal evidence PDF artifact storage | Form signing/storage/resend evidence QA | No | Yes for forms evidence QA | No | No | Confirm/create private evidence bucket. |
 | Supabase storage env vars configured for staging | Missing/Unknown | Staging env vars and Supabase project settings | Durable form artifact upload | Live signed-PDF storage verification | No | Yes for forms evidence QA | No | No | Configure staging storage env vars. |
-| Resend staging/test domain | Missing/Unknown | Resend dashboard and staging env | Email delivery | Form, booking, marketing, notification email QA | No | Yes for email paths | No | No | Provide/configure Resend staging/test domain. |
-| Resend verified sender/domain status | Missing/Unknown | Resend domain verification dashboard | Correct sender routing | Sender-domain and delivery checks | No | Yes for email paths | No | No | Verify sender/domain or confirm notify-domain fallback. |
+| Resend staging/test domain | Available | Resend API/dashboard and staging env | Email delivery | Form, booking, marketing, notification email QA | No | Yes for email paths until tested | No | No | Use verified `notify.thecurrent.app`; provide approved test inboxes before sending. |
+| Resend verified sender/domain status | Available | Resend domain verification dashboard | Correct sender routing | Sender-domain and delivery checks | No | Yes for email paths until tested | No | No | Verified domain found: `notify.thecurrent.app`. |
 | Resend inbound routing | Missing/Unknown | Resend inbound route config/webhook | Email replies into inbox/automation stop | Inbound email reply QA | No | Yes for inbox/automation email paths | No | No | Configure/provide inbound routing. |
-| Twilio staging/test number | Missing/Unknown | Twilio console and staging env | SMS send/reply/STOP | SMS delivery and inbound reply QA | No | Yes for SMS paths | No | No | Provide/configure Twilio staging/test number. |
-| Twilio credentials for staging | Missing | Staging env and Twilio console | SMS provider access | Test SMS sends and inbound webhook checks | No | Yes for SMS paths | No | No | Configure staging Twilio credentials. |
-| Twilio inbound webhook configured | Missing/Unknown | Twilio console webhook URL | STOP/reply handling | Inbound SMS and automation-stop QA | No | Yes for SMS paths | No | No | Configure Twilio inbound webhook to staging. |
+| Twilio staging/test number | Skipped for now | Twilio console and staging env | SMS send/reply/STOP | SMS delivery and inbound reply QA later | No | No for current staging QA | No | No | No action now; revisit when Twilio is back in scope. |
+| Twilio credentials for staging | Skipped for now | Staging env and Twilio console | SMS provider access | Test SMS sends and inbound webhook checks later | No | No for current staging QA | No | No | No action now; revisit when Twilio is back in scope. |
+| Twilio inbound webhook configured | Skipped for now | Twilio console webhook URL | STOP/reply handling | Inbound SMS and automation-stop QA later | No | No for current staging QA | No | No | No action now; revisit when Twilio is back in scope. |
 | Instagram staging/test credentials | Missing | Instagram/Meta app dashboard and staging env | Instagram OAuth/social flows | Instagram OAuth/webhook/auto-DM QA | No | Only if launch-critical | No | No | Provide Instagram staging/test app credentials. |
 | Instagram OAuth redirect configured | Missing/Unknown | Meta app OAuth redirect settings | OAuth callback correctness | Instagram OAuth QA | No | Only if launch-critical | No | No | Configure staging redirect URI. |
 | Instagram webhook configured | Missing/Unknown | Meta app webhook settings | Provider event handling | Instagram webhook QA | No | Only if launch-critical | No | No | Configure staging Instagram webhook. |
-| TikTok staging/test credentials | Missing | TikTok developer app and staging env | TikTok OAuth/social flows | TikTok OAuth/webhook QA | No | Only if launch-critical | No | No | Provide TikTok staging/test credentials. |
-| TikTok OAuth/webhook setup | Missing/Unknown | TikTok developer dashboard | TikTok callbacks/events | TikTok provider QA | No | Only if launch-critical | No | No | Configure TikTok staging OAuth/webhook. |
-| Vercel cron/staging scheduler configured | Unknown | `vercel.json`, Vercel dashboard, staging scheduler settings | Scheduled automation/review jobs | Cron/scheduler staging QA | No | Yes for automation cron QA | No | No | Confirm staging scheduler setup. |
+| TikTok staging/test credentials | Skipped for now | TikTok developer app and staging env | TikTok OAuth/social flows | TikTok OAuth/webhook QA | No | No for current staging QA | No | No | No action now; revisit when TikTok is back in scope. |
+| TikTok OAuth/webhook setup | Skipped for now | TikTok developer dashboard | TikTok callbacks/events | TikTok provider QA | No | No for current staging QA | No | No | No action now; revisit when TikTok is back in scope. |
+| Vercel CLI/env access | Available | Local authenticated `vercel` CLI linked to `soulflow/pilates-v4` | Staging env verification without printing secrets | Verify deployed staging env names/presence and scheduler-related configuration | No | No for env listing; individual missing provider vars may still block provider QA | Partial | No | No action for CLI access; continue redacting values. |
+| Vercel cron/staging scheduler configured | Unknown | `vercel.json`, Vercel dashboard, staging scheduler settings | Scheduled automation/review jobs | Cron/scheduler staging QA | No | Yes for automation cron QA | No | No | Confirm through Vercel CLI/dashboard once access is available. |
 | External scheduler/QStash if needed | Unknown | QStash/external scheduler dashboard and env | Routes not covered by Vercel cron | External automation job QA | No | Yes for automation cron QA | No | No | Confirm whether external scheduler is used and provide access/config. |
 | Automation cron env vars | Missing/Unknown | Staging env vars and cron inventory | Safe cron execution | Staging cron tests | No | Yes for automation cron QA | No | No | Configure/provide cron env vars. |
 | Ability to verify scheduled jobs | Missing/Unknown | Vercel/external scheduler logs | Evidence that jobs actually run | Scheduled job verification | No | Yes for automation cron QA | No | No | Provide scheduler log access or exported run evidence. |
-| Push notification credentials | Missing/Unknown | Expo/EAS, APNs/FCM, staging env | Device push registration/delivery | Push token/tap-route QA | No | Yes for mobile push QA | No | No | Provide/configure push credentials. |
+| Push notification credentials | Skipped for now | Expo/EAS, APNs/FCM, staging env | Device push registration/delivery | Push token/tap-route QA later | No | No for current staging QA | No | No | No action now; revisit when mobile/push is back in scope. |
 | Production env var verification | Approval needed | Vercel production env and provider dashboards | Production deploy readiness | Production smoke/provider checks | No | No | No | Yes | Approve and provide production env verification access later. |
 
 ### Test Data Blockers
@@ -165,12 +210,12 @@ Use this matrix as the canonical continuation map. When a row is blocked by appr
 | Feature visibility settings configured | Missing/Unknown | HQ/studio feature visibility settings | Feature gate QA | Hidden/visible role sweep | No | Yes | No | No | Set expected feature visibility for the test tenant. |
 | Forms configured | Missing/Unknown | Studio forms settings | Forms send/sign/evidence QA | Form lifecycle staging QA | No | Yes | No | No | Create or identify test forms/waivers. |
 | Products/store configured | Missing/Unknown | Studio store/product settings | Store checkout/inventory QA | Public/store/add-on payment tests | No | Yes | Yes for store/add-on payment certification | No | Seed store products and inventory. |
-| Credits/class packs/memberships configured | Missing/Unknown | Studio pricing/credits/membership settings | Booking, subscriptions, credit restore/forfeit QA | Credits, packs, memberships, cancellation checks | No | Yes | Yes for subscription/payment certification | No | Seed pricing, credits, packs, memberships. |
+| Credits/class packs/memberships configured | Partial | Studio pricing/credits/membership settings | Booking, subscriptions, credit restore/forfeit QA | Credits, packs, memberships, cancellation checks | No | Yes for recurring/subscription completion | Yes for subscription/payment certification | No | Recurring booking route needs code/config follow-up; class pack/credit paths still need targeted staging checks. |
 | Migration source/export status configured | Missing/Unknown | Migration plan/export files | Migration scope decision and import QA | Migration dry-run/import validation if in scope | No | Only if current-goal migration is required | No | No | Provide migration source/export status or mark future goal. |
 | Known staging dataset for reports | Missing | Staging DB/test studio dataset | Reliable report totals and drilldowns | Report accuracy and currency separation QA | No | Yes for report QA | Yes | No | Provide/seed known report dataset. |
 | Ability to compare NI/GBP vs Ireland/EUR reporting | Missing | Known dual-location staging dataset | Dual-currency reporting certification | GBP-only/EUR-only/combined report checks | No | Yes for report QA | Yes | No | Seed comparable transactions for both locations. |
 | Ability to test combined reports without silently mixing currencies | Missing | Known dataset and reporting UI/API | Mixed-currency safety | Combined report QA | No | Yes for report QA | Yes | No | Provide dataset with both GBP and EUR transactions. |
-| Real studio export files | Missing | Secure export location | Migration import QA | Client/member/subscription/booking/form import tests | No | Only if migration is in current goal | No | No | Provide real export files or mark migration future. |
+| Real studio export files | Missing | Secure export location | Migration import QA | Client/member/subscription/booking/form import tests | No | Yes for migration rehearsal only | No | No | Provide real export files or accept migration as blocked for this run. |
 | Competitor source: Mindbody / Momence / LegitFit / Other | Unknown | Migration plan | Parser/source-specific import path | Migration mapping/dry-run | No | Only if migration is in current goal | No | No | Identify source system. |
 | Client/member export | Missing | Migration export package | Client/member import | Migration QA | No | Only if migration is in current goal | No | No | Provide client/member export. |
 | Membership/class pack/credit export | Missing | Migration export package | Membership/credits import | Migration QA | No | Only if migration is in current goal | No | No | Provide membership/class pack/credit export. |
@@ -185,16 +230,16 @@ Use this matrix as the canonical continuation map. When a row is blocked by appr
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | PR #185 Vercel preview usable | Available/PARTIAL | PR #185 Vercel preview URL | Manual preview review and smoke | Human preview approval, unauth/public checks | No if still usable | No for credentialed QA once access exists | No | No | Review preview manually and report issues/approval. |
 | Whether any manual GitHub review/approval is required | Unknown | GitHub PR #185 review/branch protection UI | Merge readiness | Resolve GitHub review gate | Yes if required | No | No | No | Check PR review requirements or approve if owner review is needed. |
-| Physical iPhone access | Missing | Real iPhone and install path | React Native and Swift iOS QA | iPhone owner/teacher/client/Swift checks | No | Yes for device QA | Partial | No | Provide physical iPhone or screenshots/logs from one. |
-| Physical Android access | Missing | Real Android and install path | React Native Android QA | Android owner/teacher/client checks | No | Yes for device QA | Partial | No | Provide physical Android or screenshots/logs from one. |
-| Mobile owner/teacher/client credentials | Missing | Staging auth/mobile env | Mobile role QA | Device role checks | No | Yes for mobile QA | Partial | No | Provide mobile role credentials. |
-| Device log access if needed | Missing/Unknown | Xcode/Console/Android logs/EAS logs | Debugging device-only failures | Device bug triage | No | Only if failures occur | No | No | Provide logs or screen recordings if device issues appear. |
-| Physical iPhone for Swift | Missing | Real iPhone and signed Swift build | Swift app device QA | Swift physical-device checks | No | Only if Swift launch-critical | No | No | Provide iPhone and install route for Swift build. |
-| Xcode/iOS simulator issue on local Mac noted as local-only blocker | Available | Local Mac Xcode/CoreSimulator state; GitHub iOS Native Smoke | Prevent local simulator loop | Use GitHub iOS Native Smoke until local Xcode fixed | No | No if GitHub CI accepted | No | No | No action unless local simulator evidence is required; then update Xcode/simulator. |
-| Confirmation that GitHub iOS Native Smoke is acceptable until local Xcode is fixed | Approval needed | This thread and PR #185 GitHub checks | Swift simulator evidence substitution | Continue without local Xcode rerun | No | Only if Swift simulator evidence required | No | No | Confirm GitHub iOS Native Smoke is acceptable for now. |
-| Test inboxes | Missing | Email provider/test inboxes | Email delivery evidence | Form, booking, marketing, notification delivery QA | No | Yes for email QA | No | No | Provide test inbox addresses/access. |
-| Test phone number | Missing | Twilio-verified test recipient/phone | SMS delivery/reply evidence | SMS send, STOP, reply tests | No | Yes for SMS QA | No | No | Provide safe test phone number. |
-| STOP/reply testing ability | Missing/Unknown | Twilio test number/recipient and inbound webhook | Consent and automation stop QA | STOP/reply SMS checks | No | Yes for SMS QA | No | No | Confirm test number can send replies/STOP. |
+| Physical iPhone access | Skipped for now | Real iPhone and install path | React Native and Swift iOS QA | iPhone owner/teacher/client/Swift checks later | No | No for current staging QA | No | No | No action now; revisit when mobile/Swift is back in scope. |
+| Physical Android access | Skipped for now | Real Android and install path | React Native Android QA | Android owner/teacher/client checks later | No | No for current staging QA | No | No | No action now; revisit when mobile is back in scope. |
+| Mobile owner/teacher/client credentials | Skipped for now | Staging auth/mobile env | Mobile role QA | Device role checks later | No | No for current staging QA | No | No | No action now; revisit when mobile is back in scope. |
+| Device log access if needed | Skipped for now | Xcode/Console/Android logs/EAS logs | Debugging device-only failures | Device bug triage later | No | No for current staging QA | No | No | No action now; revisit when mobile/Swift is back in scope. |
+| Physical iPhone for Swift | Skipped for now | Real iPhone and signed Swift build | Swift app device QA | Swift physical-device checks later | No | No for current staging QA | No | No | No action now; revisit when Swift is back in scope. |
+| Xcode/iOS simulator issue on local Mac noted as local-only blocker | Skipped for now | Local Mac Xcode/CoreSimulator state; GitHub iOS Native Smoke | Prevent local simulator loop | Use GitHub iOS Native Smoke as existing evidence | No | No for current staging QA | No | No | No action now; mobile/Swift is out of current scope. |
+| Confirmation that GitHub iOS Native Smoke is acceptable until local Xcode is fixed | Available for skipped mobile scope | This thread and PR #185 GitHub checks | Swift simulator evidence substitution | Keep Swift as future/skipped without local Xcode loop | No | No for current staging QA | No | No | No action now. |
+| Test inboxes | Available | Email provider/test inboxes | Email delivery evidence | Form, booking, marketing, notification delivery QA | No | No for setup; email QA still needs execution | No | No | Use `charlie@thecurrent.app` for owner/studio/teacher and `seelobuilds@gmail.com` for client/public booking. |
+| Test phone number | Skipped for now | Twilio-verified test recipient/phone | SMS delivery/reply evidence | SMS send, STOP, reply tests later | No | No for current staging QA | No | No | No action now; revisit when Twilio is back in scope. |
+| STOP/reply testing ability | Skipped for now | Twilio test number/recipient and inbound webhook | Consent and automation stop QA | STOP/reply SMS checks later | No | No for current staging QA | No | No | No action now; revisit when Twilio is back in scope. |
 | Ability to verify scheduled jobs | Missing/Unknown | Scheduler logs | Cron/manual QA evidence | Cron validation | No | Yes for automation QA | No | No | Provide log access or screenshots. |
 
 ### Production-Only Blockers
@@ -231,8 +276,8 @@ Use this matrix as the canonical continuation map. When a row is blocked by appr
 | Item | Available / Missing / Unknown / Approval needed | Where it is configured or where to check it | What it is needed for | What test/action it unlocks | Whether it blocks PR #185 merge to staging | Whether it blocks current staging QA | Whether it blocks dual GBP/EUR certification | Whether it blocks production only | Exact action needed from Charlie |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | True native Tap to Pay | Missing/TODO | Stripe Terminal/Tap to Pay SDK workstream | Real card-present collection | Native Tap to Pay implementation/QA | No | No unless launch-critical | No | No | Decide if Tap to Pay is future; current placeholders must remain honest. |
-| TikTok Shop | Missing/PARTIAL | TikTok Shop/provider dashboard | TikTok commerce launch | TikTok Shop QA | No | No unless launch-critical | No | No | Decide if TikTok Shop is future. |
-| Full competitor migration automation | Missing/PARTIAL | Migration exports/source-specific import plan | Automated migration pipeline | Import dry-run and reconciliation | No | No unless Charlie makes it current scope | No | No | Decide future goal vs current goal. |
+| TikTok Shop beyond provider OAuth/webhooks | Missing/PARTIAL | TikTok Shop/provider dashboard | TikTok commerce launch | TikTok Shop QA | No | No unless separately made launch-critical | No | No | Treat TikTok Shop commerce certification as future unless Charlie explicitly adds it. |
+| Migration work beyond available export-file rehearsal | Missing/PARTIAL | Migration exports/source-specific import plan | Automated migration pipeline beyond the current staging rehearsal | Extended import automation and reconciliation | No | No; current goal covers migration rehearsal only when source/export files are available | No | No | Treat unavailable/no-export migration work as blocked or future after recording it. |
 | App store submission/public release | Missing/TODO | App Store Connect/Play Console/release docs | Public native app distribution | Store submission QA | No | No for staging web QA | No | Production/release only | Treat as future release unless explicitly approved. |
 | Production/main promotion | Approval needed | PR #184/main/production rollout plan | Production launch | Main merge/deploy/smoke/monitoring | No | No | No | Yes | Future phase after staging/provider/device gates and explicit approval. |
 
@@ -263,10 +308,10 @@ When this work continues later:
 
 1. PR #185 merged to `staging`, or Charlie explicitly decides which staging QA can run on the PR preview before merge.
 2. Staging SQL/RLS verifier rerun after the merge.
-3. Staging HQ, owner, teacher, client, demo, public booking, mobile, and embed test access.
+3. Staging HQ, owner, teacher, client, demo, public booking, and embed test access. Mobile access is skipped for now.
 4. Test tenant/studio data with feature settings, classes, forms, products, credits, memberships, and reports dataset.
-5. Resend/Twilio/Supabase storage/scheduler access for provider-backed staging paths, or explicit skip/future decisions for non-critical paths.
-6. Physical/mobile access if mobile QA is part of the current staging sign-off.
+5. Resend/Supabase storage/scheduler access for provider-backed staging paths, or explicit skip/future decisions for non-critical paths. Twilio is skipped for now.
+6. Mobile, push, device, Apple/TestFlight, and Swift physical QA are skipped for now.
 
 ### Minimum Things Needed To Certify The Dual GBP/EUR Studio
 
@@ -282,7 +327,7 @@ When this work continues later:
 
 1. Charlie explicitly approves production and `main` work.
 2. Staging merge is complete and post-merge staging SQL/RLS passes.
-3. Authenticated staging QA, provider QA, dual GBP/EUR certification, and required device QA are complete or explicitly accepted as skipped/future.
+3. Authenticated staging QA, provider QA, and dual GBP/EUR certification are complete or explicitly accepted as blocked/future. Mobile/device/Swift physical QA is already accepted as skipped for now.
 4. Production DB URL/access and production SQL/RLS application are approved.
 5. Production env vars are verified.
 6. Production deploy, production smoke, and 24-hour monitoring are approved.
@@ -293,34 +338,31 @@ When this work continues later:
 - Approve PR #185 merge into `staging`.
 - Approve Stripe test-mode payments and confirm no live payments.
 - Approve test-only emails and confirm no real marketing blasts.
-- Approve test-only SMS.
 - Approve staging automation tests.
-- Approve mobile preview builds.
-- Confirm GitHub iOS Native Smoke is acceptable until local Xcode/CoreSimulator is fixed.
 - Decide whether social provider QA is launch-critical or can be skipped/future.
-- Decide whether Swift physical/TestFlight QA is launch-critical or can be skipped/future.
 - Decide whether migration automation is current-goal or future-goal.
 - Later only: approve production SQL/RLS, production deploy, production smoke, monitoring, and PR #184/main work.
 
 ### Blockers That Need Credentials / Accounts / Devices
 
-- HQ, owner, teacher, client, demo, public booking, mobile, and embed staging access.
+- HQ, owner, teacher, client, demo, public booking, and embed staging access.
 - Test studio/tenant data, staff, classes, locations, forms, products, credits, memberships, report dataset, and migration exports if in scope.
 - Two Stripe connected test accounts, webhook endpoint/signing secret, test payment methods, and Stripe dashboard access.
 - Supabase private evidence bucket/storage env.
 - Resend staging/test domain, verified sender/domain, inbound routing, and test inboxes.
-- Twilio staging/test number, credentials, inbound webhook, and test phone number.
-- Instagram/TikTok staging credentials and webhook/OAuth setup if launch-critical.
+- Instagram staging credentials and webhook/OAuth setup if Vercel env/dashboard setup is not enough.
 - Vercel/external scheduler access/logs and cron env vars.
-- Expo/EAS access, physical iPhone, physical Android, push credentials, Apple developer/signing/TestFlight access, and device logs if needed.
 
 ### Blockers That Should Become Future Goals Unless Charlie Says Otherwise
 
 - True native Tap to Pay implementation.
+- React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA.
+- Twilio SMS send/reply/STOP QA.
 - TikTok Shop launch certification.
+- TikTok OAuth/webhook QA.
 - Full competitor migration automation/import reconciliation.
 - Public app store submission and production private app rollout beyond staging QA.
-- Production/main promotion before staging/provider/device gates pass.
+- Production/main promotion before staging/provider/Stripe gates pass.
 
 ## Do Not Do
 
@@ -370,10 +412,10 @@ When this work continues later:
 | `pnpm --dir mobile typecheck` | Passed locally and in PR #185 CI. | PASS | Rerun after mobile changes. |
 | `pnpm --dir mobile lint` | Passed locally and in PR #185 CI. | PASS | Rerun after mobile changes. |
 | `pnpm test:feature-gates` | Passed locally and in CI. | PASS/PARTIAL | Still needs authenticated browser role sweep. |
-| `pnpm test:multi-stripe-routing` | Passed locally and in CI. | PASS/PARTIAL | Still needs two real connected Stripe accounts and webhooks. |
+| `pnpm test:multi-stripe-routing` | Passed locally and in CI; staging now also has two connected Stripe test accounts and deployed webhook reconciliation evidence. | PASS/PARTIAL | Subscription/failure/store checkout paths still need targeted staging checks. |
 | Full reporting regression suite | Reporting tests and CI quality pass. | PASS/PARTIAL | Still needs authenticated staging known-dataset browser/API QA. |
 | Mobile smoke suite | Local/preview invalid-token and route smoke pass; role checks skip without credentials. | PARTIAL | Provide mobile role credentials/tokens and run on staging. |
-| Booking/payment/subscription tests | Booking flow, currency, cancellation, add-on, and multi-Stripe logic pass. | PARTIAL | Real Stripe checkout, subscription, refund, and webhook QA still required. |
+| Booking/payment/subscription tests | Booking flow, currency, cancellation, add-on, and multi-Stripe logic pass. Staging booking payment success, refund, failed payment, and dual-currency report filters pass. | PARTIAL | Recurring subscription route currently fails on staging because Stripe returns invoice `confirmation_secret` without `latest_invoice.payment_intent`; hosted store Checkout success remains manual/browser-blocked. |
 | Forms lifecycle tests | Evidence, audit, storage-path, and public security tests pass. | PASS/PARTIAL | Live storage and Resend delivery remain. |
 | Marketing/automation tests | Editor, templates, reachability, test-send logic, review automation pass. | PASS/PARTIAL | Real email/SMS delivery and reply stop behavior remain. |
 | Store/payment tests | Inventory, reservations, checkout, fulfillment tests pass. | PASS/PARTIAL | Live Stripe checkout and webhook reconciliation remain. |
@@ -404,7 +446,7 @@ When this work continues later:
 | Community visibility | Feature gate/source coverage. | PASS/PARTIAL | Authenticated browser/mobile sweep. |
 | Leaderboards visibility | Feature/source coverage and presentation tests. | PASS/PARTIAL | Browser contrast/layout QA. |
 | Marketing visibility | Feature/API/mobile gates and marketing tests. | PASS/PARTIAL | Real provider delivery and browser QA. |
-| Social visibility | Feature gates hide surfaces; provider env missing. | PARTIAL/BLOCKED | Instagram/TikTok credentials and OAuth/webhook QA. |
+| Social visibility | Feature gates hide surfaces; Vercel Preview has Instagram env names; TikTok is skipped for now. | PARTIAL/BLOCKED | Instagram OAuth/webhook QA if dashboard setup is available. |
 | Forms visibility | Global forms-off API/mobile checks and SQL applied. | PASS/PARTIAL | Authenticated browser and live send/sign QA. |
 | Store visibility | Route/mobile/store tests pass. | PASS/PARTIAL | Live checkout and browser QA. |
 | Vault visibility | Vault embed and mobile vault wiring covered. | PASS/PARTIAL | Browser QA with real vault courses/plans. |
@@ -416,7 +458,7 @@ When this work continues later:
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Single purchases, subscriptions, class packs | `pnpm test:booking:flow-config` covers offer resolution. | PASS/PARTIAL | Browser and live Stripe checkout/subscription QA. |
+| Single purchases, subscriptions, class packs | `pnpm test:booking:flow-config` covers offer resolution; staging single payments pass. | PARTIAL | Recurring subscription creation currently fails on staging and needs follow-up before launch; class pack/credit paths still need targeted staging checks. |
 | Vault/course purchases and course embeds | `pnpm test:booking:vault-embed`; `/embed/vault` exists. | PASS/PARTIAL | Browser QA with real courses and embed. |
 | Dynamic booking flow by class/slot | Booking flow config tests cover class overrides. | PASS/PARTIAL | Browser QA on staging schedule/class detail. |
 | Date selector/timezone consistency | `pnpm test:schedule:timezone` covers local date/DST helpers. | PASS/PARTIAL | Compare studio schedule, class detail, teacher schedule/detail, public booking, mobile, email/SMS. |
@@ -453,14 +495,15 @@ When this work continues later:
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Campaign create/edit/detail, segments, preview, HTML, templates, test send | Marketing editor/template/reachability/test-send tests pass. | PASS/PARTIAL | Browser QA and real Resend/Twilio test send. |
+| Campaign create/edit/detail, segments, preview, HTML, templates, test send | Marketing editor/template/reachability/test-send tests pass. | PASS/PARTIAL | Browser QA and real Resend test send to approved test inboxes; Twilio is skipped for now. |
 | Automations stop on reply/booked and pending cancellation | Automation review tests pass. | PASS/PARTIAL | Real inbound reply and booking event on staging. |
-| SMS consent/reachability | Marketing reachability and Twilio STOP logic covered locally. | PASS/PARTIAL | Real Twilio send/reply/STOP QA. |
+| SMS consent/reachability | Marketing reachability and Twilio STOP logic covered locally. | FUTURE/PARTIAL | Twilio send/reply/STOP QA is skipped for now. |
 | Reviews after X classes, anti-spam, attribution, moderation | Automation review and teacher review tests pass. | PASS/PARTIAL | Staging cron/provider delivery QA. |
 | Growth Academy comments/private Ask Current/events/coaching/export | Support/Growth Academy tests cover core registration/private access. | PARTIAL | Browser UX, notifications, exports, and staff workflow QA. |
-| Instagram OAuth, TikTok OAuth, auto-DM, AI replies, provider webhooks | Provider env missing; feature gates exist. | BLOCKED | Provide Instagram/TikTok app credentials and webhook setup. |
+| Instagram OAuth, auto-DM, AI replies, provider webhooks | Vercel Preview has Instagram env names; feature gates exist. | BLOCKED/PARTIAL | Verify Instagram dashboard/webhook setup and run provider QA if available. |
+| TikTok OAuth, auto-DM, AI replies, provider webhooks | Feature gates exist. | FUTURE/PARTIAL | TikTok is skipped for now. |
 | Inspiration tagging/timestamped chronological class-flow refs | Social/inspiration work exists per QA matrix. | PARTIAL/BLOCKED | Provider-backed browser QA. |
-| TikTok Shop | Not live-certified. | BLOCKED/PARTIAL | Provide TikTok Shop credentials and decide launch scope. |
+| TikTok Shop | Not live-certified. | FUTURE/PARTIAL | Skipped for now. |
 
 ## Phase 6: Store, Commerce, Products, Payments, Currency
 
@@ -478,9 +521,9 @@ When this work continues later:
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Enable multi-Stripe and add/label/disable accounts | API/settings logic exists; routing tests pass. | PARTIAL | Browser/API QA with two real connected test accounts. |
+| Enable multi-Stripe and add/label/disable accounts | API/settings logic exists; routing tests pass; staging HQ stripe-account API returns the GBP/EUR test accounts and HQ onboarding manifest reports payment readiness. | PASS/PARTIAL | Manual browser review of account add/disable settings remains useful before production. |
 | Assign account by location/currency/default | `pnpm test:multi-stripe-routing`; dual-location runbook. | PASS/PARTIAL | Northern Ireland/GBP and Ireland/EUR staging setup with real accounts. |
-| Booking/store/manual/subscription/refund/failed-payment routing | Logic coverage exists for routing and currency helpers. | PARTIAL/BLOCKED | Real Stripe payment/refund/subscription/webhook QA. |
+| Booking/store/manual/subscription/refund/failed-payment routing | Staging booking success, refund, failed-payment, store Checkout expiry, and dual-currency report filters pass. | PARTIAL/BLOCKED | Recurring subscription route fails on staging; hosted store Checkout success remains manual/browser-blocked. |
 | Account-scoped client Stripe customer | Multi-Stripe tests cover helper logic. | PASS/PARTIAL | Verify customer IDs per connected account in Stripe dashboard and DB. |
 | Webhook reconciliation by account | Local webhook logic exists. | PARTIAL/BLOCKED | Deploy staging webhook and reconcile events from both accounts. |
 | Reports separate location/currency and avoid silent mixing | Reporting location/currency tests pass. | PASS/PARTIAL | Known staging dataset with GBP/EUR report comparison. |
@@ -501,29 +544,29 @@ When this work continues later:
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Owner workspace/dashboard/schedule/clients/reports/inbox/store/payments/marketing/social/forms | Mobile route/type/lint tests pass. | PARTIAL | EAS build and physical iPhone/Android owner QA. |
-| Teacher schedule/class details/clients/notes/inbox/reports/class flows/social/Growth | Route/gate tests pass. | PARTIAL | Device QA with teacher credentials and feature toggles. |
-| Client bookings/plans/store/inbox/profile/forms | Client store/vault/compliance tests pass. | PARTIAL | Device QA with client credentials. |
-| Feature gates/branding/typography/privacy/terms/push/multi-Stripe | Mobile tests cover several gates and links. | PARTIAL/BLOCKED | EAS builds, push token/tap routing, device QA, multi-currency bootstrap QA. |
-| EAS iOS/Android preview and production builds | Not run. | BLOCKED | Requires Expo/EAS credentials and release approval. |
+| Owner workspace/dashboard/schedule/clients/reports/inbox/store/payments/marketing/social/forms | Mobile route/type/lint tests pass. | FUTURE/PARTIAL | Skipped for current goal; run EAS/device owner QA when mobile is back in scope. |
+| Teacher schedule/class details/clients/notes/inbox/reports/class flows/social/Growth | Route/gate tests pass. | FUTURE/PARTIAL | Skipped for current goal; run device QA with teacher credentials later. |
+| Client bookings/plans/store/inbox/profile/forms | Client store/vault/compliance tests pass. | FUTURE/PARTIAL | Skipped for current goal; run device QA with client credentials later. |
+| Feature gates/branding/typography/privacy/terms/push/multi-Stripe | Mobile tests cover several gates and links. | FUTURE/PARTIAL | Skipped for current goal; run EAS builds, push token/tap routing, device QA, and multi-currency bootstrap QA later. |
+| EAS iOS/Android preview and production builds | EAS project/env now exist, but builds are not run. | FUTURE/PARTIAL | Skipped for current goal; run preview builds when mobile is back in scope. |
 
 ## Phase 10: Swift iOS
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Live bootstrap/auth/session/role nav/feature flags/branding/links | Swift foundation tests/build and CI smoke pass. | PASS/PARTIAL | Simulator visual QA and physical iPhone QA. |
-| Schedule/reports/inbox/class flows/store/payments/handoff | Foundation/navigation exists. | PARTIAL | Role-path QA and web handoff verification. |
-| Bundle/icon/splash/privacy/terms/support/deletion/review notes | Compliance docs and metadata wiring exist. | PARTIAL | Apple private/TestFlight setup and review packet. |
+| Live bootstrap/auth/session/role nav/feature flags/branding/links | Swift foundation tests/build and CI smoke pass. | FUTURE/PARTIAL | Skipped for current goal; simulator visual QA and physical iPhone QA later. |
+| Schedule/reports/inbox/class flows/store/payments/handoff | Foundation/navigation exists. | FUTURE/PARTIAL | Skipped for current goal; role-path QA and web handoff verification later. |
+| Bundle/icon/splash/privacy/terms/support/deletion/review notes | Compliance docs and metadata wiring exist. | FUTURE/PARTIAL | Skipped for current goal; Apple private/TestFlight setup later. |
 | Swift build/test | `swift build` and `swift test` pass. | PASS | Rerun after Swift changes. |
-| Local iOS simulator build | Blocked by local CoreSimulator/Xcode mismatch. | BLOCKED | Update Xcode/iOS 26.5 simulator components or rely on GitHub CI until fixed. |
-| Physical iPhone/TestFlight/private distribution | Not run. | BLOCKED | Requires Apple/devices/human approval. |
+| Local iOS simulator build | Blocked by local CoreSimulator/Xcode mismatch. | FUTURE/BLOCKED | Skipped for current goal; update Xcode/iOS simulator components later if needed. |
+| Physical iPhone/TestFlight/private distribution | Not run. | FUTURE/BLOCKED | Skipped for current goal; requires paid Apple Developer account/devices later. |
 
 ## Phase 11: HQ Onboarding And App Generation
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
 | Studio creation/migration source/branding/typography/app config/readiness checklist | Manifest/app package dry-runs pass for demo studio. | PASS/PARTIAL | Real studio onboarding QA with actual locations, staff, Stripe, email, social, app config. |
-| Manifest, Expo env/config, Swift plist/xcconfig, assets, release brief, status | Dry-run scripts pass and docs record commands. | PASS/PARTIAL | Generate real artifacts when studio data is final. |
+| Manifest, Expo env/config, Swift plist/xcconfig, assets, release brief, status | Dry-run scripts pass and EAS project/env now exist. | FUTURE/PARTIAL | Skipped for current goal; generate real mobile/native artifacts when mobile is back in scope. |
 | Current staff can onboard without tribal knowledge | Docs/checklists improved. | PARTIAL | Human dry-run with real studio and migration data. |
 | Competitor/member import automation | Not currently launch-certified. | FUTURE/PARTIAL | Future goal unless user makes import automation part of immediate launch. |
 
@@ -531,27 +574,26 @@ When this work continues later:
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Authenticated staging role QA | Preview unauth smoke passes; authenticated checks skipped. | BLOCKED | Provide HQ/owner/teacher/client/demo/embed credentials/cookies. |
-| Stripe test mode with webhooks | Local logic/webhook coverage only. | BLOCKED | Configure staging Stripe webhook and two connected test accounts. |
-| Double Stripe GBP/EUR live-certification | Runbook exists; logic tests pass. | BLOCKED | Execute NI/GBP and Ireland/EUR runbook end to end. |
-| Resend delivery/inbound replies | Email routing tests pass. | BLOCKED | Provide verified staging domain/inbound route/test inboxes. |
-| Twilio SMS send/reply | Consent/STOP logic tests pass. | BLOCKED | Provide Twilio credentials, webhook, and test phone numbers. |
-| Instagram/TikTok live OAuth/webhooks | Feature gates exist. | BLOCKED | Provide provider app credentials/webhook setup. |
-| Expo push delivery | Not run. | BLOCKED | Provide Expo credentials and physical devices. |
-| Real iPhone/Android QA | Not run. | BLOCKED | Run EAS preview builds on devices. |
-| Swift physical iPhone/private release | Not run. | BLOCKED | Apple signing/TestFlight/private release setup. |
+| Authenticated staging role QA | HQ API smoke, owner smoke, studio-content smoke, reporting smoke, and authenticated mobile owner/teacher/client API smoke pass on staging. | PASS/PARTIAL | Manual browser/device visual QA and embed-specific user checks remain useful; do not block unblocked staging API work on them. |
+| Stripe test mode with webhooks | Staging webhook, two connected test accounts, dual GBP/EUR PaymentIntents, booking confirmation, full refund, and webhook cancellation reconciliation passed. | PASS/PARTIAL | Subscription/failure/store checkout Stripe paths still need targeted staging checks before production. |
+| Double Stripe GBP/EUR live-certification | NI/GBP and Ireland/EUR test accounts are charges-enabled and mapped to QA locations; deployed booking payment/refund flow passed for both currencies. | PASS/PARTIAL | Staging test-mode certified; production live readiness still needs production approval and real/live account review. |
+| Resend delivery/inbound replies | Verified `notify.thecurrent.app`; marketing test-send, booking confirmations, form request, and signed-copy email delivered to approved inboxes. | PASS/PARTIAL | Inbound reply behavior still needs a real inbound event/manual check. |
+| Twilio SMS send/reply | Consent/STOP logic tests pass. | FUTURE/PARTIAL | Skipped for current goal; revisit when Twilio is back in scope. |
+| Instagram live OAuth/webhooks | Authenticated staging provider status reports Instagram ready, webhook token configured, QStash configured, and trending content present. | PARTIAL | Verify real OAuth/webhook/auto-DM behavior in the Instagram dashboard if launch-critical. |
+| TikTok live OAuth/webhooks | Feature gates exist. | FUTURE/PARTIAL | Skipped for current goal. |
+| Expo push delivery | Not run. | FUTURE/PARTIAL | Skipped for current goal. |
+| Real iPhone/Android QA | Not run. | FUTURE/PARTIAL | Skipped for current goal. |
+| Swift physical iPhone/private release | Not run. | FUTURE/PARTIAL | Skipped for current goal. |
 | Production SQL/RLS | Not touched. | BLOCKED | Explicit production approval and production DB URL. |
-| Production smoke and 24h logs | Not run. | BLOCKED | Only after staging/provider/device gates pass. |
+| Production smoke and 24h logs | Not run. | BLOCKED | Only after current staging/provider/Stripe gates pass and production is explicitly approved. |
 
 ## Minimal Next Actions Before Any Live Dual-Currency Studio
 
-1. Merge PR #185 to `staging` only after explicit approval.
-2. Rerun SQL/RLS verifier against staging after merge.
-3. Seed or provide authenticated HQ, owner, teacher, client, demo, public booking, mobile, and embed test access.
-4. Configure two Stripe connected test accounts: Northern Ireland/GBP and Ireland/EUR.
-5. Execute `docs/dual-location-gbp-eur-stripe-qa-runbook.md`.
-6. Verify Resend and Twilio delivery/reply behavior.
-7. Run authenticated staging browser QA for feature gates, booking, forms, store, marketing, inbox, and reports.
-8. Run React Native iPhone/Android and Swift iPhone QA.
-9. Decide whether competitor import automation is required for this studio launch or becomes the next goal.
-10. Only then consider production SQL/RLS, production deploy, production smoke, and 24-hour log monitoring.
+1. PR #185 is already merged to `staging`; do not repeat this merge and do not touch PR #184/main.
+2. Post-merge staging SQL/RLS verifier has passed; rerun only if SQL/config changes.
+3. HQ, owner, teacher, client, and public booking/API access are available for `current-demo-admin`; embed/manual browser checks can continue where useful.
+4. Dual Northern Ireland/GBP and Ireland/EUR Stripe test-mode booking/refund certification has passed on staging.
+5. Continue targeted staging checks for the recurring subscription failure, hosted store Checkout success, class pack/credit paths, inbound email replies, Instagram OAuth/webhooks, and manual browser surfaces where not yet covered.
+6. Keep Twilio, TikTok, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA as future/skipped items for now.
+7. Migration automation rehearsal remains blocked until real export files/source mapping are provided, unless Charlie explicitly moves it to a future goal.
+8. Only then consider production SQL/RLS, production deploy, production smoke, and 24-hour log monitoring after explicit production approval.

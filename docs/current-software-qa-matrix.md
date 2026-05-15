@@ -26,9 +26,9 @@ When staging QA continues, skip blocked rows, continue through every unblocked r
 
 Minimum unblock requirements:
 
-- PR #185 staging merge: green current PR checks, usable Vercel preview, latest required commits pushed, no unresolved GitHub merge/review gate, and Charlie's explicit approval.
-- Staging QA: post-merge staging SQL/RLS rerun, HQ/owner/teacher/client/demo/public booking/mobile/embed access, test tenant data, provider setup or accepted skips, and device access for mobile scope.
-- Dual GBP/EUR certification: NI/GBP and Ireland/EUR locations, two charges-enabled Stripe connected test accounts, location/account/default routing configured, staging webhooks, dashboard evidence, and test-mode payment approval only.
+- PR #185 staging merge: complete. PR #185 merged into `staging` at `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`.
+- Staging QA: post-merge staging SQL/RLS, public booking smoke, owner/studio/reporting smoke, HQ API smoke, and authenticated owner/teacher/client mobile API smoke passed. Remaining staging QA is targeted provider/manual coverage. TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA are skipped for now.
+- Dual GBP/EUR certification: staging test-mode certification passed with NI/GBP and Ireland/EUR QA locations, two charges-enabled Stripe connected test accounts, location/account/default routing, webhook endpoint/signing secret/events, deployed test payments, bookings, refunds, and webhook reconciliation.
 - Production/main: explicit production approval, production SQL/RLS/env/deploy/smoke/monitoring approval, and later PR #184/main approval.
 
 ## Platform Gates And Build Health
@@ -38,14 +38,14 @@ Minimum unblock requirements:
 | Prisma schema | PASS | `pnpm exec prisma validate` | Schema validates locally. Standalone SQL files still need deployment discipline because this repo does not currently use Prisma migration folders. |
 | SQL/RLS verifier | PASS/PARTIAL | `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` | Staging-only SQL rollout was applied on 2026-05-14 for demo feature visibility, marketing consent, and form audit events. The read-only verifier now passes against the configured staging database with 25 standalone SQL files checked, 119 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants. Production still has not been touched or reverified for this PR. |
 | SQL rollout coverage guard | PASS | `pnpm test:sql-rollout-coverage` | Static guard checks every `prisma/sql/add_*.sql` file is represented in the SQL/RLS verifier and rollout checklist, including form request versioning and signed evidence columns/indexes. |
-| Provider/device QA preflight | BLOCKED/PARTIAL | `pnpm qa:provider-preflight:report`; `pnpm test:provider-preflight` | Local report-only preflight now enumerates missing provider env and explicit evidence flags for SQL/RLS, Stripe, Resend, Twilio, Supabase evidence storage, automation cron, Instagram, TikTok, Expo/mobile, Swift/private release, authenticated staging QA, and production smoke. Strict mode is expected to fail until real provider/device/staging evidence flags are present. |
+| Provider/device QA preflight | BLOCKED/PARTIAL | `pnpm qa:provider-preflight:report`; `pnpm test:provider-preflight` | With staging env/evidence flags, report-only preflight now passes core app/session and still blocks production SQL/RLS, form signed-copy/inbound Resend evidence, Twilio, form artifact live upload/resend evidence, automation reply-stop, Instagram OAuth/webhooks, TikTok, Expo/mobile, Swift/private release, and production smoke. Strict mode remains blocked until skipped/future items are removed or satisfied. |
 | Platform completion audit guard | PASS | `pnpm test:platform-audit` | Static regression checks that `docs/platform-completion-audit.md` still covers the named docs, prompt phases 1-11, required local QA gates, provider/device blockers, mobile/native codebases, package scripts, and CI workflow evidence. |
 | CI launch-standard gates | PASS/PARTIAL | PR #185 `quality` workflow | CI now explicitly runs Prisma schema validation, whitespace check, feature-gate, currency, multi-Stripe, booking-flow config, vault embed, cancellation policy, schedule timezone, waitlist notification, client communications/inbox, support/Growth Academy, teacher review, form evidence/storage/audit/security, store reservation, booking add-on, mobile schedule credit booking, mobile marketing/invoice gates, provider-preflight, SQL rollout coverage, and platform-audit regressions in addition to typecheck/lint/build/reporting/mobile/store checks. Latest PR #185 `quality`, Vercel, Vercel Preview Comments, and iOS Native Smoke passed on the local QA evidence head. Provider/device/staging gates remain blocked outside CI. |
 | Web TypeScript | PASS | `pnpm typecheck` | Passing after latest feature-gate fixes. |
 | Web production build | PASS | `pnpm build` | Passing locally on 2026-05-14 after the staging SQL unblock. |
 | Web lint | PASS | `pnpm lint` | 0 errors and 0 warnings after removing stale unused imports, helpers, and assignments from the integrated branch. |
 | Git diff whitespace | PASS | `git diff --check` | Passing. |
-| Cron and monitor inventory | PASS/PARTIAL | `pnpm test:cron-inventory` | Five cron routes are inventoried in `docs/operational-cron-inventory.md`; four are scheduled in `vercel.json`, and `/api/cron/automations` is documented as external/manual until a target scheduler is configured. Needs staging/prod scheduler and alert verification. |
+| Cron and monitor inventory | PASS/PARTIAL | `pnpm test:cron-inventory`; staging cron auth smoke | Five cron routes are inventoried in `docs/operational-cron-inventory.md`; four are scheduled in `vercel.json`, and `/api/cron/automations` is documented as external/manual until a target scheduler is configured. Staging cron auth returned 200 for leaderboards, bounded review-request resync, and the automation runner with 0 due jobs/0 sends. Production monitor alerts and real reply-stop behavior remain partial. |
 | React Native typecheck | PASS | `pnpm --dir mobile typecheck` | Passed locally on 2026-05-14. |
 | React Native lint | PASS | `pnpm --dir mobile lint` | Passed locally on 2026-05-14. |
 | Swift package build | PASS | `swift build` | Passed after Xcode fix. |
@@ -56,6 +56,23 @@ Latest local QA commands/checks that passed:
 
 - `pnpm exec prisma validate`
 - `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` passed against staging on 2026-05-14 after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`.
+- PR #185 merged into `staging`; latest staging commit is `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`.
+- Post-merge staging SQL/RLS passed again with 25 SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
+- Staging smoke passed against `https://pilates-v4-git-staging-soulflow.vercel.app`.
+- Public booking smoke passed with `TEST_BOOKING_SUBDOMAIN=current-demo-admin`.
+- Owner flow smoke passed 6/6; studio-content smoke passed 12/12; reporting regression smoke passed 22/22 with 2 strict-data skips.
+- Authenticated mobile API smoke passed with synthetic `current-demo-admin` owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped.
+- HQ API smoke returned 200 for settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe-account APIs.
+- Dual GBP/EUR Stripe test-mode staging certification passed: GBP account `acct_1TXLFIJz0l5vhl75`, EUR account `acct_1TXLFRJw6CeZq6W1`, deployed booking payments, confirmations, full refunds, and webhook reconciliation.
+- Dual GBP/EUR reporting filters passed for the QA rows after adding unrefunded staging report probes: GBP location+currency reported `34` for `QA Northern Ireland GBP`, EUR location+currency reported `34` for `QA Ireland EUR`, and EUR currency-only isolated the Ireland row. Unfiltered combined multi-currency presentation remains manual/partial.
+- Resend marketing test-send to approved inbox `charlie@thecurrent.app` delivered; message `4ec70ba5-9638-45af-b8b4-b0381a625ebb`.
+- Supabase Storage API shows public `uploads` and private `uploads-private` buckets.
+- Live forms/evidence QA passed: staging form request `cmp6y98h00013rvtk5amvy9fa` was emailed, opened, signed, stored to private `uploads-private`, exported as verified JSON/PDF, and sent a delivered signed-copy email.
+- Public store checkout expiry QA passed: QA product `cmp6ybj970005k0ui0i33cvau` created a GBP Stripe Checkout Session, and session expiry reconciled order `cmp6ybo6f001jrvtk0gff7z4b` to `CANCELLED` and payment `cmp6yboiz001nrvtkmtuspz5j` to `FAILED`. Hosted Checkout success remains manual/browser-blocked.
+- Booking failed-payment webhook QA passed: declined-card PaymentIntent `pi_3TXLqHJz0l5vhl750vFNKXvP` reconciled app payment `cmp6yi0n00021rvtk2g063rn6` to `FAILED` with no booking created.
+- Recurring booking subscription QA failed on staging: Stripe invoice exposes `confirmation_secret` but no expanded `payment_intent`, and the route returns `Could not initialize weekly subscription payment. Please try again.`
+- Full automation cron plumbing passed safely: 0 pending jobs, `/api/cron/automations` returned 200 with `processed=0`, `sent=0`, `skipped=0`, and `failed=0`.
+- Authenticated social provider status reports Instagram ready, TikTok missing, QStash follow-up config ready, and trending content present.
 - `pnpm typecheck`
 - `pnpm lint`
 - `pnpm build`

@@ -12,7 +12,7 @@ Detailed prompt-to-artifact checklist and mandatory resume rules: `docs/platform
 
 Status: NOT COMPLETE.
 
-Reason: local automated QA, staging SQL/RLS verification, CI, and unauthenticated Vercel preview smoke have passed, but the prompt also requires staging authenticated role QA, real provider QA, real multi-account Stripe verification, physical device QA, and production smoke/log monitoring. Those are still blocked by missing credentials, devices, provider dashboards, live test accounts, or explicit release approval.
+Reason: PR #185 has been merged into `staging`, post-merge staging SQL/RLS verification passed, authenticated HQ/owner/teacher/client/mobile API smoke passed where credentials are available, Resend delivery to an approved inbox passed, and dual-location GBP/EUR Stripe test-mode booking/refund/webhook certification passed. The goal is still not complete because production/main remain unapproved, migration exports are missing, Twilio/TikTok/mobile-device/Apple/Swift physical QA are explicitly skipped for now, Instagram still needs provider-dashboard OAuth/webhook/manual behavior evidence if launch-critical, and several provider/manual checks remain partial rather than production-grade.
 
 Resume instruction: follow the "Resume Protocol / No-Loop Rules" and "Priority Order On Resume" sections in `docs/platform-completion-prompt-artifact-checklist-2026-05-14.md`. Do not create more audit/checklist/docs work unless a real gate changes state. When an item is blocked by approval, credentials, provider setup, Stripe/test accounts, staging accounts, devices, manual QA, or production approval, record it, skip it for now, continue through the remaining unblocked real goal work, and finish with one consolidated blocker report.
 
@@ -33,9 +33,9 @@ Canonical blocker map: `docs/platform-completion-prompt-artifact-checklist-2026-
 | Outcome | Minimum requirement |
 | --- | --- |
 | Merge PR #185 into `staging` | Current PR checks green, Vercel preview usable, latest required commits pushed, no GitHub branch-protection/review block, and Charlie explicitly approves the staging-only merge. |
-| Complete staging QA | Post-merge staging SQL/RLS rerun, staging role credentials, test tenant data, provider setup or explicit skips, and mobile/device access if mobile is in current scope. |
+| Complete staging QA | Post-merge staging SQL/RLS rerun, staging role credentials, test tenant data, provider setup or explicit skips. Mobile/device/Swift physical QA is skipped for now. |
 | Certify dual GBP/EUR studio | NI/GBP and Ireland/EUR locations, two charges-enabled Stripe connected test accounts, location/account assignments, default/fallback review, staging webhook secret/events, test payment method, Stripe dashboard evidence, and approval for test-mode payments only. |
-| Start production/main work | Explicit production/main approval, staging/provider/device gates passed or explicitly skipped/futured, production SQL/RLS approval/access, env verification, deploy/smoke/monitoring approval, and later PR #184/main approval. |
+| Start production/main work | Explicit production/main approval, current staging/provider/Stripe gates passed or explicitly blocked/futured, production SQL/RLS approval/access, env verification, deploy/smoke/monitoring approval, and later PR #184/main approval. |
 
 ## Core Integration Evidence
 
@@ -53,6 +53,29 @@ Canonical blocker map: `docs/platform-completion-prompt-artifact-checklist-2026-
 | Preview public/demo route sweep | PR #185 preview public/demo route sweep passed on 2026-05-14 for public marketing/policy routes and demo schedule/classes/clients/marketing/reports/store/settings/vault/inbox/leaderboards/class-flows/community surfaces. | PASS/PARTIAL |
 | Existing mobile codebases inspected | `mobile/` React Native/Expo and `ios-swift/` Swift native foundations were inspected; both still require real-device release QA. | PARTIAL |
 | Package scripts and CI inspected | `package.json`, `mobile/package.json`, and `.github/workflows/*` were inspected and now include web, mobile, Swift, provider-preflight, and platform-audit guard coverage. | PASS/PARTIAL |
+
+## 2026-05-15 Staging Continuation Evidence
+
+| Requirement | Evidence | Status |
+| --- | --- | --- |
+| PR #185 staging merge | PR #185 is merged into `staging` at `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`; merge-time `quality`, Vercel, Vercel Preview Comments, and GitHub `iOS Native Smoke` checks were green. | PASS |
+| Staging deployment | Vercel Preview alias `https://pilates-v4-git-staging-soulflow.vercel.app` is Ready and points to deployment `dpl_DUM9jRvbpM1b9XqtiDC9Mtr3fYcv`. | PASS |
+| Post-merge SQL/RLS | `SQL_RLS_DATABASE_URL="$SUPABASE_STAGING_DIRECT_URL" pnpm db:verify:sql-rls` passed: 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, 0 flagged anon/authenticated grants. | PASS |
+| Core/public booking smoke | `pnpm test:smoke` passed against staging; `TEST_BOOKING_SUBDOMAIN=current-demo-admin pnpm test:booking` passed public catalog/create/confirm/subscription/cancel/order auth-boundary checks. | PASS |
+| Authenticated owner/studio/reporting smoke | Owner flow smoke passed 6/6, studio-content smoke passed 12/12, reporting regression smoke passed 22/22 with 2 data-presence skips because strict report-data enforcement was not set. | PASS/PARTIAL |
+| Authenticated mobile API smoke | Synthetic `current-demo-admin` owner, teacher, and client credentials passed `pnpm test:smoke:mobile` against staging with 33 passed, 0 failed, 0 skipped. Physical builds/devices remain skipped. | PASS/PARTIAL |
+| HQ onboarding/API access | HQ-authenticated API smoke returned 200 for settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe-accounts. HQ onboarding manifest API reports multi-Stripe ready with GBP and EUR accounts. | PASS/PARTIAL |
+| Dual GBP/EUR Stripe | Created charges-enabled test connected accounts `acct_1TXLFIJz0l5vhl75` GBP/GB and `acct_1TXLFRJw6CeZq6W1` EUR/IE, mapped them to QA locations, created deployed GBP/EUR booking PaymentIntents, confirmed them with test card, confirmed bookings, refunded both, and verified webhook reconciliation to `REFUNDED` payments and `CANCELLED` bookings. | PASS |
+| Dual-currency reporting filters | Added unrefunded staging GBP/EUR report probes. June 2026 reports returned 200; GBP location+currency filter showed `QA Northern Ireland GBP` revenue `34`, EUR location+currency filter showed `QA Ireland EUR` revenue `34`, and EUR currency-only filter isolated the Ireland row. Unfiltered combined reports still need manual/UI review to avoid silent mixed-currency interpretation. | PASS/PARTIAL |
+| Resend email | Resend domain `notify.thecurrent.app` is verified; owner marketing test-send, form request email, signed-copy email, and booking confirmation emails delivered to approved inboxes. Inbound reply remains partial. | PASS/PARTIAL |
+| Forms evidence/storage | Live staging form request `cmp6y98h00013rvtk5amvy9fa` was emailed, opened, signed, stored in private `uploads-private`, exported as verified JSON/PDF, and recorded request/open/sign/store/copy/export audit events. | PASS |
+| Supabase storage | Vercel Preview env has storage variables; Supabase Storage API shows public `uploads` and private `uploads-private` buckets, with `uploads-private` marked non-public. Live signed-form PDF stored in the private bucket. | PASS |
+| Instagram provider config | Authenticated `/api/social-media/providers/status` returned Instagram ready with no missing env, webhook token configured, QStash follow-up config ready, and trending library content present; TikTok remains missing and skipped. | PARTIAL |
+| Cron/automation | `pnpm test:cron-inventory` passed. Staging cron auth passed for `/api/cron/leaderboards`, `/api/cron/review-requests?limit=1`, and `/api/cron/automations`. The automation runner processed 0 due jobs and sent nothing. Reply-stop behavior remains partial without real inbound reply events. | PASS/PARTIAL |
+| Forms/store logic | `pnpm test:forms:evidence`, `pnpm test:forms:evidence-storage`, `pnpm test:forms:audit`, `pnpm test:store:inventory`, `pnpm test:store:inventory-reservations`, `pnpm test:store:checkout`, `pnpm test:store:fulfillment`, and `pnpm test:booking:add-ons` passed. | PASS/PARTIAL |
+| Store checkout expiry | Public store checkout created a GBP Stripe Checkout Session for QA product `cmp6ybj970005k0ui0i33cvau`; expiring it reconciled order `cmp6ybo6f001jrvtk0gff7z4b` to `CANCELLED` and payment `cmp6yboiz001nrvtkmtuspz5j` to `FAILED`. Hosted Checkout success remains manual/browser-blocked. | PASS/PARTIAL |
+| Booking failed payment | GBP PaymentIntent `pi_3TXLqHJz0l5vhl750vFNKXvP` was confirmed with Stripe declined-card test method; app payment `cmp6yi0n00021rvtk2g063rn6` reconciled to `FAILED`, and no booking was created. | PASS |
+| Recurring booking subscription | Staging recurring booking request failed: Stripe invoice returned `confirmation_secret` without expanded `payment_intent`, and the route returned `Could not initialize weekly subscription payment. Please try again.` | FAIL/BLOCKED |
 
 ## Named Files
 
@@ -83,7 +106,7 @@ Canonical blocker map: `docs/platform-completion-prompt-artifact-checklist-2026-
 | `pnpm test:multi-stripe-routing` | PASS | Logic coverage; not a substitute for two real connected Stripe accounts. |
 | Reporting regression suite | PASS/PARTIAL | Logic suite and CI steps passed; authenticated browser/API tail skipped without cookies. |
 | Mobile smoke suite | PASS/PARTIAL | Route/auth logic passed; preview role flows skipped without mobile credentials/subdomain env vars. |
-| Booking/payment/subscription tests | PARTIAL | Booking-flow config logic now covers separate single/subscription/pack offers, class overrides, legacy config, pricing, and vault embed settings. Vault embed static guard covers `/embed/vault`, workspace embed-code exposure, section toggles, disabled state, and empty state. Local/preview app reachable; full payment/subscription assertions skipped because default tenant `zenith` was absent. |
+| Booking/payment/subscription tests | PARTIAL/FAIL | Booking-flow config logic covers separate single/subscription/pack offers, class overrides, legacy config, pricing, and vault embed settings. Staging single booking success/refund/failure paths pass on `current-demo-admin`, but recurring booking subscription creation currently fails because Stripe returns invoice `confirmation_secret` without the expanded `payment_intent` shape the route expects. |
 | Forms lifecycle/evidence tests | PASS/PARTIAL | Local form evidence/hash/signing immutability, on-demand evidence PDF export, private PDF artifact pathing/upload attempt, standalone evidence verification, form audit metadata, same-origin POST, and throttling logic passed; audit SQL rollout and live durable storage/provider QA remain TODO. |
 | Marketing/automation tests | PASS/PARTIAL | Local review automation and mobile segment tests passed; live delivery/reply stop behavior still needs providers. |
 | Store/payment tests | PASS/PARTIAL | Inventory and reservation tests passed; live payment checkout/receipts still need Stripe/provider QA. |
@@ -108,7 +131,7 @@ Canonical blocker map: `docs/platform-completion-prompt-artifact-checklist-2026-
 | 4 | Forms, waivers, signing, legal evidence | Template lifecycle/signing/evidence hash, JSON export, generated PDF export, private artifact upload attempt, signed-copy PDF link, standalone evidence verifier, same-origin/throttling guards, studio sender routing regression, and app-level audit event writes exist. Audit SQL rollout, live durable storage verification, and live Resend delivery remain incomplete. | PARTIAL |
 | 5 | Marketing, reviews, Growth Academy, social | Multi-segment/mobile segment, review automation logic, support conversations, and registration tests pass. Live email/SMS delivery, replies, provider OAuth/webhooks, TikTok Shop remain blocked/TODO. | PARTIAL |
 | 6 | Store, commerce, products, payments, currency, Tap to Pay | Product/inventory/reservation logic implemented and tested. Public checkout/payment success/failure, receipts, stock through live payment, and native Tap to Pay remain blocked/TODO. | PARTIAL |
-| 7 | Multi-Stripe accounts and routing | Account-scoped customer logic and routing tests pass. Needs two real connected test accounts, deployed webhook reconciliation, and reports/mobile verification. | PARTIAL |
+| 7 | Multi-Stripe accounts and routing | Account-scoped customer logic and routing tests pass. Staging now has two charges-enabled connected test accounts, deployed webhook reconciliation, dual GBP/EUR booking payments, refunds, and authenticated mobile API smoke. Subscription/failure/store checkout paths and manual report comparison remain partial. | PASS/PARTIAL |
 | 8 | Reporting, dashboard, analytics, leaderboards | Reporting logic/CI regression steps pass; leaderboard ordering stable. Authenticated report smoke, drilldown UX, performance targets, and staging data accuracy remain. | PARTIAL |
 | 9 | React Native / Expo | Mobile typecheck/lint and route/auth smoke pass. EAS builds, push delivery, and physical iPhone/Android QA remain blocked. | PARTIAL |
 | 10 | Swift iOS | Swift bootstrap/navigation feature gates, test target, build, and simulator build pass. Real iPhone/TestFlight/private distribution QA remains blocked. | PARTIAL |
@@ -120,12 +143,12 @@ Canonical blocker map: `docs/platform-completion-prompt-artifact-checklist-2026-
 | --- | --- | --- |
 | SQL/RLS rollout | Demo feature visibility SQL, marketing consent SQL, and form audit-event SQL are applied and verified on staging. Production verifier run is not complete and production was not touched. | Rerun `pnpm db:verify:sql-rls` against staging after PR #185 merges to `staging`; run against production only after explicit production rollout approval. |
 | Provider/device preflight | Strict provider/device preflight is blocked until required env and evidence flags are present. | Run `pnpm qa:provider-preflight:report` to list exact missing credentials, dashboards, devices, role QA, and smoke sign-offs; strict `pnpm qa:provider-preflight` must pass before final sign-off. |
-| Stripe payments/webhooks | Real deployed webhook success/refund/subscription reconciliation, plus two connected test accounts by location/currency. | Provide/create two Stripe connected test accounts, webhook secrets for staging, and valid test tenant. |
-| Resend email | Real delivery, inbound replies, resend signed copy, and reply-to inbox behavior. | Provide staging Resend domain/inbound config and test inboxes. |
-| Twilio SMS | Real send/reply behavior and waitlist/cancellation SMS notifications. | Provide Twilio staging credentials and test phone numbers. |
-| Instagram/TikTok | OAuth, webhooks, auto-DM, AI replies, provider failure handling. | Provide live provider app credentials/webhook setup. |
+| Stripe payments/webhooks | Dual GBP/EUR deployed booking payment, confirmation, refund, failed-payment, store Checkout expiry, and webhook reconciliation passed in test mode. Recurring subscription creation fails and hosted store Checkout success remains manual/browser-blocked. | Fix or explicitly defer recurring subscription route; manually complete hosted store Checkout success if launch-critical. Production/live accounts remain production-only. |
+| Resend email | Verified domain, marketing test-send, booking confirmations, form request, and signed-copy delivery passed to approved inboxes. Inbound reply behavior remains partial. | Use only approved test inboxes for remaining inbound checks. |
+| Twilio SMS | Real send/reply behavior and waitlist/cancellation SMS notifications are skipped for now. | Future goal unless Charlie brings Twilio back into scope and provides staging credentials/test numbers. |
+| Instagram/TikTok | Instagram env/provider status is ready; OAuth/webhook/auto-DM dashboard behavior remains partial. TikTok is skipped for now. | Verify Instagram dashboard/OAuth/webhook behavior if launch-critical; keep TikTok future/skipped. |
 | Expo push | Push token registration and tap routing on physical devices. | Provide EAS/device setup and push credentials. |
 | React Native devices | Owner/teacher/client on iPhone and Android. | Run EAS preview builds and physical device QA. |
 | Swift devices | Real iPhone, TestFlight/private distribution. | Run archive/signing/TestFlight or private distribution with device. |
-| Staging authenticated browser QA | HQ, owner, teacher, client, demo, mobile web, embed user. | Provide cookies/credentials for staging or a seeded valid tenant. |
+| Staging authenticated browser QA | HQ/owner/teacher/client API smoke and owner/studio/reporting smoke passed. Manual browser/embed/device visual QA remains partial. | Continue manual/browser checks where useful; mobile builds/devices remain skipped. |
 | Production smoke | Homepage, auth roles, booking payment, forms, store, marketing, inbox, reports, feature toggles, mobile bootstrap, provider webhooks, 24h logs. | Only run after staging/provider/device gates are complete and production SQL/RLS is verified. |
