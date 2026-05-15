@@ -141,13 +141,13 @@ Latest local QA commands/checks that passed:
 
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
-| HQ dashboard | PARTIAL | Build/typecheck/API presence | Needs full browser role QA as HQ user. |
-| HQ studios list/detail | PARTIAL | Routes build | Needs manual create/update/onboarding QA. |
-| HQ global feature toggles | PASS/PARTIAL | Runtime gate checks + feature-gate matrix | Forms global off blocked web API and mobile bootstrap. Still needs full manual browser sweep for every module. |
-| HQ studio-specific feature toggles | PASS/PARTIAL | Runtime gate checks + feature-gate matrix | Marketing and social studio-off checks passed. Still needs manual browser sweep for every role. |
+| HQ dashboard | PASS/PARTIAL | Authenticated staging browser/API sweep | Synthetic staging-only HQ user `qa-hq-staging@thecurrent.app` loaded `/hq`, `/hq/settings`, `/hq/studios`, `/hq/sales`, `/hq/leaderboards`, `/hq/analytics`, `/hq/support`, and `/hq/inbox` with no browser console/page errors. Production HQ smoke remains production-only. |
+| HQ studios list/detail | PASS/PARTIAL | Authenticated staging browser/API sweep | `/hq/studios` and demo studio detail loaded; Onboarding tab showed payment readiness and multiple Stripe accounts. Manual create/update/destructive studio edits were not run. |
+| HQ global feature toggles | PASS/PARTIAL | Runtime gate checks + feature-gate matrix + HQ browser/API sweep | Forms global off blocked web API and mobile bootstrap. HQ settings browser/API loaded current feature/demo settings; exhaustive hidden/visible browser sweeps for every role remain useful but are not a staging blocker. |
+| HQ studio-specific feature toggles | PASS/PARTIAL | Runtime gate checks + feature-gate matrix + HQ browser/API sweep | Marketing and social studio-off checks passed. HQ studio detail/onboarding browser/API loaded for the demo tenant; exhaustive role-by-role visual sweep remains useful but is not a staging blocker. |
 | HQ onboarding manifest/app package readiness | PASS | Manifest export + `pnpm onboarding:apps --dry-run` | Manifest now exposes app package validation errors, planned artifacts, release checklist links, payment readiness, and operator commands. Prep runner writes an app package summary JSON on real runs. |
-| HQ multi-Stripe account setup API | PARTIAL | Route/build/routing logic | Needs browser/API QA creating two real test connected accounts. |
-| HQ sales/leads/demo requests | PARTIAL | Routes build + previous demo request checks | Needs deployed production check when ads are running. |
+| HQ multi-Stripe account setup API | PASS/PARTIAL | Route/build/routing logic + authenticated staging HQ API/browser sweep | HQ stripe-account API returned the two charges-enabled connected test accounts and the onboarding tab exposed multi-account payment readiness. Manual browser add/disable account mutations remain non-blocking until production/live setup. |
+| HQ sales/leads/demo requests | PASS/PARTIAL | Authenticated staging browser/API sweep + previous demo request checks | Sales leads, agents, and demos APIs returned 200 and `/hq/sales` loaded. Needs deployed production check only when ads/real inbound lead sources are running. |
 
 ## Authentication / Access
 
