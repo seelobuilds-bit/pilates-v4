@@ -27,8 +27,8 @@ When staging QA continues, skip blocked rows, continue through every unblocked r
 Minimum unblock requirements:
 
 - PR #185 staging merge: complete. PR #185 merged into `staging` at `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`.
-- Staging QA: post-merge staging SQL/RLS, public booking smoke, owner/studio/reporting smoke, HQ API smoke, and authenticated owner/teacher/client mobile API smoke passed. Remaining staging QA is targeted provider/manual coverage. TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA are skipped for now.
-- Dual GBP/EUR certification: staging test-mode certification passed with NI/GBP and Ireland/EUR QA locations, two charges-enabled Stripe connected test accounts, location/account/default routing, webhook endpoint/signing secret/events, deployed test payments, bookings, refunds, and webhook reconciliation.
+- Staging QA: post-merge staging SQL/RLS, public booking smoke, owner/studio/reporting smoke, HQ API smoke, authenticated owner/teacher/client mobile API smoke, manual charge, and non-refundable cancellation checks passed. Remaining staging QA is targeted provider/manual browser coverage. TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, and Swift physical QA are skipped for now.
+- Dual GBP/EUR certification: staging test-mode certification passed with NI/GBP and Ireland/EUR QA locations, two charges-enabled Stripe connected test accounts, location/account/default routing, webhook endpoint/signing secret/events, deployed test payments, bookings, refunds, recurring subscriptions, manual charges, non-refundable cancellations, and webhook reconciliation.
 - Production/main: explicit production approval, production SQL/RLS/env/deploy/smoke/monitoring approval, and later PR #184/main approval.
 
 ## Platform Gates And Build Health
