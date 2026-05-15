@@ -455,7 +455,7 @@ When this work continues later:
 | Reports visibility | Feature-gate tests, mobile/report route guards, owner report browser QA, and teacher `/teacher/reports` staging browser/API QA. | PASS/PARTIAL | Device/mobile visual QA remains future; owner and teacher web report access no longer block current staging QA. |
 | Inbox visibility | Teacher inbox disable and mobile gates covered; staging teacher browser QA for `/teacher/inbox`, `/api/teacher/clients`, and `/api/teacher/inbox` passed after `d18ef638`. | PASS/PARTIAL | Real inbox send/read/unread QA and provider replies remain partial. |
 | Community visibility | Feature gate/source coverage. | PASS/PARTIAL | Authenticated browser/mobile sweep. |
-| Leaderboards visibility | Feature/source coverage and presentation tests. | PASS/PARTIAL | Browser contrast/layout QA. |
+| Leaderboards visibility | Feature/source coverage, presentation tests, and authenticated staging desktop/mobile browser/API QA. | PASS | Owner staging QA loaded `/studio/leaderboards` on desktop and mobile, confirmed the visible Leaderboards heading, no Prisma/runtime markers, `/api/leaderboards?type=STUDIO` and `/api/leaderboards?type=TEACHER` both 200 with 4 rows, and no visible/clickable sidebar footer overlap after `9f2105b7`. |
 | Marketing visibility | Feature/API/mobile gates and marketing tests. | PASS/PARTIAL | Real provider delivery and browser QA. |
 | Social visibility | Feature gates hide surfaces; Vercel Preview has Instagram env names; TikTok is skipped for now. | PARTIAL/BLOCKED | Instagram OAuth/webhook QA if dashboard setup is available. |
 | Forms visibility | Global forms-off API/mobile checks and SQL applied. | PASS/PARTIAL | Authenticated browser and live send/sign QA. |
@@ -549,7 +549,7 @@ When this work continues later:
 | Revenue/bookings/attendance/fill/retention/instructors/marketing/social/cancellations/refunds/location/currency | Reporting suite and matrix list coverage. | PASS/PARTIAL | Known staging dataset and cross-check against dashboard/mobile. |
 | Performance split/timing logs/auto-refresh | Reporting performance tests and headers/logs exist. | PASS/PARTIAL | Staging timing review against real dataset and targets. |
 | Dashboard colors/date pickers/quick actions | UI exists. | PARTIAL | Browser visual QA. |
-| Leaderboards contrast/banner/readability | Leaderboard tests pass. | PASS/PARTIAL | Desktop/mobile visual QA. |
+| Leaderboards contrast/banner/readability | Leaderboard tests plus authenticated staging desktop/mobile browser/API QA pass. | PASS | Staging screenshots `/tmp/pilates-leaderboards-desktop-staging.png` and `/tmp/pilates-leaderboards-mobile-staging.png` captured readable leaderboard surfaces; page/API checks passed and the sidebar footer remained the top clickable element where visible. |
 
 ## Phase 9: React Native / Expo
 
