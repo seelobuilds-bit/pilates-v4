@@ -57,6 +57,21 @@ const WEEKDAY_TO_INDEX: Record<string, number> = {
   Sat: 6,
 }
 
+const SHORT_WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const SHORT_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+function formatShortMonthDay(date: Date) {
+  return `${date.getDate()} ${SHORT_MONTH_LABELS[date.getMonth()]}`
+}
+
+function formatDisplayDate(date: Date) {
+  return `${formatShortMonthDay(date)} ${date.getFullYear()}`
+}
+
+function formatWeekContainingLabel(date: Date) {
+  return `${SHORT_WEEKDAY_LABELS[date.getDay()]}, ${formatShortMonthDay(date)}`
+}
+
 function getSessionTimeZone(cls: ClassSession) {
   return resolveClassSessionTimeZone({
     classSessionTimeZone: cls.timezone,
@@ -211,8 +226,8 @@ export default function TeacherSchedulePage() {
   const formatDateRange = () => {
     const start = weekDates[0]
     const end = weekDates[6]
-    const startMonth = start.toLocaleDateString('en-US', { month: 'short' })
-    const endMonth = end.toLocaleDateString('en-US', { month: 'short' })
+    const startMonth = SHORT_MONTH_LABELS[start.getMonth()]
+    const endMonth = SHORT_MONTH_LABELS[end.getMonth()]
     if (startMonth === endMonth) {
       return `${startMonth} ${start.getDate()} - ${end.getDate()}, ${start.getFullYear()}`
     }
@@ -387,12 +402,7 @@ export default function TeacherSchedulePage() {
             <div className="text-center lg:flex-1">
               <p className="font-semibold text-gray-900">{formatDateRange()}</p>
               <p className="text-sm text-gray-500">
-                Week containing{" "}
-                {new Date(`${selectedDate}T12:00:00`).toLocaleDateString("en-GB", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
+                Week containing {formatWeekContainingLabel(new Date(`${selectedDate}T12:00:00`))}
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -445,11 +455,11 @@ export default function TeacherSchedulePage() {
                   }`}
                 >
                   <span className={`block text-[11px] font-semibold uppercase ${isSelected ? "text-white/80" : "text-gray-500"}`}>
-                    {date.toLocaleDateString("en-US", { weekday: "short" })}
+                    {SHORT_WEEKDAY_LABELS[date.getDay()]}
                   </span>
                   <span className="block text-lg font-bold">{date.getDate()}</span>
                   <span className={`block text-[11px] ${isSelected ? "text-white/80" : "text-gray-400"}`}>
-                    {date.toLocaleDateString("en-US", { month: "short" })}
+                    {SHORT_MONTH_LABELS[date.getMonth()]}
                   </span>
                 </button>
               )
@@ -596,13 +606,7 @@ export default function TeacherSchedulePage() {
                       <div className="mb-3 flex items-center justify-between">
                         <div>
                           <p className="text-sm font-semibold text-gray-900">{dayNames[i]}</p>
-                          <p className="text-xs text-gray-500">
-                            {date.toLocaleDateString("en-GB", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </p>
+                          <p className="text-xs text-gray-500">{formatDisplayDate(date)}</p>
                         </div>
                         <Badge variant="secondary" className="text-xs">
                           {dayClasses.length} class{dayClasses.length === 1 ? "" : "es"}
@@ -957,7 +961,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
 
 
 
