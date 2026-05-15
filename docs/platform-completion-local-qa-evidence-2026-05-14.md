@@ -15,8 +15,12 @@ This evidence log captures the latest local and PR-preview checks run after the 
 - `TEST_BASE_URL=https://pilates-v4-git-staging-soulflow.vercel.app TEST_HTTP_TIMEOUT_MS=25000 pnpm test:smoke` passed.
 - `TEST_BASE_URL=https://pilates-v4-git-staging-soulflow.vercel.app TEST_BOOKING_SUBDOMAIN=current-demo-admin TEST_HTTP_TIMEOUT_MS=25000 pnpm test:booking` passed.
 - Authenticated owner smoke passed 6/6, studio-content smoke passed 12/12, and reporting regression smoke passed 22/22 with 2 data-presence skips.
+- After pushing docs commit `bb76bc29` to `staging`, SQL/RLS, public smoke, and booking/payment/subscription route-guard smoke were rerun against `https://pilates-v4-git-staging-soulflow.vercel.app` and passed; SQL/RLS again checked 25 SQL files, 119 public tables, 0 disabled RLS tables, and 0 flagged grants.
+- Fresh authenticated staging smoke after the docs push passed with signed sessions: owner flow 6/0/0, studio-content 12/0/0, and strict deployed reporting regression 24/0/0.
 - Authenticated mobile API smoke using synthetic `current-demo-admin` owner, teacher, and client credentials passed 33/33 with 0 failures and 0 skips.
+- Mobile API smoke was rerun after a staging-only demo credential refresh for owner `demo@thecurrent.app` and teacher `amelia.ross@demo.com`; the rerun passed 33/0/0 for owner, teacher, and client `seelobuilds@gmail.com`. No Expo/EAS/mobile build or physical-device QA was run.
 - HQ API smoke returned 200 for settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe-account APIs.
+- Fresh HQ API smoke with current route names returned 200 for settings, studios, users, sales leads, leaderboards, onboarding manifest, and stripe-account APIs.
 - HQ onboarding manifest API reports payment readiness true with GBP/GB account `acct_1TXLFIJz0l5vhl75` and EUR/IE account `acct_1TXLFRJw6CeZq6W1`.
 - Dual GBP/EUR Stripe staging certification passed in test mode: deployed public booking created GBP and EUR PaymentIntents on the correct connected accounts, test-card confirmation succeeded, booking confirmation created bookings, full refunds were issued, and webhook reconciliation set both payments to `REFUNDED` and both bookings to `CANCELLED`.
 - Additional paid report probes were left unrefunded as staging test data: GBP PaymentIntent `pi_3TXLcnJz0l5vhl750YE86kNn`, payment `cmp6y03pl000orvtkb2pmmuoq`; EUR PaymentIntent `pi_3TXLd4Jw6CeZq6W10tEC8QYf`, payment `cmp6y0h66000wrvtk7opbdp58`.
@@ -43,6 +47,7 @@ This evidence log captures the latest local and PR-preview checks run after the 
 - Non-refundable cancellation QA passed through the public client cancellation route after moving staging-only QA sessions inside the 12-hour cancellation window: GBP booking `cmp6y07zq000rrvtkzl7l3w6b` and EUR booking `cmp6y0l4b000zrvtkor96yuy1` both returned `cancellationType=NO_REFUND`, `refundStatus=NONE`, stayed on their original connected accounts/currencies, and were marked `CANCELLED` while payments stayed `SUCCEEDED`.
 - Instagram webhook staging-safe checks passed: valid verification challenge returned 200 with the expected challenge body, and invalid signed POST returned 401 without processing.
 - Full automation cron plumbing passed safely: DB inspection found 0 pending automation jobs, and `/api/cron/automations` returned 200 with `processed=0`, `sent=0`, `skipped=0`, and `failed=0`.
+- GitHub PR-based Reporting Smoke for the `staging` -> `main` launch-readiness workflow still fails on CI with an undici timeout inside `runDataPresenceChecks` after the report pages load; the current deployed-staging strict rerun with refreshed cookies passes 24/0/0. Do not touch PR #184 or `main` to resolve this without explicit production/main approval.
 - Migration rehearsal remains blocked: no real studio export files/source mapping were found, only synthetic login CSVs.
 - TikTok, Twilio, React Native/Expo mobile builds, push/device QA, Apple/TestFlight signing, Swift physical QA, production SQL/RLS, production deploy, production smoke, PR #184, and `main` remain untouched/out of scope.
 
