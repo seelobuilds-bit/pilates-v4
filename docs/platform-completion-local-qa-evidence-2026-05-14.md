@@ -8,7 +8,7 @@ This evidence log captures the latest local and PR-preview checks run after the 
 
 ## 2026-05-15 Staging Continuation Evidence
 
-- PR #185 merged into `staging`; latest staging commit: `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`.
+- PR #185 merged into `staging` at `a4f099ff31e88a0d42d9f8260ef59fded0b2a318`; later staging QA/doc commits continue from that merge.
 - Follow-up PR #187 merged into `staging` at `ee24dfe4aae85c2690d9c7004b6e03b45f42c3eb` after fixing card-on-file manual charges; PR #187 `quality`, Vercel, and Vercel Preview Comments passed.
 - Vercel staging Preview alias `https://pilates-v4-git-staging-soulflow.vercel.app` is Ready on deployment `dpl_4zb77JavsUujkuc1dM7GYemNv4fp` after PR #187.
 - Post-merge `SQL_RLS_DATABASE_URL="$SUPABASE_STAGING_DIRECT_URL" pnpm db:verify:sql-rls` passed: 25 SQL files, 119 public tables, 0 disabled RLS tables, 0 flagged grants.
@@ -23,13 +23,16 @@ This evidence log captures the latest local and PR-preview checks run after the 
 - Earlier June 2026 owner reports returned 200 and proved location/currency separation for the QA rows: GBP location+currency filter showed `QA Northern Ireland GBP` revenue `34`, EUR location+currency filter showed `QA Ireland EUR` revenue `34`, and EUR currency-only filter isolated the Ireland/EUR row. Those same QA bookings were later moved inside the 12-hour window and canceled for no-refund cancellation QA, so any future reporting rerun should account for the updated May cancellation dataset. The unfiltered combined view includes both currencies numerically, so manual UI copy/review is still needed before calling combined multi-currency reporting production-ready.
 - Stripe staging webhook endpoint `we_1TXKwyFYkU4eJD3SldyfctvJ` points to `https://pilates-v4-git-staging-soulflow.vercel.app/api/webhooks/stripe` with required checkout/payment/refund/subscription/failure events.
 - Resend domain `notify.thecurrent.app` is verified; marketing test-send to approved inbox `charlie@thecurrent.app` delivered with message `4ec70ba5-9638-45af-b8b4-b0381a625ebb`.
+- Resend inbound/reply-stop staging check passed for the signed webhook path: inbound message `cmp72f5jb0005rh6la6myl32g` was created from approved client inbox `seelobuilds@gmail.com`, linked to sent job `cmp72ekgp0003apuzbott6rff`, and cancelled pending automation job `cmp72ekiy0005apuznmxoxy6t` with `skippedReason="Stopped because client replied"`. This used a staging-safe synthetic signed Resend event, so true mailbox-to-Resend receiving/body-fetch behavior remains manual/provider partial.
 - Live forms/evidence QA passed against staging: form request `cmp6y98h00013rvtk5amvy9fa` was emailed to approved inbox `charlie@thecurrent.app`, opened, signed, stored as private evidence PDF in `uploads-private`, exported as verified JSON and PDF, and generated audit events `REQUEST_SENT`, `REQUEST_OPENED`, `REQUEST_SIGNED`, `EVIDENCE_PDF_STORED`, `SIGNED_COPY_SENT`, and `EVIDENCE_EXPORTED`.
 - Resend delivery for the live forms path passed: form request email `5e386575-2697-4f2c-8393-ffad84a81f58` and signed-copy email `80babe0e-1c0b-4176-abcd-197407b2741c` both show `last_event=delivered`.
 - Supabase Storage API shows public `uploads` and private `uploads-private` buckets; the live signed-form artifact was stored at `studio/cmmfcmhps0002iunvpv87ctds/forms/cmp6y98h00013rvtk5amvy9fa/signed-evidence-0bf86310073f.pdf`.
-- Authenticated Instagram provider status reports Instagram ready with webhook verify token configured, QStash follow-up config ready, and trending library content present; TikTok remains missing and skipped.
+- Authenticated Instagram provider status reports Instagram ready with webhook verify token configured, QStash follow-up config ready, and trending library content present. Studio and teacher OAuth-start probes return Instagram authorize URLs with client ID and signed state, but `redirectUri` points at the old `codex-inspiration-auto-dm` preview instead of the current staging alias. TikTok remains missing and skipped.
 - `pnpm test:email-routing`, `pnpm test:marketing:test-send`, `pnpm test:forms:evidence`, `pnpm test:forms:evidence-storage`, `pnpm test:forms:audit`, `pnpm test:store:inventory`, `pnpm test:store:inventory-reservations`, `pnpm test:store:checkout`, `pnpm test:store:fulfillment`, `pnpm test:booking:add-ons`, and `pnpm test:cron-inventory` passed.
 - Staging cron auth returned 200 for `/api/cron/leaderboards`, `/api/cron/review-requests?limit=1`, and `/api/cron/automations`; the automation runner processed 0 jobs and sent nothing.
-- Store checkout expiry/webhook QA passed: staging QA product `cmp6ybj970005k0ui0i33cvau` created a GBP Stripe Checkout Session through the public store path; expiring the session reconciled order `cmp6ybo6f001jrvtk0gff7z4b` to `CANCELLED` and payment `cmp6yboiz001nrvtkmtuspz5j` to `FAILED` with inventory-restored notes. A second success-path attempt was safely expired after hosted Stripe Checkout did not expose card fields to Playwright automation; full hosted Checkout success remains manual/browser-blocked.
+- Store checkout expiry/webhook QA passed: staging QA product `cmp6ybj970005k0ui0i33cvau` created a GBP Stripe Checkout Session through the public store path; expiring the session reconciled order `cmp6ybo6f001jrvtk0gff7z4b` to `CANCELLED` and payment `cmp6yboiz001nrvtkmtuspz5j` to `FAILED` with inventory-restored notes.
+- Hosted public store Checkout success QA passed on staging: order `ORD-20260515-5N2TDL` / `cmp72o3ub0004furo0oj5p5qe` returned from hosted Stripe Checkout and reconciled to `PROCESSING` / `paid`; payment `cmp72o47m0008furo7y05iy3q` is `SUCCEEDED` with PaymentIntent `pi_3TXNj0Jz0l5vhl7518lZsC0Y` on connected account `acct_1TXLFIJz0l5vhl75`.
+- Public account and owner store browser follow-up passed/partial on staging: the approved client inbox `seelobuilds@gmail.com` was given staging-only login access, the public account Orders tab showed order `ORD-20260515-5N2TDL` with `PROCESSING` and `£5.00`, and the owner `/studio/store` dashboard showed `1 Pending Orders`, `£5.00 Revenue`, and the QA product. Public order line-item/detail presentation and client-profile commerce tab rendering remain manual/presentation partial, not payment reconciliation blockers.
 - Booking failed-payment webhook QA passed: GBP PaymentIntent `pi_3TXLqHJz0l5vhl750vFNKXvP` on connected account `acct_1TXLFIJz0l5vhl75` was confirmed with Stripe declined-card test method, app payment `cmp6yi0n00021rvtk2g063rn6` reconciled to `FAILED` with failure message `Your card was declined.`, and no booking was created.
 - Booking recurring subscription QA originally failed on staging: `bookingType=recurring` for `current-demo-admin` returned `Could not initialize weekly subscription payment. Please try again.` Stripe created subscription `sub_1TXLwOJz0l5vhl75OxQmYTC3` and invoice `in_1TXLwOJz0l5vhl75hcVylcKQ`; the invoice exposes a `confirmation_secret` of type `payment_intent` but no expanded `payment_intent`.
 - Follow-up recurring subscription fix passed on the staging alias `https://pilates-v4-git-staging-soulflow.vercel.app`: the route resolved Stripe invoice `confirmation_secret`, created PaymentIntent `pi_3TXMl5Jz0l5vhl751NxLuk46`, confirmed it with `pm_card_visa`, and `/api/booking/current-demo-admin/confirm-payment` created booking `cmp70lq180008vs9wtqb6un3j` with payment `cmp70lk2r0004vs9wvdu94mhy`. Test subscription `sub_1TXMl4Jz0l5vhl75qXK7XkO1` was active before cleanup and then canceled in Stripe test mode.
@@ -152,7 +155,7 @@ Passed:
 
 Important limitation:
 
-- These are local logic checks. Real email/SMS delivery, inbound replies, reply-stop behavior, and provider IDs still require Resend/Twilio staging provider QA.
+- These are local logic checks. Staging approved-inbox Resend delivery and signed inbound webhook reply-stop behavior now have live evidence. Real SMS delivery, true mailbox-to-Resend receiving/body-fetch behavior, and provider IDs still require provider/manual QA if launch-critical.
 
 ## Forms, Public Security, Mobile, And Native
 
@@ -208,11 +211,11 @@ For the complete current access/blocker/approval map, use `docs/platform-complet
 `pnpm qa:provider-preflight:report` without staging env/evidence flags still reports 13 blocked categories. With the cached staging env and evidence flags for completed checks, report-only preflight now passes core app/session and still reports the remaining production, skipped, or partial provider/manual categories:
 
 - Production SQL/RLS and production smoke readiness.
-- Resend inbound reply evidence remains partial; form request, signed-copy, marketing, and booking receipt delivery to approved inboxes now pass.
+- Resend signed inbound webhook/reply-stop evidence now passes; true mailbox-to-Resend receiving/body-fetch behavior remains partial. Form request, signed-copy, marketing, and booking receipt delivery to approved inboxes pass.
 - Twilio SMS send/reply/STOP, skipped for now.
 - Supabase live signed-form artifact upload/resend/export evidence now passes.
-- Automation reply-stop evidence remains partial; the full automation runner itself now passed safely with zero due jobs and zero sends.
-- Instagram OAuth/webhook/auto-DM dashboard behavior.
+- Automation reply-stop evidence now passes for the signed Resend inbound webhook path; the full automation runner itself also passed safely with zero due jobs and zero sends.
+- Instagram OAuth/webhook/auto-DM dashboard behavior; OAuth-start reaches Instagram but the redirect URI still needs Vercel/Meta dashboard review if launch-critical.
 - TikTok OAuth/webhooks/TikTok Shop, skipped for now.
 - Expo/mobile push/build credentials and devices, skipped for now.
 - Swift/private release evidence, skipped for now.
