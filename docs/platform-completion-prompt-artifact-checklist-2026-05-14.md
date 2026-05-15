@@ -482,7 +482,7 @@ When this work continues later:
 
 | Requirement | Evidence | State | Done means / next action |
 | --- | --- | --- | --- |
-| Structured client notes | `pnpm test:client-notes` and UI/routes exist. | PASS/PARTIAL | Owner/teacher browser permission QA. |
+| Structured client notes | `pnpm test:client-notes`, UI/routes, and staging owner/teacher role QA pass. | PASS | Owner created note `cmp7doc6r0005otzm9ofhjuwx`; teacher saw it with `canEdit=false` and could not edit it; teacher created/edited own note `cmp7doex70007otzm7b5b0s5r`; owner saw both notes; owner and teacher client profile pages rendered without console/page errors. |
 | Compact bookings/commerce tabs | `pnpm test:client-profile:commerce` passes. | PASS/PARTIAL | Browser layout QA with real payments/subscriptions. |
 | Currency display in profile commerce | Currency propagation tests pass. | PASS/PARTIAL | Multi-currency staging dataset QA. |
 | Actual client chat thread and send from profile | Communications/inbox tests pass. | PASS/PARTIAL | Real inbound replies and unread clearing on staging. |
