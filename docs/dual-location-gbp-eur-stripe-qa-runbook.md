@@ -110,7 +110,7 @@ Done means every refund and cancellation outcome uses the original account and c
 6. Run a manual EUR charge for the client.
 7. Confirm both charges reconcile to the correct connected account and client profile.
 
-Current evidence: the recurring subscription invoice-refresh fix passed on the staging alias `https://pilates-v4-git-staging-soulflow.vercel.app` for GBP account `acct_1TXLFIJz0l5vhl75` with PaymentIntent `pi_3TXMl5Jz0l5vhl751NxLuk46`, booking `cmp70lq180008vs9wtqb6un3j`, and canceled test subscription `sub_1TXMl4Jz0l5vhl75qXK7XkO1`. Done means also sampling EUR recurring and staff-initiated payments if launch-critical so they follow the same account/currency rules as public bookings.
+Current evidence: the recurring subscription invoice-refresh fix passed on the staging alias `https://pilates-v4-git-staging-soulflow.vercel.app` for GBP account `acct_1TXLFIJz0l5vhl75` with PaymentIntent `pi_3TXMl5Jz0l5vhl751NxLuk46`, booking `cmp70lq180008vs9wtqb6un3j`, and canceled test subscription `sub_1TXMl4Jz0l5vhl75qXK7XkO1`; and for EUR account `acct_1TXLFRJw6CeZq6W1` with PaymentIntent `pi_3TXMpvJw6CeZq6W11HooNFaB`, booking `cmp70s60p000jvs9w07ayee52`, and canceled test subscription `sub_1TXMpvJw6CeZq6W1rnAlnr4Z`. Done means also sampling staff-initiated payments if launch-critical so they follow the same account/currency rules as public bookings.
 
 ## Store And Add-On Tests
 
