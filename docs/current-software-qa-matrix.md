@@ -183,7 +183,7 @@ Latest local QA commands/checks that passed:
 | Feature | Status | QA Scope | Notes |
 | --- | --- | --- | --- |
 | Studio schedule | PARTIAL | Desktop/mobile route render + API tests | Needs browser create/edit/cancel/check-in QA. |
-| Studio/teacher/mobile date filtering | PASS/PARTIAL | `pnpm test:schedule:timezone` + `pnpm typecheck` | Date-only filters now resolve in the studio/location timezone, including Dublin DST boundaries. Needs browser role QA against real schedule data. |
+| Studio/teacher/mobile date filtering | PASS | `pnpm test:schedule:timezone` + staging owner/teacher/public browser and mobile API probes | Date-only filters resolve in the studio/location timezone, including Dublin DST boundaries. Staging probe on 2026-05-15 verified owner `/api/studio/schedule?start=2026-05-15&end=2026-05-15` returned 6 same-day classes, client mobile `/api/mobile/schedule?from=2026-05-15&to=2026-05-15&mode=all` returned 6 same-day classes, teacher schedule API returned 6 classes for the selected week, and studio schedule/detail, teacher schedule/detail, and public booking pages rendered without Prisma/runtime errors. |
 | Mobile credit booking action | PASS/PARTIAL | `pnpm test:mobile-schedule-credit-booking` + mobile typecheck | React Native schedule list/detail now receives available-credit action metadata, shows whether a paid class will use 1 credit or needs web checkout, and books natively when credits are available instead of sending every paid class to web checkout. Needs real-device QA. |
 | Teacher schedule | PARTIAL | Desktop/mobile route render + API tests | Date selector and note alert need manual QA. |
 | Class types | PARTIAL | Routes build | Needs browser create/edit/pill styling/currency QA. |
