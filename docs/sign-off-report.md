@@ -62,6 +62,7 @@ Minimum blockers by outcome:
 - Reporting non-refundable cancellation metrics now share one covered calculation path for owner summary, trend series, and drilldown rows, including exclusion of refunded or non-policy cancellations.
 - Reporting instructor table sorting now uses a shared covered helper across live and demo owner reports, including all richer instructor columns.
 - Reporting performance observability now adds `Server-Timing` and `X-Report-Duration-Ms` headers plus structured load/build/fallback timing logs to owner report responses; the owner report page already auto-loads and refreshes on filters/manual return-to-tab behavior.
+- Owner dashboard/report visual QA found and fixed a staging React hydration error: `57458f7d` makes owner dashboard class date/time labels use the studio timezone, the fixed Vercel deployment was assigned to the staging-only alias, and `/studio` plus `/studio/reports` now render owner quick actions and report controls with zero console/page errors on the canonical staging URL.
 - Reporting preset date windows now use calendar-day boundaries so one-day/today-style requests start at local midnight instead of including the previous 24 hours.
 - Leaderboard contrast hardening now normalizes configured colors and chooses readable foreground text for accent panels and text accents in the active studio leaderboard route.
 - Tap-to-pay truth-in-product hardening now keeps pending in-person collection records non-card-present until a real Stripe Terminal/Tap to Pay SDK collection path can reconcile provider evidence.
