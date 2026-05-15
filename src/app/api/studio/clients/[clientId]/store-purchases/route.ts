@@ -5,6 +5,7 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
+import { requireCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 
@@ -540,12 +541,18 @@ export async function POST(
           legacyStudioStripeAccountId: access.studio.stripeAccountId,
           client: access.client,
         })
+        const paymentMethodId = await requireCustomerCardOnFilePaymentMethod({
+          stripe,
+          stripeAccountId,
+          customerId,
+        })
 
         const intent = await stripe.paymentIntents.create(
           {
             amount: totalInCents,
             currency,
             customer: customerId,
+            payment_method: paymentMethodId,
             description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
             confirm: true,
             off_session: true,
