@@ -84,6 +84,7 @@ export interface DashboardData {
   greeting: string
   currentDate: string
   currency: string
+  timezone?: string | null
   selectedRange?: {
     key: "today" | "this_month" | "7" | "30" | "90" | "365" | "custom"
     label: string
@@ -406,4 +407,3 @@ export interface CommunityData {
     messages: ChatMessage[]
   } | null
 }
-

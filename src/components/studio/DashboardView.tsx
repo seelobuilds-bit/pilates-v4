@@ -89,6 +89,23 @@ const DASHBOARD_RANGE_LABELS: Record<string, string> = {
   "365": "Last 365 days",
 }
 
+function formatDashboardTime(value: Date | string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  }).format(new Date(value))
+}
+
+function formatDashboardDate(value: Date | string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone,
+  }).format(new Date(value))
+}
+
 function reorderWidgets(order: WidgetId[], draggedId: WidgetId, targetId: WidgetId) {
   if (draggedId === targetId) return order
   const next = [...order]
@@ -105,6 +122,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const now = new Date()
+  const displayTimeZone = data.timezone || "UTC"
   const moduleAccess = data.moduleAccess ?? {
     reportsEnabled: true,
     inboxEnabled: true,
@@ -615,7 +633,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                             <div className="flex min-w-0 items-center gap-3 sm:gap-4">
                               <div className={`rounded-lg p-2 text-center ${isPast ? "bg-gray-200" : "bg-violet-100"}`}>
                               <p className={`text-lg font-bold ${isPast ? "text-gray-500" : "text-violet-600"}`}>
-                                {startTime.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                                {formatDashboardTime(startTime, displayTimeZone)}
                               </p>
                             </div>
                               <div className="min-w-0">
@@ -748,12 +766,8 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                           </span>
                         </div>
                         <p className="text-xs text-gray-500">
-                          {new Date(cls.startTime).toLocaleDateString("en-US", {
-                            weekday: "short",
-                            month: "short",
-                            day: "numeric",
-                          })}{" "}
-                          at {new Date(cls.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                          {formatDashboardDate(cls.startTime, displayTimeZone)} at{" "}
+                          {formatDashboardTime(cls.startTime, displayTimeZone)}
                         </p>
                         <p className="text-xs text-gray-400 mt-1">
                           {cls.teacher.user.firstName} {cls.teacher.user.lastName[0]}. • {cls.location.name}

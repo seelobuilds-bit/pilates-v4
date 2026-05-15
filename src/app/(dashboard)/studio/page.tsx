@@ -22,8 +22,9 @@ type ResolvedRange = {
   endDateISO: string
 }
 
-type CachedDashboardSnapshot = Omit<DashboardData, "greeting" | "currentDate" | "selectedRange" | "currency"> & {
+type CachedDashboardSnapshot = Omit<DashboardData, "greeting" | "currentDate" | "selectedRange" | "currency" | "timezone"> & {
   studioCurrency: string
+  studioTimezone: string | null
 }
 
 function dateOnlyISO(date: Date) {
@@ -124,10 +125,11 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
 
     const studio = await db.studio.findUnique({
       where: { id: studioId },
-      select: { stripeCurrency: true },
+      select: { stripeCurrency: true, timezone: true },
     })
 
     const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
+    const studioTimezone = studio?.timezone || null
     const startOfToday = new Date(`${currentDayISO}T00:00:00`)
     const endOfToday = new Date(startOfToday)
     endOfToday.setHours(23, 59, 59, 999)
@@ -521,6 +523,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           description: "Report datapoint",
         },
       ],
+      studioTimezone,
     }
   },
   ["studio-dashboard-snapshot"],
@@ -566,6 +569,7 @@ export default async function StudioDashboardPage({
     greeting: getGreeting(),
     currentDate: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
     currency: snapshot.studioCurrency,
+    timezone: snapshot.studioTimezone,
     selectedRange: {
       key: selectedRange.key,
       label: selectedRange.label,
