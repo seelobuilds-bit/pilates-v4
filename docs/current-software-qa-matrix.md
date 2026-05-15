@@ -97,7 +97,7 @@ Latest local QA commands/checks that passed:
 - `pnpm test:multi-stripe-routing`
 - `TEST_BASE_URL=http://localhost:3100 ... pnpm test:smoke:mobile` with authenticated owner, teacher, and client credentials: 33 passed, 0 failed, 0 skipped
 - Runtime feature-gate checks for global forms off, per-studio marketing off, and per-studio social off
-- Instagram provider status: authenticated staging provider status reports Instagram ready and TikTok missing; studio/teacher OAuth-start returns Instagram authorize URLs, but the redirect URI points at the old `codex-inspiration-auto-dm` preview.
+- Instagram provider status: authenticated staging provider status reports Instagram ready and TikTok missing; studio/teacher OAuth-start returns Instagram authorize URLs with signed state and the current staging callback.
 - Headless forms UI create/save typing test through `/studio/settings/forms`
 - Forms lifecycle API test: template create, request send, public open, immutable snapshot after edit, valid signing, duplicate-sign block, soft-delete template while request remains readable
 - Class-flow teacher contribution API test: disabled blocks teacher create, enabled allows teacher category/content create, disabled blocks again
@@ -265,7 +265,7 @@ Latest local QA commands/checks that passed:
 | Training requests | PARTIAL | Routes/components exist | Needs request/schedule QA. |
 | Growth Academy live event registration | PASS/PARTIAL | `pnpm test:growth-academy:registration` | Capacity, duplicate registration, and owner/studio attribution edges have local coverage. Needs browser/provider notification QA. |
 | Private Ask Current | PASS/PARTIAL | `pnpm test:support-conversations` | Studio support conversations now gate existing threads by owner/studio access. Needs browser UX and Current staff workflow QA. |
-| Social inspiration integration | PASS/PARTIAL | Social/inspiration commits are already in staging; social gates tested; staging Instagram OAuth-start probes | Instagram env exists and OAuth-start reaches Instagram for studio/teacher, but the redirect URI points at the old `codex-inspiration-auto-dm` preview. Live provider/OAuth QA remains blocked on Vercel/Meta redirect setup review. TikTok is skipped. |
+| Social inspiration integration | PASS/PARTIAL | Social/inspiration commits are already in staging; social gates tested; staging Instagram OAuth-start probes | Instagram env exists and OAuth-start reaches Instagram for studio/teacher with the current staging callback. Live provider/OAuth QA remains blocked on Meta dashboard allowed-redirect confirmation and real OAuth/webhook event evidence. TikTok is skipped. |
 
 ## Inbox / Communications
 
