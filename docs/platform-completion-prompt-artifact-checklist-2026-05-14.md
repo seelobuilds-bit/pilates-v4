@@ -484,6 +484,7 @@ When this work continues later:
 | --- | --- | --- | --- |
 | Structured client notes | `pnpm test:client-notes`, UI/routes, and staging owner/teacher role QA pass. | PASS | Owner created note `cmp7doc6r0005otzm9ofhjuwx`; teacher saw it with `canEdit=false` and could not edit it; teacher created/edited own note `cmp7doex70007otzm7b5b0s5r`; owner saw both notes; owner and teacher client profile pages rendered without console/page errors. |
 | Compact bookings/commerce tabs | `pnpm test:client-profile:commerce` passes. | PASS/PARTIAL | Browser layout QA with real payments/subscriptions. |
+| Client subscriptions/rebilling profile visibility | Approved client `charlie@thecurrent.app` returned active booking plan `cmp6zn0a5000go3p0py2ctctg` from `/api/booking/current-demo-admin/my-subscriptions` and rendered the public account Plans tab with the weekly GBP subscription, class, teacher, location, price, and cancel action. | PASS/PARTIAL | Do not cancel the active evidence plan unless a future run explicitly needs cancellation UX; provider/live subscription management remains production-only. |
 | Currency display in profile commerce | Currency propagation tests pass. | PASS/PARTIAL | Multi-currency staging dataset QA. |
 | Actual client chat thread and send from profile | Communications/inbox tests pass. | PASS/PARTIAL | Real inbound replies and unread clearing on staging. |
 | Teacher inbox disable/quick pills/mobile spacing | Feature gate and layout tests pass. | PASS/PARTIAL | Browser/mobile visual QA and real sends. |
