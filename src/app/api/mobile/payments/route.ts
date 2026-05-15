@@ -2,6 +2,7 @@ import { PaymentStatus, Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { requireCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
@@ -327,12 +328,18 @@ export async function POST(request: NextRequest) {
         legacyStudioStripeAccountId: studioRecord.stripeAccountId,
         client,
       })
+      const paymentMethodId = await requireCustomerCardOnFilePaymentMethod({
+        stripe,
+        stripeAccountId: paymentAccount.accountId!,
+        customerId,
+      })
 
       const intent = await stripe.paymentIntents.create(
         {
           amount,
           currency,
           customer: customerId,
+          payment_method: paymentMethodId,
           description: description || `Studio charge for ${client.firstName} ${client.lastName}`.trim(),
           confirm: true,
           off_session: true,

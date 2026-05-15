@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { requireCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 
@@ -195,12 +196,18 @@ export async function POST(request: NextRequest) {
         legacyStudioStripeAccountId: studio.stripeAccountId,
         client,
       })
+      const paymentMethodId = await requireCustomerCardOnFilePaymentMethod({
+        stripe,
+        stripeAccountId: paymentAccount.accountId!,
+        customerId,
+      })
 
       const intent = await stripe.paymentIntents.create(
         {
           amount,
           currency,
           customer: customerId,
+          payment_method: paymentMethodId,
           description: description || `Studio charge for ${client.firstName} ${client.lastName}`.trim(),
           confirm: true,
           off_session: true,
