@@ -190,30 +190,30 @@ Minimum blockers by outcome:
 ## Known Gaps / Risks
 
 - GitHub Actions CI does not run on direct `staging` pushes; draft PR #184 is the validation lane used for checks.
-- Platform-completion cluster branches have been integrated into `codex/platform-completion-integration`; this integration branch is not yet a production sign-off or main-merge approval until the integrated QA suite, staging PR checks, provider QA, and device QA complete. Latest inspected staging PR checks passed, but provider/device/authenticated staging QA remain incomplete.
+- Platform-completion cluster branches were integrated through PR #186 and merged to `staging`. This is not a production sign-off or main-merge approval; remaining provider/device/manual gaps stay tracked separately.
 - The read-only SQL/RLS verifier now passes against the staging database after `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql` were applied on 2026-05-14. It still needs to be run explicitly against production before any production rollout.
 - The provider/device preflight currently documents exact missing environment variables and evidence flags with `pnpm qa:provider-preflight:report`; strict mode must pass before treating provider QA, device QA, authenticated staging QA, or production smoke readiness as complete.
 - Demo-specific feature visibility now has staging SQL applied; production SQL must remain untouched until final production rollout approval.
-- Live Instagram/TikTok provider QA is blocked by missing live provider credentials/env vars.
-- Real multi-location, multi-connected-account Stripe QA still needs two actual connected test accounts and deployed webhook verification.
+- Instagram staging webhook verification and invalid-signature rejection passed; real Instagram OAuth/dashboard checks remain manual/provider-access dependent if launch-critical. TikTok provider QA is explicitly skipped/future for this goal.
+- Real multi-location, multi-connected-account Stripe booking/refund and recurring subscription QA has passed with two connected test accounts and deployed staging webhook verification; hosted store Checkout success, staff/manual charge, and production/live-account review remain separate partial items.
 - Schedule timezone consistency still needs browser QA across studio schedule, teacher schedule, public booking, mobile schedule, and email/SMS confirmation copy on staging.
 - Report drilldown UI now consumes the new row-level contract locally, and the common day/week/month/year aggregation helper has focused local coverage; it still needs authenticated browser QA on staging.
-- PR #185 preview public/demo route smoke is green, but authenticated owner, teacher, client, HQ, mobile, and provider-backed checks still need real cookies/credentials.
+- PR #185 was merged to `staging`; public/demo route smoke and authenticated HQ/owner/teacher/client/mobile API smoke have passed where credentials are available. Provider-backed manual checks still need provider dashboard/access where noted.
 - Store revenue now has local reporting coverage, including net/gross refund modes and selected-location connected-account filtering, but staging still needs a known-dataset browser check across paid, partially refunded, fully refunded, currency-filtered, and connected-account/location-attributed store orders.
 - Cancellation/refund completion still needs staging browser/mobile QA with real Stripe test refunds, credit restore/forfeit profile verification, and waitlist notification delivery.
 - Forms are functional for beta signing and now attempt private signed-PDF artifact storage when Supabase storage is configured, but are not yet court-grade until form audit SQL rollout, live storage verification, and live provider delivery/resend QA are complete.
-- Native iOS/Android still need real-device QA, app signing/archive, push notification testing, and store submission checks.
+- Native iOS/Android real-device QA, app signing/archive, push notification testing, and store submission checks are skipped/future for this goal.
 - Fresh local Swift simulator build is currently blocked by the local Mac's out-of-date CoreSimulator/iOS platform install; GitHub-hosted macOS iOS smoke is the current fresh simulator build evidence until local Xcode components are updated.
 - Native client Store listing/detail is implemented with web checkout handoff, but full native checkout and real-device purchase QA remain.
-- Public web store checkout now has a Stripe-backed implementation, but completion still requires live Stripe Checkout, deployed webhook, failed/expired checkout, refund, connected-account routing, and stock-race QA on staging.
-- Booking add-ons are available in checkout locally, but completion still requires browser QA and live add-on purchase verification after booking on staging.
+- Public web store checkout has a Stripe-backed implementation; failed/expired checkout, deployed webhook handling, connected-account routing, and relevant refund evidence have staging coverage. Hosted Stripe Checkout browser success and stock-race QA remain partial/manual.
+- Booking add-ons are available in checkout locally; browser QA and staged add-on purchase verification remain partial if launch-critical.
 - HQ app package artifact summary has been dry-run locally; real artifact generation still needs to be run for each launch studio and attached to the release packet.
 - Production rollout must confirm SQL against the production database before merging/deploying code that depends on the recent standalone SQL files.
 
 ## Sign-Off Decision
 
 - **No-Go for main merge today**:
-  - PR #185 has green local/CI/Vercel evidence, but it has not been merged to `staging` and authenticated/provider/device QA is still incomplete.
+  - PR #185 is merged to `staging` and the follow-up PR #186 is also merged to `staging`, but this staging-only completion is not approval to touch PR #184, `main`, or production.
   - SQL rollout is now complete in staging, but production SQL/RLS is not verified for this PR and must not be touched until production rollout approval.
   - Provider QA, real-device QA, authenticated staging browser QA, and production smoke/log monitoring are still incomplete.
   - Human QA should now focus on the items marked `PARTIAL`, `BLOCKED`, or `TODO` in `/Users/charlie/Development/pilates-v4/docs/current-software-qa-matrix.md`.
