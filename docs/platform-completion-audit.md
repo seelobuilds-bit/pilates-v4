@@ -83,6 +83,16 @@ Canonical blocker map: `docs/platform-completion-prompt-artifact-checklist-2026-
 | Non-refundable cancellation | Public client cancellation route passed for GBP booking `cmp6y07zq000rrvtkzl7l3w6b` and EUR booking `cmp6y0l4b000zrvtkor96yuy1` inside the 12-hour window. Both returned `NO_REFUND`, left payments `SUCCEEDED`, and kept account/currency attribution. | PASS |
 | Instagram webhook safety | Staging webhook verification returned 200 with the expected challenge for the configured token; invalid signed POST returned 401. Real Instagram OAuth/dashboard behavior remains partial. | PASS/PARTIAL |
 
+## 2026-05-16 Current Staging Evidence
+
+| Requirement | Evidence | Status |
+| --- | --- | --- |
+| Current staging deployment | Latest inspected `staging` commit was `ff01dc33`; `https://staging.thecurrent.app` pointed to Ready deployment `dpl_BBdE5AS9LWVawRpSiNTnh2Ywuuf6`, and root plus demo routes returned 200 without Prisma/runtime markers. | PASS |
+| Current GitHub checks | GitHub `Reporting Smoke` and `iOS Native Smoke` were green for `ff01dc33`; `CI` was still in progress when this evidence was recorded. | PASS/PARTIAL |
+| Current SQL/RLS | `pnpm db:verify:sql-rls` passed again against staging via the Vercel Preview database URL: 25 SQL files, 119 public tables, 0 disabled RLS tables, 0 flagged grants. Production was not touched. | PASS |
+| Current web/API smoke | Public smoke, public/client/embed route smoke, authenticated owner flow 6/0/0, studio-content 12/0/0, HQ pages/APIs, and authenticated mobile API 33/0/0 passed on `https://staging.thecurrent.app`. | PASS |
+| Current provider setup | Stripe GBP/EUR connected accounts are active/charges-enabled/details-submitted and mapped to QA locations; the staging Stripe webhook includes every event handled by the route; Resend `notify.thecurrent.app` is verified; Supabase `uploads-private` is non-public; cron auth blocks anonymous requests and returns 200 when authorized. | PASS/PARTIAL |
+
 ## Named Files
 
 | File | Evidence | Status |
