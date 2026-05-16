@@ -6,6 +6,8 @@ const root = process.cwd()
 const routingSource = readFileSync(join(root, "src/lib/studio-email-routing.ts"), "utf8")
 const emailSource = readFileSync(join(root, "src/lib/email.ts"), "utf8")
 const clientFormsSource = readFileSync(join(root, "src/lib/client-forms.ts"), "utf8")
+const automationJobsSource = readFileSync(join(root, "src/lib/automation-jobs.ts"), "utf8")
+const inboundEmailWebhookSource = readFileSync(join(root, "src/app/api/webhooks/email/inbound/route.ts"), "utf8")
 const studioEmailConfigRoute = readFileSync(join(root, "src/app/api/studio/email-config/route.ts"), "utf8")
 const hqEmailConfigRoute = readFileSync(join(root, "src/app/api/hq/studios/[studioId]/email-config/route.ts"), "utf8")
 
@@ -55,6 +57,30 @@ assert.match(
   clientFormsSource,
   /sendStudioEmail\(studio\.id,[\s\S]*subject: buildSignedCopySubject\(template\)/,
   "signed-copy emails to clients should use studio email routing",
+)
+
+assert.ok(
+  emailSource.includes("export function generateAutomationJobReplyAddress(jobId: string, customDomain?: string): string") &&
+    emailSource.includes("return `reply+j_${jobId}@${domain}`"),
+  "automation job reply-to addresses should use a short job id alias that stays within email local-part limits",
+)
+
+assert.match(
+  automationJobsSource,
+  /replyTo: generateAutomationJobReplyAddress\(job\.id, studioEmailConfig\?\.replyDomain\)/,
+  "automation email sends should use the short automation job reply-to alias",
+)
+
+assert.match(
+  inboundEmailWebhookSource,
+  /const automationJobMatch = threadId\.match\(\/\^j_\(\.\+\)\$\/\)/,
+  "inbound email webhook should parse short automation job reply aliases",
+)
+
+assert.match(
+  inboundEmailWebhookSource,
+  /where: \{ id: parsed\.automationJobId \}[\s\S]*replyToId: job\.id[\s\S]*cancelPendingAutomationJobsForReply\(\{[\s\S]*replyToJobId: job\.id/,
+  "inbound automation job replies should resolve the job, store the inbound message, and cancel reply-sensitive follow-ups",
 )
 
 for (const [label, source] of [

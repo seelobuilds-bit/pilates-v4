@@ -31,6 +31,11 @@ export function generateReplyAddress(threadId: string, customDomain?: string): s
   return `reply+${threadId}@${domain}`
 }
 
+export function generateAutomationJobReplyAddress(jobId: string, customDomain?: string): string {
+  const domain = customDomain || REPLY_EMAIL_DOMAIN
+  return `reply+j_${jobId}@${domain}`
+}
+
 export interface SendEmailParams {
   to: string | string[]
   subject: string

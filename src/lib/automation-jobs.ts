@@ -9,7 +9,7 @@ import {
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendSMS } from "@/lib/communications"
-import { generateReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
+import { generateAutomationJobReplyAddress, getStudioFromAddress, sendEmail } from "@/lib/email"
 import { fallbackAutomationStep, type AutomationChainStep } from "@/lib/automation-chain"
 import { hasStopOnBookingMarker, hasStopOnReplyMarker, stripAutomationBodyMarkers } from "@/lib/automation-metadata"
 import { buildPublicFormUrl, createClientFormRequest } from "@/lib/client-forms"
@@ -1965,7 +1965,7 @@ async function sendAutomationJob(jobId: string) {
         subject: renderedSubject || job.automation.name,
         html: renderedHtmlBody || `<p>${renderedBody.replace(/\n/g, "<br>")}</p>`,
         text: renderedBody,
-        replyTo: generateReplyAddress(`${conversationThreadId}_${job.id}`, studioEmailConfig?.replyDomain),
+        replyTo: generateAutomationJobReplyAddress(job.id, studioEmailConfig?.replyDomain),
       })
 
       if (!emailResult.success) {
