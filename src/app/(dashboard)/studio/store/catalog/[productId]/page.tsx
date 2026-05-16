@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useEffect, use } from "react"
-import Image from "next/image"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -309,12 +308,10 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
             <div className="aspect-square bg-gray-100 relative">
               {product.images[currentImageIndex] ? (
                 <div className="relative w-full h-full">
-                  <Image
+                  <img
                     src={product.images[currentImageIndex]}
                     alt={product.name}
-                    fill
-                    sizes="(max-width: 1024px) 100vw, 50vw"
-                    className="w-full h-full object-cover"
+                    className="absolute inset-0 h-full w-full object-cover"
                   />
                   
                   {/* Logo Preview Overlay */}
@@ -331,12 +328,10 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
                         "inset-0"
                       }`}
                     >
-                      <Image
+                      <img
                         src={logoUrl}
                         alt="Your Logo"
-                        fill
-                        sizes="160px"
-                        className={`object-contain opacity-80 ${
+                        className={`absolute inset-0 h-full w-full object-contain opacity-80 ${
                           logoPlacement === "front-center" ? "max-w-[40%] max-h-[30%]" :
                           logoPlacement === "front-left" || logoPlacement === "corner" ? "w-full h-full" :
                           logoPlacement === "waistband" || logoPlacement === "top" ? "h-full" :
@@ -403,11 +398,9 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
                     idx === currentImageIndex ? "border-violet-500" : "border-transparent"
                   }`}
                 >
-                  <Image
+                  <img
                     src={img}
                     alt=""
-                    width={64}
-                    height={64}
                     className="w-full h-full object-cover"
                   />
                 </button>
@@ -605,11 +598,9 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
                       <div className="bg-gray-50 p-4 rounded-lg">
                         <p className="text-xs text-gray-500 mb-2">Your Logo</p>
                         <div className="bg-white border rounded-lg p-4 flex items-center justify-center h-24">
-                          <Image
+                          <img
                             src={logoUrl}
                             alt="Your Logo"
-                            width={96}
-                            height={96}
                             className="max-h-full max-w-full object-contain"
                           />
                         </div>
@@ -689,7 +680,6 @@ export default function ProductDetailPage({ params }: { params: Promise<{ produc
     </div>
   )
 }
-
 
 
 

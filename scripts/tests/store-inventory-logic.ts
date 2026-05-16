@@ -24,6 +24,10 @@ assert.equal(resolveInStockFromQuantity({ quantity: null, currentInStock: false 
 
 const storeProductsRoute = readFileSync(path.join(process.cwd(), "src/app/api/store/products/route.ts"), "utf8")
 const storePage = readFileSync(path.join(process.cwd(), "src/app/(dashboard)/studio/store/page.tsx"), "utf8")
+const storeCatalogDetailPage = readFileSync(
+  path.join(process.cwd(), "src/app/(dashboard)/studio/store/catalog/[productId]/page.tsx"),
+  "utf8",
+)
 const prismaSchema = readFileSync(path.join(process.cwd(), "prisma/schema.prisma"), "utf8")
 
 assert.match(storeProductsRoute, /isActive: false/, "store product delete should archive instead of hard-deleting sold products")
@@ -81,6 +85,17 @@ assert.match(
   storePage,
   /sp\.product\.isThirdPartyBrand \? \([\s\S]*Vendor-managed inventory[\s\S]*Lead time: \{sp\.product\.leadTimeDays \|\| 7\}/,
   "third-party catalog products should show vendor-managed stock and lead-time context instead of editable inventory inputs",
+)
+
+assert.doesNotMatch(
+  storeCatalogDetailPage,
+  /from "next\/image"/,
+  "store catalog detail should not use next/image for arbitrary product and logo URLs",
+)
+assert.match(
+  storeCatalogDetailPage,
+  /<img[\s\S]*src=\{product\.images\[currentImageIndex\]\}/,
+  "store catalog detail should render arbitrary product image URLs without Next image optimizer domain failures",
 )
 
 console.log("Store inventory logic passed")
