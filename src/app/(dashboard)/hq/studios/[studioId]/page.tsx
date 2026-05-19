@@ -34,7 +34,8 @@ import {
   Check,
   X,
   ShipWheel,
-  Download
+  Download,
+  CreditCard
 } from "lucide-react"
 import {
   DEFAULT_STUDIO_FEATURE_VISIBILITY,
@@ -49,6 +50,8 @@ interface Studio {
   name: string
   subdomain: string
   primaryColor: string
+  multiStripeAccountsAllowed: boolean
+  multiStripeAccountsEnabled: boolean
   createdAt: string
   owner: {
     firstName: string
@@ -106,6 +109,7 @@ interface StudioOnboardingManifestPreview {
     appBaseUrl: string
   }
   payments?: {
+    multiStripeAccountsAllowed: boolean
     multiStripeAccountsEnabled: boolean
     ready: boolean
     defaultCurrency: string | null
@@ -199,6 +203,7 @@ export default function StudioDetailPage({
   const [manifestLoading, setManifestLoading] = useState(false)
   const [manifestError, setManifestError] = useState<string | null>(null)
   const [savingFeatureVisibility, setSavingFeatureVisibility] = useState(false)
+  const [savingPaymentAccess, setSavingPaymentAccess] = useState(false)
   const [featureVisibility, setFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
     DEFAULT_STUDIO_FEATURE_VISIBILITY
   )
@@ -588,6 +593,47 @@ export default function StudioDetailPage({
       alert(error instanceof Error ? error.message : "Failed to save feature visibility")
     } finally {
       setSavingFeatureVisibility(false)
+    }
+  }
+
+  const handlePaymentAccessChange = (checked: boolean) => {
+    setStudio((current) =>
+      current
+        ? {
+            ...current,
+            multiStripeAccountsAllowed: checked,
+          }
+        : current
+    )
+  }
+
+  const handleSavePaymentAccess = async () => {
+    if (!studio) return
+
+    setSavingPaymentAccess(true)
+    try {
+      const res = await fetch(`/api/hq/studios/${studioId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed,
+        }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Failed to save payment access" }))
+        throw new Error(data.error || "Failed to save payment access")
+      }
+
+      const updatedStudio = await res.json()
+      setStudio(updatedStudio)
+      await fetchOnboardingManifest()
+    } catch (error) {
+      console.error("Error saving payment access:", error)
+      alert(error instanceof Error ? error.message : "Failed to save payment access")
+    } finally {
+      setSavingPaymentAccess(false)
     }
   }
 
@@ -1307,6 +1353,65 @@ export default function StudioDetailPage({
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <CreditCard className="h-5 w-5 text-gray-400" />
+                    Payment Access
+                  </CardTitle>
+                  <CardDescription>
+                    Control whether this studio can use multiple Stripe accounts and multiple currencies.
+                  </CardDescription>
+                </div>
+                <Button onClick={handleSavePaymentAccess} disabled={savingPaymentAccess}>
+                  {savingPaymentAccess ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="mr-2 h-4 w-4" />
+                      Save Access
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <div>
+                  <p className="font-medium text-gray-900">Allow multiple Stripe accounts and currencies</p>
+                  <p className="mt-1 text-sm text-gray-500">
+                    When off, this studio routes all payments through its single primary Stripe account and studio currency.
+                  </p>
+                </div>
+                <Switch
+                  checked={studio.multiStripeAccountsAllowed}
+                  onCheckedChange={handlePaymentAccessChange}
+                />
+              </div>
+              <div className="grid gap-3 text-sm md:grid-cols-2">
+                <div className="rounded-lg border border-gray-100 bg-white p-4">
+                  <p className="font-medium text-gray-900">HQ permission</p>
+                  <p className="mt-1 text-gray-500">
+                    {studio.multiStripeAccountsAllowed ? "Enabled for this studio" : "Restricted to one account"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-100 bg-white p-4">
+                  <p className="font-medium text-gray-900">Routing mode</p>
+                  <p className="mt-1 text-gray-500">
+                    {studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
+                      ? "Location and currency routing active"
+                      : "Single account and studio currency"}
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardHeader>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
                   <CardTitle>Feature Visibility</CardTitle>
                   <CardDescription>
                     Hide unfinished areas for this studio immediately across studio, teacher, and client-facing dashboards.
@@ -1620,6 +1725,9 @@ export default function StudioDetailPage({
                         <div>
                           <p className="text-sm font-medium text-gray-900">
                             Multiple Stripe accounts {manifestPreview.payments?.multiStripeAccountsEnabled ? "enabled" : "disabled"}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            HQ access: {manifestPreview.payments?.multiStripeAccountsAllowed ? "allowed" : "restricted"}
                           </p>
                           <p className="text-xs text-gray-500">
                             Default currency: {(manifestPreview.payments?.defaultCurrency || "not set").toUpperCase()}

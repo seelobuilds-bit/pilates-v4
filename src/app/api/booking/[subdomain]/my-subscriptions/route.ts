@@ -37,14 +37,16 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const stripeAccountRecords = await db.studioStripeAccount.findMany({
-      where: {
-        studioId: studio.id,
-        disabledAt: null,
-        status: { not: "DISABLED" },
-      },
-      select: { stripeAccountId: true },
-    })
+    const stripeAccountRecords = studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
+      ? await db.studioStripeAccount.findMany({
+          where: {
+            studioId: studio.id,
+            disabledAt: null,
+            status: { not: "DISABLED" },
+          },
+          select: { stripeAccountId: true },
+        })
+      : []
     const activeAccountIds = new Set([
       ...stripeAccountRecords.map((account) => account.stripeAccountId),
       ...(studio.stripeAccountId ? [studio.stripeAccountId] : []),
@@ -202,7 +204,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-
 
 
 

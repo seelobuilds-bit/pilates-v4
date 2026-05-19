@@ -102,6 +102,7 @@ async function resolveAccess(clientId: string) {
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
+        multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         stripeAccounts: {
           orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],

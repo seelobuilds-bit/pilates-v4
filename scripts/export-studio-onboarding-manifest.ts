@@ -33,6 +33,7 @@ async function main() {
       logoUrl: true,
       logoScale: true,
       stripeCurrency: true,
+      multiStripeAccountsAllowed: true,
       multiStripeAccountsEnabled: true,
       stripeAccounts: {
         orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],

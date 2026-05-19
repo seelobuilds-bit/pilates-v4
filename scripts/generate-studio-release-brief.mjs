@@ -95,6 +95,7 @@ const content = `# ${manifest?.appRelease?.appDisplayName || manifest?.studio?.n
 
 ## Payment Readiness
 
+- Multiple Stripe access: ${manifest?.payments?.multiStripeAccountsAllowed ? "allowed" : "restricted"}
 - Multiple Stripe accounts: ${manifest?.payments?.multiStripeAccountsEnabled ? "enabled" : "disabled"}
 - Default currency: ${manifest?.payments?.defaultCurrency || manifest?.studio?.currency || "<unset>"}
 - Charge-ready: ${manifest?.payments?.ready ? "yes" : "no"}

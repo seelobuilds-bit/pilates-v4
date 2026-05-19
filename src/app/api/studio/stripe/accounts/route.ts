@@ -38,6 +38,7 @@ export async function GET() {
   const studio = await db.studio.findUnique({
     where: { id: auth.studioId },
     select: {
+      multiStripeAccountsAllowed: true,
       multiStripeAccountsEnabled: true,
       stripeAccountId: true,
       stripeCurrency: true,
@@ -50,10 +51,12 @@ export async function GET() {
   })
 
   return NextResponse.json({
-    multiStripeAccountsEnabled: studio?.multiStripeAccountsEnabled ?? false,
+    multiStripeAccountsAllowed: studio?.multiStripeAccountsAllowed ?? false,
+    multiStripeAccountsEnabled:
+      studio?.multiStripeAccountsAllowed === true && (studio?.multiStripeAccountsEnabled ?? false),
     legacyAccountId: studio?.stripeAccountId || null,
     legacyCurrency: studio?.stripeCurrency || "usd",
-    accounts: accounts.map(serializeAccount),
+    accounts: studio?.multiStripeAccountsAllowed ? accounts.map(serializeAccount) : [],
   })
 }
 
@@ -77,6 +80,12 @@ export async function POST(request: NextRequest) {
     include: { owner: true },
   })
   if (!studio) return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+  if (!studio.multiStripeAccountsAllowed) {
+    return NextResponse.json(
+      { error: "Multiple Stripe accounts are not enabled for this studio" },
+      { status: 403 }
+    )
+  }
 
   if (locationId) {
     const location = await db.location.findFirst({
@@ -137,6 +146,7 @@ export async function POST(request: NextRequest) {
     await tx.studio.update({
       where: { id: studio.id },
       data: {
+        multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         ...(isDefault || !studio.stripeAccountId
           ? {

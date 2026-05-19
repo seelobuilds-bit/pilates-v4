@@ -28,6 +28,7 @@ const activeAccount = (overrides: Partial<NonNullable<Parameters<typeof resolveS
 {
   const resolved = resolveStripeAccountFromStudio({
     ...baseStudio,
+    multiStripeAccountsAllowed: true,
     multiStripeAccountsEnabled: true,
     stripeAccounts: [
       activeAccount({ id: "default", stripeAccountId: "acct_default", isDefault: true }),
@@ -42,6 +43,7 @@ const activeAccount = (overrides: Partial<NonNullable<Parameters<typeof resolveS
 {
   const resolved = resolveStripeAccountFromStudio({
     ...baseStudio,
+    multiStripeAccountsAllowed: true,
     multiStripeAccountsEnabled: true,
     stripeAccounts: [
       activeAccount({ id: "gbp", stripeAccountId: "acct_gbp", currency: "gbp" }),
@@ -56,6 +58,7 @@ const activeAccount = (overrides: Partial<NonNullable<Parameters<typeof resolveS
 {
   const resolved = resolveStripeAccountFromStudio({
     ...baseStudio,
+    multiStripeAccountsAllowed: true,
     multiStripeAccountsEnabled: true,
     stripeAccounts: [
       activeAccount({ id: "disabled", stripeAccountId: "acct_disabled", isDefault: true, status: "DISABLED" }),
@@ -65,6 +68,18 @@ const activeAccount = (overrides: Partial<NonNullable<Parameters<typeof resolveS
 
   assert.equal(resolved.accountId, "acct_fallback")
   assert.equal(resolved.source, "default")
+}
+
+{
+  const resolved = resolveStripeAccountFromStudio({
+    ...baseStudio,
+    multiStripeAccountsAllowed: false,
+    multiStripeAccountsEnabled: true,
+    stripeAccounts: [activeAccount({ stripeAccountId: "acct_multi", locationId: "loc_enabled" })],
+  }, { locationId: "loc_enabled" })
+
+  assert.equal(resolved.accountId, "acct_legacy")
+  assert.equal(resolved.source, "legacy")
 }
 
 {

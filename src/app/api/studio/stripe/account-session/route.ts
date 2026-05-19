@@ -23,12 +23,19 @@ export async function POST(request: NextRequest) {
 
     const studio = await db.studio.findUnique({
       where: { id: studioId },
-      select: { stripeAccountId: true },
+      select: { stripeAccountId: true, multiStripeAccountsAllowed: true },
     })
+
+    if (accountRecordId && !studio?.multiStripeAccountsAllowed) {
+      return NextResponse.json(
+        { error: "Multiple Stripe accounts are not enabled for this studio" },
+        { status: 403 }
+      )
+    }
 
     const accountRecord = accountRecordId
       ? await db.studioStripeAccount.findFirst({
-          where: { id: accountRecordId, studioId },
+          where: { id: accountRecordId, studioId, status: { not: "DISABLED" }, disabledAt: null },
           select: { stripeAccountId: true },
         })
       : null

@@ -50,6 +50,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       id: true,
       name: true,
       subdomain: true,
+      multiStripeAccountsAllowed: true,
       multiStripeAccountsEnabled: true,
       stripeAccountId: true,
       stripeCurrency: true,
@@ -74,6 +75,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       id: studio.id,
       name: studio.name,
       subdomain: studio.subdomain,
+      multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed,
       multiStripeAccountsEnabled: studio.multiStripeAccountsEnabled,
       legacyAccountId: studio.stripeAccountId,
       legacyCurrency: studio.stripeCurrency || "usd",
@@ -161,6 +163,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     await tx.studio.update({
       where: { id: studio.id },
       data: {
+        multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         ...(isDefault || !studio.stripeAccountId
           ? {

@@ -23,6 +23,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_platform_feature_visibility_config.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_social_flow_event_platform_event_id.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql`
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts_allowed.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_module_toggles.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_waitlist_notification_channels.sql`
 
@@ -42,6 +43,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `pnpm db:verify:sql-rls` was rerun again on 2026-05-13 after the studio email routing guard. The result is unchanged: demo feature visibility SQL, marketing consent SQL, and additive form audit-event SQL are still pending in the currently configured database; public-table RLS/grant checks still report 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.
 - `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` on 2026-05-14 passed against staging after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`. The run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts_allowed.sql` - adds the HQ-controlled `Studio.multiStripeAccountsAllowed` entitlement and backfills it for studios that already had multi-Stripe active.
 - Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`.
 
 ## Before the next production rollout
@@ -76,6 +78,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_client_marketing_consent.sql` adds default-off email/SMS marketing consent fields and indexes on `Client`.
 - `add_social_flow_event_platform_event_id.sql` adds deduplication for Instagram/social flow webhook events.
 - `add_multi_stripe_accounts.sql` adds per-location/currency connected accounts, account-scoped client Stripe customers, and stored connected-account IDs on payments/subscriptions for future refunds/cancellations.
+- `add_multi_stripe_accounts_allowed.sql` adds the HQ permission gate for multi-account/multi-currency Stripe access; studios without this flag stay on one Stripe account and one studio currency.
 - `add_teacher_module_toggles.sql` adds owner-controlled teacher visibility toggles for modules such as reports, inbox, and class flows.
 - `add_waitlist_notification_channels.sql` adds per-studio waitlist notification controls for email/SMS/chat behavior.
 - Production was brought up to date with the full staging SQL list on 2026-04-27 before merging `staging` into `main`.

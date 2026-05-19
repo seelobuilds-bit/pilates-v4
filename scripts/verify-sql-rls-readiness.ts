@@ -243,6 +243,7 @@ const readinessChecks: SqlReadinessCheck[] = [
   {
     sqlFile: "prisma/sql/add_multi_stripe_accounts.sql",
     probes: [
+      { kind: "column", table: "Studio", column: "multiStripeAccountsAllowed" },
       { kind: "column", table: "Studio", column: "multiStripeAccountsEnabled" },
       { kind: "enum", name: "StudioStripeAccountStatus" },
       { kind: "table", table: "StudioStripeAccount" },
@@ -251,6 +252,10 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "column", table: "ClientBookingPlan", column: "stripeConnectedAccountId" },
       { kind: "column", table: "VaultSubscriber", column: "stripeConnectedAccountId" },
     ],
+  },
+  {
+    sqlFile: "prisma/sql/add_multi_stripe_accounts_allowed.sql",
+    probes: [{ kind: "column", table: "Studio", column: "multiStripeAccountsAllowed" }],
   },
   {
     sqlFile: "prisma/sql/add_teacher_module_toggles.sql",

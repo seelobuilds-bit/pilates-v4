@@ -35,6 +35,7 @@ type LegacyStudioStripeSource = {
   stripePayoutsEnabled: boolean
   stripeOnboardingComplete: boolean
   stripeCurrency: string | null
+  multiStripeAccountsAllowed?: boolean | null
   multiStripeAccountsEnabled?: boolean | null
   stripeAccounts?: StudioStripeCandidate[]
 }
@@ -69,7 +70,7 @@ export function resolveStripeAccountFromStudio(
   const requestedCurrency = normalizeCurrencyCode(options.currency || studio.stripeCurrency)
   const accounts = (studio.stripeAccounts || []).filter(isUsableAccount)
 
-  if (studio.multiStripeAccountsEnabled && accounts.length > 0) {
+  if (studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled && accounts.length > 0) {
     const locationMatch = options.locationId
       ? accounts.find((account) => account.locationId === options.locationId)
       : null
@@ -124,6 +125,7 @@ export async function resolveStudioStripeAccount(
       stripePayoutsEnabled: true,
       stripeOnboardingComplete: true,
       stripeCurrency: true,
+      multiStripeAccountsAllowed: true,
       multiStripeAccountsEnabled: true,
       stripeAccounts: {
         orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],

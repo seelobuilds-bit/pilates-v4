@@ -1,6 +1,13 @@
 ALTER TABLE "Studio"
   ADD COLUMN IF NOT EXISTS "multiStripeAccountsEnabled" BOOLEAN NOT NULL DEFAULT false;
 
+ALTER TABLE "Studio"
+  ADD COLUMN IF NOT EXISTS "multiStripeAccountsAllowed" BOOLEAN NOT NULL DEFAULT false;
+
+UPDATE "Studio"
+SET "multiStripeAccountsAllowed" = true
+WHERE "multiStripeAccountsEnabled" = true;
+
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'StudioStripeAccountStatus') THEN

@@ -111,6 +111,10 @@ export async function PATCH(
     const { studioId } = await params
     const body = await request.json()
     const { name, subdomain, primaryColor, onboardingConfig, featureVisibilityConfig } = body
+    const multiStripeAccountsAllowedProvided =
+      body && typeof body === "object" && hasOwn(body as Record<string, unknown>, "multiStripeAccountsAllowed")
+    const multiStripeAccountsAllowed =
+      multiStripeAccountsAllowedProvided ? Boolean(body.multiStripeAccountsAllowed) : undefined
 
     const sourceSystemProvided = Boolean(
       onboardingConfig &&
@@ -133,6 +137,16 @@ export async function PATCH(
     }
 
     const nextFeatureVisibilityConfig = sanitizeStudioFeatureVisibilityInput(featureVisibilityConfig)
+    const usableMultiStripeAccountCount =
+      multiStripeAccountsAllowed === true
+        ? await db.studioStripeAccount.count({
+            where: {
+              studioId,
+              status: { not: "DISABLED" },
+              disabledAt: null,
+            },
+          })
+        : 0
 
     const studio = await db.studio.update({
       where: { id: studioId },
@@ -140,6 +154,12 @@ export async function PATCH(
         ...(name && { name }),
         ...(subdomain && { subdomain }),
         ...(primaryColor && { primaryColor }),
+        ...(multiStripeAccountsAllowed !== undefined
+          ? {
+              multiStripeAccountsAllowed,
+              multiStripeAccountsEnabled: multiStripeAccountsAllowed && usableMultiStripeAccountCount > 0,
+            }
+          : {}),
         ...(onboardingConfig
           ? {
               onboardingConfig: {

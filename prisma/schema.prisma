@@ -122,6 +122,7 @@ model Studio {
   stripePayoutsEnabled  Boolean   @default(false)
   stripeDetailsSubmitted Boolean  @default(false)
   stripeCurrency        String?   @default("usd")
+  multiStripeAccountsAllowed Boolean @default(false)
   multiStripeAccountsEnabled Boolean @default(false)
   requiresClassSwapApproval Boolean @default(true)
   invoicesEnabled       Boolean   @default(true)

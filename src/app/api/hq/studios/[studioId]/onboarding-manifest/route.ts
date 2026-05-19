@@ -29,6 +29,7 @@ export async function GET(_request: Request, context: RouteContext) {
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,
+        multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         stripeAccounts: {
           orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],

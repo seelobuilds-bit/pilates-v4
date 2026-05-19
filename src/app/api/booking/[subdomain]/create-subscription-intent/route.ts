@@ -31,6 +31,7 @@ export async function POST(
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
+        multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         stripeAccounts: {
           orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
@@ -182,7 +183,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }
-
 
 
 

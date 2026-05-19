@@ -9,6 +9,7 @@ type StudioManifestSource = {
   logoUrl: string | null
   logoScale: number | null
   stripeCurrency: string | null
+  multiStripeAccountsAllowed?: boolean | null
   multiStripeAccountsEnabled?: boolean | null
   stripeAccounts?: Array<{
     id: string
@@ -112,6 +113,7 @@ export type StudioOnboardingManifest = {
     splashBackgroundColor: string
   }
   payments: {
+    multiStripeAccountsAllowed: boolean
     multiStripeAccountsEnabled: boolean
     ready: boolean
     defaultCurrency: string | null
@@ -424,7 +426,9 @@ export function buildStudioOnboardingManifest(args: {
       splashBackgroundColor: brandingFoundation.app.splashBackgroundColor,
     },
     payments: {
-      multiStripeAccountsEnabled: studio.multiStripeAccountsEnabled === true,
+      multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed === true,
+      multiStripeAccountsEnabled:
+        studio.multiStripeAccountsAllowed === true && studio.multiStripeAccountsEnabled === true,
       ready: paymentAccounts.some((account) => account.isDefault && account.chargesEnabled),
       defaultCurrency: studio.stripeCurrency || null,
       accounts: paymentAccounts,
