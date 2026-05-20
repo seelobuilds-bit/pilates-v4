@@ -3,11 +3,12 @@
 Project: Pilates v4 / The Current  
 Merge candidate: `staging` -> `main`  
 PR: #184 - `Launch readiness: staging validation`  
-Current staging head: `8a7bd9e6` - `Add HQ multi-stripe access gate`
+Reviewed code release head: `8a7bd9e6` - `Add HQ multi-stripe access gate`
+Documentation commits may sit above the reviewed code head on `staging`.
 
 ## Executive Status
 
-The merge is technically straightforward: `origin/main...origin/staging` is `0 213`, meaning `main` has no commits that are not already in `staging`, and `staging` is 213 commits ahead. PR #184 is open, draft, mergeable, and all checks are green. The remaining decision is approval and production readiness, not conflict resolution.
+The merge is technically straightforward: `origin/main...origin/staging` showed `main` with no unique commits and `staging` ahead. PR #184 is open, draft, mergeable, and checks were green on the reviewed code head. Re-check the exact ahead count and checks immediately before merge because docs-only commits may sit above the reviewed code head. The remaining decision is approval and production readiness, not conflict resolution.
 
 Do not merge until the approval and production SQL/environment plan is explicit.
 
@@ -96,7 +97,7 @@ Use the PR rather than a local direct merge unless the team explicitly chooses o
 3. Undraft PR #184 after approval.
 4. Request/record approval.
 5. Merge PR #184 into `main`.
-6. Confirm `origin/main` includes `8a7bd9e6` or later.
+6. Confirm `origin/main` includes the latest approved `staging` head, including `8a7bd9e6` or later.
 7. Confirm production deployment starts from `main`.
 
 ## Production Deployment Prep

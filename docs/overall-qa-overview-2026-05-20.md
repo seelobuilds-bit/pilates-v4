@@ -2,13 +2,14 @@
 
 Project: Pilates v4 / The Current  
 Branch reviewed: `staging`  
-Current staging head: `8a7bd9e6` - `Add HQ multi-stripe access gate`  
+Reviewed code release head: `8a7bd9e6` - `Add HQ multi-stripe access gate`
+Documentation commit may sit above the reviewed code head on `staging`.
 Canonical staging URL: `https://staging.thecurrent.app`  
 Production/main status: not touched by this QA pass
 
 ## Executive Summary
 
-Staging is in strong release-candidate shape for the web/platform scope. The latest staging head is deployed, GitHub checks are green, the staging database has the newest additive SQL for HQ-controlled multi-Stripe access, and fresh local verification on 2026-05-20 passed typecheck, lint, production build, staging SQL/RLS, public smoke, SQL rollout coverage, multi-Stripe routing, and iOS native workflow guards.
+Staging is in strong release-candidate shape for the web/platform scope. The latest reviewed code head is deployed, GitHub checks are green, the staging database has the newest additive SQL for HQ-controlled multi-Stripe access, and fresh local verification on 2026-05-20 passed typecheck, lint, production build, staging SQL/RLS, public smoke, SQL rollout coverage, multi-Stripe routing, and iOS native workflow guards.
 
 The main remaining risk is not hidden code work; it is manual sign-off, production approval, provider dashboards, real migration data, real production SQL/env verification, and device/provider QA. The new HQ multi-Stripe toggle is now included in staging and should be manually checked before merging to main because it controls which studios can use multiple Stripe accounts and currencies.
 
@@ -18,11 +19,11 @@ The main remaining risk is not hidden code work; it is manual sign-off, producti
 | --- | --- | --- |
 | Branch | PASS | `git status --short --branch` shows `## staging...origin/staging`. |
 | Worktree | PASS/PARTIAL | No tracked local changes before this docs pass; unrelated untracked `figma-instagram-grid.js` remains untouched. |
-| Current commit | PASS | `8a7bd9e6` on local `staging` and `origin/staging`. |
+| Reviewed code commit | PASS | `8a7bd9e6` - `Add HQ multi-stripe access gate`. |
 | GitHub CI | PASS | Latest `staging` head has successful `CI`, `Reporting Smoke`, and `iOS Native Smoke` from 2026-05-19. |
 | Vercel staging | PASS | `https://staging.thecurrent.app` returns HTTP 200 and serves deployment `dpl_Hnd8tgUV5mwXDNKxr7rQyhdyiEd4`. |
 | PR #184 | READY/PENDING APPROVAL | `staging` -> `main`, draft, open, mergeable, all checks green. Needs deliberate undraft/approval. |
-| Main delta | PASS/PROMOTION READY | `origin/main...origin/staging` shows `0 213`: main has no unique commits, staging is 213 commits ahead. |
+| Main delta | PASS/PROMOTION READY | `origin/main...origin/staging` shows main has no unique commits and staging is ahead; re-check the exact count immediately before merge because docs-only commits may increase it. |
 | TypeScript | PASS | `pnpm typecheck` passed on 2026-05-20. |
 | Lint | PASS | `pnpm lint` passed on 2026-05-20. |
 | Staging SQL/RLS | PASS | `SQL_RLS_DATABASE_URL="$SUPABASE_STAGING_DIRECT_URL" pnpm db:verify:sql-rls` passed: 26 SQL files, 119 public tables, 0 disabled RLS tables, 0 flagged anon/authenticated grants. |
@@ -76,7 +77,7 @@ Status: PASS
 Evidence:
 
 - Branch synced with `origin/staging`.
-- Latest staging head deployed to Vercel.
+- Latest reviewed code head deployed to Vercel.
 - GitHub `CI`, `Reporting Smoke`, and `iOS Native Smoke` are green.
 - PR #184 is mergeable and has green checks.
 
@@ -288,7 +289,7 @@ Completed/covered:
 - Large reporting logic suite.
 - Revenue, location, currency, retention, drilldowns, teacher, marketing, social, vault, class-flow, website analytics, leaderboards, and mobile reporting.
 - GBP/EUR currency separation and store revenue attribution were previously verified.
-- GitHub Reporting Smoke is green on latest staging head.
+- GitHub Reporting Smoke is green on the latest reviewed code head.
 
 Manual QA needed:
 
