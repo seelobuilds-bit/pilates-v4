@@ -134,6 +134,48 @@ function formatMetricValue(
   return value.toLocaleString()
 }
 
+function formatCompactMetricValue(
+  value: number,
+  format: "currency" | "number" | "percent",
+  currency: string
+) {
+  if (format === "percent") return `${Math.round(value)}%`
+  const compactValue =
+    Math.abs(value) >= 1_000
+      ? new Intl.NumberFormat("en", {
+          notation: "compact",
+          maximumFractionDigits: 1,
+        }).format(value)
+      : Number.isInteger(value)
+        ? value.toLocaleString()
+        : value.toFixed(1)
+
+  if (format !== "currency") return compactValue
+
+  const symbol = new Intl.NumberFormat("en", {
+    style: "currency",
+    currency: currency || "usd",
+    currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })
+    .formatToParts(0)
+    .find((part) => part.type === "currency")?.value
+
+  return `${symbol || currency.toUpperCase()}${compactValue}`
+}
+
+function niceAxisMax(value: number, format: "currency" | "number" | "percent") {
+  if (format === "percent") return Math.min(100, Math.max(10, Math.ceil(value / 10) * 10))
+  if (value <= 0) return 1
+
+  const exponent = Math.floor(Math.log10(value))
+  const magnitude = 10 ** exponent
+  const normalized = value / magnitude
+  const niceNormalized = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
+  return niceNormalized * magnitude
+}
+
 export function ReportMetricDrilldown(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -259,11 +301,14 @@ export function ReportMetricDrilldown(props: {
   const maxValue = Math.max(...aggregatedSeries.map((point) => point.value), 0)
 
   const chartGeometry = useMemo(() => {
-    const width = Math.max(720, aggregatedSeries.length * 96)
-    const height = 320
-    const padding = { top: 24, right: 24, bottom: 40, left: 20 }
+    const width = 900
+    const height = 360
+    const padding = { top: 32, right: 32, bottom: 58, left: 76 }
     const innerWidth = width - padding.left - padding.right
     const innerHeight = height - padding.top - padding.bottom
+    const axisMax = niceAxisMax(maxValue, metricCopy?.format || "number")
+    const baselineY = padding.top + innerHeight
+    const barWidth = Math.max(10, Math.min(42, innerWidth / Math.max(aggregatedSeries.length, 1) * 0.42))
 
     const points = aggregatedSeries.map((point, index) => {
       const x =
@@ -272,8 +317,8 @@ export function ReportMetricDrilldown(props: {
           : padding.left + (index / (aggregatedSeries.length - 1)) * innerWidth
       const y =
         maxValue <= 0
-          ? padding.top + innerHeight
-          : padding.top + innerHeight - (point.value / maxValue) * innerHeight
+          ? baselineY
+          : baselineY - (point.value / axisMax) * innerHeight
       return { ...point, x, y }
     })
 
@@ -283,17 +328,21 @@ export function ReportMetricDrilldown(props: {
 
     const areaPath =
       points.length > 0
-        ? `${linePath} L ${points[points.length - 1].x} ${padding.top + innerHeight} L ${points[0].x} ${padding.top + innerHeight} Z`
+        ? `${linePath} L ${points[points.length - 1].x} ${baselineY} L ${points[0].x} ${baselineY} Z`
         : ""
 
     const gridLines = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({
-      y: padding.top + innerHeight - innerHeight * fraction,
-      value: Math.round(maxValue * fraction * 100) / 100,
+      y: baselineY - innerHeight * fraction,
+      value: Math.round(axisMax * fraction * 100) / 100,
     }))
 
-    return { width, height, padding, innerHeight, points, linePath, areaPath, gridLines }
-  }, [aggregatedSeries, maxValue])
-  const labelStep = aggregatedSeries.length <= 8 ? 1 : Math.ceil(aggregatedSeries.length / 6)
+    return { width, height, padding, baselineY, barWidth, points, linePath, areaPath, gridLines }
+  }, [aggregatedSeries, maxValue, metricCopy])
+  const labelStep = aggregatedSeries.length <= 6 ? 1 : Math.ceil(aggregatedSeries.length / 5)
+  const keyPointIndexes = new Set(
+    [0, aggregatedSeries.length - 1, highestPoint ? aggregatedSeries.indexOf(highestPoint) : -1]
+      .filter((index) => index >= 0)
+  )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -391,23 +440,34 @@ export function ReportMetricDrilldown(props: {
             <Card className="border-0 shadow-sm">
               <CardContent className="p-4 sm:p-5">
                 {aggregatedSeries.length === 0 ? (
-                  <div className="flex min-h-[320px] items-center justify-center rounded-2xl border border-dashed border-gray-200 bg-gray-50 text-sm text-gray-500">
+                  <div className="flex min-h-[320px] items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 text-sm text-gray-500">
                     No trend data for this range yet.
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.98))] pb-2">
-                      <div style={{ minWidth: chartGeometry.width }}>
+                    <div className="rounded-lg border border-gray-200 bg-white p-3 shadow-inner sm:p-4">
+                      <div className="mb-3 flex flex-col gap-1 border-b border-gray-100 pb-3 sm:flex-row sm:items-end sm:justify-between">
+                        <div>
+                          <p className="text-sm font-semibold text-gray-900">{metricCopy?.title || "Metric trend"}</p>
+                          <p className="text-xs text-gray-500">
+                            {aggregatedSeries.length.toLocaleString()} {granularity} bucket{aggregatedSeries.length === 1 ? "" : "s"}
+                          </p>
+                        </div>
+                        <p className="text-xs text-gray-500">
+                          Peak {highestPoint && metricCopy ? formatMetricValue(highestPoint.value, metricCopy.format, currency) : "N/A"}
+                        </p>
+                      </div>
+                      <div className="w-full overflow-x-auto">
                         <svg
                           viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
-                          className="h-[320px] w-full"
+                          className="h-[340px] min-w-[720px] w-full"
                           role="img"
                           aria-label={metricCopy?.title || "Metric trend chart"}
                         >
                           <defs>
                             <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-                              <stop offset="0%" stopColor="var(--studio-primary, #7c3aed)" stopOpacity="0.22" />
-                              <stop offset="100%" stopColor="var(--studio-primary, #7c3aed)" stopOpacity="0.02" />
+                              <stop offset="0%" stopColor="var(--studio-primary, #7c3aed)" stopOpacity="0.18" />
+                              <stop offset="100%" stopColor="var(--studio-primary, #7c3aed)" stopOpacity="0.01" />
                             </linearGradient>
                           </defs>
 
@@ -418,31 +478,53 @@ export function ReportMetricDrilldown(props: {
                                 x2={chartGeometry.width - chartGeometry.padding.right}
                                 y1={line.y}
                                 y2={line.y}
-                                stroke="#e5e7eb"
-                                strokeDasharray={index === chartGeometry.gridLines.length - 1 ? "0" : "4 6"}
+                                stroke={index === 0 ? "#d1d5db" : "#eef2f7"}
+                                strokeWidth={index === 0 ? "1.5" : "1"}
                               />
                               <text
-                                x={chartGeometry.padding.left + 6}
-                                y={line.y - 6}
+                                x={chartGeometry.padding.left - 12}
+                                y={line.y + 4}
+                                textAnchor="end"
                                 className="fill-gray-400 text-[11px]"
                               >
                                 {metricCopy
-                                  ? formatMetricValue(line.value, metricCopy.format, currency)
+                                  ? formatCompactMetricValue(line.value, metricCopy.format, currency)
                                   : line.value.toLocaleString()}
                               </text>
                             </g>
                           ))}
 
+                          <line
+                            x1={chartGeometry.padding.left}
+                            x2={chartGeometry.padding.left}
+                            y1={chartGeometry.padding.top}
+                            y2={chartGeometry.baselineY}
+                            stroke="#e5e7eb"
+                          />
+
                           {chartGeometry.areaPath ? (
                             <path d={chartGeometry.areaPath} fill={`url(#${gradientId})`} />
                           ) : null}
+
+                          {chartGeometry.points.map((point) => (
+                            <rect
+                              key={`bar-${point.date}-${point.label}`}
+                              x={point.x - chartGeometry.barWidth / 2}
+                              y={point.y}
+                              width={chartGeometry.barWidth}
+                              height={Math.max(0, chartGeometry.baselineY - point.y)}
+                              rx="4"
+                              fill="var(--studio-primary, #7c3aed)"
+                              opacity="0.12"
+                            />
+                          ))}
 
                           {chartGeometry.linePath ? (
                             <path
                               d={chartGeometry.linePath}
                               fill="none"
                               stroke="var(--studio-primary, #7c3aed)"
-                              strokeWidth="4"
+                              strokeWidth="3.5"
                               strokeLinecap="round"
                               strokeLinejoin="round"
                             />
@@ -453,15 +535,32 @@ export function ReportMetricDrilldown(props: {
                               <circle
                                 cx={point.x}
                                 cy={point.y}
-                                r="5"
+                                r={keyPointIndexes.has(index) ? "6" : "4"}
                                 fill="white"
                                 stroke="var(--studio-primary, #7c3aed)"
-                                strokeWidth="3"
+                                strokeWidth={keyPointIndexes.has(index) ? "3" : "2"}
                               />
+                              <title>
+                                {point.label}: {metricCopy
+                                  ? formatMetricValue(point.value, metricCopy.format, currency)
+                                  : point.value.toLocaleString()}
+                              </title>
+                              {keyPointIndexes.has(index) && point.value > 0 ? (
+                                <text
+                                  x={point.x}
+                                  y={Math.max(chartGeometry.padding.top + 12, point.y - 14)}
+                                  textAnchor="middle"
+                                  className="fill-gray-700 text-[12px] font-semibold"
+                                >
+                                  {metricCopy
+                                    ? formatCompactMetricValue(point.value, metricCopy.format, currency)
+                                    : point.value.toLocaleString()}
+                                </text>
+                              ) : null}
                               {index % labelStep === 0 || index === chartGeometry.points.length - 1 ? (
                                 <text
                                   x={point.x}
-                                  y={chartGeometry.height - 12}
+                                  y={chartGeometry.height - 18}
                                   textAnchor="middle"
                                   className="fill-gray-500 text-[11px]"
                                 >
