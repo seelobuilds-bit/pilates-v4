@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -169,6 +169,7 @@ export default function SettingsPage() {
   const [locations, setLocations] = useState<StudioLocationOption[]>([])
   const [multiStripeLoading, setMultiStripeLoading] = useState(false)
   const [creatingStripeAccount, setCreatingStripeAccount] = useState(false)
+  const createStripeAccountInFlightRef = useRef(false)
   const [savingStripeAccountId, setSavingStripeAccountId] = useState<string | null>(null)
   const [stripeAccountDrafts, setStripeAccountDrafts] = useState<Record<string, StripeAccountDraft>>({})
   const [newStripeAccount, setNewStripeAccount] = useState<StripeAccountDraft>({
@@ -410,11 +411,14 @@ export default function SettingsPage() {
   }
 
   const handleCreateStripeAccount = async () => {
+    if (createStripeAccountInFlightRef.current) return
+
     if (isDemoSession) {
       setSaveMessage({ type: "error", text: "Demo account is read-only." })
       return
     }
 
+    createStripeAccountInFlightRef.current = true
     setCreatingStripeAccount(true)
     setSaveMessage(null)
     try {
@@ -456,6 +460,7 @@ export default function SettingsPage() {
         text: error instanceof Error ? error.message : "Failed to create Stripe account",
       })
     } finally {
+      createStripeAccountInFlightRef.current = false
       setCreatingStripeAccount(false)
     }
   }
