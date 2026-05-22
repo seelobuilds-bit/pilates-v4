@@ -34,6 +34,8 @@ import {
   Mail,
   ChevronRight,
   Settings,
+  Plus,
+  Trash2,
 } from "lucide-react"
 import Link from "next/link"
 
@@ -51,8 +53,50 @@ interface StripeStatus {
   error?: string
 }
 
+type StudioStripeAccountRecord = {
+  id: string
+  label: string
+  stripeAccountId: string
+  currency: string
+  country: string | null
+  businessName: string | null
+  isDefault: boolean
+  status: "PENDING" | "ACTIVE" | "RESTRICTED" | "DISABLED"
+  chargesEnabled: boolean
+  payoutsEnabled: boolean
+  detailsSubmitted: boolean
+  onboardingComplete: boolean
+  disabledAt: string | null
+  locationId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+type MultiStripeAccountsState = {
+  multiStripeAccountsAllowed: boolean
+  multiStripeAccountsEnabled: boolean
+  legacyAccountId: string | null
+  legacyCurrency: string
+  accounts: StudioStripeAccountRecord[]
+}
+
+type StudioLocationOption = {
+  id: string
+  name: string
+  isActive?: boolean
+}
+
+type StripeAccountDraft = {
+  label: string
+  locationId: string
+  currency: CurrencyCode
+  country: string
+  isDefault: boolean
+}
+
 const CURRENCY_OPTIONS = ["usd", "eur", "gbp", "cad", "aud", "nzd"] as const
 const COUNTRY_OPTIONS = ["IE", "UK", "US"] as const
+const STRIPE_COUNTRY_OPTIONS = ["IE", "GB", "US", "CA", "AU", "NZ"] as const
 
 type CurrencyCode = (typeof CURRENCY_OPTIONS)[number]
 type CountryCode = (typeof COUNTRY_OPTIONS)[number]
@@ -121,10 +165,25 @@ export default function SettingsPage() {
   const [embedFont, setEmbedFont] = useState<EmbedFontKey>("inter")
   const [stripeLoading, setStripeLoading] = useState(false)
   const [connectingStripe, setConnectingStripe] = useState(false)
+  const [multiStripe, setMultiStripe] = useState<MultiStripeAccountsState | null>(null)
+  const [locations, setLocations] = useState<StudioLocationOption[]>([])
+  const [multiStripeLoading, setMultiStripeLoading] = useState(false)
+  const [creatingStripeAccount, setCreatingStripeAccount] = useState(false)
+  const [savingStripeAccountId, setSavingStripeAccountId] = useState<string | null>(null)
+  const [stripeAccountDrafts, setStripeAccountDrafts] = useState<Record<string, StripeAccountDraft>>({})
+  const [newStripeAccount, setNewStripeAccount] = useState<StripeAccountDraft>({
+    label: "",
+    locationId: "__default",
+    currency: "gbp",
+    country: "GB",
+    isDefault: false,
+  })
 
   useEffect(() => {
     fetchStudioData()
     fetchStripeStatus()
+    fetchMultiStripeAccounts()
+    fetchLocations()
     fetchActiveTemplates()
   }, [])
   
@@ -145,6 +204,7 @@ export default function SettingsPage() {
     // Refresh Stripe status after onboarding
     if (stripeParam === "success" || stripeParam === "refresh") {
       fetchStripeStatus()
+      fetchMultiStripeAccounts()
     }
   }, [stripeParam])
 
@@ -270,6 +330,228 @@ export default function SettingsPage() {
       console.error("Error fetching Stripe status:", error)
     } finally {
       setStripeLoading(false)
+    }
+  }
+
+  const fetchLocations = async () => {
+    try {
+      const res = await fetch("/api/studio/locations")
+      if (!res.ok) return
+      const data = await res.json()
+      if (Array.isArray(data)) {
+        setLocations(data.map((location) => ({
+          id: String(location.id),
+          name: String(location.name || "Location"),
+          isActive: location.isActive !== false,
+        })))
+      }
+    } catch (error) {
+      console.error("Error fetching locations:", error)
+    }
+  }
+
+  const fetchMultiStripeAccounts = async () => {
+    setMultiStripeLoading(true)
+    try {
+      const res = await fetch("/api/studio/stripe/accounts")
+      if (!res.ok) return
+      const data = await res.json()
+      const accounts = Array.isArray(data.accounts) ? data.accounts as StudioStripeAccountRecord[] : []
+      setMultiStripe({
+        multiStripeAccountsAllowed: data.multiStripeAccountsAllowed === true,
+        multiStripeAccountsEnabled: data.multiStripeAccountsEnabled === true,
+        legacyAccountId: typeof data.legacyAccountId === "string" ? data.legacyAccountId : null,
+        legacyCurrency: String(data.legacyCurrency || "usd"),
+        accounts,
+      })
+      setStripeAccountDrafts(
+        accounts.reduce<Record<string, StripeAccountDraft>>((acc, account) => {
+          const currency = account.currency?.toLowerCase()
+          acc[account.id] = {
+            label: account.label || "Payment account",
+            locationId: account.locationId || "__default",
+            currency: CURRENCY_OPTIONS.includes(currency as CurrencyCode) ? currency as CurrencyCode : "usd",
+            country: account.country || "IE",
+            isDefault: account.isDefault,
+          }
+          return acc
+        }, {})
+      )
+    } catch (error) {
+      console.error("Error fetching multi-Stripe accounts:", error)
+    } finally {
+      setMultiStripeLoading(false)
+    }
+  }
+
+  const locationNameById = (locationId: string | null) => {
+    if (!locationId) return "Default studio account"
+    return locations.find((location) => location.id === locationId)?.name || "Assigned location"
+  }
+
+  const updateStripeAccountDraft = (
+    accountId: string,
+    patch: Partial<StripeAccountDraft>
+  ) => {
+    setStripeAccountDrafts((prev) => ({
+      ...prev,
+      [accountId]: Object.assign(
+        {
+          label: "",
+          locationId: "__default",
+          currency: "usd" as CurrencyCode,
+          country: "IE",
+          isDefault: false,
+        },
+        prev[accountId],
+        patch
+      ),
+    }))
+  }
+
+  const handleCreateStripeAccount = async () => {
+    if (isDemoSession) {
+      setSaveMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+
+    setCreatingStripeAccount(true)
+    setSaveMessage(null)
+    try {
+      const res = await fetch("/api/studio/stripe/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: newStripeAccount.label || `${newStripeAccount.currency.toUpperCase()} payment account`,
+          locationId: newStripeAccount.locationId === "__default" ? null : newStripeAccount.locationId,
+          currency: newStripeAccount.currency,
+          country: newStripeAccount.country,
+          isDefault: newStripeAccount.isDefault,
+        }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.account?.id) {
+        throw new Error(data?.error || "Failed to create Stripe account")
+      }
+
+      const onboardingRes = await fetch(`/api/studio/stripe/accounts/${data.account.id}`, {
+        method: "POST",
+      })
+      const onboardingData = await onboardingRes.json().catch(() => null)
+      if (onboardingRes.ok && onboardingData?.url) {
+        window.location.href = onboardingData.url
+        return
+      }
+
+      await fetchMultiStripeAccounts()
+      setSaveMessage({
+        type: "success",
+        text: "Stripe account created. Use Continue setup when Stripe is ready.",
+      })
+    } catch (error) {
+      console.error("Error creating Stripe account:", error)
+      setSaveMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to create Stripe account",
+      })
+    } finally {
+      setCreatingStripeAccount(false)
+    }
+  }
+
+  const handleSaveStripeAccount = async (accountId: string) => {
+    if (isDemoSession) {
+      setSaveMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+    const draft = stripeAccountDrafts[accountId]
+    if (!draft) return
+
+    setSavingStripeAccountId(accountId)
+    setSaveMessage(null)
+    try {
+      const res = await fetch(`/api/studio/stripe/accounts/${accountId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: draft.label,
+          locationId: draft.locationId === "__default" ? null : draft.locationId,
+          currency: draft.currency,
+          isDefault: draft.isDefault,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to save Stripe account")
+      }
+      await Promise.all([fetchMultiStripeAccounts(), fetchStripeStatus()])
+      setSaveMessage({ type: "success", text: "Stripe account saved" })
+    } catch (error) {
+      console.error("Error saving Stripe account:", error)
+      setSaveMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to save Stripe account",
+      })
+    } finally {
+      setSavingStripeAccountId(null)
+    }
+  }
+
+  const handleContinueStripeAccountOnboarding = async (accountId: string) => {
+    if (isDemoSession) {
+      setSaveMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+    setSavingStripeAccountId(accountId)
+    try {
+      const res = await fetch(`/api/studio/stripe/accounts/${accountId}`, {
+        method: "POST",
+      })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.url) {
+        window.location.href = data.url
+        return
+      }
+      throw new Error(data?.error || "Failed to create onboarding link")
+    } catch (error) {
+      console.error("Error continuing Stripe account onboarding:", error)
+      setSaveMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to continue Stripe setup",
+      })
+    } finally {
+      setSavingStripeAccountId(null)
+    }
+  }
+
+  const handleDisableStripeAccount = async (account: StudioStripeAccountRecord) => {
+    if (isDemoSession) {
+      setSaveMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+    if (!confirm(`Disable ${account.label}? Payments will no longer route to this account.`)) return
+
+    setSavingStripeAccountId(account.id)
+    setSaveMessage(null)
+    try {
+      const res = await fetch(`/api/studio/stripe/accounts/${account.id}`, {
+        method: "DELETE",
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to disable Stripe account")
+      }
+      await Promise.all([fetchMultiStripeAccounts(), fetchStripeStatus()])
+      setSaveMessage({ type: "success", text: "Stripe account disabled" })
+    } catch (error) {
+      console.error("Error disabling Stripe account:", error)
+      setSaveMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to disable Stripe account",
+      })
+    } finally {
+      setSavingStripeAccountId(null)
     }
   }
 
@@ -635,6 +917,8 @@ export default function SettingsPage() {
     : (loading ? "Loading..." : "Please log out and log back in to refresh your session")
 
   const brandingPreviewHeight = Math.round(32 + (((studio?.logoScale ?? 100) - 50) / 150) * 64)
+  const activeStripeAccounts = multiStripe?.accounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt) || []
+  const multiStripeAllowed = multiStripe?.multiStripeAccountsAllowed === true
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -843,6 +1127,300 @@ export default function SettingsPage() {
             )}
           </CardContent>
         </Card>
+
+        {multiStripeAllowed && (
+          <Card className="border-0 shadow-sm">
+            <CardHeader className="pb-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    <CreditCard className="h-5 w-5 text-gray-400" />
+                    Location Stripe Accounts
+                  </CardTitle>
+                  <CardDescription>
+                    Assign connected Stripe accounts by location, currency, and default fallback.
+                  </CardDescription>
+                </div>
+                <Button variant="outline" onClick={fetchMultiStripeAccounts} disabled={multiStripeLoading}>
+                  {multiStripeLoading ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4 mr-2" />
+                  )}
+                  Refresh
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-xs font-medium uppercase text-gray-500">Configured</p>
+                  <p className="mt-1 text-xl font-semibold text-gray-900">{activeStripeAccounts.length}</p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-xs font-medium uppercase text-gray-500">Routing</p>
+                  <p className="mt-1 text-sm font-medium text-gray-900">
+                    {multiStripe?.multiStripeAccountsEnabled ? "Location/currency active" : "Primary fallback"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-xs font-medium uppercase text-gray-500">Primary fallback</p>
+                  <p className="mt-1 text-sm font-medium uppercase text-gray-900">
+                    {multiStripe?.legacyCurrency || studio?.currency || "usd"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="new-stripe-label">Account Label</Label>
+                    <Input
+                      id="new-stripe-label"
+                      value={newStripeAccount.label}
+                      placeholder="Northern Ireland GBP"
+                      onChange={(event) =>
+                        setNewStripeAccount((prev) => ({ ...prev, label: event.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Location</Label>
+                    <Select
+                      value={newStripeAccount.locationId}
+                      onValueChange={(value) =>
+                        setNewStripeAccount((prev) => ({ ...prev, locationId: value }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select location" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__default">Default studio account</SelectItem>
+                        {locations.map((location) => (
+                          <SelectItem key={location.id} value={location.id}>
+                            {location.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Currency</Label>
+                    <Select
+                      value={newStripeAccount.currency}
+                      onValueChange={(value) => {
+                        if (!CURRENCY_OPTIONS.includes(value as CurrencyCode)) return
+                        setNewStripeAccount((prev) => ({ ...prev, currency: value as CurrencyCode }))
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Currency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CURRENCY_OPTIONS.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option.toUpperCase()}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label>Stripe Country</Label>
+                    <Select
+                      value={newStripeAccount.country}
+                      onValueChange={(value) =>
+                        setNewStripeAccount((prev) => ({ ...prev, country: value }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Stripe country" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STRIPE_COUNTRY_OPTIONS.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-gray-500">
+                      Use GB for UK/Northern Ireland Stripe accounts and IE for Ireland accounts.
+                    </p>
+                  </div>
+                  <div className="flex items-start justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 sm:col-span-2">
+                    <div>
+                      <Label htmlFor="new-stripe-default">Default fallback</Label>
+                      <p className="mt-1 text-xs text-gray-500">
+                        Use this account when no location or currency-specific account matches.
+                      </p>
+                    </div>
+                    <Switch
+                      id="new-stripe-default"
+                      checked={newStripeAccount.isDefault}
+                      onCheckedChange={(checked) =>
+                        setNewStripeAccount((prev) => ({ ...prev, isDefault: checked }))
+                      }
+                    />
+                  </div>
+                </div>
+                <Button
+                  onClick={handleCreateStripeAccount}
+                  disabled={creatingStripeAccount || isDemoSession}
+                  className="mt-4 bg-violet-600 hover:bg-violet-700"
+                >
+                  {creatingStripeAccount ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4 mr-2" />
+                  )}
+                  Add Stripe Account
+                </Button>
+              </div>
+
+              <div className="space-y-3">
+                {multiStripeLoading ? (
+                  <div className="flex items-center gap-2 rounded-lg bg-gray-50 p-4 text-sm text-gray-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading Stripe accounts...
+                  </div>
+                ) : activeStripeAccounts.length === 0 ? (
+                  <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
+                    No location-specific accounts are configured yet. Add the first account above, then complete Stripe setup.
+                  </div>
+                ) : (
+                  activeStripeAccounts.map((account) => {
+                    const draft = stripeAccountDrafts[account.id]
+                    const isSaving = savingStripeAccountId === account.id
+                    return (
+                      <div key={account.id} className="rounded-lg border border-gray-200 bg-white p-4">
+                        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-medium text-gray-900">{account.label}</p>
+                              {account.isDefault && <Badge className="bg-violet-100 text-violet-700">Default</Badge>}
+                              <Badge className={account.chargesEnabled ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
+                                {account.chargesEnabled ? "Charge-ready" : account.status.toLowerCase()}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 text-xs text-gray-500">
+                              {locationNameById(account.locationId)} · {account.currency.toUpperCase()} · acct_...{account.stripeAccountId.slice(-4)}
+                            </p>
+                          </div>
+                          <div className="flex flex-col gap-2 sm:flex-row">
+                            {!account.onboardingComplete && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleContinueStripeAccountOnboarding(account.id)}
+                                disabled={isSaving || isDemoSession}
+                              >
+                                {isSaving ? (
+                                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                ) : (
+                                  <ExternalLink className="h-4 w-4 mr-2" />
+                                )}
+                                Continue Setup
+                              </Button>
+                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleDisableStripeAccount(account)}
+                              disabled={isSaving || isDemoSession}
+                              className="text-red-600 hover:text-red-700"
+                            >
+                              <Trash2 className="h-4 w-4 mr-2" />
+                              Disable
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-2 sm:col-span-2">
+                            <Label>Label</Label>
+                            <Input
+                              value={draft?.label || ""}
+                              onChange={(event) =>
+                                updateStripeAccountDraft(account.id, { label: event.target.value })
+                              }
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Location</Label>
+                            <Select
+                              value={draft?.locationId || "__default"}
+                              onValueChange={(value) =>
+                                updateStripeAccountDraft(account.id, { locationId: value })
+                              }
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select location" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__default">Default studio account</SelectItem>
+                                {locations.map((location) => (
+                                  <SelectItem key={location.id} value={location.id}>
+                                    {location.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Currency</Label>
+                            <Select
+                              value={draft?.currency || "usd"}
+                              onValueChange={(value) => {
+                                if (!CURRENCY_OPTIONS.includes(value as CurrencyCode)) return
+                                updateStripeAccountDraft(account.id, { currency: value as CurrencyCode })
+                              }}
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Currency" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {CURRENCY_OPTIONS.map((option) => (
+                                  <SelectItem key={option} value={option}>
+                                    {option.toUpperCase()}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="flex items-start justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:col-span-2">
+                            <div>
+                              <Label>Default fallback</Label>
+                              <p className="mt-1 text-xs text-gray-500">
+                                Only one account can be the fallback at a time.
+                              </p>
+                            </div>
+                            <Switch
+                              checked={draft?.isDefault || false}
+                              onCheckedChange={(checked) =>
+                                updateStripeAccountDraft(account.id, { isDefault: checked })
+                              }
+                            />
+                          </div>
+                        </div>
+
+                        <Button
+                          onClick={() => handleSaveStripeAccount(account.id)}
+                          disabled={isSaving || isDemoSession}
+                          className="mt-4 bg-violet-600 hover:bg-violet-700"
+                        >
+                          {isSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                          Save Account
+                        </Button>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Modules */}
         <Card className="border-0 shadow-sm">
