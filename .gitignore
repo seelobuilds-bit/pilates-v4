@@ -47,6 +47,8 @@ prisma/synthetic-batches/
 /mobile/releases/
 /releases/
 /ios-swift/releases/
+/imports/
+/migration-data/
 
 # Uploaded files
 /public/uploads/videos/*
