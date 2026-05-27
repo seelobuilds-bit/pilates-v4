@@ -11,3 +11,5 @@ REVOKE ALL PRIVILEGES ON TABLE public."TimeOffBalance" FROM anon, authenticated;
 REVOKE ALL PRIVILEGES ON TABLE public."ClassSwapRequest" FROM anon, authenticated;
 REVOKE ALL PRIVILEGES ON TABLE public."ClientBookingPlan" FROM anon, authenticated;
 REVOKE ALL PRIVILEGES ON TABLE public."PlatformSetting" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioStripeAccount" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."ClientStripeCustomer" FROM anon, authenticated;

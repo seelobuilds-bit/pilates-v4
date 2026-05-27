@@ -26,6 +26,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts_allowed.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_module_toggles.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_waitlist_notification_channels.sql`
+- 2026-05-27 production catch-up: applied the previously pending production SQL needed by current `main`: `add_form_request_submission_versioning.sql`, `add_form_signed_evidence.sql`, `add_client_form_audit_events.sql`, `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, `add_multi_stripe_accounts.sql`, and `add_multi_stripe_accounts_allowed.sql`. No data was deleted; existing counts for `Studio`, `Client`, and `Payment` were unchanged. The multi-Stripe rollout backfilled 1 `StudioStripeAccount` and 64 `ClientStripeCustomer` rows from existing production Stripe/client records, then RLS and anon/authenticated grant revokes were applied to the new multi-Stripe tables.
 
 ## Applied to staging on 2026-05-14
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - applied to staging before PR #185 preview/staging QA so app code can record sent/opened/signed/signed-copy/evidence-export events.

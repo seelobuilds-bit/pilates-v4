@@ -65,6 +65,12 @@ CREATE INDEX IF NOT EXISTS "ClientStripeCustomer_studioId_stripeConnectedAccount
 CREATE INDEX IF NOT EXISTS "ClientStripeCustomer_stripeCustomerId_idx"
   ON "ClientStripeCustomer"("stripeCustomerId");
 
+ALTER TABLE public."StudioStripeAccount" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."ClientStripeCustomer" ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public."StudioStripeAccount" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."ClientStripeCustomer" FROM anon, authenticated;
+
 DO $$
 BEGIN
   IF NOT EXISTS (
