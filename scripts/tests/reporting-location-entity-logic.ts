@@ -34,6 +34,7 @@ const bookings = [
       startTime: new Date("2026-03-02T09:00:00.000Z"),
       classType: { name: "Mat", price: 30 },
     },
+    payment: { currency: "gbp" },
   },
   {
     clientId: "c3",
@@ -51,11 +52,24 @@ const bookings = [
 const stats = buildLocationEntityStats({
   classSessions,
   bookings,
+  standalonePayments: [
+    {
+      id: "p1",
+      amount: 12000,
+      currency: "gbp",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "LegitFit Package: 5 Credits (Northern Ireland)",
+      createdAt: new Date("2026-03-04T12:00:00.000Z"),
+    },
+  ],
   endDate: new Date("2026-03-15T00:00:00.000Z"),
+  displayCurrency: "gbp",
 })
 
 assert.equal(stats.totalBookings, 2)
-assert.equal(stats.totalRevenue, 75)
+assert.equal(stats.currency, "gbp")
+assert.equal(stats.totalRevenue, 195)
 assert.equal(stats.activeClients, 1)
 assert.equal(stats.avgClassSize, 1)
 assert.equal(stats.topClasses[0]?.name, "Reformer")
@@ -64,4 +78,3 @@ assert.equal(stats.monthlyRevenue.length, 6)
 assert.equal(stats.recentBookings.length, 2)
 
 console.log("Reporting location entity logic passed")
-
