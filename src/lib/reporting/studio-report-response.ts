@@ -9,6 +9,27 @@ import {
 } from "./report-performance"
 import type { RevenueRefundMode } from "./store-revenue"
 
+const REPORT_DATA_CACHE_TTL_MS = 60_000
+const reportDataCache = new Map<string, { expiresAt: number; data: Awaited<ReturnType<typeof loadStudioReportData>> }>()
+
+function reportDataCacheKey(args: {
+  studioId: string
+  startDate: Date
+  reportEndDate: Date
+  previousStartDate: Date
+  locationId?: string
+  currency?: string
+}) {
+  return [
+    args.studioId,
+    args.startDate.toISOString(),
+    args.reportEndDate.toISOString(),
+    args.previousStartDate.toISOString(),
+    args.locationId || "all",
+    args.currency || "all",
+  ].join(":")
+}
+
 export async function buildStudioReportResponse(args: {
   studioId: string
   days: number
@@ -24,16 +45,22 @@ export async function buildStudioReportResponse(args: {
   const timer = createReportPerformanceTimer()
 
   try {
-    const data = await timeReportStep(timer, "load", () =>
-      loadStudioReportData({
-        studioId,
-        startDate,
-        reportEndDate,
-        previousStartDate,
-        locationId,
-        currency,
+    const dataKey = reportDataCacheKey({ studioId, startDate, reportEndDate, previousStartDate, locationId, currency })
+    const cachedData = reportDataCache.get(dataKey)
+    const data = cachedData && cachedData.expiresAt > Date.now()
+      ? cachedData.data
+      : await timeReportStep(timer, "load", async () => {
+        const loaded = await loadStudioReportData({
+          studioId,
+          startDate,
+          reportEndDate,
+          previousStartDate,
+          locationId,
+          currency,
+        })
+        reportDataCache.set(dataKey, { expiresAt: Date.now() + REPORT_DATA_CACHE_TTL_MS, data: loaded })
+        return loaded
       })
-    )
 
     const response = await timeReportStep(timer, "build", () =>
       runStudioReport({

@@ -45,7 +45,6 @@ import {
   Zap,
   ChevronRight,
   GraduationCap,
-  RefreshCw,
   ExternalLink,
   Settings,
   Eye,
@@ -69,6 +68,11 @@ const defaultData = {
   revenue: {
     total: 0,
     previousPeriod: 0,
+    grossTotal: 0,
+    grossPreviousTotal: 0,
+    displayCurrency: "usd",
+    byCurrency: [] as { currency: string; amount: number }[],
+    conversion: { estimated: false, source: "" },
     trend: "neutral",
     percentChange: 0,
     bySource: [] as { name: string; amount: number; percent: number; trend: string; change: number }[],
@@ -164,8 +168,6 @@ const defaultData = {
 
 const CUSTOM_PERIOD_SEPARATOR = " to "
 const DEFAULT_REPORT_PERIOD_DAYS = 30
-type RevenueMode = "net" | "gross"
-
 function toLocalDateInputValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
   return local.toISOString().slice(0, 10)
@@ -179,16 +181,17 @@ function getCustomPeriodRange(period: string) {
   return { startDate, endDate }
 }
 
-function buildReportsQuery(period: string, locationId?: string, currency?: string, revenueMode: RevenueMode = "net") {
+function buildReportsQuery(
+  period: string,
+  locationId?: string,
+  displayCurrency?: string
+) {
   const params = new URLSearchParams()
   if (locationId && locationId !== "all") {
     params.set("locationId", locationId)
   }
-  if (currency && currency !== "all") {
-    params.set("currency", currency)
-  }
-  if (revenueMode === "gross") {
-    params.set("revenueMode", revenueMode)
+  if (displayCurrency && displayCurrency !== "all") {
+    params.set("displayCurrency", displayCurrency)
   }
   if (period === "today") {
     const today = toLocalDateInputValue(new Date())
@@ -222,9 +225,8 @@ export default function ReportsPage() {
   const [showCustomDate, setShowCustomDate] = useState(false)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
-  const [refreshing, setRefreshing] = useState(false)
-  const [currency, setCurrency] = useState("usd")
-  const [revenueMode, setRevenueMode] = useState<RevenueMode>("net")
+  const [displayCurrency, setDisplayCurrency] = useState("usd")
+  const [defaultCurrency, setDefaultCurrency] = useState("usd")
   const [currencyOptions, setCurrencyOptions] = useState<Array<{ value: string; label: string }>>([])
   const [reportData, setReportData] = useState(defaultData)
   const [selectedMetric, setSelectedMetric] = useState<ReportMetricDrilldownKey | null>(null)
@@ -254,7 +256,6 @@ export default function ReportsPage() {
     ) => {
       const fetchId = activeFetchRef.current + 1
       activeFetchRef.current = fetchId
-      const isManual = Boolean(options?.manual)
       const isBackground = Boolean(options?.background)
       if (!isBackground) {
         setLoadingReports(true)
@@ -262,15 +263,17 @@ export default function ReportsPage() {
       if (!isBackground || !lastSuccessfulFetchRef.current) {
         setReportsError(null)
       }
-      if (isManual) setRefreshing(true)
 
       try {
-        const query = buildReportsQuery(requestedPeriod, requestedLocationId, currency, revenueMode)
+        const query = buildReportsQuery(
+          requestedPeriod,
+          requestedLocationId,
+          displayCurrency || defaultCurrency
+        )
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/demo/reports?${query}${query ? "&" : ""}rid=${fetchId}&attempt=${attempt}`, {
             signal: options?.signal,
             cache: "no-store",
-            headers: isManual ? { "x-force-refresh": String(Date.now()) } : undefined,
           })
 
           if (response.status >= 500 && response.status < 600 && attempt < 1 && !options?.signal?.aborted) {
@@ -298,11 +301,23 @@ export default function ReportsPage() {
                 .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
             : []
         )
+        if (Array.isArray(data?.paymentCurrencies) && data.paymentCurrencies.length > 0) {
+          setCurrencyOptions((current) => {
+            const values = new Set<string>([
+              ...current.map((option) => option.value),
+              ...data.paymentCurrencies.map((value: string) => String(value).toLowerCase()).filter(Boolean),
+            ])
+            const sortedValues = Array.from(values).filter((value) => value !== "all").sort()
+            setDisplayCurrency((currentCurrency) => sortedValues.includes(currentCurrency) ? currentCurrency : defaultCurrency)
+            return sortedValues.map((value) => ({ value, label: value.toUpperCase() }))
+          })
+        }
         const isPartialResponse = Boolean(data?.partial)
 
         // Calculate percentages and trends from real data
         const totalRevenue = data.revenue?.total || 0
         const previousRevenue = data.revenue?.previousTotal || 0
+        const reportDisplayCurrency = String(data.revenue?.displayCurrency || defaultCurrency || "usd").toLowerCase()
         const revenuePercentChange =
           previousRevenue > 0
             ? Math.round((((totalRevenue - previousRevenue) / previousRevenue) * 100) * 10) / 10
@@ -362,12 +377,17 @@ export default function ReportsPage() {
           revenue: {
             total: totalRevenue,
             previousPeriod: previousRevenue,
+            grossTotal: data.revenue?.grossTotal || totalRevenue,
+            grossPreviousTotal: data.revenue?.grossPreviousTotal || previousRevenue,
+            displayCurrency: reportDisplayCurrency,
+            byCurrency: Array.isArray(data.revenue?.byCurrency) ? data.revenue.byCurrency : [],
+            conversion: data.revenue?.conversion || { estimated: false, source: "" },
             trend: revenueTrend,
             percentChange: revenuePercentChange,
             bySource: revenueBySource,
             monthly: data.revenue?.monthly || [],
             insights: totalRevenue > 0 ? [
-              { type: "positive", message: `Revenue is tracking at ${formatCurrency(totalRevenue, currency)} this period` },
+              { type: "positive", message: `Revenue is tracking at ${formatCurrency(totalRevenue, reportDisplayCurrency)} this period` },
               { type: "info", message: `${confirmedBookings} bookings confirmed, ${cancelledBookings} cancelled` },
             ] : [
               { type: "warning", message: "No revenue recorded yet. Complete some bookings to see revenue data." },
@@ -489,12 +509,9 @@ export default function ReportsPage() {
         if (activeFetchRef.current === fetchId && !isBackground) {
           setLoadingReports(false)
         }
-        if (isManual) {
-          setRefreshing(false)
-        }
       }
     },
-    [currency, revenueMode]
+    [defaultCurrency, displayCurrency]
   )
 
   // Fetch real reports data from API
@@ -510,7 +527,7 @@ export default function ReportsPage() {
         return
       }
 
-      if (loadingReports || refreshing) {
+      if (loadingReports) {
         return
       }
 
@@ -529,7 +546,7 @@ export default function ReportsPage() {
       window.removeEventListener("focus", refreshOnReturn)
       document.removeEventListener("visibilitychange", refreshOnReturn)
     }
-  }, [fetchReportData, loadingReports, locationId, period, refreshing])
+  }, [fetchReportData, loadingReports, locationId, period])
 
   useEffect(() => {
     const fetchCurrency = async () => {
@@ -540,6 +557,7 @@ export default function ReportsPage() {
         ])
         const settingsData = settingsRes.ok ? await settingsRes.json() : null
         const defaultCurrency = String(settingsData?.stripeCurrency || 'usd').toLowerCase()
+        setDefaultCurrency(defaultCurrency)
         const accountData = accountsRes.ok ? await accountsRes.json() : null
         const accountCurrencies = Array.isArray(accountData?.accounts)
           ? accountData.accounts
@@ -548,7 +566,10 @@ export default function ReportsPage() {
           : []
         const uniqueCurrencies = Array.from(new Set([defaultCurrency, ...accountCurrencies])).filter(Boolean)
         setCurrencyOptions(uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() })))
-        setCurrency((current) => uniqueCurrencies.includes(current) ? current : defaultCurrency)
+        setDisplayCurrency((current) => {
+          if (uniqueCurrencies.includes(current)) return current
+          return defaultCurrency
+        })
       } catch (error) {
         console.error('Failed to fetch studio currency:', error)
       }
@@ -557,10 +578,6 @@ export default function ReportsPage() {
     fetchCurrency()
   }, [])
   
-  const handleRefresh = async () => {
-    void fetchReportData(period, locationId, { manual: true })
-  }
-
   const handlePeriodChange = (value: string) => {
     if (value === "custom") {
       if (selectedCustomRange) {
@@ -570,7 +587,6 @@ export default function ReportsPage() {
       setShowCustomDate(true)
     } else {
       if (!selectedCustomRange && value === period) {
-        void fetchReportData(value, locationId, { manual: true })
         setShowCustomDate(false)
         return
       }
@@ -582,9 +598,7 @@ export default function ReportsPage() {
   const applyCustomDateRange = () => {
     if (isCustomRangeValid) {
       const nextPeriod = `${customStartDate}${CUSTOM_PERIOD_SEPARATOR}${customEndDate}`
-      if (nextPeriod === period) {
-        void fetchReportData(nextPeriod, locationId, { manual: true })
-      } else {
+      if (nextPeriod !== period) {
         setPeriod(nextPeriod)
       }
       setShowCustomDate(false)
@@ -707,6 +721,7 @@ export default function ReportsPage() {
     () => sortInstructorReportRows(reportData.instructors, instructorSort),
     [instructorSort, reportData.instructors]
   )
+  const moneyCurrency = reportData.revenue.displayCurrency || displayCurrency || defaultCurrency
   const reportRangeStart = selectedCustomRange?.startDate || null
   const reportRangeEnd = selectedCustomRange?.endDate || null
   const hasOverviewData =
@@ -762,7 +777,7 @@ export default function ReportsPage() {
             </div>
           ) : null}
           <div className="relative w-full sm:w-auto">
-            <Select value={locationId} onValueChange={setLocationId} disabled={loadingReports}>
+            <Select value={locationId} onValueChange={setLocationId}>
               <SelectTrigger className="w-full bg-white sm:w-[220px]">
                 <MapPin className="mr-2 h-4 w-4 text-gray-400" />
                 <SelectValue placeholder="All locations" />
@@ -779,7 +794,7 @@ export default function ReportsPage() {
           </div>
           {currencyOptions.length > 1 ? (
             <div className="relative w-full sm:w-auto">
-              <Select value={currency} onValueChange={setCurrency} disabled={loadingReports}>
+              <Select value={displayCurrency} onValueChange={setDisplayCurrency}>
                 <SelectTrigger className="w-full bg-white sm:w-[150px]">
                   <DollarSign className="mr-2 h-4 w-4 text-gray-400" />
                   <SelectValue placeholder="Currency" />
@@ -795,32 +810,9 @@ export default function ReportsPage() {
             </div>
           ) : null}
           <div className="relative w-full sm:w-auto">
-            <Select value={revenueMode} onValueChange={(value) => setRevenueMode(value as RevenueMode)} disabled={loadingReports}>
-              <SelectTrigger className="w-full bg-white sm:w-[165px]">
-                <DollarSign className="mr-2 h-4 w-4 text-gray-400" />
-                <SelectValue placeholder="Revenue mode" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="net">Net revenue</SelectItem>
-                <SelectItem value="gross">Gross sales</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={handleRefresh}
-            disabled={refreshing || loadingReports}
-            className="w-full sm:w-auto"
-          >
-            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-            {refreshing ? 'Refreshing...' : 'Refresh'}
-          </Button>
-          <div className="relative w-full sm:w-auto">
             <Select
               value={selectedCustomRange ? 'custom' : period}
               onValueChange={handlePeriodChange}
-              disabled={loadingReports}
             >
               <SelectTrigger className="w-full bg-white sm:w-[180px]">
                 <Calendar className="h-4 w-4 mr-2 text-gray-400" />
@@ -918,7 +910,7 @@ export default function ReportsPage() {
       {reportsError && (
         <Card className="mb-4 border border-red-200 bg-red-50">
           <CardContent className="p-3 text-sm text-red-700">
-            {reportsError}. Try `Refresh` once more. If this persists, reduce the date range and retry.
+            {reportsError}. Try a shorter date range if this persists.
           </CardContent>
         </Card>
       )}
@@ -1024,15 +1016,9 @@ export default function ReportsPage() {
               <p className="text-gray-500 mb-6 max-w-md mx-auto">
                 We don&apos;t have enough reporting data yet. Try another date range or check back after more classes, bookings, and campaigns are tracked.
               </p>
-              <div className="flex items-center justify-center gap-3">
-                <Button variant="outline" onClick={handleRefresh} disabled={refreshing}>
-                  <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-                  Refresh data
-                </Button>
-                <Button onClick={() => setPeriod("30")} className="bg-violet-600 hover:bg-violet-700">
-                  View last 30 days
-                </Button>
-              </div>
+              <Button onClick={() => setPeriod("30")} className="bg-violet-600 hover:bg-violet-700">
+                View last 30 days
+              </Button>
             </CardContent>
           </Card>
         ) : (
@@ -1067,7 +1053,7 @@ export default function ReportsPage() {
                     {revenueChangeLabel}
                   </Badge>
                 </div>
-                <p className="text-xl font-bold text-gray-900 sm:text-2xl">{formatCurrency(reportData.revenue.total, currency)}</p>
+                <p className="text-xl font-bold text-gray-900 sm:text-2xl">{formatCurrency(reportData.revenue.total, moneyCurrency)}</p>
                 <p className="text-sm text-gray-500">Revenue</p>
           </CardContent>
         </Card>
@@ -1184,7 +1170,7 @@ export default function ReportsPage() {
                     const height = maxAmount > 0 ? (month.amount / maxAmount) * 100 : 0
                     return (
                       <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                        <span className="text-xs font-medium text-gray-900">{formatCurrency(month.amount, currency)}</span>
+                        <span className="text-xs font-medium text-gray-900">{formatCurrency(month.amount, moneyCurrency)}</span>
                         <div className="w-full relative">
                           <div 
                             className={`w-full rounded-t ${month.amount > 0 ? 'bg-violet-500' : 'bg-gray-200'}`}
@@ -1321,11 +1307,11 @@ export default function ReportsPage() {
         {/* Revenue Tab */}
         <TabsContent value="revenue" className="space-y-6">
           {/* Revenue Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
-                <p className="text-sm text-gray-500 mb-1">This Period</p>
-                <p className="text-3xl font-bold text-gray-900">{formatCurrency(reportData.revenue.total, currency)}</p>
+                <p className="text-sm text-gray-500 mb-1">Net Revenue</p>
+                <p className="text-3xl font-bold text-gray-900">{formatCurrency(reportData.revenue.total, moneyCurrency)}</p>
                 <div className="flex items-center gap-2 mt-2">
                   <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
                     {reportData.revenue.percentChange >= 0 ? (
@@ -1342,8 +1328,16 @@ export default function ReportsPage() {
 
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
+                <p className="text-sm text-gray-500 mb-1">Gross Sales</p>
+                <p className="text-3xl font-bold text-gray-900">{formatCurrency(reportData.revenue.grossTotal, moneyCurrency)}</p>
+                <p className="text-sm text-gray-500 mt-2">Before refunds and failed payments</p>
+              </CardContent>
+            </Card>
+
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6">
                 <p className="text-sm text-gray-500 mb-1">Previous Period</p>
-                <p className="text-3xl font-bold text-gray-900">{formatCurrency(reportData.revenue.previousPeriod, currency)}</p>
+                <p className="text-3xl font-bold text-gray-900">{formatCurrency(reportData.revenue.previousPeriod, moneyCurrency)}</p>
                 <p className="text-sm text-gray-500 mt-2">Comparison baseline</p>
               </CardContent>
             </Card>
@@ -1351,7 +1345,7 @@ export default function ReportsPage() {
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
                 <p className="text-sm text-gray-500 mb-1">Avg. Per Client</p>
-                <p className="text-3xl font-bold text-gray-900">{formatCurrency(averageRevenuePerClient, currency)}</p>
+                <p className="text-3xl font-bold text-gray-900">{formatCurrency(averageRevenuePerClient, moneyCurrency)}</p>
                 <p className="text-sm text-gray-500 mt-2">Revenue per active client</p>
               </CardContent>
             </Card>
@@ -1373,7 +1367,7 @@ export default function ReportsPage() {
                           {source.percent}% share
                         </Badge>
                 </div>
-                      <span className="font-bold text-gray-900">{formatCurrency(source.amount, currency)}</span>
+                      <span className="font-bold text-gray-900">{formatCurrency(source.amount, moneyCurrency)}</span>
                 </div>
                     <div className="w-full bg-gray-100 rounded-full h-3">
                       <div 
@@ -1389,6 +1383,34 @@ export default function ReportsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {reportData.revenue.byCurrency.length > 1 ? (
+            <Card className="border-0 shadow-sm">
+              <CardContent className="p-6">
+                <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <h3 className="font-semibold text-gray-900">Currency Split</h3>
+                    <p className="text-sm text-gray-500">Original imported payment totals by currency.</p>
+                  </div>
+                  {reportData.revenue.conversion.estimated ? (
+                    <Badge variant="secondary" className="w-fit bg-amber-50 text-amber-700">
+                      Converted estimate shown in {moneyCurrency.toUpperCase()}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {reportData.revenue.byCurrency.map((item) => (
+                    <div key={item.currency} className="rounded-lg border border-gray-100 bg-gray-50 p-4">
+                      <p className="text-sm font-medium text-gray-500">{item.currency.toUpperCase()}</p>
+                      <p className="mt-1 text-2xl font-bold text-gray-900">
+                        {formatCurrency(item.amount, item.currency)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Revenue Insights */}
           <Card className="border-0 shadow-sm bg-violet-50">
@@ -1456,7 +1478,7 @@ export default function ReportsPage() {
               <CardContent className="flex h-full flex-col p-4">
                 <p className="text-sm text-gray-500 mb-1">Non-refundable Revenue Kept</p>
                 <p className="text-2xl font-bold text-gray-900">
-                  {formatCurrency(reportData.bookings.lateCancellationRevenueKept, currency)}
+                  {formatCurrency(reportData.bookings.lateCancellationRevenueKept, moneyCurrency)}
                 </p>
                 <p className="mt-auto pt-2 text-sm text-gray-500">Revenue retained from classes in the selected period</p>
               </CardContent>
@@ -1627,7 +1649,7 @@ export default function ReportsPage() {
               
               {loadingReports ? (
                 <div className="flex items-center justify-center py-12">
-                  <RefreshCw className="h-6 w-6 animate-spin text-violet-500" />
+                  <Loader2 className="h-6 w-6 animate-spin text-violet-500" />
                   <span className="ml-2 text-gray-500">Loading instructors...</span>
                 </div>
               ) : reportData.instructors.length === 0 ? (
@@ -1721,7 +1743,7 @@ export default function ReportsPage() {
                               {instructor.retention}%
                             </Badge>
                           </td>
-                          <td className="py-4 px-2 text-right font-semibold text-gray-900">{formatCurrency(instructor.revenue, currency)}</td>
+                          <td className="py-4 px-2 text-right font-semibold text-gray-900">{formatCurrency(instructor.revenue, moneyCurrency)}</td>
                           <td className="py-4 px-2 text-right">
                             <div className="flex items-center justify-end gap-1">
                               <Star className="h-4 w-4 text-amber-400 fill-amber-400" />
@@ -2121,7 +2143,7 @@ export default function ReportsPage() {
 
         {/* ==================== SOCIAL MEDIA TAB ==================== */}
         <TabsContent value="social" className="space-y-6">
-          <SocialMediaReportSection currency={currency} summary={reportData.social} />
+          <SocialMediaReportSection currency={moneyCurrency} summary={reportData.social} />
         </TabsContent>
           </>
         )}
@@ -2135,10 +2157,10 @@ export default function ReportsPage() {
           }}
           metric={selectedMetric}
           series={reportData.series}
-          currency={currency}
+          currency={moneyCurrency}
           defaultStartDate={reportRangeStart}
           defaultEndDate={reportRangeEnd}
-          reportQuery={undefined}
+          reportQuery={buildReportsQuery(period, locationId, moneyCurrency)}
         />
       </Tabs>
     </div>

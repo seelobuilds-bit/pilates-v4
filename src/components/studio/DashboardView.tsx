@@ -167,6 +167,8 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
   const [isRangeUpdating, startRangeTransition] = useTransition()
   const selectedCurrency = data.selectedCurrency || "all"
   const currencyOptions = data.currencyOptions || []
+  const selectedLocationId = data.selectedLocationId || "all"
+  const locationOptions = data.locationOptions || []
 
   const isCustomRangeValid = Boolean(
     customStartDate &&
@@ -297,11 +299,18 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
   const updateDashboardCurrency = (value: string) => {
     if (!supportsRangeFiltering) return
     const params = new URLSearchParams(searchParams.toString())
-    if (value === "all") {
-      params.delete("currency")
-    } else {
-      params.set("currency", value)
-    }
+    params.set("currency", value)
+    params.delete("rid")
+    startRangeTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    })
+  }
+
+  const updateDashboardLocation = (value: string) => {
+    if (!supportsRangeFiltering) return
+    const params = new URLSearchParams(searchParams.toString())
+    if (value === "all") params.delete("locationId")
+    else params.set("locationId", value)
     params.delete("rid")
     startRangeTransition(() => {
       router.replace(`${pathname}?${params.toString()}`, { scroll: false })
@@ -1004,9 +1013,26 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                 </Button>
               </div>
 
+              {locationOptions.length > 1 ? (
+                <Select value={selectedLocationId} onValueChange={updateDashboardLocation}>
+                  <SelectTrigger className="w-full border-[#cfc8be] bg-white sm:w-[220px]">
+                    <MapPin className="h-4 w-4 mr-2 text-gray-400" />
+                    <SelectValue placeholder="Location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All locations</SelectItem>
+                    {locationOptions.map((location) => (
+                      <SelectItem key={location.id} value={location.id}>
+                        {location.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+
               {currencyOptions.length > 1 ? (
                 <Select value={selectedCurrency} onValueChange={updateDashboardCurrency}>
-                  <SelectTrigger className="w-full border-[#cfc8be] bg-white sm:w-[220px]">
+                  <SelectTrigger className="w-full border-[#cfc8be] bg-white sm:w-[160px]">
                     <DollarSign className="h-4 w-4 mr-2 text-gray-400" />
                     <SelectValue placeholder="Currency" />
                   </SelectTrigger>

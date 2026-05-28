@@ -417,6 +417,7 @@ async function main() {
   }
 
   const teacherIds: string[] = []
+  const teacherIdByName = new Map<string, string>()
   for (const teacher of teachers) {
     const email = `${teacher.firstName}.${teacher.lastName}`.toLowerCase().replace(/[^a-z0-9]+/g, ".") + `@${SUBDOMAIN}.studio.local`
     const userId = idFor("user", `${SUBDOMAIN}:teacher:${email}`)
@@ -432,8 +433,14 @@ async function main() {
       create: { id: teacherId, userId, studioId, specialties: teacher.specialties },
     })
     teacherIds.push(teacherId)
+    teacherIdByName.set(`${teacher.firstName} ${teacher.lastName}`.toLowerCase(), teacherId)
   }
   const defaultTeacherId = teacherIds[0]
+  const resolveTeacherIdForBookingRow = (row: CsvRecord) => {
+    const assignedBy = normalizeName(row["Assigned By"])
+    if (!assignedBy || assignedBy === "_") return defaultTeacherId
+    return teacherIdByName.get(assignedBy.toLowerCase()) || defaultTeacherId
+  }
 
   const classTypeIdByName = new Map<string, string>()
   for (const name of [...classNames].sort()) {
@@ -493,9 +500,10 @@ async function main() {
     if (seenSessions.has(sessionId)) continue
     seenSessions.add(sessionId)
     const endTime = new Date(startTime.getTime() + 50 * 60 * 1000)
+    const teacherId = resolveTeacherIdForBookingRow(row)
     await prisma.classSession.upsert({
       where: { id: sessionId },
-      update: { startTime, endTime, studioId, classTypeId: classTypeIdByName.get(className)!, teacherId: defaultTeacherId, locationId },
+      update: { startTime, endTime, studioId, classTypeId: classTypeIdByName.get(className)!, teacherId, locationId },
       create: {
         id: sessionId,
         startTime,
@@ -505,7 +513,7 @@ async function main() {
         notes: "Imported from LegitFit booking export.",
         studioId,
         classTypeId: classTypeIdByName.get(className)!,
-        teacherId: defaultTeacherId,
+        teacherId,
         locationId,
       },
     })
