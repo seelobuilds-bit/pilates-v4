@@ -347,7 +347,12 @@ export async function fetchStudioReportBaseData(args: {
     ? { payment: { currency } }
     : {}
 
-  const [locations, previousBookings, monthlyBookings, classSessions] = await runDbQueries([
+  const [studio, locations, previousBookings, monthlyBookings, classSessions] = await runDbQueries([
+    () =>
+      db.studio.findUnique({
+        where: { id: studioId },
+        select: { stripeCurrency: true },
+      }),
     () =>
       db.location.findMany({
         where: {
@@ -614,6 +619,7 @@ export async function fetchStudioReportBaseData(args: {
   })
 
   return {
+    studioCurrency: studio?.stripeCurrency || "usd",
     locations,
     bookings,
     storeOrders,
