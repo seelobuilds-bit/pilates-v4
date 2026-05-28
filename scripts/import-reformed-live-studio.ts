@@ -279,7 +279,7 @@ async function main() {
       }
       classNames.add(normalizeSourceClassName(row.Session))
       const date = parseDate(row["Session Date"])
-      if (date) sessionKeys.add(`${source.locationCode}|${normalizeSourceClassName(row.Session)}|${date.toISOString()}`)
+      if (date) sessionKeys.add(`${source.locationCode}|${normalizeName(row.Session)}|${date.toISOString()}`)
       bookingRows.push({ ...row, ...source })
     }
   }
@@ -488,7 +488,8 @@ async function main() {
     if (!startTime) continue
     const className = normalizeSourceClassName(row.Session)
     const locationId = locationIdByCode.get(row.locationCode)!
-    const sessionId = idFor("session", `${SUBDOMAIN}:${row.locationCode}:${className}:${startTime.toISOString()}`)
+    const sourceSessionName = normalizeName(row.Session)
+    const sessionId = idFor("session", `${SUBDOMAIN}:${row.locationCode}:${sourceSessionName}:${startTime.toISOString()}`)
     if (seenSessions.has(sessionId)) continue
     seenSessions.add(sessionId)
     const endTime = new Date(startTime.getTime() + 50 * 60 * 1000)
@@ -632,7 +633,8 @@ async function main() {
     const startTime = parseDate(row["Session Date"])
     if (!clientId || !startTime) continue
     const className = normalizeSourceClassName(row.Session)
-    const sessionId = idFor("session", `${SUBDOMAIN}:${row.locationCode}:${className}:${startTime.toISOString()}`)
+    const sourceSessionName = normalizeName(row.Session)
+    const sessionId = idFor("session", `${SUBDOMAIN}:${row.locationCode}:${sourceSessionName}:${startTime.toISOString()}`)
     const status = bookingStatus(row, startTime)
     await prisma.booking.upsert({
       where: { clientId_classSessionId: { clientId, classSessionId: sessionId } },
