@@ -17,9 +17,10 @@ export async function buildStudioReportResponse(args: {
   previousStartDate: Date
   locationId?: string
   currency?: string
+  displayCurrency?: string
   refundMode?: RevenueRefundMode
 }) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, refundMode } = args
+  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode } = args
   const timer = createReportPerformanceTimer()
 
   try {
@@ -42,6 +43,7 @@ export async function buildStudioReportResponse(args: {
         reportEndDate,
         locationId,
         currency,
+        displayCurrency,
         refundMode,
         data,
       })

@@ -6,6 +6,8 @@ import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { DashboardView } from "@/components/studio"
 import type { DashboardData } from "@/components/studio"
 import { unstable_cache } from "next/cache"
+import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
+import { standalonePaymentRevenue } from "@/lib/reporting/standalone-payments"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
 const DEFAULT_DASHBOARD_PERIOD = "this_month"
@@ -398,6 +400,42 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               },
             },
           }),
+        () =>
+          db.payment.findMany({
+            where: {
+              studioId,
+              createdAt: { gte: selectedRangeStart, lt: selectedRangeEnd },
+              bookings: { none: {} },
+              merchOrder: null,
+            },
+            select: {
+              id: true,
+              amount: true,
+              currency: true,
+              status: true,
+              refundedAmount: true,
+              description: true,
+              createdAt: true,
+            },
+          }),
+        () =>
+          db.payment.findMany({
+            where: {
+              studioId,
+              createdAt: { gte: previousPeriodStart, lt: previousPeriodEnd },
+              bookings: { none: {} },
+              merchOrder: null,
+            },
+            select: {
+              id: true,
+              amount: true,
+              currency: true,
+              status: true,
+              refundedAmount: true,
+              description: true,
+              createdAt: true,
+            },
+          }),
       ]),
     ])
 
@@ -406,18 +444,32 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       previousPeriodRevenueAggregate,
       thisPeriodRevenueFallbackBookings,
       previousPeriodRevenueFallbackBookings,
+      thisPeriodStandalonePayments,
+      previousPeriodStandalonePayments,
     ] = revenueInputs
+
+    const standaloneRevenue = thisPeriodStandalonePayments.reduce((sum, payment) => {
+      const amount = standalonePaymentRevenue(payment, "net")
+      return sum + convertReportCurrency(amount, payment.currency, studioCurrency)
+    }, 0)
+
+    const previousStandaloneRevenue = previousPeriodStandalonePayments.reduce((sum, payment) => {
+      const amount = standalonePaymentRevenue(payment, "net")
+      return sum + convertReportCurrency(amount, payment.currency, studioCurrency)
+    }, 0)
 
     const periodRevenue =
       (thisPeriodRevenueAggregate._sum.paidAmount ?? 0) +
-      thisPeriodRevenueFallbackBookings.reduce((sum, booking) => sum + (booking.classSession.classType.price ?? 0), 0)
+      thisPeriodRevenueFallbackBookings.reduce((sum, booking) => sum + (booking.classSession.classType.price ?? 0), 0) +
+      standaloneRevenue
 
     const previousPeriodRevenue =
       (previousPeriodRevenueAggregate._sum.paidAmount ?? 0) +
       previousPeriodRevenueFallbackBookings.reduce(
         (sum, booking) => sum + (booking.classSession.classType.price ?? 0),
         0
-      )
+      ) +
+      previousStandaloneRevenue
 
     const revenuePercentChange =
       previousPeriodRevenue > 0 ? ((periodRevenue - previousPeriodRevenue) / previousPeriodRevenue) * 100 : periodRevenue > 0 ? 100 : 0

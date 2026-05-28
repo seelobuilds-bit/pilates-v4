@@ -183,7 +183,7 @@ export async function loadClientEntityReport(args: {
     return null
   }
 
-  const [recentBookings, reportBookings, messages, notes, bookingPlans, vaultEnrollments, vaultSubscriptions, vaultBundleSubscriptions, merchOrders, payments] = await Promise.all([
+  const [recentBookings, reportBookings, reportPayments, messages, notes, bookingPlans, vaultEnrollments, vaultSubscriptions, vaultBundleSubscriptions, merchOrders, payments, locationCreditBalances, studio] = await Promise.all([
     db.booking.findMany({
       where: {
         clientId: client.id,
@@ -220,6 +220,26 @@ export async function loadClientEntityReport(args: {
             location: true,
           },
         },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.payment.findMany({
+      where: {
+        studioId: args.studioId,
+        clientId: client.id,
+        createdAt: {
+          gte: args.startDate,
+          lte: args.endDate,
+        },
+      },
+      select: {
+        id: true,
+        amount: true,
+        currency: true,
+        status: true,
+        refundedAmount: true,
+        description: true,
+        createdAt: true,
       },
       orderBy: { createdAt: "desc" },
     }),
@@ -380,13 +400,32 @@ export async function loadClientEntityReport(args: {
       orderBy: { createdAt: "desc" },
       take: 30,
     }),
+    db.clientLocationCreditBalance.findMany({
+      where: {
+        studioId: args.studioId,
+        clientId: client.id,
+        credits: { gt: 0 },
+      },
+      include: {
+        location: {
+          select: { id: true, name: true },
+        },
+      },
+      orderBy: [{ credits: "desc" }],
+    }),
+    db.studio.findUnique({
+      where: { id: args.studioId },
+      select: { stripeCurrency: true },
+    }),
   ])
 
   const communications = mapClientCommunications(messages)
   const stats = buildClientEntityStats({
     reportBookings,
+    reportPayments,
     endDate: args.endDate,
     credits: client.credits,
+    displayCurrency: studio?.stripeCurrency || "usd",
   })
 
   return {
@@ -403,6 +442,7 @@ export async function loadClientEntityReport(args: {
       vaultBundleSubscriptions,
       merchOrders,
       payments,
+      locationCreditBalances,
     },
   }
 }

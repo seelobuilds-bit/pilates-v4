@@ -224,6 +224,14 @@ interface ClientCommerce {
   vaultBundleSubscriptions: VaultBundleSubscriptionSummary[]
   merchOrders: MerchOrderSummary[]
   payments: PaymentSummary[]
+  locationCreditBalances?: Array<{
+    id: string
+    credits: number
+    location: {
+      id: string
+      name: string
+    }
+  }>
 }
 
 const DEFAULT_REPORT_PERIOD = "30"
@@ -654,6 +662,7 @@ export default function ClientDetailPage({
       })) || []),
   ].sort((first, second) => new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime())
   const visiblePaymentItems = showAllPayments ? paymentItems : paymentItems.slice(0, 4)
+  const locationCreditBalances = commerce?.locationCreditBalances || []
   const studioShades = buildShades(studioColor)
   const studioAccentStyles = {
     "--client-accent": studioShades[600],
@@ -811,6 +820,27 @@ export default function ClientDetailPage({
           </Card>
         </div>
       )}
+
+      {locationCreditBalances.length > 0 ? (
+        <Card className="mb-6 border-0 shadow-sm">
+          <CardContent className="p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <CreditCard className="h-5 w-5 text-amber-600" />
+              <h2 className="font-semibold text-gray-900">Location Credit Balances</h2>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {locationCreditBalances.map((balance) => (
+                <div key={balance.id} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                  <p className="text-sm font-medium text-gray-700">{balance.location.name}</p>
+                  <p className="mt-1 text-xl font-bold text-gray-900">
+                    {balance.credits} credit{balance.credits === 1 ? "" : "s"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">

@@ -45,6 +45,7 @@ export async function GET(
         reportEndDate: args.reportEndDate,
         locationId: args.locationId,
         refundMode: args.refundMode,
+        displayCurrency: args.displayCurrency || args.currency,
       })
     )
   } catch (error) {

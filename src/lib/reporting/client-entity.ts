@@ -6,6 +6,8 @@ import {
 import { roundTo } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
 import { buildNonCancelledBookingAggregate } from "./booking-aggregates"
+import { standalonePaymentRevenue, type StandaloneReportPayment } from "./standalone-payments"
+import { convertReportCurrency } from "./currency-conversion"
 
 export type ClientEntityBookingLike = {
   status: string
@@ -49,10 +51,12 @@ function resolveActivityAction(status: string) {
 
 export function buildClientEntityStats(params: {
   reportBookings: ClientEntityBookingLike[]
+  reportPayments?: StandaloneReportPayment[]
   endDate: Date
   credits: number
+  displayCurrency?: string
 }) {
-  const { reportBookings, endDate, credits } = params
+  const { reportBookings, reportPayments = [], endDate, credits, displayCurrency = "usd" } = params
   const { nonCancelledBookings, totalRevenue: rawTotalSpent } = buildNonCancelledBookingAggregate({
     bookings: reportBookings,
     getStatus: (booking) => booking.status,
@@ -61,7 +65,11 @@ export function buildClientEntityStats(params: {
   const completedClasses = reportBookings.filter((booking) => booking.status === "COMPLETED").length
   const cancelledClasses = reportBookings.filter((booking) => booking.status === "CANCELLED").length
 
-  const totalSpent = rawTotalSpent
+  const paymentTotalSpent = reportPayments.reduce((sum, payment) => {
+    const amount = standalonePaymentRevenue(payment, "net")
+    return sum + convertReportCurrency(amount, payment.currency, displayCurrency)
+  }, 0)
+  const totalSpent = Math.max(rawTotalSpent, paymentTotalSpent)
 
   const totalBookings = nonCancelledBookings.length
   const totalBookingAttempts = reportBookings.length

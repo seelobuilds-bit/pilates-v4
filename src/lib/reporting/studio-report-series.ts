@@ -16,14 +16,17 @@ import {
   standalonePaymentRevenue,
   type StandaloneReportPayment,
 } from "./standalone-payments"
+import { convertReportCurrency } from "./currency-conversion"
 
 type SeriesBookingLike = {
   status: string
   clientId: string
   paidAmount: number | null
+  currency?: string | null
   payment?: {
     status?: string | null
     refundedAmount?: number | null
+    currency?: string | null
   } | null
   classSession: {
     startTime: Date
@@ -115,8 +118,9 @@ export function buildStudioReportSeries(args: {
   startDate: Date
   reportEndDate: Date
   refundMode?: RevenueRefundMode
+  displayCurrency?: string
 }) {
-  const { bookings, storeOrders = [], standalonePayments = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate, refundMode = "net" } = args
+  const { bookings, storeOrders = [], standalonePayments = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate, refundMode = "net", displayCurrency } = args
   const map = new Map<string, StudioReportSeriesPoint>()
   const uniqueClientsByDate = new Map<string, Set<string>>()
   const attendanceByDate = new Map<string, { attendance: number; capacity: number }>()
@@ -141,7 +145,10 @@ export function buildStudioReportSeries(args: {
   for (const booking of bookings) {
     const point = ensurePoint(booking.classSession.startTime)
     if (booking.status !== "CANCELLED") {
-      point.revenue += resolveReportedBookingRevenue(booking, refundMode)
+      const amount = resolveReportedBookingRevenue(booking, refundMode)
+      point.revenue += displayCurrency
+        ? convertReportCurrency(amount, booking.payment?.currency || booking.currency || displayCurrency, displayCurrency)
+        : amount
       point.bookings += 1
       if (!uniqueClientsByDate.has(point.date)) {
         uniqueClientsByDate.set(point.date, new Set())
@@ -154,14 +161,14 @@ export function buildStudioReportSeries(args: {
     const amount = resolveStoreOrderRevenue(order, { refundMode })
     if (amount <= 0) continue
     const point = ensurePoint(storeRevenueDate(order))
-    point.revenue += amount
+    point.revenue += displayCurrency ? convertReportCurrency(amount, order.payment?.currency || displayCurrency, displayCurrency) : amount
   }
 
   for (const payment of standalonePayments) {
     const amount = standalonePaymentRevenue(payment, refundMode)
     if (amount <= 0) continue
     const point = ensurePoint(standalonePaymentDate(payment))
-    point.revenue += amount
+    point.revenue += displayCurrency ? convertReportCurrency(amount, payment.currency, displayCurrency) : amount
   }
 
   for (const session of classSessions) {

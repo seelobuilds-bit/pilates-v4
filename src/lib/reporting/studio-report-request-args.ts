@@ -8,6 +8,8 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
   const locationId = rawLocationId && rawLocationId !== "all" ? rawLocationId : undefined
   const rawCurrency = searchParams.get("currency")?.trim().toLowerCase()
   const currency = rawCurrency && rawCurrency !== "all" ? rawCurrency : undefined
+  const rawDisplayCurrency = searchParams.get("displayCurrency")?.trim().toLowerCase()
+  const displayCurrency = rawDisplayCurrency && rawDisplayCurrency !== "all" ? rawDisplayCurrency : undefined
   const refundMode = normalizeRevenueRefundMode(searchParams.get("revenueMode")?.trim())
   return {
     studioId,
@@ -17,6 +19,7 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
     previousStartDate,
     locationId,
     currency,
+    displayCurrency,
     refundMode,
   }
 }

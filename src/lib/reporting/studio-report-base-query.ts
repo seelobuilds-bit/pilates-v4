@@ -9,12 +9,15 @@ export async function fetchStudioReportClassSessionsWindow(args: {
   endDate: Date
   locationId?: string
   currency?: string
+  currencyLocationIds?: string[]
+  locationCurrencyById?: Map<string, string>
 }) {
-  const { studioId, startDate, endDate, locationId, currency } = args
+  const { studioId, startDate, endDate, locationId, currencyLocationIds, locationCurrencyById } = args
+  const locationFilter = resolveClassSessionLocationFilter({ locationId, currencyLocationIds })
   return db.classSession.findMany({
     where: {
       studioId,
-      ...(locationId ? { locationId } : {}),
+      ...locationFilter,
       startTime: {
         gte: startDate,
         lt: endDate,
@@ -50,9 +53,6 @@ export async function fetchStudioReportClassSessionsWindow(args: {
         },
       },
       bookings: {
-        where: {
-          ...(currency ? { payment: { currency } } : {}),
-        },
         select: {
           status: true,
           paidAmount: true,
@@ -61,6 +61,7 @@ export async function fetchStudioReportClassSessionsWindow(args: {
             select: {
               status: true,
               refundedAmount: true,
+              currency: true,
             },
           },
         },
@@ -69,7 +70,15 @@ export async function fetchStudioReportClassSessionsWindow(args: {
         select: { waitlists: true },
       },
     },
-  })
+  }).then((sessions) =>
+    sessions.map((session) => ({
+      ...session,
+      bookings: session.bookings.map((booking) => ({
+        ...booking,
+        inferredCurrency: booking.payment?.currency || locationCurrencyById?.get(session.location.id) || null,
+      })),
+    }))
+  )
 }
 
 function flattenStudioReportBookings(
@@ -80,6 +89,7 @@ function flattenStudioReportBookings(
       status: booking.status,
       clientId: booking.clientId,
       paidAmount: booking.paidAmount,
+      currency: booking.inferredCurrency,
       payment: booking.payment,
       classSession: {
         startTime: session.startTime,
@@ -89,11 +99,74 @@ function flattenStudioReportBookings(
           price: session.classType.price,
         },
         location: {
+          id: session.location.id,
           name: session.location.name,
         },
       },
     }))
   )
+}
+
+function resolveClassSessionLocationFilter(args: { locationId?: string; currencyLocationIds?: string[] }) {
+  const { locationId, currencyLocationIds } = args
+  if (locationId && currencyLocationIds && currencyLocationIds.length > 0 && !currencyLocationIds.includes(locationId)) {
+    return { locationId: "__no_matching_location__" }
+  }
+  if (locationId) return { locationId }
+  if (currencyLocationIds && currencyLocationIds.length > 0) return { locationId: { in: currencyLocationIds } }
+  return {}
+}
+
+async function fetchLocationCurrencyContext(studioId: string) {
+  const [locations, accounts, payments] = await Promise.all([
+    db.location.findMany({
+      where: { studioId },
+      select: { id: true, name: true },
+    }),
+    db.studioStripeAccount.findMany({
+      where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
+      select: { locationId: true, currency: true },
+    }),
+    db.payment.findMany({
+      where: {
+        studioId,
+        description: { not: null },
+      },
+      select: { description: true, currency: true },
+    }),
+  ])
+
+  const countsByLocation = new Map<string, Map<string, number>>()
+  for (const location of locations) {
+    countsByLocation.set(location.id, new Map())
+  }
+
+  for (const account of accounts) {
+    if (!account.locationId || !account.currency) continue
+    const counts = countsByLocation.get(account.locationId)
+    counts?.set(account.currency.toLowerCase(), (counts.get(account.currency.toLowerCase()) || 0) + 100000)
+  }
+
+  for (const payment of payments) {
+    const description = payment.description?.toLowerCase() || ""
+    const currency = payment.currency?.toLowerCase()
+    if (!currency) continue
+    for (const location of locations) {
+      if (!description.includes(`(${location.name.toLowerCase()})`)) continue
+      const counts = countsByLocation.get(location.id)
+      counts?.set(currency, (counts.get(currency) || 0) + 1)
+    }
+  }
+
+  const locationCurrencyById = new Map<string, string>()
+  for (const [locationId, counts] of countsByLocation.entries()) {
+    const bestMatch = Array.from(counts.entries()).sort((left, right) => right[1] - left[1])[0]
+    if (bestMatch) {
+      locationCurrencyById.set(locationId, bestMatch[0])
+    }
+  }
+
+  return locationCurrencyById
 }
 
 async function fetchPaidStoreOrdersWindow(args: {
@@ -255,6 +328,17 @@ export async function fetchStudioReportBaseData(args: {
       }
     : {}
 
+  const locationCurrencyById = await fetchLocationCurrencyContext(studioId)
+  const currencyLocationIds = currency
+    ? Array.from(locationCurrencyById.entries())
+        .filter(([, locationCurrency]) => locationCurrency === currency)
+        .map(([id]) => id)
+    : undefined
+  const classSessionLocationFilter = resolveClassSessionLocationFilter({ locationId, currencyLocationIds })
+  const fallbackPaymentCurrencyFilter = currency && (!currencyLocationIds || currencyLocationIds.length === 0)
+    ? { payment: { currency } }
+    : {}
+
   const [locations, previousBookings, monthlyBookings, classSessions] = await runDbQueries([
     () =>
       db.location.findMany({
@@ -273,9 +357,9 @@ export async function fetchStudioReportBaseData(args: {
       db.booking.findMany({
         where: {
           studioId,
-          ...(currency ? { payment: { currency } } : {}),
+          ...fallbackPaymentCurrencyFilter,
           classSession: {
-            ...(locationId ? { locationId } : {}),
+            ...classSessionLocationFilter,
             startTime: {
               gte: previousStartDate,
               lt: startDate,
@@ -289,11 +373,13 @@ export async function fetchStudioReportBaseData(args: {
             select: {
               status: true,
               refundedAmount: true,
+              currency: true,
             },
           },
           classSession: {
             select: {
               teacherId: true,
+              locationId: true,
               classType: {
                 select: {
                   price: true,
@@ -307,9 +393,9 @@ export async function fetchStudioReportBaseData(args: {
       db.booking.findMany({
         where: {
           studioId,
-          ...(currency ? { payment: { currency } } : {}),
+          ...fallbackPaymentCurrencyFilter,
           classSession: {
-            ...(locationId ? { locationId } : {}),
+            ...classSessionLocationFilter,
             startTime: {
               gte: monthWindowStart,
               lt: reportEndDate,
@@ -321,6 +407,7 @@ export async function fetchStudioReportBaseData(args: {
           classSession: {
             select: {
               startTime: true,
+              locationId: true,
               classType: {
                 select: {
                   price: true,
@@ -333,6 +420,7 @@ export async function fetchStudioReportBaseData(args: {
             select: {
               status: true,
               refundedAmount: true,
+              currency: true,
             },
           },
         },
@@ -344,9 +432,19 @@ export async function fetchStudioReportBaseData(args: {
         endDate: reportEndDate,
         locationId,
         currency,
+        currencyLocationIds,
+        locationCurrencyById,
       }),
   ])
   const bookings = flattenStudioReportBookings(classSessions)
+  const previousBookingsWithCurrency = previousBookings.map((booking) => ({
+    ...booking,
+    currency: booking.payment?.currency || locationCurrencyById.get(booking.classSession.locationId) || null,
+  }))
+  const monthlyBookingsWithCurrency = monthlyBookings.map((booking) => ({
+    ...booking,
+    currency: booking.payment?.currency || locationCurrencyById.get(booking.classSession.locationId) || null,
+  }))
   const [
     storeOrders,
     previousStoreOrders,
@@ -424,7 +522,7 @@ export async function fetchStudioReportBaseData(args: {
         by: ["teacherId"] as const,
         where: {
           studioId,
-          ...(locationId ? { locationId } : {}),
+          ...classSessionLocationFilter,
           startTime: {
             gte: previousStartDate,
             lt: startDate,
@@ -472,9 +570,9 @@ export async function fetchStudioReportBaseData(args: {
         where: {
           studioId,
           status: "CANCELLED",
-          ...(currency ? { payment: { currency } } : {}),
+          ...fallbackPaymentCurrencyFilter,
           classSession: {
-            ...(locationId ? { locationId } : {}),
+            ...classSessionLocationFilter,
             startTime: {
               gte: startDate,
               lt: reportEndDate,
@@ -511,9 +609,9 @@ export async function fetchStudioReportBaseData(args: {
     locations,
     bookings,
     storeOrders,
-    previousBookings,
+    previousBookings: previousBookingsWithCurrency,
     previousStoreOrders,
-    monthlyBookings,
+    monthlyBookings: monthlyBookingsWithCurrency,
     monthlyStoreOrders,
     standalonePayments,
     previousStandalonePayments,
