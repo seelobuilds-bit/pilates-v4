@@ -173,6 +173,61 @@ async function fetchPaidStoreOrdersWindow(args: {
   })
 }
 
+async function fetchStandalonePaymentsWindow(args: {
+  studioId: string
+  startDate: Date
+  endDate: Date
+  locationId?: string
+  currency?: string
+}) {
+  const { studioId, startDate, endDate, locationId, currency } = args
+  const location = locationId
+    ? await db.location.findFirst({
+        where: { id: locationId, studioId },
+        select: { name: true },
+      })
+    : null
+
+  return db.payment.findMany({
+    where: {
+      studioId,
+      ...(currency ? { currency } : {}),
+      createdAt: {
+        gte: startDate,
+        lt: endDate,
+      },
+      bookings: { none: {} },
+      merchOrder: null,
+      ...(location?.name
+        ? {
+            description: {
+              contains: `(${location.name})`,
+              mode: "insensitive",
+            },
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      amount: true,
+      currency: true,
+      status: true,
+      refundedAmount: true,
+      description: true,
+      createdAt: true,
+    },
+  })
+}
+
+async function fetchStudioPaymentCurrencies(studioId: string) {
+  const rows = await db.payment.findMany({
+    where: { studioId },
+    distinct: ["currency"],
+    select: { currency: true },
+  })
+  return rows.map((row) => row.currency).filter(Boolean).sort()
+}
+
 export async function fetchStudioReportBaseData(args: {
   studioId: string
   startDate: Date
@@ -292,7 +347,15 @@ export async function fetchStudioReportBaseData(args: {
       }),
   ])
   const bookings = flattenStudioReportBookings(classSessions)
-  const [storeOrders, previousStoreOrders, monthlyStoreOrders] = await Promise.all([
+  const [
+    storeOrders,
+    previousStoreOrders,
+    monthlyStoreOrders,
+    standalonePayments,
+    previousStandalonePayments,
+    monthlyStandalonePayments,
+    paymentCurrencies,
+  ] = await Promise.all([
     fetchPaidStoreOrdersWindow({
       studioId,
       startDate,
@@ -314,6 +377,28 @@ export async function fetchStudioReportBaseData(args: {
       locationId,
       currency,
     }),
+    fetchStandalonePaymentsWindow({
+      studioId,
+      startDate,
+      endDate: reportEndDate,
+      locationId,
+      currency,
+    }),
+    fetchStandalonePaymentsWindow({
+      studioId,
+      startDate: previousStartDate,
+      endDate: startDate,
+      locationId,
+      currency,
+    }),
+    fetchStandalonePaymentsWindow({
+      studioId,
+      startDate: monthWindowStart,
+      endDate: reportEndDate,
+      locationId,
+      currency,
+    }),
+    fetchStudioPaymentCurrencies(studioId),
   ])
 
   const clientCountQueries = buildClientSummaryCountQueries({
@@ -430,6 +515,10 @@ export async function fetchStudioReportBaseData(args: {
     previousStoreOrders,
     monthlyBookings,
     monthlyStoreOrders,
+    standalonePayments,
+    previousStandalonePayments,
+    monthlyStandalonePayments,
+    paymentCurrencies,
     classSessions,
     totalClients: clientCounts.totalClients,
     newClients: clientCounts.newClients,

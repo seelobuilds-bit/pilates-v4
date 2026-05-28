@@ -11,6 +11,11 @@ import {
   storeRevenueDate,
   type StoreRevenueOrderLike,
 } from "./store-revenue"
+import {
+  standalonePaymentDate,
+  standalonePaymentRevenue,
+  type StandaloneReportPayment,
+} from "./standalone-payments"
 
 type SeriesBookingLike = {
   status: string
@@ -103,6 +108,7 @@ function resolveReportedBookingRevenue(booking: SeriesBookingLike, refundMode: R
 export function buildStudioReportSeries(args: {
   bookings: SeriesBookingLike[]
   storeOrders?: StoreRevenueOrderLike[]
+  standalonePayments?: StandaloneReportPayment[]
   classSessions: SeriesClassSessionLike[]
   studioClients: SeriesClientLike[]
   cancelledBookingsInPeriod: SeriesLateCancellationLike[]
@@ -110,7 +116,7 @@ export function buildStudioReportSeries(args: {
   reportEndDate: Date
   refundMode?: RevenueRefundMode
 }) {
-  const { bookings, storeOrders = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate, refundMode = "net" } = args
+  const { bookings, storeOrders = [], standalonePayments = [], classSessions, studioClients, cancelledBookingsInPeriod, startDate, reportEndDate, refundMode = "net" } = args
   const map = new Map<string, StudioReportSeriesPoint>()
   const uniqueClientsByDate = new Map<string, Set<string>>()
   const attendanceByDate = new Map<string, { attendance: number; capacity: number }>()
@@ -148,6 +154,13 @@ export function buildStudioReportSeries(args: {
     const amount = resolveStoreOrderRevenue(order, { refundMode })
     if (amount <= 0) continue
     const point = ensurePoint(storeRevenueDate(order))
+    point.revenue += amount
+  }
+
+  for (const payment of standalonePayments) {
+    const amount = standalonePaymentRevenue(payment, refundMode)
+    if (amount <= 0) continue
+    const point = ensurePoint(standalonePaymentDate(payment))
     point.revenue += amount
   }
 

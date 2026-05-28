@@ -16,6 +16,7 @@ export function buildStudioReportPayload<
   reportEndDate: Date
   locationId?: string
   locations?: Array<{ id: string; name: string; isActive?: boolean }>
+  paymentCurrencies?: string[]
   revenue: Revenue
   clients: Clients
   instructors: Instructors
@@ -39,5 +40,6 @@ export function buildStudioReportPayload<
     range: buildReportRangePayload(args.days, args.startDate, args.reportEndDate),
     selectedLocationId: args.locationId ?? null,
     locations: args.locations ?? [],
+    paymentCurrencies: args.paymentCurrencies ?? [],
   }
 }

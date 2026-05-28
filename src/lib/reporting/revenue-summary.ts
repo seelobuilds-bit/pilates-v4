@@ -11,6 +11,12 @@ import {
   storeSourceName,
   type StoreRevenueOrderLike,
 } from "./store-revenue"
+import {
+  standalonePaymentDate,
+  standalonePaymentLabel,
+  standalonePaymentRevenue,
+  type StandaloneReportPayment,
+} from "./standalone-payments"
 
 type RevenueBookingLike = {
   status: string
@@ -55,6 +61,9 @@ export function buildRevenueSummary({
   storeOrders = [],
   previousStoreOrders = [],
   monthlyStoreOrders = [],
+  standalonePayments = [],
+  previousStandalonePayments = [],
+  monthlyStandalonePayments = [],
   referenceDate = new Date(),
   refundMode = "net",
 }: {
@@ -64,6 +73,9 @@ export function buildRevenueSummary({
   storeOrders?: StoreRevenueOrderLike[]
   previousStoreOrders?: StoreRevenueOrderLike[]
   monthlyStoreOrders?: StoreRevenueOrderLike[]
+  standalonePayments?: StandaloneReportPayment[]
+  previousStandalonePayments?: StandaloneReportPayment[]
+  monthlyStandalonePayments?: StandaloneReportPayment[]
   referenceDate?: Date
   refundMode?: RevenueRefundMode
 }): RevenueSummary {
@@ -97,6 +109,16 @@ export function buildRevenueSummary({
     revenueByLocation["Online store"] = (revenueByLocation["Online store"] || 0) + amount
   }
 
+  for (const payment of standalonePayments) {
+    const amount = standalonePaymentRevenue(payment, refundMode)
+    if (amount <= 0) continue
+    totalRevenue += amount
+
+    const sourceName = standalonePaymentLabel(payment)
+    revenueByClassType[sourceName] = (revenueByClassType[sourceName] || 0) + amount
+    revenueByLocation["Imported payments"] = (revenueByLocation["Imported payments"] || 0) + amount
+  }
+
   const previousBookingRevenue = previousBookings.reduce((sum, booking) => {
     if (booking.status === "CANCELLED") return sum
     const amount = resolveReportedBookingRevenue(booking, refundMode)
@@ -106,7 +128,11 @@ export function buildRevenueSummary({
     (sum, order) => sum + resolveStoreOrderRevenue(order, { refundMode }),
     0
   )
-  const previousTotalRevenue = previousBookingRevenue + previousStoreRevenue
+  const previousStandaloneRevenue = previousStandalonePayments.reduce(
+    (sum, payment) => sum + standalonePaymentRevenue(payment, refundMode),
+    0
+  )
+  const previousTotalRevenue = previousBookingRevenue + previousStoreRevenue + previousStandaloneRevenue
 
   const monthlyRevenueBuckets = buildMonthlyRevenueBuckets(referenceDate, 6)
   const monthlyRevenueLookup = buildMonthlyBucketLookup(monthlyRevenueBuckets)
@@ -122,6 +148,12 @@ export function buildRevenueSummary({
     const amount = resolveStoreOrderRevenue(order, { refundMode })
     if (amount <= 0) continue
     addRevenueToMonthlyBuckets(monthlyRevenueLookup, storeRevenueDate(order), amount)
+  }
+
+  for (const payment of monthlyStandalonePayments) {
+    const amount = standalonePaymentRevenue(payment, refundMode)
+    if (amount <= 0) continue
+    addRevenueToMonthlyBuckets(monthlyRevenueLookup, standalonePaymentDate(payment), amount)
   }
 
   return {

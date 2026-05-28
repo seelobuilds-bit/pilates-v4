@@ -53,6 +53,10 @@ export async function runStudioReport(args: {
     storeOrders,
     previousStoreOrders,
     monthlyStoreOrders,
+    standalonePayments,
+    previousStandalonePayments,
+    monthlyStandalonePayments,
+    paymentCurrencies,
   } = data
 
   const revenue = buildRevenueSummary({
@@ -62,6 +66,9 @@ export async function runStudioReport(args: {
     storeOrders,
     previousStoreOrders,
     monthlyStoreOrders,
+    standalonePayments,
+    previousStandalonePayments,
+    monthlyStandalonePayments,
     refundMode,
   })
 
@@ -121,6 +128,7 @@ export async function runStudioReport(args: {
   const series = buildStudioReportSeries({
     bookings,
     storeOrders,
+    standalonePayments,
     classSessions,
     studioClients,
     cancelledBookingsInPeriod,
@@ -150,6 +158,7 @@ export async function runStudioReport(args: {
       marketing,
       social,
       series,
+      paymentCurrencies,
     })
   )
 }

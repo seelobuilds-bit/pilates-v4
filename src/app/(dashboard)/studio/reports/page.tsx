@@ -296,6 +296,17 @@ export default function ReportsPage() {
                 .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
             : []
         )
+        if (Array.isArray(data?.paymentCurrencies) && data.paymentCurrencies.length > 0) {
+          setCurrencyOptions((current) => {
+            const values = new Set([
+              ...current.map((option) => option.value),
+              ...data.paymentCurrencies.map((value: string) => String(value).toLowerCase()).filter(Boolean),
+            ])
+            return Array.from(values)
+              .sort()
+              .map((value) => ({ value, label: value.toUpperCase() }))
+          })
+        }
         const isPartialResponse = Boolean(data?.partial)
 
         // Calculate percentages and trends from real data

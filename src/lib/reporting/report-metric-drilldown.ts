@@ -14,6 +14,12 @@ import {
   storeSourceName,
   type StoreRevenueOrderLike,
 } from "./store-revenue"
+import {
+  standalonePaymentDate,
+  standalonePaymentLabel,
+  standalonePaymentRevenue,
+  type StandaloneReportPayment,
+} from "./standalone-payments"
 
 export type StudioReportMetricDrilldownId =
   | "revenue"
@@ -110,6 +116,7 @@ type DrilldownCancellation = {
 type StudioReportMetricDrilldownData = {
   bookings: DrilldownBooking[]
   storeOrders?: StoreRevenueOrderLike[]
+  standalonePayments?: StandaloneReportPayment[]
   classSessions: DrilldownClassSession[]
   studioClients: DrilldownClient[]
   cancelledBookingsInPeriod: DrilldownCancellation[]
@@ -220,7 +227,26 @@ function buildRows(args: {
       })
     }
 
-    return sortRows([...bookingRows, ...storeRows])
+    const standaloneRows: StudioReportMetricDrilldownRow[] = []
+    for (const payment of data.standalonePayments || []) {
+      const value = standalonePaymentRevenue(payment, refundMode)
+      if (value <= 0) continue
+      standaloneRows.push({
+        id: `revenue-payment-${payment.id}`,
+        label: standalonePaymentLabel(payment),
+        secondaryLabel: "Imported payment",
+        date: dateKey(standalonePaymentDate(payment)),
+        value,
+        status: payment.status,
+        metadata: {
+          paymentId: payment.id,
+          source: "PAYMENT",
+          currency: payment.currency,
+        },
+      })
+    }
+
+    return sortRows([...bookingRows, ...storeRows, ...standaloneRows])
   }
 
   if (metricId === "uniqueClients") {
@@ -341,6 +367,7 @@ export function buildStudioReportMetricDrilldown(args: {
   const series = buildStudioReportSeries({
     bookings: data.bookings,
     storeOrders: data.storeOrders,
+    standalonePayments: data.standalonePayments,
     classSessions: data.classSessions,
     studioClients: data.studioClients,
     cancelledBookingsInPeriod: data.cancelledBookingsInPeriod,
