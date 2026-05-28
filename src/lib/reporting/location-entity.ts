@@ -6,6 +6,12 @@ import {
 import { roundTo } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
 import { buildNonCancelledBookingAggregate } from "./booking-aggregates"
+import { convertReportCurrency, roundReportCurrency } from "./currency-conversion"
+import {
+  standalonePaymentDate,
+  standalonePaymentRevenue,
+  type StandaloneReportPayment,
+} from "./standalone-payments"
 
 export type LocationEntitySessionLike = {
   startTime: Date
@@ -34,19 +40,34 @@ export type LocationEntityBookingLike = {
       price: number
     }
   }
+  payment?: {
+    currency: string
+  } | null
 }
 
 export function buildLocationEntityStats(params: {
   classSessions: LocationEntitySessionLike[]
   bookings: LocationEntityBookingLike[]
+  standalonePayments?: StandaloneReportPayment[]
   endDate: Date
+  displayCurrency?: string
 }) {
-  const { classSessions, bookings, endDate } = params
-  const { nonCancelledBookings, totalRevenue } = buildNonCancelledBookingAggregate({
+  const { classSessions, bookings, standalonePayments = [], endDate, displayCurrency = "usd" } = params
+  const { nonCancelledBookings } = buildNonCancelledBookingAggregate({
     bookings,
     getStatus: (booking) => booking.status,
     getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price),
   })
+
+  const bookingRevenue = nonCancelledBookings.reduce((sum, booking) => {
+    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+    return sum + convertReportCurrency(amount, booking.payment?.currency || displayCurrency, displayCurrency)
+  }, 0)
+
+  const standaloneRevenue = standalonePayments.reduce((sum, payment) => {
+    const amount = standalonePaymentRevenue(payment, "net")
+    return sum + convertReportCurrency(amount, payment.currency, displayCurrency)
+  }, 0)
 
   const activeClientIds = new Set(
     nonCancelledBookings.filter((booking) => booking.client.isActive).map((booking) => booking.clientId)
@@ -55,13 +76,13 @@ export function buildLocationEntityStats(params: {
   const classCounts = new Map<string, number>()
   const teacherCounts = new Map<string, number>()
   const bookingsByDayMap = new Map<string, number>([
-    ["Sun", 0],
     ["Mon", 0],
     ["Tue", 0],
     ["Wed", 0],
     ["Thu", 0],
     ["Fri", 0],
     ["Sat", 0],
+    ["Sun", 0],
   ])
 
   for (const booking of nonCancelledBookings) {
@@ -82,12 +103,26 @@ export function buildLocationEntityStats(params: {
   for (const booking of nonCancelledBookings) {
     const date = new Date(booking.classSession.startTime)
     const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
-    addRevenueToMonthlyBuckets(monthlyLookup, date, amount)
+    addRevenueToMonthlyBuckets(
+      monthlyLookup,
+      date,
+      convertReportCurrency(amount, booking.payment?.currency || displayCurrency, displayCurrency)
+    )
+  }
+
+  for (const payment of standalonePayments) {
+    const amount = standalonePaymentRevenue(payment, "net")
+    addRevenueToMonthlyBuckets(
+      monthlyLookup,
+      standalonePaymentDate(payment),
+      convertReportCurrency(amount, payment.currency, displayCurrency)
+    )
   }
 
   return {
+    currency: displayCurrency,
     totalBookings: nonCancelledBookings.length,
-    totalRevenue: roundTo(totalRevenue, 2),
+    totalRevenue: roundReportCurrency(bookingRevenue + standaloneRevenue),
     activeClients: activeClientIds.size,
     avgClassSize: classSessions.length > 0 ? roundTo(nonCancelledBookings.length / classSessions.length, 2) : 0,
     topClasses: Array.from(classCounts.entries())

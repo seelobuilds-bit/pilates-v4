@@ -4,6 +4,17 @@ import { buildClientEntityStats, mapClientCommunications } from "@/lib/reporting
 import { buildLocationEntityStats } from "@/lib/reporting/location-entity"
 import { buildTeacherEntityReportSummary } from "@/lib/reporting/teacher-entity"
 
+function pickMostCommonCurrency(
+  currencyCounts: Array<{ currency: string; _count: { currency: number } }>,
+  fallbackCurrency: string | null | undefined
+) {
+  const winner = currencyCounts
+    .filter((entry) => entry.currency)
+    .sort((a, b) => b._count.currency - a._count.currency)[0]
+
+  return winner?.currency || fallbackCurrency || "usd"
+}
+
 export async function loadTeacherEntityReport(args: {
   studioId: string
   teacherId: string
@@ -553,7 +564,9 @@ export async function loadLocationEntityReport(args: {
     return null
   }
 
-  const [classSessions, bookings] = await Promise.all([
+  const locationPaymentDescriptionMatch = `(${location.name})`
+
+  const [classSessions, bookings, standalonePayments, studio, locationStripeAccount, locationCurrencyCounts] = await Promise.all([
     db.classSession.findMany({
       where: {
         studioId: args.studioId,
@@ -605,15 +618,79 @@ export async function loadLocationEntityReport(args: {
             classType: { select: { name: true, price: true } },
           },
         },
+        payment: {
+          select: {
+            currency: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     }),
+    db.payment.findMany({
+      where: {
+        studioId: args.studioId,
+        createdAt: {
+          gte: args.startDate,
+          lte: args.endDate,
+        },
+        bookings: { none: {} },
+        merchOrder: null,
+        description: {
+          contains: locationPaymentDescriptionMatch,
+          mode: "insensitive",
+        },
+      },
+      select: {
+        id: true,
+        amount: true,
+        currency: true,
+        status: true,
+        refundedAmount: true,
+        description: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.studio.findUnique({
+      where: { id: args.studioId },
+      select: { stripeCurrency: true },
+    }),
+    db.studioStripeAccount.findFirst({
+      where: {
+        studioId: args.studioId,
+        locationId: args.locationId,
+        status: "ACTIVE",
+      },
+      select: { currency: true },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    }),
+    db.payment.groupBy({
+      by: ["currency"],
+      where: {
+        studioId: args.studioId,
+        bookings: { none: {} },
+        merchOrder: null,
+        description: {
+          contains: locationPaymentDescriptionMatch,
+          mode: "insensitive",
+        },
+      },
+      _count: {
+        currency: true,
+      },
+    }),
   ])
+
+  const displayCurrency =
+    locationStripeAccount?.currency ||
+    pickMostCommonCurrency(locationCurrencyCounts, studio?.stripeCurrency)
 
   const stats = buildLocationEntityStats({
     classSessions,
     bookings,
+    standalonePayments,
     endDate: args.endDate,
+    displayCurrency,
   })
 
   return {
