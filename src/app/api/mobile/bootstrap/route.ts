@@ -5,6 +5,7 @@ import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { buildStudioAppBootstrap } from "@/lib/studio-app-bootstrap"
 import { getPlatformSettings } from "@/lib/platform-settings"
 import { isDemoStudioId } from "@/lib/demo-studio"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
 export async function GET(request: NextRequest) {
   try {
@@ -31,6 +32,7 @@ export async function GET(request: NextRequest) {
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,
+        locationScopedCreditsEnabled: true,
         country: true,
         invoicesEnabled: true,
         employeesEnabled: true,
@@ -191,15 +193,11 @@ export async function GET(request: NextRequest) {
     }
 
     const clientId = decoded.clientId || decoded.sub
-    const [clientRecord, upcomingBookings, completedBookings, activeClassPlans] = await Promise.all([
-      db.client.findFirst({
-        where: {
-          id: clientId,
-          studioId: studio.id,
-        },
-        select: {
-          credits: true,
-        },
+    const [creditSummary, upcomingBookings, completedBookings, activeClassPlans] = await Promise.all([
+      getClientCreditSummary(db, {
+        studio,
+        studioId: studio.id,
+        clientId,
       }),
       db.booking.count({
         where: {
@@ -234,7 +232,9 @@ export async function GET(request: NextRequest) {
       metrics: {
         upcomingBookings,
         completedBookings,
-        availableCredits: clientRecord?.credits || 0,
+        availableCredits: creditSummary.total,
+        locationScopedCreditsEnabled: creditSummary.locationScoped,
+        creditBalances: creditSummary.balances,
         activeClassPlans,
       },
     })

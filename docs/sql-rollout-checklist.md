@@ -34,6 +34,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - applied to staging for default-off email/SMS marketing consent columns and indexes.
 
 ## Pending production rollout
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_location_scoped_credits.sql` - required before enabling Reformed-style per-location client credit balances.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - do not apply to production until final production rollout approval.
@@ -43,6 +44,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `pnpm db:verify:sql-rls` on 2026-05-13 was rerun after adding demo-specific feature visibility and marketing consent, and correctly failed because the currently configured database is missing `PlatformSetting.demoFeatureVisibilityConfig`, the four `Client` marketing consent columns, and the two marketing consent indexes. The same run also reported the optional `ClientFormAuditEvent` table/index/constraint checks as pending additive rollout, while still checking 118 public tables with 0 public tables missing RLS and 0 flagged anon/authenticated grants.
 - `pnpm db:verify:sql-rls` was rerun again on 2026-05-13 after the studio email routing guard. The result is unchanged: demo feature visibility SQL, marketing consent SQL, and additive form audit-event SQL are still pending in the currently configured database; public-table RLS/grant checks still report 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.
 - `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` on 2026-05-14 passed against staging after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`. The run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_location_scoped_credits.sql` - adds the HQ-controlled location-scoped credit feature, per-location balances, and an append-only credit ledger. Apply before any dry-run import that needs NI and IE credits to remain separate.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts_allowed.sql` - adds the HQ-controlled `Studio.multiStripeAccountsAllowed` entitlement and backfills it for studios that already had multi-Stripe active.
 - Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`.
@@ -80,6 +82,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_social_flow_event_platform_event_id.sql` adds deduplication for Instagram/social flow webhook events.
 - `add_multi_stripe_accounts.sql` adds per-location/currency connected accounts, account-scoped client Stripe customers, and stored connected-account IDs on payments/subscriptions for future refunds/cancellations.
 - `add_multi_stripe_accounts_allowed.sql` adds the HQ permission gate for multi-account/multi-currency Stripe access; studios without this flag stay on one Stripe account and one studio currency.
+- `add_location_scoped_credits.sql` adds the HQ permission gate and data structures for per-location client credit balances. It must remain off for ordinary single-credit-balance studios.
 - `add_teacher_module_toggles.sql` adds owner-controlled teacher visibility toggles for modules such as reports, inbox, and class flows.
 - `add_waitlist_notification_channels.sql` adds per-studio waitlist notification controls for email/SMS/chat behavior.
 - Production was brought up to date with the full staging SQL list on 2026-04-27 before merging `staging` into `main`.

@@ -20,7 +20,7 @@ import {
   calculateBookingFlowPrice,
   isBookingTypeAllowed,
   resolveBookingFlowOffer,
-  resolveClassBookingFlow,
+  resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
 import Stripe from "stripe"
 
@@ -141,9 +141,11 @@ export async function POST(
       )
     }
 
-    const bookingFlow = resolveClassBookingFlow({
+    const bookingFlow = resolveClassBookingFlowForLocation({
       studioConfig: studio.appConfig?.bookingFlowConfig,
       classOverride: classSession.classType.bookingFlowConfig,
+      locationId: classSession.location.id,
+      locationName: classSession.location.name,
     })
     const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
     if (!isBookingTypeAllowed(bookingFlow, bookingType)) {

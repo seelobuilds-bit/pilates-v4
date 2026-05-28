@@ -11,6 +11,7 @@ type StudioManifestSource = {
   stripeCurrency: string | null
   multiStripeAccountsAllowed?: boolean | null
   multiStripeAccountsEnabled?: boolean | null
+  locationScopedCreditsEnabled?: boolean | null
   stripeAccounts?: Array<{
     id: string
     label: string
@@ -115,6 +116,7 @@ export type StudioOnboardingManifest = {
   payments: {
     multiStripeAccountsAllowed: boolean
     multiStripeAccountsEnabled: boolean
+    locationScopedCreditsEnabled: boolean
     ready: boolean
     defaultCurrency: string | null
     accounts: Array<{
@@ -429,6 +431,7 @@ export function buildStudioOnboardingManifest(args: {
       multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed === true,
       multiStripeAccountsEnabled:
         studio.multiStripeAccountsAllowed === true && studio.multiStripeAccountsEnabled === true,
+      locationScopedCreditsEnabled: studio.locationScopedCreditsEnabled === true,
       ready: paymentAccounts.some((account) => account.isDefault && account.chargesEnabled),
       defaultCurrency: studio.stripeCurrency || null,
       accounts: paymentAccounts,

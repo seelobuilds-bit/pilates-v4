@@ -13,6 +13,7 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
+import { incrementClientCredit } from "@/lib/location-scoped-credits"
 
 export async function DELETE(
   request: NextRequest,
@@ -28,6 +29,7 @@ export async function DELETE(
         name: true,
         stripeAccountId: true,
         nonRefundableCancellationHours: true,
+        locationScopedCreditsEnabled: true,
       },
     })
 
@@ -218,12 +220,15 @@ export async function DELETE(
       })
 
       if (shouldRestoreCredit) {
-        await tx.client.update({
-          where: { id: booking.clientId },
-          data: {
-            credits: {
-              increment: 1,
-            },
+        await incrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: booking.clientId,
+          locationId: nextBooking.classSession.location.id,
+          ledger: {
+            reason: "booking_cancellation_restore",
+            source: "client_cancellation",
+            bookingId: nextBooking.id,
           },
         })
       }

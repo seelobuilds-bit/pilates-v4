@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
 export async function POST(
   request: NextRequest,
@@ -19,7 +20,7 @@ export async function POST(
     
     const studio = await db.studio.findUnique({
       where: { subdomain },
-      select: { id: true }
+      select: { id: true, locationScopedCreditsEnabled: true }
     })
 
     if (!studio) {
@@ -73,6 +74,12 @@ export async function POST(
       maxAge: 60 * 60 * 24 * 7
     })
 
+    const creditSummary = await getClientCreditSummary(db, {
+      studio,
+      studioId: studio.id,
+      clientId: client.id,
+    })
+
     return NextResponse.json({
       id: client.id,
       firstName: client.firstName,
@@ -81,7 +88,9 @@ export async function POST(
       phone: client.phone,
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
-      credits: client.credits,
+      credits: creditSummary.total,
+      locationScopedCreditsEnabled: creditSummary.locationScoped,
+      creditBalances: creditSummary.balances,
       token,
     })
   } catch (error) {

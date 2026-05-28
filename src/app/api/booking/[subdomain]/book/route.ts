@@ -15,9 +15,14 @@ import {
   calculateBookingFlowPrice,
   isBookingTypeAllowed,
   resolveBookingFlowOffer,
-  resolveClassBookingFlow,
+  resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
+import {
+  decrementClientCredit,
+  findAutoRenewPackPlanForCreditBalance,
+  getClientCreditBalance,
+} from "@/lib/location-scoped-credits"
 
 export async function POST(
   request: NextRequest,
@@ -75,9 +80,11 @@ export async function POST(
         throw new Error("Class not found")
       }
 
-      const bookingFlow = resolveClassBookingFlow({
+      const bookingFlow = resolveClassBookingFlowForLocation({
         studioConfig: studio.appConfig?.bookingFlowConfig,
         classOverride: classSession.classType.bookingFlowConfig,
+        locationId: classSession.location.id,
+        locationName: classSession.location.name,
       })
       const resolvedBookingType =
         bookingType === "single" || bookingType === "recurring" || bookingType === "pack"
@@ -125,11 +132,13 @@ export async function POST(
       }
 
       if (shouldUseCredit) {
-        const client = await tx.client.findUnique({
-          where: { id: decoded.clientId },
-          select: { credits: true },
+        const creditBalance = await getClientCreditBalance(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: decoded.clientId,
+          locationId: classSession.location.id,
         })
-        if (!client || client.credits <= 0) {
+        if (creditBalance <= 0) {
           throw new Error("No class credits available")
         }
         amount = 0
@@ -176,39 +185,21 @@ export async function POST(
 
       let autoRenewPackPlanId: string | null = null
       if (shouldUseCredit) {
-        const currentClient = await tx.client.findUnique({
-          where: { id: decoded.clientId },
-          select: { credits: true },
+        const currentCredits = await getClientCreditBalance(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: decoded.clientId,
+          locationId: classSession.location.id,
         })
 
-        if (currentClient?.credits === 1) {
-          const autoRenewPack = await tx.clientBookingPlan.findFirst({
-            where: {
-              studioId: studio.id,
-              clientId: decoded.clientId,
-              kind: "PACK",
-              status: "active",
-              autoRenew: true,
-            },
-            select: { id: true },
+        if (currentCredits === 1) {
+          const autoRenewPack = await findAutoRenewPackPlanForCreditBalance(tx, {
+            studio,
+            studioId: studio.id,
+            clientId: decoded.clientId,
+            locationId: classSession.location.id,
           })
           autoRenewPackPlanId = autoRenewPack?.id || null
-        }
-
-        const creditDebit = await tx.client.updateMany({
-          where: {
-            id: decoded.clientId,
-            credits: { gt: 0 },
-          },
-          data: {
-            credits: {
-              decrement: 1,
-            },
-          },
-        })
-
-        if (creditDebit.count !== 1) {
-          throw new Error("No class credits available")
         }
       }
 
@@ -231,6 +222,24 @@ export async function POST(
           },
         },
       })
+
+      if (shouldUseCredit) {
+        const creditDebit = await decrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: decoded.clientId,
+          locationId: classSession.location.id,
+          ledger: {
+            reason: "booking",
+            source: "client_booking",
+            bookingId: booking.id,
+          },
+        })
+
+        if (!creditDebit.ok) {
+          throw new Error("No class credits available")
+        }
+      }
 
       if (validWaitlistClaim) {
         await tx.waitlist.update({

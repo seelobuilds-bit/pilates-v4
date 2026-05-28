@@ -13,6 +13,7 @@ import {
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
+import { incrementClientCredit } from "@/lib/location-scoped-credits"
 
 // POST - Confirm payment succeeded and create booking
 export async function POST(
@@ -38,6 +39,7 @@ export async function POST(
         id: true,
         name: true,
         stripeAccountId: true,
+        locationScopedCreditsEnabled: true,
       },
     })
 
@@ -212,12 +214,17 @@ export async function POST(
       })
 
       if (creditsPurchased > 1) {
-        await tx.client.update({
-          where: { id: clientId },
-          data: {
-            credits: {
-              increment: creditsPurchased - 1,
-            },
+        await incrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: classSession.location.id,
+          amount: creditsPurchased - 1,
+          ledger: {
+            reason: "pack_purchase",
+            source: "stripe",
+            bookingId: booking.id,
+            paymentId: payment.id,
           },
         })
       }
@@ -313,6 +320,7 @@ export async function POST(
           classTypeName: booking.classSession.classType.name,
           teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
           locationName: booking.classSession.location.name,
+          locationId: booking.classSession.location.id,
           creditsPerRenewal: creditsPurchased,
           pricePerCycle: paymentAmount,
           currency: payment.currency,
@@ -332,6 +340,7 @@ export async function POST(
           classTypeName: booking.classSession.classType.name,
           teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
           locationName: booking.classSession.location.name,
+          locationId: booking.classSession.location.id,
           pricePerCycle: paymentAmount,
           currency: payment.currency,
           stripeSubscriptionId,
@@ -406,7 +415,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 

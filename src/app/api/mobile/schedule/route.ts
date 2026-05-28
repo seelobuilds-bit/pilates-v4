@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
 const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -220,19 +221,15 @@ export async function GET(request: NextRequest) {
             classSessionId: true,
           },
         }),
-        db.client.findFirst({
-          where: {
-            id: clientId,
-            studioId: studio.id,
-          },
-          select: {
-            credits: true,
-          },
+        getClientCreditSummary(db, {
+          studio,
+          studioId: studio.id,
+          clientId,
         }),
       ])
 
       const bookingsBySession = new Map(bookings.map((booking) => [booking.classSessionId, booking]))
-      const clientCredits = client?.credits || 0
+      const creditByLocation = new Map(client.balances.map((balance) => [balance.locationId, balance.credits]))
 
       return NextResponse.json({
         role: "CLIENT",
@@ -242,6 +239,9 @@ export async function GET(request: NextRequest) {
         mode,
         items: sessions.map((session) => {
           const booking = bookingsBySession.get(session.id)
+          const clientCredits = client.locationScoped
+            ? creditByLocation.get(session.location.id) || 0
+            : client.total
           return {
             ...mapSession(session),
             bookingId: booking?.id,

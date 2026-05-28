@@ -5,6 +5,7 @@ import {
   parseStudioBookingFlowConfig,
   resolveBookingFlowOffer,
   resolveClassBookingFlow,
+  resolveClassBookingFlowForLocation,
   sanitizeClassBookingFlowOverrideInput,
 } from "../../src/lib/booking-flow-config"
 
@@ -71,6 +72,44 @@ const studioFlow = parseStudioBookingFlowConfig({
         autoRenewEnabled: true,
       },
     ],
+    locationOverrides: [
+      {
+        locationName: "Donegal Town",
+        defaultMode: "single",
+        defaultSelection: { mode: "single", offerId: "donegal-drop-in" },
+        singleOffers: [
+          {
+            id: "donegal-drop-in",
+            label: "Donegal Drop-in",
+            description: "One visit in Donegal",
+            pricingMode: "fixedPrice",
+            fixedPrice: 21,
+          },
+        ],
+        subscriptionOffers: [
+          {
+            id: "donegal-membership-4",
+            label: "Membership · 4",
+            description: "Four classes every four weeks",
+            billingInterval: "week",
+            intervalCount: 4,
+            discountPercent: 0,
+            fixedPrice: 70,
+          },
+        ],
+        packOffers: [
+          {
+            id: "donegal-pack-10",
+            label: "10 Class Pass",
+            description: "Ten Donegal classes",
+            packSize: 10,
+            discountPercent: 0,
+            autoRenewEnabled: true,
+            fixedPrice: 180,
+          },
+        ],
+      },
+    ],
   },
   vault: {
     enabled: false,
@@ -121,6 +160,30 @@ assert.equal(calculateBookingFlowPrice({
   flow: studioFlow.normal,
   offerId: "pack-3",
 }), 99.75)
+
+const donegalFlow = resolveClassBookingFlowForLocation({
+  studioConfig: studioFlow,
+  locationName: "Donegal Town",
+})
+assert.equal(resolveBookingFlowOffer(donegalFlow, "single", "donegal-drop-in")?.id, "donegal-drop-in")
+assert.equal(calculateBookingFlowPrice({
+  basePrice: 17,
+  bookingType: "single",
+  flow: donegalFlow,
+  offerId: "donegal-drop-in",
+}), 21)
+assert.equal(calculateBookingFlowPrice({
+  basePrice: 17,
+  bookingType: "pack",
+  flow: donegalFlow,
+  offerId: "donegal-pack-10",
+}), 180)
+assert.equal(calculateBookingFlowPrice({
+  basePrice: 17,
+  bookingType: "recurring",
+  flow: donegalFlow,
+  offerId: "donegal-membership-4",
+}), 70)
 
 const classFlow = resolveClassBookingFlow({
   studioConfig: studioFlow,

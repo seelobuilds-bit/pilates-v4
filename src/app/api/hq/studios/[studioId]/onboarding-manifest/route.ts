@@ -31,6 +31,7 @@ export async function GET(_request: Request, context: RouteContext) {
         stripeCurrency: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
+        locationScopedCreditsEnabled: true,
         stripeAccounts: {
           orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
           select: {

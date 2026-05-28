@@ -115,6 +115,10 @@ export async function PATCH(
       body && typeof body === "object" && hasOwn(body as Record<string, unknown>, "multiStripeAccountsAllowed")
     const multiStripeAccountsAllowed =
       multiStripeAccountsAllowedProvided ? Boolean(body.multiStripeAccountsAllowed) : undefined
+    const locationScopedCreditsEnabledProvided =
+      body && typeof body === "object" && hasOwn(body as Record<string, unknown>, "locationScopedCreditsEnabled")
+    const locationScopedCreditsEnabled =
+      locationScopedCreditsEnabledProvided ? Boolean(body.locationScopedCreditsEnabled) : undefined
 
     const sourceSystemProvided = Boolean(
       onboardingConfig &&
@@ -160,6 +164,7 @@ export async function PATCH(
               multiStripeAccountsEnabled: multiStripeAccountsAllowed && usableMultiStripeAccountCount > 0,
             }
           : {}),
+        ...(locationScopedCreditsEnabled !== undefined ? { locationScopedCreditsEnabled } : {}),
         ...(onboardingConfig
           ? {
               onboardingConfig: {

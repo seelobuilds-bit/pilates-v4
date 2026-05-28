@@ -14,6 +14,7 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
+import { incrementClientCredit } from "@/lib/location-scoped-credits"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest) {
         ownerId: true,
         stripeAccountId: true,
         nonRefundableCancellationHours: true,
+        locationScopedCreditsEnabled: true,
       },
     })
 
@@ -112,11 +114,12 @@ export async function POST(request: NextRequest) {
                 },
               },
             },
-            location: {
-              select: {
-                name: true,
-                timezone: true,
-              },
+                location: {
+                  select: {
+                    id: true,
+                    name: true,
+                    timezone: true,
+                  },
             },
           },
         },
@@ -263,12 +266,15 @@ export async function POST(request: NextRequest) {
       })
 
       if (shouldRestoreCredit) {
-        await tx.client.update({
-          where: { id: clientId },
-          data: {
-            credits: {
-              increment: 1,
-            },
+        await incrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: booking.classSession.location.id,
+          ledger: {
+            reason: "booking_cancellation_restore",
+            source: "mobile_client_cancellation",
+            bookingId: booking.id,
           },
         })
       }

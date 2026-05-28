@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 
 const ACTIVE_BOOKING_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -220,18 +221,14 @@ export async function GET(
 
     if (decoded.role === "CLIENT") {
       const clientId = decoded.clientId || decoded.sub
-      const client = await db.client.findFirst({
-        where: {
-          id: clientId,
-          studioId: studio.id,
-        },
-        select: {
-          credits: true,
-        },
+      const clientCredits = await getClientCreditBalance(db, {
+        studio,
+        studioId: studio.id,
+        clientId,
+        locationId: session.location.id,
       })
       const clientBooking = session.bookings.find((booking) => booking.clientId === clientId) || null
       const classStartsInFuture = session.startTime > new Date()
-      const clientCredits = client?.credits || 0
       const hasActiveBooking =
         !!clientBooking && clientBooking.status !== "CANCELLED" && clientBooking.status !== "NO_SHOW"
       const bookingAction = resolveClientBookingAction({

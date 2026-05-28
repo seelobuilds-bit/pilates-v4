@@ -11,6 +11,7 @@ export type StudioBrandingSummary = {
   stripeCurrency: string | null
   timezone?: string | null
   country?: StudioCountry | null
+  locationScopedCreditsEnabled?: boolean | null
 }
 
 type ScheduleFilterOptions = {
@@ -163,6 +164,7 @@ export function fetchStudioBrandingSummary(studioId: string) {
       stripeCurrency: true,
       timezone: true,
       country: true,
+      locationScopedCreditsEnabled: true,
     },
   })
 }

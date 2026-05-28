@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
 export async function GET(
   request: NextRequest,
@@ -35,6 +36,12 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
+    const creditSummary = await getClientCreditSummary(db, {
+      studio,
+      studioId: studio.id,
+      clientId: client.id,
+    })
+
     return NextResponse.json({
       id: client.id,
       firstName: client.firstName,
@@ -43,7 +50,9 @@ export async function GET(
       phone: client.phone,
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
-      credits: client.credits,
+      credits: creditSummary.total,
+      locationScopedCreditsEnabled: creditSummary.locationScoped,
+      creditBalances: creditSummary.balances,
     })
   } catch {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

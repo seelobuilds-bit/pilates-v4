@@ -3,6 +3,7 @@ import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automatio
 import { calculatePlatformFee, getStripe } from "@/lib/stripe"
 import { resolveAccountScopedStripeCustomerId } from "@/lib/stripe-customer-logic"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { getClientCreditBalance, incrementClientCredit } from "@/lib/location-scoped-credits"
 
 type UpsertPackPlanInput = {
   studioId: string
@@ -15,6 +16,7 @@ type UpsertPackPlanInput = {
   currency: string
   stripePaymentMethodId: string
   stripeConnectedAccountId?: string | null
+  locationId?: string | null
 }
 
 type UpsertRecurringPlanInput = {
@@ -28,6 +30,7 @@ type UpsertRecurringPlanInput = {
   stripeSubscriptionId: string
   stripeConnectedAccountId?: string | null
   nextChargeAt: Date | null
+  locationId?: string | null
   title: string
   description: string
 }
@@ -53,6 +56,7 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
     nextChargeAt: null,
     stripePaymentMethodId: input.stripePaymentMethodId,
     stripeConnectedAccountId: input.stripeConnectedAccountId || null,
+    locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
     locationName: input.locationName,
@@ -94,6 +98,7 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
     stripeSubscriptionId: input.stripeSubscriptionId,
     stripePaymentMethodId: null,
     stripeConnectedAccountId: input.stripeConnectedAccountId || null,
+    locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
     locationName: input.locationName,
@@ -152,13 +157,20 @@ export async function triggerClientPackAutoRenew(planId: string) {
           id: true,
           stripeAccountId: true,
           stripeChargesEnabled: true,
+          locationScopedCreditsEnabled: true,
         },
       },
     },
   })
 
   if (!plan) return { renewed: false, reason: "plan_missing" as const }
-  if (plan.client.credits > 0) return { renewed: false, reason: "credits_remaining" as const }
+  const currentCredits = await getClientCreditBalance(db, {
+    studio: plan.studio,
+    studioId: plan.studioId,
+    clientId: plan.clientId,
+    locationId: plan.locationId,
+  })
+  if (currentCredits > 0) return { renewed: false, reason: "credits_remaining" as const }
   const connectedAccountId = plan.stripeConnectedAccountId || plan.studio.stripeAccountId
   if (!connectedAccountId || !plan.studio.stripeChargesEnabled) return { renewed: false, reason: "stripe_unavailable" as const }
   const mappedCustomer = await db.clientStripeCustomer.findUnique({
@@ -181,6 +193,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
     return { renewed: false, reason: "payment_details_missing" as const }
   }
 
+  const creditsPerRenewal = plan.creditsPerRenewal
   const stripe = getStripe()
   const currency = normalizeCurrencyCode(plan.currency)
   const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
@@ -214,7 +227,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
           clientId: plan.clientId,
           studioId: plan.studioId,
           bookingPlanId: plan.id,
-          creditsPurchased: String(plan.creditsPerRenewal),
+          creditsPurchased: String(creditsPerRenewal),
         },
       },
       {
@@ -234,8 +247,8 @@ export async function triggerClientPackAutoRenew(planId: string) {
       return { renewed: false, reason: "requires_action" as const }
     }
 
-    await db.$transaction([
-      db.payment.update({
+    await db.$transaction(async (tx) => {
+      await tx.payment.update({
         where: { id: payment.id },
         data: {
           status: "SUCCEEDED",
@@ -243,24 +256,29 @@ export async function triggerClientPackAutoRenew(planId: string) {
           stripeChargeId: typeof paymentIntent.latest_charge === "string" ? paymentIntent.latest_charge : null,
           stripeConnectedAccountId: connectedAccountId,
         },
-      }),
-      db.client.update({
-        where: { id: plan.clientId },
-        data: {
-          credits: {
-            increment: plan.creditsPerRenewal,
-          },
+      })
+      await incrementClientCredit(tx, {
+        studio: plan.studio,
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        locationId: plan.locationId,
+        amount: creditsPerRenewal,
+        ledger: {
+          reason: "pack_auto_renew",
+          source: "stripe",
+          paymentId: payment.id,
+          clientBookingPlanId: plan.id,
         },
-      }),
-      db.clientBookingPlan.update({
+      })
+      await tx.clientBookingPlan.update({
         where: { id: plan.id },
         data: {
           lastRenewedAt: new Date(),
           cancelledAt: null,
           status: "active",
         },
-      }),
-    ])
+      })
+    })
 
     return { renewed: true, reason: "succeeded" as const }
   } catch (error) {

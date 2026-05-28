@@ -19,6 +19,7 @@ export type BookingFlowSubscriptionOffer = {
   billingInterval: BookingFlowBillingInterval
   intervalCount: number
   discountPercent: number
+  fixedPrice?: number | null
 }
 
 export type BookingFlowPackOffer = {
@@ -28,6 +29,18 @@ export type BookingFlowPackOffer = {
   packSize: number
   discountPercent: number
   autoRenewEnabled: boolean
+  fixedPrice?: number | null
+}
+
+export type BookingFlowLocationOverride = {
+  locationId?: string | null
+  locationName?: string | null
+  enabledModes?: BookingFlowMode[] | null
+  defaultMode?: BookingFlowMode | null
+  defaultSelection?: BookingFlowDefaultSelection | null
+  singleOffers?: BookingFlowSingleOffer[] | null
+  subscriptionOffers?: BookingFlowSubscriptionOffer[] | null
+  packOffers?: BookingFlowPackOffer[] | null
 }
 
 export type BookingFlowDefaultSelection = {
@@ -48,6 +61,7 @@ export type StudioNormalBookingFlow = {
   singleOffers: BookingFlowSingleOffer[]
   subscriptionOffers: BookingFlowSubscriptionOffer[]
   packOffers: BookingFlowPackOffer[]
+  locationOverrides?: BookingFlowLocationOverride[]
 }
 
 export type VaultBookingFlowConfig = {
@@ -115,6 +129,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         billingInterval: "week",
         intervalCount: 1,
         discountPercent: 15,
+        fixedPrice: null,
       },
     ],
     packOffers: [
@@ -125,6 +140,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         packSize: 5,
         discountPercent: 10,
         autoRenewEnabled: true,
+        fixedPrice: null,
       },
       {
         id: "pack-10",
@@ -133,6 +149,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         packSize: 10,
         discountPercent: 20,
         autoRenewEnabled: true,
+        fixedPrice: null,
       },
       {
         id: "pack-20",
@@ -141,8 +158,10 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         packSize: 20,
         discountPercent: 25,
         autoRenewEnabled: true,
+        fixedPrice: null,
       },
     ],
+    locationOverrides: [],
   },
   vault: {
     enabled: true,
@@ -338,6 +357,7 @@ function normalizeSubscriptionOffers(value: unknown, fallbackSource: Record<stri
         billingInterval: normalizeBillingInterval(source.billingInterval, "week"),
         intervalCount: normalizeIntervalCount(source.intervalCount, 1),
         discountPercent: clampPercent(source.discountPercent, 0),
+        fixedPrice: clampMoney(source.fixedPrice, null),
       } satisfies BookingFlowSubscriptionOffer
     })
     .filter((offer) => offer.label.trim().length > 0)
@@ -377,6 +397,7 @@ function normalizePackOffers(value: unknown, fallbackSource: Record<string, unkn
           typeof source.autoRenewEnabled === "boolean"
             ? source.autoRenewEnabled
             : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.autoRenewPackEnabled,
+        fixedPrice: clampMoney(source.fixedPrice, null),
       } satisfies BookingFlowPackOffer
     })
     .filter((offer) => offer.packSize >= 1)
@@ -384,6 +405,45 @@ function normalizePackOffers(value: unknown, fallbackSource: Record<string, unkn
   return next.length > 0
     ? next.sort((left, right) => left.packSize - right.packSize)
     : derivePackOffersFromLegacy(fallbackSource)
+}
+
+function normalizeLocationOverrides(value: unknown): BookingFlowLocationOverride[] {
+  if (!Array.isArray(value)) return []
+
+  return value
+    .map((entry) => {
+      const source = isRecord(entry) ? entry : {}
+      const singleOffers = Array.isArray(source.singleOffers)
+        ? normalizeSingleOffers(source.singleOffers)
+        : null
+      const subscriptionOffers = Array.isArray(source.subscriptionOffers)
+        ? normalizeSubscriptionOffers(source.subscriptionOffers, source)
+        : null
+      const packOffers = Array.isArray(source.packOffers)
+        ? normalizePackOffers(source.packOffers, source)
+        : null
+      const enabledModes = Array.isArray(source.enabledModes)
+        ? normalizeModeList(source.enabledModes, [])
+        : null
+      const defaultMode = normalizeMode(source.defaultMode)
+
+      return {
+        locationId: normalizeOptionalText(source.locationId),
+        locationName: normalizeOptionalText(source.locationName),
+        enabledModes,
+        defaultMode,
+        defaultSelection: isRecord(source.defaultSelection)
+          ? {
+              mode: normalizeMode(source.defaultSelection.mode) || "single",
+              offerId: normalizeOptionalText(source.defaultSelection.offerId),
+            }
+          : null,
+        singleOffers,
+        subscriptionOffers,
+        packOffers,
+      } satisfies BookingFlowLocationOverride
+    })
+    .filter((override) => override.locationId || override.locationName)
 }
 
 function inferEnabledModes(args: {
@@ -484,6 +544,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
   const singleOffers = normalizeSingleOffers(normalSource.singleOffers)
   const subscriptionOffers = normalizeSubscriptionOffers(normalSource.subscriptionOffers, normalSource)
   const packOffers = normalizePackOffers(normalSource.packOffers, normalSource)
+  const locationOverrides = normalizeLocationOverrides(normalSource.locationOverrides)
   const enabledModes = inferEnabledModes({
     explicit: normalSource.enabledModes,
     singleOffers,
@@ -524,6 +585,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
       singleOffers,
       subscriptionOffers,
       packOffers,
+      locationOverrides,
     },
     vault: {
       enabled:
@@ -548,6 +610,65 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
           ? vaultSource.showCourses
           : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.vault.showCourses,
     },
+  }
+}
+
+function mergeLocationOverride(
+  base: StudioNormalBookingFlow,
+  override: BookingFlowLocationOverride
+): StudioNormalBookingFlow {
+  const singleOffers = override.singleOffers && override.singleOffers.length > 0
+    ? override.singleOffers
+    : base.singleOffers
+  const subscriptionOffers = override.subscriptionOffers && override.subscriptionOffers.length > 0
+    ? override.subscriptionOffers
+    : base.subscriptionOffers
+  const packOffers = override.packOffers && override.packOffers.length > 0
+    ? override.packOffers
+    : base.packOffers
+  const enabledModes =
+    override.enabledModes && override.enabledModes.length > 0
+      ? override.enabledModes
+      : inferEnabledModes({
+          explicit: base.enabledModes,
+          singleOffers,
+          subscriptionOffers,
+          packOffers,
+        })
+  const fallbackDefaultMode =
+    override.defaultMode && enabledModes.includes(override.defaultMode)
+      ? override.defaultMode
+      : base.defaultMode
+  const defaultSelection = normalizeDefaultSelection({
+    source: override.defaultSelection,
+    enabledModes,
+    defaultModeFallback: fallbackDefaultMode,
+    singleOffers,
+    subscriptionOffers,
+    packOffers,
+  })
+  const legacy = deriveLegacyValues({
+    enabledModes,
+    defaultSelection,
+    singleOffers,
+    subscriptionOffers,
+    packOffers,
+  })
+
+  return {
+    ...base,
+    enabledModes,
+    defaultMode: legacy.defaultMode,
+    defaultSelection,
+    subscriptionDiscountPercent: legacy.subscriptionDiscountPercent,
+    subscriptionLabel: legacy.subscriptionLabel,
+    subscriptionDescription: legacy.subscriptionDescription,
+    packSizes: legacy.packSizes,
+    packDiscountPercentBySize: legacy.packDiscountPercentBySize,
+    autoRenewPackEnabled: legacy.autoRenewPackEnabled,
+    singleOffers,
+    subscriptionOffers,
+    packOffers,
   }
 }
 
@@ -672,7 +793,28 @@ export function resolveClassBookingFlow(args: {
     singleOffers,
     subscriptionOffers,
     packOffers,
+    locationOverrides: studioConfig.normal.locationOverrides,
   }
+}
+
+export function resolveClassBookingFlowForLocation(args: {
+  studioConfig: unknown
+  classOverride?: unknown
+  locationId?: string | null
+  locationName?: string | null
+}): StudioNormalBookingFlow {
+  const base = resolveClassBookingFlow(args)
+  const locationId = normalizeOptionalText(args.locationId)
+  const locationName = normalizeOptionalText(args.locationName)?.toLowerCase()
+  if (!locationId && !locationName) return base
+
+  const override = (base.locationOverrides || []).find((entry) => {
+    const overrideLocationId = normalizeOptionalText(entry.locationId)
+    const overrideLocationName = normalizeOptionalText(entry.locationName)?.toLowerCase()
+    return (locationId && overrideLocationId === locationId) || (locationName && overrideLocationName === locationName)
+  })
+
+  return override ? mergeLocationOverride(base, override) : base
 }
 
 export function sanitizeStudioBookingFlowConfigInput(value: unknown) {
@@ -720,11 +862,17 @@ export function calculateBookingFlowPrice(args: {
   const offer = resolveBookingFlowOffer(args.flow, args.bookingType, args.offerId)
 
   if (args.bookingType === "recurring") {
+    if (offer && "fixedPrice" in offer && offer.fixedPrice !== null && offer.fixedPrice !== undefined) {
+      return offer.fixedPrice
+    }
     const discountPercent = offer && "discountPercent" in offer ? (offer.discountPercent ?? args.flow.subscriptionDiscountPercent) : args.flow.subscriptionDiscountPercent
     return basePrice * (1 - discountPercent / 100)
   }
 
   if (args.bookingType === "pack") {
+    if (offer && "fixedPrice" in offer && offer.fixedPrice !== null && offer.fixedPrice !== undefined) {
+      return offer.fixedPrice
+    }
     const selectedPackSize =
       offer && "packSize" in offer
         ? offer.packSize

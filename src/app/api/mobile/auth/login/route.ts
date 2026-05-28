@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
 import { getMobileTokenTtlSeconds, isMobileAuthConfigured, signMobileToken } from "@/lib/mobile-auth"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
 function unauthorized() {
   return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
@@ -31,7 +32,14 @@ export async function POST(request: NextRequest) {
 
     const studio = await db.studio.findUnique({
       where: { subdomain: studioSubdomain },
-      select: { id: true, name: true, subdomain: true, primaryColor: true, stripeCurrency: true },
+      select: {
+        id: true,
+        name: true,
+        subdomain: true,
+        primaryColor: true,
+        stripeCurrency: true,
+        locationScopedCreditsEnabled: true,
+      },
     })
 
     if (!studio) {
@@ -131,6 +139,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to create session" }, { status: 500 })
     }
 
+    const creditSummary = await getClientCreditSummary(db, {
+      studio,
+      studioId: studio.id,
+      clientId: client.id,
+    })
+
     return NextResponse.json({
       token,
       expiresIn: getMobileTokenTtlSeconds(),
@@ -140,7 +154,9 @@ export async function POST(request: NextRequest) {
         email: client.email,
         firstName: client.firstName,
         lastName: client.lastName,
-        credits: client.credits,
+        credits: creditSummary.total,
+        locationScopedCreditsEnabled: creditSummary.locationScoped,
+        creditBalances: creditSummary.balances,
         studio: {
           id: studio.id,
           name: studio.name,

@@ -22,7 +22,7 @@ import {
   type StudioBookingFlowConfig,
   calculateBookingFlowPrice,
   resolveBookingFlowOffer,
-  resolveClassBookingFlow,
+  resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import { 
@@ -398,6 +398,12 @@ interface ClientInfo {
   marketingEmailOptIn?: boolean
   marketingSmsOptIn?: boolean
   credits: number
+  locationScopedCreditsEnabled?: boolean
+  creditBalances?: Array<{
+    locationId: string
+    locationName: string
+    credits: number
+  }>
 }
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
@@ -467,7 +473,6 @@ export default function BookingPage() {
   const [waitlistClaimError, setWaitlistClaimError] = useState<string | null>(null)
   const [joiningWaitlist, setJoiningWaitlist] = useState(false)
   const [waitlistSuccess, setWaitlistSuccess] = useState<WaitlistSuccess | null>(null)
-
   const [bookingType, setBookingType] = useState<BookingFlowMode>("single")
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null)
   const [packSize, setPackSize] = useState(5)
@@ -475,6 +480,11 @@ export default function BookingPage() {
   const [useCredit, setUseCredit] = useState(false)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
+  const selectedCreditLocationId = selectedSlot?.location.id || selectedLocation?.id || null
+  const selectedLocationCredits =
+    client?.locationScopedCreditsEnabled && selectedCreditLocationId
+      ? client.creditBalances?.find((balance) => balance.locationId === selectedCreditLocationId)?.credits || 0
+      : client?.credits || 0
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
   const [authForm, setAuthForm] = useState({
     email: "",
@@ -630,11 +640,13 @@ export default function BookingPage() {
 
   const resolvedBookingFlow = useMemo(
     () =>
-      resolveClassBookingFlow({
+      resolveClassBookingFlowForLocation({
         studioConfig: studioData?.bookingFlowConfig,
         classOverride: selectedClass?.bookingFlowConfig,
+        locationId: selectedLocation?.id,
+        locationName: selectedLocation?.name,
       }),
-    [selectedClass?.bookingFlowConfig, studioData?.bookingFlowConfig]
+    [selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
   )
 
   const selectedBookingOffer = useMemo(
@@ -652,9 +664,11 @@ export default function BookingPage() {
       : null
 
   function applyBookingFlowDefaultsForClass(classType: ClassType | null) {
-    const flow = resolveClassBookingFlow({
+    const flow = resolveClassBookingFlowForLocation({
       studioConfig: studioData?.bookingFlowConfig,
       classOverride: classType?.bookingFlowConfig,
+      locationId: selectedLocation?.id,
+      locationName: selectedLocation?.name,
     })
     setBookingType(flow.defaultSelection.mode)
     setSelectedOfferId(flow.defaultSelection.offerId)
@@ -702,12 +716,12 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (bookingType !== "single") return
-    if ((client?.credits || 0) > 0) {
+    if (selectedLocationCredits > 0) {
       setUseCredit(true)
       return
     }
     setUseCredit(false)
-  }, [bookingType, client?.credits])
+  }, [bookingType, selectedLocationCredits])
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return
@@ -1646,8 +1660,13 @@ export default function BookingPage() {
                     <div>
                       <p className="font-medium text-gray-900">Booking as</p>
                       <p className="text-sm break-all" style={accentTextStyle}>{client.email}</p>
-                      {typeof client.credits === "number" && (
-                        <p className="text-xs text-gray-500 mt-1">{client.credits} credit{client.credits === 1 ? "" : "s"} available</p>
+                      {typeof selectedLocationCredits === "number" && (
+                        <p className="text-xs text-gray-500 mt-1">
+                          {client.locationScopedCreditsEnabled && selectedLocation?.name
+                            ? `${selectedLocation.name}: `
+                            : ""}
+                          {selectedLocationCredits} credit{selectedLocationCredits === 1 ? "" : "s"} available
+                        </p>
                       )}
                     </div>
                     <button onClick={handleLogout} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
@@ -1657,13 +1676,13 @@ export default function BookingPage() {
                   </CardContent>
                 </Card>
 
-                {bookingType === "single" && (client.credits || 0) > 0 && (
+                {bookingType === "single" && selectedLocationCredits > 0 && (
                   <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="flex items-center justify-between gap-4 p-4">
                       <div>
                         <p className="text-sm font-medium text-gray-900">Use class credit</p>
                         <p className="text-xs text-gray-500">
-                          Book this class using 1 credit instead of card payment. This is selected automatically when credits are available.
+                          Book this class using 1 {client.locationScopedCreditsEnabled && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit instead of card payment.
                         </p>
                       </div>
                       <Switch

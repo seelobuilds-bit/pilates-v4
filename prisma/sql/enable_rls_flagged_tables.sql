@@ -13,3 +13,5 @@ ALTER TABLE public."ClientBookingPlan" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."PlatformSetting" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."StudioStripeAccount" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."ClientStripeCustomer" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."ClientLocationCreditBalance" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."ClientCreditLedger" ENABLE ROW LEVEL SECURITY;

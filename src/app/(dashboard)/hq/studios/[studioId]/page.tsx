@@ -52,6 +52,7 @@ interface Studio {
   primaryColor: string
   multiStripeAccountsAllowed: boolean
   multiStripeAccountsEnabled: boolean
+  locationScopedCreditsEnabled: boolean
   createdAt: string
   owner: {
     firstName: string
@@ -111,6 +112,7 @@ interface StudioOnboardingManifestPreview {
   payments?: {
     multiStripeAccountsAllowed: boolean
     multiStripeAccountsEnabled: boolean
+    locationScopedCreditsEnabled: boolean
     ready: boolean
     defaultCurrency: string | null
     accounts: Array<{
@@ -607,6 +609,17 @@ export default function StudioDetailPage({
     )
   }
 
+  const handleLocationScopedCreditsChange = (checked: boolean) => {
+    setStudio((current) =>
+      current
+        ? {
+            ...current,
+            locationScopedCreditsEnabled: checked,
+          }
+        : current
+    )
+  }
+
   const handleSavePaymentAccess = async () => {
     if (!studio) return
 
@@ -618,6 +631,7 @@ export default function StudioDetailPage({
         credentials: "include",
         body: JSON.stringify({
           multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed,
+          locationScopedCreditsEnabled: studio.locationScopedCreditsEnabled,
         }),
       })
 
@@ -1389,6 +1403,18 @@ export default function StudioDetailPage({
                   onCheckedChange={handlePaymentAccessChange}
                 />
               </div>
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <div>
+                  <p className="font-medium text-gray-900">Keep class credits separate by location</p>
+                  <p className="mt-1 text-sm text-gray-500">
+                    Use only for studios where packages must stay tied to a specific location and payment account.
+                  </p>
+                </div>
+                <Switch
+                  checked={studio.locationScopedCreditsEnabled}
+                  onCheckedChange={handleLocationScopedCreditsChange}
+                />
+              </div>
               <div className="grid gap-3 text-sm md:grid-cols-2">
                 <div className="rounded-lg border border-gray-100 bg-white p-4">
                   <p className="font-medium text-gray-900">HQ permission</p>
@@ -1402,6 +1428,14 @@ export default function StudioDetailPage({
                     {studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
                       ? "Location and currency routing active"
                       : "Single account and studio currency"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-100 bg-white p-4">
+                  <p className="font-medium text-gray-900">Credit balances</p>
+                  <p className="mt-1 text-gray-500">
+                    {studio.locationScopedCreditsEnabled
+                      ? "Separate balances per location"
+                      : "Single studio-wide balance"}
                   </p>
                 </div>
               </div>

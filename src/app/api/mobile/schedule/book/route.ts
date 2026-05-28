@@ -5,6 +5,11 @@ import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { triggerClientPackAutoRenew } from "@/lib/client-booking-plans"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
+import {
+  decrementClientCredit,
+  findAutoRenewPackPlanForCreditBalance,
+  getClientCreditBalance,
+} from "@/lib/location-scoped-credits"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -36,7 +41,7 @@ export async function POST(request: NextRequest) {
 
     const studio = await db.studio.findUnique({
       where: { id: auth.studio.id },
-      select: { id: true, subdomain: true, ownerId: true, name: true },
+      select: { id: true, subdomain: true, ownerId: true, name: true, locationScopedCreditsEnabled: true },
     })
 
     if (!studio || studio.subdomain !== auth.studio.subdomain) {
@@ -105,7 +110,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cannot book a class in the past" }, { status: 400 })
     }
 
-    const canUseCredit = client.credits > 0
+    const availableCredits = await getClientCreditBalance(db, {
+      studio,
+      studioId: studio.id,
+      clientId: client.id,
+      locationId: classSession.locationId,
+    })
+    const canUseCredit = availableCredits > 0
 
     if (classSession.classType.price > 0 && !canUseCredit) {
       return NextResponse.json(
@@ -164,43 +175,25 @@ export async function POST(request: NextRequest) {
 
           let autoRenewPackPlanId: string | null = null
           if (classSession.classType.price > 0) {
-            const currentClient = await tx.client.findUnique({
-              where: { id: client.id },
-              select: { credits: true },
+            const currentCredits = await getClientCreditBalance(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: client.id,
+              locationId: classSession.locationId,
             })
 
-            if (!currentClient || currentClient.credits <= 0) {
+            if (currentCredits <= 0) {
               return { kind: "NO_CREDIT" as const }
             }
 
-            if (currentClient.credits === 1) {
-              const autoRenewPack = await tx.clientBookingPlan.findFirst({
-                where: {
-                  studioId: studio.id,
-                  clientId: client.id,
-                  kind: "PACK",
-                  status: "active",
-                  autoRenew: true,
-                },
-                select: { id: true },
+            if (currentCredits === 1) {
+              const autoRenewPack = await findAutoRenewPackPlanForCreditBalance(tx, {
+                studio,
+                studioId: studio.id,
+                clientId: client.id,
+                locationId: classSession.locationId,
               })
               autoRenewPackPlanId = autoRenewPack?.id || null
-            }
-
-            const creditUpdate = await tx.client.updateMany({
-              where: {
-                id: client.id,
-                credits: { gt: 0 },
-              },
-              data: {
-                credits: {
-                  decrement: 1,
-                },
-              },
-            })
-
-            if (creditUpdate.count !== 1) {
-              return { kind: "NO_CREDIT" as const }
             }
           }
 
@@ -208,6 +201,24 @@ export async function POST(request: NextRequest) {
             where: { id: existingBooking.id },
             data: reactivationData,
           })
+
+          if (classSession.classType.price > 0) {
+            const creditUpdate = await decrementClientCredit(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: client.id,
+              locationId: classSession.locationId,
+              ledger: {
+                reason: "booking",
+                source: "mobile_client_booking",
+                bookingId: booking.id,
+              },
+            })
+
+            if (!creditUpdate.ok) {
+              return { kind: "NO_CREDIT" as const }
+            }
+          }
 
           return { kind: "BOOKED" as const, booking, autoRenewPackPlanId }
         })
@@ -277,43 +288,25 @@ export async function POST(request: NextRequest) {
 
       let autoRenewPackPlanId: string | null = null
       if (classSession.classType.price > 0) {
-        const currentClient = await tx.client.findUnique({
-          where: { id: client.id },
-          select: { credits: true },
+        const currentCredits = await getClientCreditBalance(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.locationId,
         })
 
-        if (!currentClient || currentClient.credits <= 0) {
+        if (currentCredits <= 0) {
           return { kind: "NO_CREDIT" as const }
         }
 
-        if (currentClient.credits === 1) {
-          const autoRenewPack = await tx.clientBookingPlan.findFirst({
-            where: {
-              studioId: studio.id,
-              clientId: client.id,
-              kind: "PACK",
-              status: "active",
-              autoRenew: true,
-            },
-            select: { id: true },
+        if (currentCredits === 1) {
+          const autoRenewPack = await findAutoRenewPackPlanForCreditBalance(tx, {
+            studio,
+            studioId: studio.id,
+            clientId: client.id,
+            locationId: classSession.locationId,
           })
           autoRenewPackPlanId = autoRenewPack?.id || null
-        }
-
-        const creditUpdate = await tx.client.updateMany({
-          where: {
-            id: client.id,
-            credits: { gt: 0 },
-          },
-          data: {
-            credits: {
-              decrement: 1,
-            },
-          },
-        })
-
-        if (creditUpdate.count !== 1) {
-          return { kind: "NO_CREDIT" as const }
         }
       }
 
@@ -330,6 +323,24 @@ export async function POST(request: NextRequest) {
           status: true,
         },
       })
+
+      if (classSession.classType.price > 0) {
+        const creditUpdate = await decrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: classSession.locationId,
+          ledger: {
+            reason: "booking",
+            source: "mobile_client_booking",
+            bookingId: booking.id,
+          },
+        })
+
+        if (!creditUpdate.ok) {
+          return { kind: "NO_CREDIT" as const }
+        }
+      }
 
       return { kind: "BOOKED" as const, booking, autoRenewPackPlanId }
     })

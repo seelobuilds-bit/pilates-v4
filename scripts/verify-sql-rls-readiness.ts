@@ -258,6 +258,17 @@ const readinessChecks: SqlReadinessCheck[] = [
     probes: [{ kind: "column", table: "Studio", column: "multiStripeAccountsAllowed" }],
   },
   {
+    sqlFile: "prisma/sql/add_location_scoped_credits.sql",
+    probes: [
+      { kind: "column", table: "Studio", column: "locationScopedCreditsEnabled" },
+      { kind: "column", table: "ClientBookingPlan", column: "locationId" },
+      { kind: "table", table: "ClientLocationCreditBalance" },
+      { kind: "table", table: "ClientCreditLedger" },
+      { kind: "index", name: "ClientLocationCreditBalance_clientId_locationId_key" },
+      { kind: "index", name: "ClientCreditLedger_studioId_clientId_createdAt_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_teacher_module_toggles.sql",
     probes: [
       { kind: "column", table: "Studio", column: "teacherInboxEnabled" },
@@ -299,6 +310,10 @@ const flaggedGrantTables = [
   "ClassSwapRequest",
   "ClientBookingPlan",
   "PlatformSetting",
+  "StudioStripeAccount",
+  "ClientStripeCustomer",
+  "ClientLocationCreditBalance",
+  "ClientCreditLedger",
 ]
 
 function describeProbe(probe: Probe) {
