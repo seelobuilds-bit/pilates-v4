@@ -27,6 +27,7 @@ type ResolvedRange = {
 type CachedDashboardSnapshot = Omit<DashboardData, "greeting" | "currentDate" | "selectedRange" | "currency" | "timezone"> & {
   studioCurrency: string
   currencyOptions: Array<{ value: string; label: string }>
+  locationOptions: Array<{ id: string; name: string }>
   studioTimezone: string | null
 }
 
@@ -116,8 +117,14 @@ function resolveDashboardRange(
 
 function resolveDashboardCurrency(rawSearchParams: Record<string, string | string[] | undefined>) {
   const rawCurrency = rawSearchParams.currency
-  const currency = (Array.isArray(rawCurrency) ? rawCurrency[0] : rawCurrency || "all").toLowerCase()
-  return currency && /^[a-z]{3}$/.test(currency) ? currency : "all"
+  const currency = (Array.isArray(rawCurrency) ? rawCurrency[0] : rawCurrency || "").toLowerCase()
+  return currency && /^[a-z]{3}$/.test(currency) ? currency : undefined
+}
+
+function resolveDashboardLocation(rawSearchParams: Record<string, string | string[] | undefined>) {
+  const rawLocation = rawSearchParams.locationId
+  const locationId = Array.isArray(rawLocation) ? rawLocation[0] : rawLocation
+  return locationId && locationId !== "all" ? locationId : undefined
 }
 
 const getCachedStudioDashboardSnapshot = unstable_cache(
@@ -127,7 +134,8 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     startDateISO: string,
     endDateISO: string,
     currentDayISO: string,
-    selectedCurrency: string
+    selectedCurrency: string | undefined,
+    selectedLocationId: string | undefined
   ): Promise<CachedDashboardSnapshot> => {
     const now = new Date()
     const selectedRangeStart = new Date(`${startDateISO}T00:00:00.000Z`)
@@ -140,20 +148,33 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
 
     const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
     const studioTimezone = studio?.timezone || null
-    const paymentCurrencyRows = await db.payment.findMany({
-      where: { studioId },
-      distinct: ["currency"],
-      select: { currency: true },
-    })
+    const [paymentCurrencyRows, locationOptions, selectedLocation] = await Promise.all([
+      db.payment.findMany({
+        where: { studioId },
+        distinct: ["currency"],
+        select: { currency: true },
+      }),
+      db.location.findMany({
+        where: { studioId, isActive: true },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+      selectedLocationId
+        ? db.location.findFirst({
+            where: { id: selectedLocationId, studioId },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve(null),
+    ])
     const detectedCurrencies = Array.from(
       new Set([studioCurrency, ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean)])
     ).sort()
-    const currencyOptions = [
-      ...(detectedCurrencies.length > 1 ? [{ value: "all", label: `All currencies (${studioCurrency.toUpperCase()} total)` }] : []),
-      ...detectedCurrencies.map((value) => ({ value, label: value.toUpperCase() })),
-    ]
-    const currencyFilter = selectedCurrency === "all" ? undefined : selectedCurrency
-    const displayCurrency = currencyFilter || studioCurrency
+    const currencyOptions = detectedCurrencies.map((value) => ({ value, label: value.toUpperCase() }))
+    const displayCurrency = selectedCurrency || studioCurrency
+    const classSessionLocationFilter = selectedLocation ? { locationId: selectedLocation.id } : {}
+    const standaloneLocationDescriptionFilter = selectedLocation
+      ? { description: { contains: `(${selectedLocation.name})`, mode: "insensitive" as const } }
+      : {}
     const startOfToday = new Date(`${currentDayISO}T00:00:00`)
     const endOfToday = new Date(startOfToday)
     endOfToday.setHours(23, 59, 59, 999)
@@ -180,6 +201,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             studioId,
             status: { not: "CANCELLED" },
             classSession: {
+              ...classSessionLocationFilter,
               startTime: {
                 gte: selectedRangeStart,
                 lt: selectedRangeEnd,
@@ -192,6 +214,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           where: {
             studioId,
             createdAt: { gte: startOfToday, lte: endOfToday },
+            ...(selectedLocation ? { classSession: classSessionLocationFilter } : {}),
           },
         }),
       () =>
@@ -222,6 +245,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         db.classSession.findMany({
           where: {
             studioId,
+            ...classSessionLocationFilter,
             startTime: { gte: now },
           },
           select: {
@@ -241,6 +265,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         db.classSession.findMany({
           where: {
             studioId,
+            ...classSessionLocationFilter,
             startTime: { gte: startOfToday, lte: endOfToday },
           },
           select: {
@@ -257,7 +282,10 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         }),
       () =>
         db.booking.findMany({
-          where: { studioId },
+          where: {
+            studioId,
+            ...(selectedLocation ? { classSession: classSessionLocationFilter } : {}),
+          },
           select: {
             id: true,
             status: true,
@@ -277,6 +305,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         db.classSession.aggregate({
           where: {
             studioId,
+            ...classSessionLocationFilter,
             startTime: {
               gte: selectedRangeStart,
               lt: selectedRangeEnd,
@@ -291,6 +320,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             studioId,
             status: { not: "CANCELLED" },
             classSession: {
+              ...classSessionLocationFilter,
               startTime: { gte: thirtyDaysAgo },
             },
           },
@@ -303,6 +333,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             studioId,
             status: { not: "CANCELLED" },
             classSession: {
+              ...classSessionLocationFilter,
               startTime: { gte: atRiskWindowStart },
             },
           },
@@ -314,6 +345,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           where: {
             studioId,
             status: { not: "CANCELLED" },
+            ...(selectedLocation ? { classSession: classSessionLocationFilter } : {}),
           },
           distinct: ["clientId"],
           select: { clientId: true },
@@ -369,6 +401,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               status: { not: "CANCELLED" },
               paidAmount: { not: null },
               classSession: {
+                ...classSessionLocationFilter,
                 startTime: { gte: selectedRangeStart, lt: selectedRangeEnd },
               },
             },
@@ -381,6 +414,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               status: { not: "CANCELLED" },
               paidAmount: { not: null },
               classSession: {
+                ...classSessionLocationFilter,
                 startTime: { gte: previousPeriodStart, lt: previousPeriodEnd },
               },
             },
@@ -393,6 +427,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               status: { not: "CANCELLED" },
               paidAmount: null,
               classSession: {
+                ...classSessionLocationFilter,
                 startTime: { gte: selectedRangeStart, lt: selectedRangeEnd },
               },
             },
@@ -411,6 +446,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               status: { not: "CANCELLED" },
               paidAmount: null,
               classSession: {
+                ...classSessionLocationFilter,
                 startTime: { gte: previousPeriodStart, lt: previousPeriodEnd },
               },
             },
@@ -426,10 +462,10 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           db.payment.findMany({
             where: {
               studioId,
-              ...(currencyFilter ? { currency: currencyFilter } : {}),
               createdAt: { gte: selectedRangeStart, lt: selectedRangeEnd },
               bookings: { none: {} },
               merchOrder: null,
+              ...standaloneLocationDescriptionFilter,
             },
             select: {
               id: true,
@@ -445,10 +481,10 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           db.payment.findMany({
             where: {
               studioId,
-              ...(currencyFilter ? { currency: currencyFilter } : {}),
               createdAt: { gte: previousPeriodStart, lt: previousPeriodEnd },
               bookings: { none: {} },
               merchOrder: null,
+              ...standaloneLocationDescriptionFilter,
             },
             select: {
               id: true,
@@ -501,6 +537,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     return {
       studioCurrency: displayCurrency,
       currencyOptions,
+      locationOptions,
       stats: {
         monthlyRevenue: periodRevenue,
         revenueChange: Math.round(revenuePercentChange * 10) / 10,
@@ -624,6 +661,7 @@ export default async function StudioDashboardPage({
   const resolvedSearchParams = await searchParams
   const selectedRange = resolveDashboardRange(now, resolvedSearchParams)
   const selectedCurrency = resolveDashboardCurrency(resolvedSearchParams)
+  const selectedLocationId = resolveDashboardLocation(resolvedSearchParams)
   const getGreeting = () => {
     const hour = now.getHours()
     if (hour < 12) return "Good morning"
@@ -638,7 +676,8 @@ export default async function StudioDashboardPage({
       selectedRange.startDateISO,
       selectedRange.endDateISO,
       dateOnlyISO(now),
-      selectedCurrency
+      selectedCurrency,
+      selectedLocationId
     ),
     getStudioModuleAccess(studioId),
   ])
@@ -648,8 +687,10 @@ export default async function StudioDashboardPage({
     greeting: getGreeting(),
     currentDate: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
     currency: snapshot.studioCurrency,
-    selectedCurrency,
+    selectedCurrency: selectedCurrency || snapshot.studioCurrency,
     currencyOptions: snapshot.currencyOptions,
+    selectedLocationId: selectedLocationId || "all",
+    locationOptions: snapshot.locationOptions,
     timezone: snapshot.studioTimezone,
     selectedRange: {
       key: selectedRange.key,

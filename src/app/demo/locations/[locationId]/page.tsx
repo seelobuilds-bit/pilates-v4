@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
+import { formatCurrency } from "@/lib/utils"
 import { 
   ArrowLeft, 
   Loader2, 
@@ -42,6 +43,7 @@ interface Location {
 }
 
 interface LocationStats {
+  currency: string
   totalBookings: number
   totalRevenue: number
   activeClients: number
@@ -53,10 +55,11 @@ interface LocationStats {
   monthlyRevenue: { month: string; revenue: number }[]
 }
 
-const DEFAULT_REPORT_PERIOD = "30"
+const DEFAULT_REPORT_PERIOD = "all"
 const CUSTOM_PERIOD_VALUE = "custom"
 
 const emptyLocationStats: LocationStats = {
+  currency: "usd",
   totalBookings: 0,
   totalRevenue: 0,
   activeClients: 0,
@@ -98,7 +101,10 @@ export default function EditLocationPage({
     async function fetchLocation() {
       try {
         const params = new URLSearchParams()
-        if (reportPeriod === "today") {
+        if (reportPeriod === "all") {
+          params.set("startDate", "2020-01-01")
+          params.set("endDate", new Date().toISOString().slice(0, 10))
+        } else if (reportPeriod === "today") {
           const today = new Date().toISOString().slice(0, 10)
           params.set("startDate", today)
           params.set("endDate", today)
@@ -256,7 +262,7 @@ export default function EditLocationPage({
                   <DollarSign className="h-5 w-5 text-emerald-600" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold text-gray-900">${safeStats.totalRevenue.toLocaleString()}</p>
+                  <p className="text-2xl font-bold text-gray-900">{formatCurrency(safeStats.totalRevenue, safeStats.currency)}</p>
                   <p className="text-sm text-gray-500">Total Revenue</p>
                 </div>
               </div>
@@ -318,6 +324,7 @@ export default function EditLocationPage({
                       <SelectValue placeholder="Select period" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="all">All history</SelectItem>
                       <SelectItem value="today">Today</SelectItem>
                       <SelectItem value="7">Last 7 days</SelectItem>
                       <SelectItem value="30">Last 30 days</SelectItem>
@@ -405,16 +412,19 @@ export default function EditLocationPage({
                     <Calendar className="h-5 w-5 text-gray-400" />
                     <h3 className="font-semibold text-gray-900">Bookings by Day</h3>
                   </div>
-                  <div className="flex items-end justify-between h-32 gap-2">
+                  <div className="flex items-end justify-between h-36 gap-2">
                     {safeStats.bookingsByDay.map((day, i) => {
                       const maxCount = Math.max(...safeStats.bookingsByDay.map(d => d.count))
                       const height = maxCount > 0 ? (day.count / maxCount) * 100 : 0
                       return (
-                        <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                          <div 
-                            className="w-full bg-violet-500 rounded-t"
-                            style={{ height: `${height}%` }}
-                          />
+                        <div key={i} className="flex-1 flex h-full min-w-0 flex-col items-center justify-end gap-1">
+                          <span className="text-xs font-medium text-gray-700">{day.count.toLocaleString()}</span>
+                          <div className="flex h-24 w-full items-end">
+                            <div
+                              className="w-full rounded-t bg-violet-500"
+                              style={{ height: day.count > 0 ? `${Math.max(height, 8)}%` : "2px" }}
+                            />
+                          </div>
                           <span className="text-xs text-gray-500">{day.day}</span>
                         </div>
                       )
@@ -457,11 +467,13 @@ export default function EditLocationPage({
                       const height = maxRevenue > 0 ? (month.revenue / maxRevenue) * 100 : 0
                       return (
                         <div key={i} className="flex-1 flex flex-col items-center gap-2">
-                          <span className="text-sm font-medium text-gray-900">${(month.revenue / 1000).toFixed(1)}k</span>
-                          <div 
-                            className="w-full bg-emerald-500 rounded-t"
-                            style={{ height: `${height}%` }}
-                          />
+                          <span className="text-xs font-medium text-gray-900 sm:text-sm">{formatCurrency(month.revenue, safeStats.currency)}</span>
+                          <div className="flex h-28 w-full items-end">
+                            <div
+                              className="w-full rounded-t bg-emerald-500"
+                              style={{ height: month.revenue > 0 ? `${Math.max(height, 8)}%` : "2px" }}
+                            />
+                          </div>
                           <span className="text-xs text-gray-500">{month.month}</span>
                         </div>
                       )
@@ -477,7 +489,7 @@ export default function EditLocationPage({
                 <BarChart3 className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-lg font-semibold text-gray-900 mb-1">No data in selected period</h3>
                 <p className="text-gray-500">
-                  Try changing your date range or check back once more activity is recorded.
+                  Try All history or choose a wider date range.
                 </p>
               </CardContent>
             </Card>

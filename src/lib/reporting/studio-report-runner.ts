@@ -73,6 +73,21 @@ export async function runStudioReport(args: {
     refundMode,
     displayCurrency: displayCurrency || paymentCurrencies[0] || "usd",
   })
+  const grossRevenue = refundMode === "gross"
+    ? revenue
+    : buildRevenueSummary({
+      bookings,
+      previousBookings,
+      monthlyBookings,
+      storeOrders,
+      previousStoreOrders,
+      monthlyStoreOrders,
+      standalonePayments,
+      previousStandalonePayments,
+      monthlyStandalonePayments,
+      refundMode: "gross",
+      displayCurrency: displayCurrency || paymentCurrencies[0] || "usd",
+    })
 
   const classesSummary = buildClassesSummary(classSessions)
 
@@ -147,7 +162,11 @@ export async function runStudioReport(args: {
       reportEndDate,
       locationId,
       locations,
-      revenue,
+      revenue: {
+        ...revenue,
+        grossTotal: grossRevenue.total,
+        grossPreviousTotal: grossRevenue.previousTotal,
+      },
       clients,
       instructors: instructorRows,
       retention,

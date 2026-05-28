@@ -71,6 +71,8 @@ interface Booking {
   id: string
   status: string
   createdAt: string
+  notes: string | null
+  paidAmount: number | null
   classSession: {
     startTime: string
     classType: { name: string }
@@ -226,9 +228,17 @@ interface ClientCommerce {
   vaultBundleSubscriptions: VaultBundleSubscriptionSummary[]
   merchOrders: MerchOrderSummary[]
   payments: PaymentSummary[]
+  locationCreditBalances?: Array<{
+    id: string
+    credits: number
+    location: {
+      id: string
+      name: string
+    }
+  }>
 }
 
-const DEFAULT_REPORT_PERIOD = "30"
+const DEFAULT_REPORT_PERIOD = "all"
 const CUSTOM_PERIOD_VALUE = "custom"
 
 function formatStoreCollectionMethodLabel(value: string | null | undefined) {
@@ -242,6 +252,12 @@ function formatPaymentOriginLabel(value: string) {
     .replaceAll("_", " ")
     .toLowerCase()
     .replace(/(^|\s)\w/g, (match) => match.toUpperCase())
+}
+
+function importedBookingSource(notes: string | null | undefined) {
+  const match = notes?.match(/LegitFit service used:\s*(.+)$/i)
+  const value = match?.[1]?.trim()
+  return value && value.toLowerCase() !== "n/a" ? value : null
 }
 
 const emptyClientStats: ClientStats = {
@@ -306,6 +322,9 @@ export default function ClientDetailPage({
         const today = new Date().toISOString().slice(0, 10)
         params.set("startDate", today)
         params.set("endDate", today)
+      } else if (reportPeriod === "all") {
+        params.set("startDate", "2020-01-01")
+        params.set("endDate", new Date().toISOString().slice(0, 10))
       } else if (reportPeriod === CUSTOM_PERIOD_VALUE && customStartDate && customEndDate) {
         params.set("startDate", customStartDate)
         params.set("endDate", customEndDate)
@@ -656,6 +675,9 @@ export default function ClientDetailPage({
       })) || []),
   ].sort((first, second) => new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime())
   const visiblePaymentItems = showAllPayments ? paymentItems : paymentItems.slice(0, 4)
+  const locationCreditBalances = commerce?.locationCreditBalances || []
+  const hasLocationCreditBalances = locationCreditBalances.length > 0
+  const totalLocationCredits = locationCreditBalances.reduce((sum, balance) => sum + balance.credits, 0)
   const studioShades = buildShades(studioColor)
   const studioAccentStyles = {
     "--client-accent": studioShades[600],
@@ -805,14 +827,40 @@ export default function ClientDetailPage({
                   <CreditCard className="h-5 w-5 text-amber-600" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold text-gray-900">{client.credits}</p>
-                  <p className="text-sm text-gray-500">Credits</p>
+                  <p className="text-2xl font-bold text-gray-900">{hasLocationCreditBalances ? totalLocationCredits : client.credits}</p>
+                  <p className="text-sm text-gray-500">{hasLocationCreditBalances ? "Location Credits" : "Credits"}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
         </div>
       )}
+
+      {hasLocationCreditBalances ? (
+        <Card className="mb-6 border-0 shadow-sm">
+          <CardContent className="p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <CreditCard className="h-5 w-5 text-amber-600" />
+              <h2 className="font-semibold text-gray-900">Location Credit Balances</h2>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {locationCreditBalances.map((balance) => (
+                <div key={balance.id} className="rounded-lg border border-amber-100 bg-amber-50/50 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium text-gray-700">{balance.location.name}</p>
+                    <Badge variant="secondary" className="bg-white text-amber-700">
+                      Location locked
+                    </Badge>
+                  </div>
+                  <p className="mt-2 text-xl font-bold text-gray-900">
+                    {balance.credits} credit{balance.credits === 1 ? "" : "s"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
@@ -852,6 +900,7 @@ export default function ClientDetailPage({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="today">Today</SelectItem>
+                      <SelectItem value="all">All history</SelectItem>
                       <SelectItem value="7">Last 7 days</SelectItem>
                       <SelectItem value="30">Last 30 days</SelectItem>
                       <SelectItem value="90">Last 90 days</SelectItem>
@@ -1507,7 +1556,7 @@ export default function ClientDetailPage({
 
                   {paymentItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
-                      No purchase history recorded yet.
+                      No standalone purchase history recorded yet. If the LegitFit booking export included a package name but no matching purchase/payment export row, that package usage is shown under Recent Bookings instead.
                     </div>
                   ) : null}
                 </div>
@@ -1532,39 +1581,49 @@ export default function ClientDetailPage({
               {bookings.length > 0 ? (
                 <div className="space-y-3">
                   {visibleBookings.map((booking) => (
-                    <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <p className="font-medium text-gray-900">{booking.classSession.classType.name}</p>
-                        <p className="mt-1 flex items-center gap-1 text-sm text-gray-500">
-                          <Clock className="h-3 w-3" />
-                          {new Date(booking.classSession.startTime).toLocaleDateString()} at{" "}
-                          {new Date(booking.classSession.startTime).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </p>
-                        <p className="mt-1 flex items-center gap-2 text-sm text-gray-400">
-                          <span>{booking.classSession.teacher.user.firstName} {booking.classSession.teacher.user.lastName}</span>
-                          <span>•</span>
-                          <span className="flex items-center gap-1">
-                            <MapPin className="h-3 w-3" />
-                            {booking.classSession.location.name}
-                          </span>
-                        </p>
+                    <div key={booking.id} className="rounded-lg border border-gray-100 bg-white p-4 shadow-sm">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-gray-900">{booking.classSession.classType.name}</p>
+                            <Badge
+                              variant={
+                                booking.status === "CONFIRMED"
+                                  ? "success"
+                                  : booking.status === "CANCELLED"
+                                    ? "destructive"
+                                    : booking.status === "COMPLETED"
+                                      ? "outline"
+                                      : "secondary"
+                              }
+                            >
+                              {booking.status}
+                            </Badge>
+                          </div>
+                        {importedBookingSource(booking.notes) ? (
+                          <p className="mt-2 rounded-md bg-violet-50 px-2 py-1 text-sm text-violet-700">
+                            Booked using {importedBookingSource(booking.notes)}
+                          </p>
+                        ) : null}
+                          <div className="mt-3 grid gap-2 text-sm text-gray-500 sm:grid-cols-3">
+                            <span className="flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {new Date(booking.classSession.startTime).toLocaleDateString()}{" "}
+                              {new Date(booking.classSession.startTime).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                            <span>
+                              {booking.classSession.teacher.user.firstName} {booking.classSession.teacher.user.lastName}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3" />
+                              {booking.classSession.location.name}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                      <Badge
-                        variant={
-                          booking.status === "CONFIRMED"
-                            ? "success"
-                            : booking.status === "CANCELLED"
-                              ? "destructive"
-                              : booking.status === "COMPLETED"
-                                ? "outline"
-                                : "secondary"
-                        }
-                      >
-                        {booking.status}
-                      </Badge>
                     </div>
                   ))}
                 </div>
