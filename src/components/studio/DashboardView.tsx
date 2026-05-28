@@ -165,6 +165,8 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
   const [pendingRangeLabel, setPendingRangeLabel] = useState<string | null>(null)
   const refreshNonceRef = useRef(0)
   const [isRangeUpdating, startRangeTransition] = useTransition()
+  const selectedCurrency = data.selectedCurrency || "all"
+  const currencyOptions = data.currencyOptions || []
 
   const isCustomRangeValid = Boolean(
     customStartDate &&
@@ -290,6 +292,20 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
     setSelectedRangeUiKey("custom")
     setPendingRangeLabel(`${customStartDate} - ${customEndDate}`)
     updateDashboardRange("custom", customStartDate, customEndDate)
+  }
+
+  const updateDashboardCurrency = (value: string) => {
+    if (!supportsRangeFiltering) return
+    const params = new URLSearchParams(searchParams.toString())
+    if (value === "all") {
+      params.delete("currency")
+    } else {
+      params.set("currency", value)
+    }
+    params.delete("rid")
+    startRangeTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    })
   }
 
   const quickRangeOptions: Array<{ key: "today" | "this_month" | "7" | "30" | "90" | "365"; label: string }> = [
@@ -952,7 +968,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
           </div>
 
           {supportsRangeFiltering && (
-            <div className="w-full sm:w-auto">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start sm:justify-end">
               <p className="mb-2 text-xs text-gray-500 sm:hidden">
                 Dashboard totals update for <span className="font-medium text-gray-700">{pendingRangeLabel ?? selectedRange.label}</span>.
               </p>
@@ -987,6 +1003,22 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                   Custom
                 </Button>
               </div>
+
+              {currencyOptions.length > 1 ? (
+                <Select value={selectedCurrency} onValueChange={updateDashboardCurrency}>
+                  <SelectTrigger className="w-full border-[#cfc8be] bg-white sm:w-[220px]">
+                    <DollarSign className="h-4 w-4 mr-2 text-gray-400" />
+                    <SelectValue placeholder="Currency" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {currencyOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
 
               <div className="relative hidden sm:block">
                 <Select value={selectedRangeUiKey === "custom" ? "custom" : selectedRangeUiKey} onValueChange={handlePeriodChange}>

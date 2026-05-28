@@ -69,6 +69,8 @@ interface Booking {
   id: string
   status: string
   createdAt: string
+  notes: string | null
+  paidAmount: number | null
   classSession: {
     startTime: string
     classType: { name: string }
@@ -234,7 +236,7 @@ interface ClientCommerce {
   }>
 }
 
-const DEFAULT_REPORT_PERIOD = "30"
+const DEFAULT_REPORT_PERIOD = "all"
 const CUSTOM_PERIOD_VALUE = "custom"
 
 function formatStoreCollectionMethodLabel(value: string | null | undefined) {
@@ -248,6 +250,12 @@ function formatPaymentOriginLabel(value: string) {
     .replaceAll("_", " ")
     .toLowerCase()
     .replace(/(^|\s)\w/g, (match) => match.toUpperCase())
+}
+
+function importedBookingSource(notes: string | null | undefined) {
+  const match = notes?.match(/LegitFit service used:\s*(.+)$/i)
+  const value = match?.[1]?.trim()
+  return value && value.toLowerCase() !== "n/a" ? value : null
 }
 
 const emptyClientStats: ClientStats = {
@@ -312,6 +320,9 @@ export default function ClientDetailPage({
         const today = new Date().toISOString().slice(0, 10)
         params.set("startDate", today)
         params.set("endDate", today)
+      } else if (reportPeriod === "all") {
+        params.set("startDate", "2020-01-01")
+        params.set("endDate", new Date().toISOString().slice(0, 10))
       } else if (reportPeriod === CUSTOM_PERIOD_VALUE && customStartDate && customEndDate) {
         params.set("startDate", customStartDate)
         params.set("endDate", customEndDate)
@@ -880,6 +891,7 @@ export default function ClientDetailPage({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="today">Today</SelectItem>
+                      <SelectItem value="all">All history</SelectItem>
                       <SelectItem value="7">Last 7 days</SelectItem>
                       <SelectItem value="30">Last 30 days</SelectItem>
                       <SelectItem value="90">Last 90 days</SelectItem>
@@ -1535,7 +1547,7 @@ export default function ClientDetailPage({
 
                   {paymentItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
-                      No purchase history recorded yet.
+                      No standalone purchase history recorded yet. If the LegitFit booking export included a package name but no matching purchase/payment export row, that package usage is shown under Recent Bookings instead.
                     </div>
                   ) : null}
                 </div>
@@ -1563,6 +1575,11 @@ export default function ClientDetailPage({
                     <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
                         <p className="font-medium text-gray-900">{booking.classSession.classType.name}</p>
+                        {importedBookingSource(booking.notes) ? (
+                          <p className="mt-1 text-sm text-gray-600">
+                            Booked using {importedBookingSource(booking.notes)}
+                          </p>
+                        ) : null}
                         <p className="mt-1 flex items-center gap-1 text-sm text-gray-500">
                           <Clock className="h-3 w-3" />
                           {new Date(booking.classSession.startTime).toLocaleDateString()} at{" "}

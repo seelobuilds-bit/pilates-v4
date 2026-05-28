@@ -234,7 +234,7 @@ export default function ReportsPage() {
   const [customEndDate, setCustomEndDate] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [currency, setCurrency] = useState("all")
-  const [displayCurrency, setDisplayCurrency] = useState("usd")
+  const [defaultCurrency, setDefaultCurrency] = useState("usd")
   const [revenueMode, setRevenueMode] = useState<RevenueMode>("net")
   const [currencyOptions, setCurrencyOptions] = useState<Array<{ value: string; label: string }>>([])
   const [reportData, setReportData] = useState(defaultData)
@@ -276,7 +276,13 @@ export default function ReportsPage() {
       if (isManual) setRefreshing(true)
 
       try {
-        const query = buildReportsQuery(requestedPeriod, requestedLocationId, currency, revenueMode, displayCurrency)
+        const query = buildReportsQuery(
+          requestedPeriod,
+          requestedLocationId,
+          currency,
+          revenueMode,
+          currency === "all" ? defaultCurrency : currency
+        )
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/studio/reports?${query}${query ? "&" : ""}rid=${fetchId}&attempt=${attempt}`, {
             signal: options?.signal,
@@ -318,12 +324,9 @@ export default function ReportsPage() {
             const sortedValues = Array.from(values).filter((value) => value !== "all").sort()
             if (sortedValues.length > 1) {
               setCurrency((currentCurrency) => sortedValues.includes(currentCurrency) ? currentCurrency : "all")
-              setDisplayCurrency((currentDisplayCurrency) =>
-                sortedValues.includes(currentDisplayCurrency) ? currentDisplayCurrency : sortedValues[0]
-              )
             }
             return [
-              ...(sortedValues.length > 1 ? [{ value: "all", label: "All currencies" }] : []),
+              ...(sortedValues.length > 1 ? [{ value: "all", label: `All currencies (${defaultCurrency.toUpperCase()} total)` }] : []),
               ...sortedValues.map((value) => ({ value, label: value.toUpperCase() })),
             ]
           })
@@ -333,7 +336,7 @@ export default function ReportsPage() {
         // Calculate percentages and trends from real data
         const totalRevenue = data.revenue?.total || 0
         const previousRevenue = data.revenue?.previousTotal || 0
-        const reportDisplayCurrency = String(data.revenue?.displayCurrency || displayCurrency || "usd").toLowerCase()
+        const reportDisplayCurrency = String(data.revenue?.displayCurrency || defaultCurrency || "usd").toLowerCase()
         const revenuePercentChange =
           previousRevenue > 0
             ? Math.round((((totalRevenue - previousRevenue) / previousRevenue) * 100) * 10) / 10
@@ -528,7 +531,7 @@ export default function ReportsPage() {
         }
       }
     },
-    [currency, displayCurrency, revenueMode]
+    [currency, defaultCurrency, revenueMode]
   )
 
   // Fetch real reports data from API
@@ -574,6 +577,7 @@ export default function ReportsPage() {
         ])
         const settingsData = settingsRes.ok ? await settingsRes.json() : null
         const defaultCurrency = String(settingsData?.stripeCurrency || 'usd').toLowerCase()
+        setDefaultCurrency(defaultCurrency)
         const accountData = accountsRes.ok ? await accountsRes.json() : null
         const accountCurrencies = Array.isArray(accountData?.accounts)
           ? accountData.accounts
@@ -582,10 +586,9 @@ export default function ReportsPage() {
           : []
         const uniqueCurrencies = Array.from(new Set([defaultCurrency, ...accountCurrencies])).filter(Boolean)
         setCurrencyOptions([
-          ...(uniqueCurrencies.length > 1 ? [{ value: "all", label: "All currencies" }] : []),
+          ...(uniqueCurrencies.length > 1 ? [{ value: "all", label: `All currencies (${defaultCurrency.toUpperCase()} total)` }] : []),
           ...uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() })),
         ])
-        setDisplayCurrency((current) => uniqueCurrencies.includes(current) ? current : defaultCurrency)
         setCurrency((current) => {
           if (current === "all" && uniqueCurrencies.length > 1) return current
           if (uniqueCurrencies.includes(current)) return current
@@ -749,7 +752,7 @@ export default function ReportsPage() {
     () => sortInstructorReportRows(reportData.instructors, instructorSort),
     [instructorSort, reportData.instructors]
   )
-  const moneyCurrency = reportData.revenue.displayCurrency || displayCurrency || (currency === "all" ? "usd" : currency)
+  const moneyCurrency = reportData.revenue.displayCurrency || (currency === "all" ? defaultCurrency : currency)
   const reportRangeStart = selectedCustomRange?.startDate || null
   const reportRangeEnd = selectedCustomRange?.endDate || null
   const hasOverviewData =
@@ -833,25 +836,6 @@ export default function ReportsPage() {
                       {option.label}
                     </SelectItem>
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-          {currencyOptions.length > 2 || currency === "all" ? (
-            <div className="relative w-full sm:w-auto">
-              <Select value={displayCurrency} onValueChange={setDisplayCurrency} disabled={loadingReports}>
-                <SelectTrigger className="w-full bg-white sm:w-[170px]">
-                  <DollarSign className="mr-2 h-4 w-4 text-gray-400" />
-                  <SelectValue placeholder="Display total" />
-                </SelectTrigger>
-                <SelectContent>
-                  {currencyOptions
-                    .filter((option) => option.value !== "all")
-                    .map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        Show in {option.label}
-                      </SelectItem>
-                    ))}
                 </SelectContent>
               </Select>
             </div>
@@ -2228,7 +2212,7 @@ export default function ReportsPage() {
           currency={moneyCurrency}
           defaultStartDate={reportRangeStart}
           defaultEndDate={reportRangeEnd}
-          reportQuery={buildReportsQuery(period, locationId, currency, revenueMode, displayCurrency)}
+          reportQuery={buildReportsQuery(period, locationId, currency, revenueMode, moneyCurrency)}
         />
       </Tabs>
     </div>

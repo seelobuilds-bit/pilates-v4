@@ -8,6 +8,16 @@ import {
   isStudioReportMetricDrilldownId,
 } from "@/lib/reporting/report-metric-drilldown"
 
+const METRIC_CACHE_TTL_MS = 30_000
+const metricResponseCache = new Map<string, { expiresAt: number; payload: unknown }>()
+
+function metricCacheKey(studioId: string, metricId: string, searchParams: URLSearchParams) {
+  const params = new URLSearchParams(searchParams.toString())
+  params.delete("rid")
+  params.delete("attempt")
+  return `${studioId}:${metricId}:${params.toString()}`
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ metricId: string }> }
@@ -34,20 +44,25 @@ export async function GET(
   if (disabledResponse) return disabledResponse
 
   const args = buildStudioReportRequestArgs(studioId, request.nextUrl.searchParams)
+  const cacheKey = metricCacheKey(studioId, metricId, request.nextUrl.searchParams)
+  const cached = metricResponseCache.get(cacheKey)
+  if (!request.headers.has("x-force-refresh") && cached && cached.expiresAt > Date.now()) {
+    return NextResponse.json(cached.payload, { headers: { "x-report-cache": "HIT" } })
+  }
 
   try {
     const data = await loadStudioReportData(args)
-    return NextResponse.json(
-      buildStudioReportMetricDrilldown({
-        metricId,
-        data,
-        startDate: args.startDate,
-        reportEndDate: args.reportEndDate,
-        locationId: args.locationId,
-        refundMode: args.refundMode,
-        displayCurrency: args.displayCurrency || args.currency,
-      })
-    )
+    const payload = buildStudioReportMetricDrilldown({
+      metricId,
+      data,
+      startDate: args.startDate,
+      reportEndDate: args.reportEndDate,
+      locationId: args.locationId,
+      refundMode: args.refundMode,
+      displayCurrency: args.displayCurrency || args.currency,
+    })
+    metricResponseCache.set(cacheKey, { expiresAt: Date.now() + METRIC_CACHE_TTL_MS, payload })
+    return NextResponse.json(payload, { headers: { "x-report-cache": "MISS" } })
   } catch (error) {
     console.error("Failed to load report metric drilldown:", error)
     return NextResponse.json({ error: "Failed to load report metric drilldown" }, { status: 500 })

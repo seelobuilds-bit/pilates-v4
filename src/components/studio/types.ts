@@ -84,6 +84,8 @@ export interface DashboardData {
   greeting: string
   currentDate: string
   currency: string
+  selectedCurrency?: string
+  currencyOptions?: Array<{ value: string; label: string }>
   timezone?: string | null
   selectedRange?: {
     key: "today" | "this_month" | "7" | "30" | "90" | "365" | "custom"

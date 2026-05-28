@@ -190,6 +190,11 @@ export async function loadClientEntityReport(args: {
         studioId: args.studioId,
       },
       include: {
+        payment: {
+          select: {
+            currency: true,
+          },
+        },
         classSession: {
           include: {
             classType: true,

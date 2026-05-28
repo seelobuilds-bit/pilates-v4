@@ -26,6 +26,7 @@ type ResolvedRange = {
 
 type CachedDashboardSnapshot = Omit<DashboardData, "greeting" | "currentDate" | "selectedRange" | "currency" | "timezone"> & {
   studioCurrency: string
+  currencyOptions: Array<{ value: string; label: string }>
   studioTimezone: string | null
 }
 
@@ -113,13 +114,20 @@ function resolveDashboardRange(
   }
 }
 
+function resolveDashboardCurrency(rawSearchParams: Record<string, string | string[] | undefined>) {
+  const rawCurrency = rawSearchParams.currency
+  const currency = (Array.isArray(rawCurrency) ? rawCurrency[0] : rawCurrency || "all").toLowerCase()
+  return currency && /^[a-z]{3}$/.test(currency) ? currency : "all"
+}
+
 const getCachedStudioDashboardSnapshot = unstable_cache(
   async (
     studioId: string,
     selectedRangeKey: DashboardPeriod,
     startDateISO: string,
     endDateISO: string,
-    currentDayISO: string
+    currentDayISO: string,
+    selectedCurrency: string
   ): Promise<CachedDashboardSnapshot> => {
     const now = new Date()
     const selectedRangeStart = new Date(`${startDateISO}T00:00:00.000Z`)
@@ -132,6 +140,20 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
 
     const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
     const studioTimezone = studio?.timezone || null
+    const paymentCurrencyRows = await db.payment.findMany({
+      where: { studioId },
+      distinct: ["currency"],
+      select: { currency: true },
+    })
+    const detectedCurrencies = Array.from(
+      new Set([studioCurrency, ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean)])
+    ).sort()
+    const currencyOptions = [
+      ...(detectedCurrencies.length > 1 ? [{ value: "all", label: `All currencies (${studioCurrency.toUpperCase()} total)` }] : []),
+      ...detectedCurrencies.map((value) => ({ value, label: value.toUpperCase() })),
+    ]
+    const currencyFilter = selectedCurrency === "all" ? undefined : selectedCurrency
+    const displayCurrency = currencyFilter || studioCurrency
     const startOfToday = new Date(`${currentDayISO}T00:00:00`)
     const endOfToday = new Date(startOfToday)
     endOfToday.setHours(23, 59, 59, 999)
@@ -404,6 +426,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           db.payment.findMany({
             where: {
               studioId,
+              ...(currencyFilter ? { currency: currencyFilter } : {}),
               createdAt: { gte: selectedRangeStart, lt: selectedRangeEnd },
               bookings: { none: {} },
               merchOrder: null,
@@ -422,6 +445,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           db.payment.findMany({
             where: {
               studioId,
+              ...(currencyFilter ? { currency: currencyFilter } : {}),
               createdAt: { gte: previousPeriodStart, lt: previousPeriodEnd },
               bookings: { none: {} },
               merchOrder: null,
@@ -450,12 +474,12 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
 
     const standaloneRevenue = thisPeriodStandalonePayments.reduce((sum, payment) => {
       const amount = standalonePaymentRevenue(payment, "net")
-      return sum + convertReportCurrency(amount, payment.currency, studioCurrency)
+      return sum + convertReportCurrency(amount, payment.currency, displayCurrency)
     }, 0)
 
     const previousStandaloneRevenue = previousPeriodStandalonePayments.reduce((sum, payment) => {
       const amount = standalonePaymentRevenue(payment, "net")
-      return sum + convertReportCurrency(amount, payment.currency, studioCurrency)
+      return sum + convertReportCurrency(amount, payment.currency, displayCurrency)
     }, 0)
 
     const periodRevenue =
@@ -475,7 +499,8 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       previousPeriodRevenue > 0 ? ((periodRevenue - previousPeriodRevenue) / previousPeriodRevenue) * 100 : periodRevenue > 0 ? 100 : 0
 
     return {
-      studioCurrency,
+      studioCurrency: displayCurrency,
+      currencyOptions,
       stats: {
         monthlyRevenue: periodRevenue,
         revenueChange: Math.round(revenuePercentChange * 10) / 10,
@@ -598,6 +623,7 @@ export default async function StudioDashboardPage({
   const now = new Date()
   const resolvedSearchParams = await searchParams
   const selectedRange = resolveDashboardRange(now, resolvedSearchParams)
+  const selectedCurrency = resolveDashboardCurrency(resolvedSearchParams)
   const getGreeting = () => {
     const hour = now.getHours()
     if (hour < 12) return "Good morning"
@@ -611,7 +637,8 @@ export default async function StudioDashboardPage({
       selectedRange.key,
       selectedRange.startDateISO,
       selectedRange.endDateISO,
-      dateOnlyISO(now)
+      dateOnlyISO(now),
+      selectedCurrency
     ),
     getStudioModuleAccess(studioId),
   ])
@@ -621,6 +648,8 @@ export default async function StudioDashboardPage({
     greeting: getGreeting(),
     currentDate: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
     currency: snapshot.studioCurrency,
+    selectedCurrency,
+    currencyOptions: snapshot.currencyOptions,
     timezone: snapshot.studioTimezone,
     selectedRange: {
       key: selectedRange.key,

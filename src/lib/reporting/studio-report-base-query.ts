@@ -118,7 +118,7 @@ function resolveClassSessionLocationFilter(args: { locationId?: string; currency
 }
 
 async function fetchLocationCurrencyContext(studioId: string) {
-  const [locations, accounts, payments] = await Promise.all([
+  const [locations, accounts] = await Promise.all([
     db.location.findMany({
       where: { studioId },
       select: { id: true, name: true },
@@ -126,13 +126,6 @@ async function fetchLocationCurrencyContext(studioId: string) {
     db.studioStripeAccount.findMany({
       where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
       select: { locationId: true, currency: true },
-    }),
-    db.payment.findMany({
-      where: {
-        studioId,
-        description: { not: null },
-      },
-      select: { description: true, currency: true },
     }),
   ])
 
@@ -147,14 +140,29 @@ async function fetchLocationCurrencyContext(studioId: string) {
     counts?.set(account.currency.toLowerCase(), (counts.get(account.currency.toLowerCase()) || 0) + 100000)
   }
 
-  for (const payment of payments) {
-    const description = payment.description?.toLowerCase() || ""
-    const currency = payment.currency?.toLowerCase()
-    if (!currency) continue
-    for (const location of locations) {
-      if (!description.includes(`(${location.name.toLowerCase()})`)) continue
-      const counts = countsByLocation.get(location.id)
-      counts?.set(currency, (counts.get(currency) || 0) + 1)
+  const paymentCurrencyCountsByLocation = await Promise.all(
+    locations.map(async (location) => ({
+      locationId: location.id,
+      rows: await db.payment.groupBy({
+        by: ["currency"],
+        where: {
+          studioId,
+          description: {
+            contains: `(${location.name})`,
+            mode: "insensitive",
+          },
+        },
+        _count: { currency: true },
+      }),
+    }))
+  )
+
+  for (const { locationId, rows } of paymentCurrencyCountsByLocation) {
+    const counts = countsByLocation.get(locationId)
+    for (const row of rows) {
+      const currency = row.currency?.toLowerCase()
+      if (!currency) continue
+      counts?.set(currency, (counts.get(currency) || 0) + row._count.currency)
     }
   }
 
