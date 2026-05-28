@@ -8,7 +8,7 @@ import {
   isStudioReportMetricDrilldownId,
 } from "@/lib/reporting/report-metric-drilldown"
 
-const METRIC_CACHE_TTL_MS = 30_000
+const METRIC_CACHE_TTL_MS = 120_000
 const metricResponseCache = new Map<string, { expiresAt: number; payload: unknown }>()
 
 function metricCacheKey(studioId: string, metricId: string, searchParams: URLSearchParams) {

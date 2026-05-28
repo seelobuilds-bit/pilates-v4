@@ -4,7 +4,7 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { buildStudioReportRequestArgs } from "@/lib/reporting/studio-report-request-args"
 import { buildStudioReportResponse } from "@/lib/reporting/studio-report-response"
 
-const REPORT_CACHE_TTL_MS = 30_000
+const REPORT_CACHE_TTL_MS = 120_000
 const reportResponseCache = new Map<string, { expiresAt: number; payload: unknown }>()
 
 function reportCacheKey(studioId: string, searchParams: URLSearchParams) {
