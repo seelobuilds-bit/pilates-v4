@@ -15,6 +15,7 @@ const prisma = new PrismaClient()
 
 const APPLY = process.argv.includes("--apply")
 const UPDATE_EXISTING = process.argv.includes("--update-existing")
+const SEED_PROVISIONAL_SCHEDULE = process.argv.includes("--seed-provisional-schedule")
 const IMPORT_ROOT = path.join(process.cwd(), "imports", "reformed", "raw")
 const REPORT_PATH = path.join(process.cwd(), "imports", "reformed", "reports", "live-import-dry-run.json")
 const SUBDOMAIN = process.env.REFORMED_SUBDOMAIN || "reformed"
@@ -209,6 +210,45 @@ function bookingStatus(record: CsvRecord, startTime: Date) {
   return BookingStatus.CONFIRMED
 }
 
+function bookingImportKey(row: CsvRecord & { locationCode: LocationCode }) {
+  const email = normalizeEmail(row["Client Email"])
+  const startTime = parseDate(row["Session Date"])
+  if (!email || !startTime) return ""
+  return `${row.locationCode}:${email}:${normalizeName(row.Session).toLowerCase()}:${startTime.toISOString()}`
+}
+
+function scoreBookingRow(row: CsvRecord) {
+  const status = String(row.Status || "")
+  const attended = /^yes$/i.test(String(row.Attended || "")) ? 2 : 0
+  const active = /cancel/i.test(status) ? 0 : 10
+  const bookingDate = parseDate(row["Booking Date"])?.getTime() || 0
+  return active + attended + Math.min(bookingDate / 1_000_000_000_000, 9)
+}
+
+function dedupeBookingRows<T extends CsvRecord & { locationCode: LocationCode }>(rows: T[]) {
+  const byKey = new Map<string, T>()
+  let duplicateRows = 0
+
+  for (const row of rows) {
+    const key = bookingImportKey(row)
+    if (!key) continue
+    const current = byKey.get(key)
+    if (!current) {
+      byKey.set(key, row)
+      continue
+    }
+    duplicateRows += 1
+    if (scoreBookingRow(row) >= scoreBookingRow(current)) {
+      byKey.set(key, row)
+    }
+  }
+
+  return {
+    rows: [...byKey.values()],
+    duplicateRows,
+  }
+}
+
 function paymentStatus(record: CsvRecord) {
   const status = String(record.Status || "")
   if (/refund/i.test(status)) return PaymentStatus.REFUNDED
@@ -253,6 +293,64 @@ function reformedBookingFlowConfig() {
     },
     vault: { enabled: false, headline: "", subheadline: "", showSubscriptionPlans: false, showBundles: false, showCourses: false },
   }
+}
+
+type LatestWeekScheduleTemplate = {
+  locationCode: LocationCode
+  weekday: number
+  hour: number
+  minute: number
+  sourceSessionName: string
+  className: string
+}
+
+function buildLatestWeekScheduleTemplates(rows: Array<CsvRecord & { locationCode: LocationCode }>) {
+  const datedRows = rows
+    .map((row) => ({ row, startTime: parseDate(row["Session Date"]) }))
+    .filter((item): item is { row: CsvRecord & { locationCode: LocationCode }; startTime: Date } => Boolean(item.startTime))
+  const latestStartTime = datedRows.reduce<Date | null>(
+    (latest, item) => (!latest || item.startTime > latest ? item.startTime : latest),
+    null
+  )
+  if (!latestStartTime) return []
+
+  const windowStart = new Date(latestStartTime)
+  windowStart.setDate(windowStart.getDate() - 6)
+  windowStart.setHours(0, 0, 0, 0)
+
+  const byTemplate = new Map<string, LatestWeekScheduleTemplate>()
+  for (const item of datedRows) {
+    if (item.startTime < windowStart || item.startTime > latestStartTime) continue
+    const sourceSessionName = normalizeName(item.row.Session)
+    const key = `${item.row.locationCode}:${item.startTime.getDay()}:${item.startTime.getHours()}:${item.startTime.getMinutes()}:${sourceSessionName.toLowerCase()}`
+    if (!byTemplate.has(key)) {
+      byTemplate.set(key, {
+        locationCode: item.row.locationCode,
+        weekday: item.startTime.getDay(),
+        hour: item.startTime.getHours(),
+        minute: item.startTime.getMinutes(),
+        sourceSessionName,
+        className: normalizeSourceClassName(item.row.Session),
+      })
+    }
+  }
+
+  return [...byTemplate.values()].sort(
+    (a, b) =>
+      a.weekday - b.weekday ||
+      a.hour - b.hour ||
+      a.minute - b.minute ||
+      a.locationCode.localeCompare(b.locationCode) ||
+      a.className.localeCompare(b.className)
+  )
+}
+
+function nextDateForTemplate(baseDate: Date, template: LatestWeekScheduleTemplate, weekOffset: number) {
+  const date = new Date(baseDate)
+  const dayOffset = (template.weekday - date.getDay() + 7) % 7
+  date.setDate(date.getDate() + dayOffset + weekOffset * 7)
+  date.setHours(template.hour, template.minute, 0, 0)
+  return date
 }
 
 async function main() {
@@ -318,27 +416,47 @@ async function main() {
     }
   }
 
+  const dedupedBookings = dedupeBookingRows(bookingRows)
+  const importBookingRows = dedupedBookings.rows
+  const latestWeekScheduleTemplates = buildLatestWeekScheduleTemplates(importBookingRows)
+  const assignedTeacherRows = bookingRows.filter((row) => {
+    const assignedBy = normalizeName(row["Assigned By"])
+    return assignedBy && assignedBy !== "_"
+  }).length
+  if (assignedTeacherRows < bookingRows.length) {
+    warnings.push(
+      `Booking exports include usable teacher assignment for ${assignedTeacherRows} of ${bookingRows.length} rows; historical teacher allocation requires manual/source confirmation.`
+    )
+  }
+
   const activeCreditRows = entitlementRows.filter((row) => row.kind === "packages" && /^active$/i.test(String(row.Status || "")) && Number(row["Remaining Sessions"] || 0) > 0)
   const dryRun = {
     apply: APPLY,
     subdomain: SUBDOMAIN,
     ownerEmail: OWNER_EMAIL,
+    seedProvisionalSchedule: SEED_PROVISIONAL_SCHEDULE,
     counts: {
       clients: clientByEmail.size,
       locations: Object.keys(locationDefinitions).length,
       teachers: teachers.length,
       classTypes: classNames.size,
       classSessions: sessionKeys.size,
-      bookings: bookingRows.length,
+      rawBookingRows: bookingRows.length,
+      importBookingRows: importBookingRows.length,
+      duplicateBookingRowsCollapsed: dedupedBookings.duplicateRows,
       payments: paymentRows.length,
       entitlements: entitlementRows.length,
       activePackageCreditRows: activeCreditRows.length,
+      latestWeekScheduleTemplates: latestWeekScheduleTemplates.length,
+      provisionalScheduleSessions: SEED_PROVISIONAL_SCHEDULE ? latestWeekScheduleTemplates.length * 4 : 0,
     },
     warnings,
     notes: [
       "No customer email/SMS/push notifications are sent; this script writes directly through Prisma.",
       "Historical payment rows do not include Stripe customer IDs, so ClientStripeCustomer mappings are intentionally not created in this import.",
       "Active package remaining sessions are imported into location-scoped balances. Active membership billing will be finalized during the later Stripe transfer import.",
+      "Duplicate booking rows are collapsed to one booking per client/class session because the CURRENT booking model prevents duplicate client bookings for the same class.",
+      "Use --seed-provisional-schedule during the dry-run apply only if Tomas needs upcoming classes to test before the final LegitFit export. Those classes are generated from the latest exported week and must be manually verified.",
     ],
   }
 
@@ -441,6 +559,16 @@ async function main() {
     if (!assignedBy || assignedBy === "_") return defaultTeacherId
     return teacherIdByName.get(assignedBy.toLowerCase()) || defaultTeacherId
   }
+  const teacherIdForName = (name: string) => teacherIdByName.get(name.toLowerCase()) || defaultTeacherId
+  const resolveTeacherIdForProvisionalTemplate = (template: LatestWeekScheduleTemplate) => {
+    if (/men/i.test(template.sourceSessionName)) return teacherIdForName("Ultan Kelm")
+    if (/athletic/i.test(template.sourceSessionName)) return teacherIdForName("Thomas McCaffery")
+    if (template.locationCode === "IE") return teacherIdForName("Hannah Ewing")
+
+    const rotation = ["Thomas McCaffery", "Hannah Ewing", "Ultan Kelm"]
+    const index = (template.weekday + template.hour + template.minute) % rotation.length
+    return teacherIdForName(rotation[index])
+  }
 
   const classTypeIdByName = new Map<string, string>()
   for (const name of [...classNames].sort()) {
@@ -490,7 +618,7 @@ async function main() {
   const clientIdByEmail = new Map((await prisma.client.findMany({ where: { studioId }, select: { id: true, email: true } })).map((client) => [client.email.toLowerCase(), client.id]))
 
   const seenSessions = new Set<string>()
-  for (const row of bookingRows) {
+  for (const row of importBookingRows) {
     const startTime = parseDate(row["Session Date"])
     if (!startTime) continue
     const className = normalizeSourceClassName(row.Session)
@@ -517,6 +645,49 @@ async function main() {
         locationId,
       },
     })
+  }
+
+  if (SEED_PROVISIONAL_SCHEDULE) {
+    const baseDate = new Date()
+    baseDate.setDate(baseDate.getDate() + 1)
+    baseDate.setHours(0, 0, 0, 0)
+
+    for (let weekOffset = 0; weekOffset < 4; weekOffset += 1) {
+      for (const template of latestWeekScheduleTemplates) {
+        const startTime = nextDateForTemplate(baseDate, template, weekOffset)
+        if (startTime.getTime() <= Date.now()) continue
+        const endTime = new Date(startTime.getTime() + 50 * 60 * 1000)
+        const locationId = locationIdByCode.get(template.locationCode)!
+        const sessionId = idFor(
+          "session",
+          `${SUBDOMAIN}:provisional:${template.locationCode}:${template.sourceSessionName}:${startTime.toISOString()}`
+        )
+        await prisma.classSession.upsert({
+          where: { id: sessionId },
+          update: {
+            startTime,
+            endTime,
+            studioId,
+            classTypeId: classTypeIdByName.get(template.className)!,
+            teacherId: resolveTeacherIdForProvisionalTemplate(template),
+            locationId,
+          },
+          create: {
+            id: sessionId,
+            startTime,
+            endTime,
+            timezone: locationDefinitions[template.locationCode].timezone,
+            capacity: 10,
+            notes: "Provisional dry-run timetable generated from the latest LegitFit export week. Verify teacher allocation before final cutover.",
+            recurringGroupId: "reformed-provisional-dry-run",
+            studioId,
+            classTypeId: classTypeIdByName.get(template.className)!,
+            teacherId: resolveTeacherIdForProvisionalTemplate(template),
+            locationId,
+          },
+        })
+      }
+    }
   }
 
   for (const row of paymentRows) {
@@ -635,7 +806,7 @@ async function main() {
     })
   }
 
-  for (const row of bookingRows) {
+  for (const row of importBookingRows) {
     const email = normalizeEmail(row["Client Email"])
     const clientId = clientIdByEmail.get(email)
     const startTime = parseDate(row["Session Date"])
