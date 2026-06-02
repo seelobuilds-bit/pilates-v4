@@ -16,29 +16,6 @@ export type DemoStudioContext = {
   ownerLastName: string
 }
 
-async function findDemoStudioByOwnerEmail() {
-  return db.studio.findFirst({
-    where: {
-      owner: {
-        email: DEMO_STUDIO_OWNER_EMAIL,
-      },
-    },
-    select: {
-      id: true,
-      name: true,
-      subdomain: true,
-      ownerId: true,
-      owner: {
-        select: {
-          email: true,
-          firstName: true,
-          lastName: true,
-        },
-      },
-    },
-  })
-}
-
 async function findDemoStudioBySubdomain() {
   return db.studio.findUnique({
     where: { subdomain: DEMO_STUDIO_SUBDOMAIN },
@@ -59,9 +36,14 @@ async function findDemoStudioBySubdomain() {
 }
 
 const loadDemoStudioContext = cache(async (): Promise<DemoStudioContext | null> => {
-  const studio = (await findDemoStudioByOwnerEmail()) || (await findDemoStudioBySubdomain())
+  const studio = await findDemoStudioBySubdomain()
 
   if (!studio?.owner?.email) {
+    return null
+  }
+
+  if (studio.owner.email.trim().toLowerCase() !== DEMO_STUDIO_OWNER_EMAIL.toLowerCase()) {
+    console.error("Demo studio configuration mismatch: owner email does not match configured demo owner")
     return null
   }
 

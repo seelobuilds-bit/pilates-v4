@@ -12,5 +12,9 @@ export default async function StudioLayout({
     redirect("/login")
   }
 
+  if (session.user.isDemoSession) {
+    redirect("/demo")
+  }
+
   return <>{children}</>
 }

@@ -8,6 +8,10 @@ export default async function PostLoginPage() {
     redirect("/login")
   }
 
+  if (session.user.isDemoSession) {
+    redirect("/demo")
+  }
+
   if (session.user.role === "HQ_ADMIN") {
     redirect("/hq")
   }
