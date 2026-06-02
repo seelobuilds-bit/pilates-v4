@@ -10,7 +10,7 @@ import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
 import { standalonePaymentRevenue } from "@/lib/reporting/standalone-payments"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
-const DEFAULT_DASHBOARD_PERIOD = "this_month"
+const DEFAULT_DASHBOARD_PERIOD = "30"
 
 type DashboardPeriod = "today" | "this_month" | "7" | "30" | "90" | "365" | "custom"
 
