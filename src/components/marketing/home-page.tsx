@@ -442,7 +442,7 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
               Book a Demo
               <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
-            <Link href="/demo/access?next=/studio" className="w-full sm:w-auto">
+            <Link href="/demo/access?next=/demo" className="w-full sm:w-auto">
               <Button 
                 size="lg" 
                 variant="outline" 
@@ -1176,7 +1176,7 @@ export default function HomePage({ heroVariant = "default" }: HomePageProps) {
               Book a Demo
               <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
-            <Link href="/demo/access?next=/studio">
+            <Link href="/demo/access?next=/demo">
               <Button 
                 size="lg" 
                 variant="outline" 

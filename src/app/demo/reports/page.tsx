@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatCurrency } from "@/lib/utils"
+import { convertReportCurrency, roundReportCurrency } from "@/lib/reporting/currency-conversion"
 import {
   ReportMetricDrilldown,
   type ReportMetricDrilldownKey,
@@ -166,6 +167,8 @@ const defaultData = {
   }
 }
 
+type ReportDataState = typeof defaultData
+
 const CUSTOM_PERIOD_SEPARATOR = " to "
 const DEFAULT_REPORT_PERIOD_DAYS = 30
 function toLocalDateInputValue(date: Date) {
@@ -217,6 +220,48 @@ function waitFor(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function convertReportAmount(amount: number, fromCurrency: string, toCurrency: string) {
+  return roundReportCurrency(convertReportCurrency(amount, fromCurrency, toCurrency))
+}
+
+function convertReportDataCurrency(data: ReportDataState, fromCurrency: string, toCurrency: string): ReportDataState {
+  if (!fromCurrency || fromCurrency === toCurrency) return { ...data, revenue: { ...data.revenue, displayCurrency: toCurrency } }
+
+  const convert = (amount: number) => convertReportAmount(amount, fromCurrency, toCurrency)
+  return {
+    ...data,
+    revenue: {
+      ...data.revenue,
+      total: convert(data.revenue.total),
+      previousPeriod: convert(data.revenue.previousPeriod),
+      grossTotal: convert(data.revenue.grossTotal),
+      grossPreviousTotal: convert(data.revenue.grossPreviousTotal),
+      displayCurrency: toCurrency,
+      bySource: data.revenue.bySource.map((source) => ({ ...source, amount: convert(source.amount) })),
+      monthly: data.revenue.monthly.map((month) => ({
+        ...month,
+        amount: convert(month.amount),
+        target: convert(month.target),
+      })),
+      insights: data.revenue.insights.map((insight) =>
+        insight.message.startsWith("Revenue is tracking at ")
+          ? { ...insight, message: `Revenue is tracking at ${formatCurrency(convert(data.revenue.total), toCurrency)} this period` }
+          : insight
+      ),
+    },
+    bookings: {
+      ...data.bookings,
+      lateCancellationRevenueKept: convert(data.bookings.lateCancellationRevenueKept),
+    },
+    instructors: data.instructors.map((instructor) => ({ ...instructor, revenue: convert(instructor.revenue) })),
+    series: data.series.map((point) => ({ ...point, revenue: convert(point.revenue) })),
+    retention: {
+      ...data.retention,
+      avgLifetimeValue: convert(data.retention.avgLifetimeValue),
+    },
+  }
+}
+
 export default function ReportsPage() {
   const router = useRouter()
   const [period, setPeriod] = useState("30")
@@ -225,10 +270,10 @@ export default function ReportsPage() {
   const [showCustomDate, setShowCustomDate] = useState(false)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
-  const [displayCurrency, setDisplayCurrency] = useState("usd")
-  const [defaultCurrency, setDefaultCurrency] = useState("usd")
+  const [displayCurrency, setDisplayCurrency] = useState("")
+  const [defaultCurrency, setDefaultCurrency] = useState("")
   const [currencyOptions, setCurrencyOptions] = useState<Array<{ value: string; label: string }>>([])
-  const [reportData, setReportData] = useState(defaultData)
+  const [reportData, setReportData] = useState<ReportDataState>(defaultData)
   const [selectedMetric, setSelectedMetric] = useState<ReportMetricDrilldownKey | null>(null)
   const [instructorSort, setInstructorSort] = useState<InstructorReportSort>({
     field: "classes",
@@ -239,6 +284,7 @@ export default function ReportsPage() {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
   const activeFetchRef = useRef(0)
   const lastSuccessfulFetchRef = useRef(0)
+  const displayCurrencyRef = useRef("")
   const selectedCustomRange = getCustomPeriodRange(period)
   const isCustomRangeValid = Boolean(
     customStartDate &&
@@ -268,12 +314,11 @@ export default function ReportsPage() {
         const query = buildReportsQuery(
           requestedPeriod,
           requestedLocationId,
-          displayCurrency || defaultCurrency
+          displayCurrencyRef.current || undefined
         )
         const fetchOnce = async (attempt: number): Promise<Response> => {
-          const response = await fetch(`/api/demo/reports?${query}${query ? "&" : ""}rid=${fetchId}&attempt=${attempt}`, {
+          const response = await fetch(`/api/demo/reports?${query}${query ? "&" : ""}attempt=${attempt}`, {
             signal: options?.signal,
-            cache: "no-store",
           })
 
           if (response.status >= 500 && response.status < 600 && attempt < 1 && !options?.signal?.aborted) {
@@ -308,7 +353,7 @@ export default function ReportsPage() {
               ...data.paymentCurrencies.map((value: string) => String(value).toLowerCase()).filter(Boolean),
             ])
             const sortedValues = Array.from(values).filter((value) => value !== "all").sort()
-            setDisplayCurrency((currentCurrency) => sortedValues.includes(currentCurrency) ? currentCurrency : defaultCurrency)
+            setDisplayCurrency((currentCurrency) => sortedValues.includes(currentCurrency) ? currentCurrency : "")
             return sortedValues.map((value) => ({ value, label: value.toUpperCase() }))
           })
         }
@@ -373,6 +418,8 @@ export default function ReportsPage() {
             : "inactive clients / total clients"
 
         // Build real data object
+        displayCurrencyRef.current = reportDisplayCurrency
+        setDisplayCurrency((current) => current || reportDisplayCurrency)
         setReportData({
           revenue: {
             total: totalRevenue,
@@ -511,7 +558,7 @@ export default function ReportsPage() {
         }
       }
     },
-    [defaultCurrency, displayCurrency]
+    []
   )
 
   // Fetch real reports data from API
@@ -566,10 +613,6 @@ export default function ReportsPage() {
           : []
         const uniqueCurrencies = Array.from(new Set([defaultCurrency, ...accountCurrencies])).filter(Boolean)
         setCurrencyOptions(uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() })))
-        setDisplayCurrency((current) => {
-          if (uniqueCurrencies.includes(current)) return current
-          return defaultCurrency
-        })
       } catch (error) {
         console.error('Failed to fetch studio currency:', error)
       }
@@ -577,6 +620,14 @@ export default function ReportsPage() {
 
     fetchCurrency()
   }, [])
+
+  const handleDisplayCurrencyChange = (nextCurrency: string) => {
+    const normalizedCurrency = nextCurrency.toLowerCase()
+    const currentCurrency = displayCurrencyRef.current || reportData.revenue.displayCurrency || defaultCurrency || normalizedCurrency
+    displayCurrencyRef.current = normalizedCurrency
+    setDisplayCurrency(normalizedCurrency)
+    setReportData((current) => convertReportDataCurrency(current, currentCurrency, normalizedCurrency))
+  }
   
   const handlePeriodChange = (value: string) => {
     if (value === "custom") {
@@ -721,7 +772,7 @@ export default function ReportsPage() {
     () => sortInstructorReportRows(reportData.instructors, instructorSort),
     [instructorSort, reportData.instructors]
   )
-  const moneyCurrency = reportData.revenue.displayCurrency || displayCurrency || defaultCurrency
+  const moneyCurrency = reportData.revenue.displayCurrency || displayCurrency || defaultCurrency || "usd"
   const reportRangeStart = selectedCustomRange?.startDate || null
   const reportRangeEnd = selectedCustomRange?.endDate || null
   const hasOverviewData =
@@ -794,7 +845,7 @@ export default function ReportsPage() {
           </div>
           {currencyOptions.length > 1 ? (
             <div className="relative w-full sm:w-auto">
-              <Select value={displayCurrency} onValueChange={setDisplayCurrency}>
+              <Select value={displayCurrency || moneyCurrency} onValueChange={handleDisplayCurrencyChange}>
                 <SelectTrigger className="w-full bg-white sm:w-[150px]">
                   <DollarSign className="mr-2 h-4 w-4 text-gray-400" />
                   <SelectValue placeholder="Currency" />
@@ -1006,7 +1057,15 @@ export default function ReportsPage() {
           </TabsTrigger>
         </TabsList>
 
-        {!hasReportsData ? (
+        {loadingReports && !lastSuccessfulFetchRef.current ? (
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-10 text-center">
+              <Loader2 className="mx-auto mb-4 h-10 w-10 animate-spin text-violet-500" />
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">Loading report data</h3>
+              <p className="text-gray-500">Pulling together revenue, bookings, classes, clients, and marketing activity.</p>
+            </CardContent>
+          </Card>
+        ) : !hasReportsData ? (
           <Card className="border-0 shadow-sm">
             <CardContent className="p-10 text-center">
               <div className="w-14 h-14 rounded-full bg-violet-100 flex items-center justify-center mx-auto mb-4">

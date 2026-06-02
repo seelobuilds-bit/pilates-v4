@@ -9,10 +9,11 @@ import { getDemoStudioContext } from "@/lib/demo-studio"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE } from "@/lib/demo-theme"
 
 function sanitizeNextPath(rawNext: string | null) {
-  if (!rawNext) return "/studio"
-  if (!rawNext.startsWith("/")) return "/studio"
-  if (!rawNext.startsWith("/studio")) return "/studio"
-  return rawNext
+  if (!rawNext || !rawNext.startsWith("/") || rawNext.startsWith("//")) return "/demo"
+  if (rawNext === "/studio") return "/demo"
+  if (rawNext.startsWith("/studio/")) return rawNext.replace(/^\/studio/, "/demo")
+  if (rawNext === "/demo" || rawNext.startsWith("/demo/")) return rawNext
+  return "/demo"
 }
 
 export async function GET(request: NextRequest) {
@@ -21,8 +22,8 @@ export async function GET(request: NextRequest) {
     secret: process.env.NEXTAUTH_SECRET,
   })
 
-  // Never let demo access overwrite a real authenticated studio/HQ session.
-  // The demo should be opt-in, not something that can hijack the active app session.
+  // Never let the public demo entry carry a real authenticated session into /studio.
+  // If someone is already logged in, keep them on the isolated /demo surface.
   if (existingToken?.sub && !existingToken.isDemoSession) {
     return NextResponse.redirect(new URL(sanitizeNextPath(request.nextUrl.searchParams.get("next")), request.url))
   }

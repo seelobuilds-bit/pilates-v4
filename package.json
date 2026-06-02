@@ -149,6 +149,7 @@
     "test:payments:tap-to-pay-placeholder": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/tap-to-pay-placeholder-logic.ts",
     "test:booking:add-ons": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-add-ons-logic.ts",
     "test:demo-feature-visibility": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/demo-feature-visibility-logic.ts",
+    "test:demo-access:isolation": "node scripts/tests/demo-access-isolation-logic.mjs",
     "test:ios-native-workflow": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ios-native-workflow-logic.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
     "test:mobile-invoice-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-invoice-gates-logic.ts",
