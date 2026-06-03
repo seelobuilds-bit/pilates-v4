@@ -1493,6 +1493,8 @@ model Payment {
   creditLedger ClientCreditLedger[]
 
   @@index([studioId, createdAt])
+  @@index([studioId, currency, createdAt])
+  @@index([studioId, status, createdAt])
   @@index([stripePaymentIntentId])
   @@index([stripeConnectedAccountId])
 }
@@ -3903,6 +3905,8 @@ model MerchOrder {
   items MerchOrderItem[]
 
   @@index([storeId])
+  @@index([storeId, paymentStatus, paidAt])
+  @@index([storeId, paymentStatus, createdAt])
   @@index([status])
   @@index([customerEmail])
   @@index([clientId, createdAt])

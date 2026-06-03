@@ -238,8 +238,6 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       recentBookings,
       classSessionPeriodAggregate,
       churnBookedClientRows,
-      recentAtRiskClientRows,
-      allBookedClientRows,
     ] = await runDbQueries([
       () =>
         db.classSession.findMany({
@@ -327,29 +325,6 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           distinct: ["clientId"],
           select: { clientId: true },
         }),
-      () =>
-        db.booking.findMany({
-          where: {
-            studioId,
-            status: { not: "CANCELLED" },
-            classSession: {
-              ...classSessionLocationFilter,
-              startTime: { gte: atRiskWindowStart },
-            },
-          },
-          distinct: ["clientId"],
-          select: { clientId: true },
-        }),
-      () =>
-        db.booking.findMany({
-          where: {
-            studioId,
-            status: { not: "CANCELLED" },
-            ...(selectedLocation ? { classSession: classSessionLocationFilter } : {}),
-          },
-          distinct: ["clientId"],
-          select: { clientId: true },
-        }),
     ])
 
     const activeClientsWithRecentBookings = churnBookedClientRows.length
@@ -364,35 +339,43 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     const reportPeriodBookings = periodBookings
     const reportPeriodFillRate = reportPeriodCapacity > 0 ? Math.round((reportPeriodBookings / reportPeriodCapacity) * 100) : 0
 
-    const allBookedClientIds = new Set(allBookedClientRows.map((row) => row.clientId))
-    const recentAtRiskClientIds = new Set(recentAtRiskClientRows.map((row) => row.clientId))
-    const atRiskClientIds = Array.from(allBookedClientIds).filter((clientId) => !recentAtRiskClientIds.has(clientId))
-
     const periodDuration = selectedRangeEnd.getTime() - selectedRangeStart.getTime()
     const previousPeriodStart = new Date(selectedRangeStart.getTime() - periodDuration)
     const previousPeriodEnd = selectedRangeStart
+    const atRiskClientWhere = {
+      studioId,
+      isActive: true,
+      bookings: {
+        some: {
+          status: { not: "CANCELLED" as const },
+          ...(selectedLocation ? { classSession: classSessionLocationFilter } : {}),
+        },
+        none: {
+          status: { not: "CANCELLED" as const },
+          classSession: {
+            ...classSessionLocationFilter,
+            startTime: { gte: atRiskWindowStart },
+          },
+        },
+      },
+    }
 
-    const [atRiskClients, revenueInputs] = await Promise.all([
-      atRiskClientIds.length
-        ? db.client.findMany({
-            where: {
-              studioId,
-              isActive: true,
-              id: { in: atRiskClientIds },
-            },
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phone: true,
-              isActive: true,
-              createdAt: true,
-            },
-            take: 5,
-            orderBy: { createdAt: "desc" },
-          })
-        : Promise.resolve([]),
+    const [atRiskClientsCount, atRiskClients, revenueInputs] = await Promise.all([
+      db.client.count({ where: atRiskClientWhere }),
+      db.client.findMany({
+        where: atRiskClientWhere,
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+          isActive: true,
+          createdAt: true,
+        },
+        take: 5,
+        orderBy: { createdAt: "desc" },
+      }),
       runDbQueries([
         () =>
           db.booking.aggregate({
@@ -463,6 +446,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             where: {
               studioId,
               createdAt: { gte: selectedRangeStart, lt: selectedRangeEnd },
+              status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
               bookings: { none: {} },
               merchOrder: null,
               ...standaloneLocationDescriptionFilter,
@@ -482,6 +466,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             where: {
               studioId,
               createdAt: { gte: previousPeriodStart, lt: previousPeriodEnd },
+              status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
               bookings: { none: {} },
               merchOrder: null,
               ...standaloneLocationDescriptionFilter,
@@ -545,7 +530,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         newClientsThisWeek: newClientsInPeriod,
         weekBookings: periodBookings,
         todayBookings,
-        atRiskClientsCount: atRiskClients.length,
+        atRiskClientsCount,
         churnRate,
       },
       todayOverview: {

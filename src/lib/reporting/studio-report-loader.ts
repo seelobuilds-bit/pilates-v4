@@ -3,7 +3,15 @@ import { fetchStudioReportBaseData } from "./studio-report-base-query"
 import { fetchActiveClientVisitRows } from "./retention-composition"
 
 const STUDIO_REPORT_DATA_TTL_MS = 120_000
-const studioReportDataCache = new Map<string, { expiresAt: number; data: Awaited<ReturnType<typeof loadStudioReportDataUncached>> }>()
+const MAX_STUDIO_REPORT_DATA_CACHE_ENTRIES = 50
+const studioReportDataCache = new Map<
+  string,
+  {
+    expiresAt: number
+    data?: Awaited<ReturnType<typeof loadStudioReportDataUncached>>
+    promise?: Promise<Awaited<ReturnType<typeof loadStudioReportDataUncached>>>
+  }
+>()
 
 function studioReportDataCacheKey(args: {
   studioId: string
@@ -32,14 +40,38 @@ export async function loadStudioReportData(args: {
   currency?: string
 }) {
   const cacheKey = studioReportDataCacheKey(args)
+  const now = Date.now()
   const cached = studioReportDataCache.get(cacheKey)
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached?.data && cached.expiresAt > now) {
     return cached.data
   }
+  if (cached?.promise) return cached.promise
 
-  const data = await loadStudioReportDataUncached(args)
-  studioReportDataCache.set(cacheKey, { expiresAt: Date.now() + STUDIO_REPORT_DATA_TTL_MS, data })
-  return data
+  const promise = loadStudioReportDataUncached(args)
+    .then((data) => {
+      pruneStudioReportDataCache()
+      studioReportDataCache.set(cacheKey, { expiresAt: Date.now() + STUDIO_REPORT_DATA_TTL_MS, data })
+      return data
+    })
+    .catch((error) => {
+      studioReportDataCache.delete(cacheKey)
+      throw error
+    })
+  studioReportDataCache.set(cacheKey, { expiresAt: now + STUDIO_REPORT_DATA_TTL_MS, promise })
+  return promise
+}
+
+function pruneStudioReportDataCache() {
+  const now = Date.now()
+  for (const [key, entry] of studioReportDataCache.entries()) {
+    if (!entry.promise && entry.expiresAt <= now) studioReportDataCache.delete(key)
+  }
+
+  while (studioReportDataCache.size >= MAX_STUDIO_REPORT_DATA_CACHE_ENTRIES) {
+    const oldestKey = studioReportDataCache.keys().next().value
+    if (!oldestKey) return
+    studioReportDataCache.delete(oldestKey)
+  }
 }
 
 async function loadStudioReportDataUncached(args: {

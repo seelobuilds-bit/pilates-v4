@@ -3,6 +3,9 @@ import { runDbQueries } from "@/lib/db-query-mode"
 import { mapClientSummaryCountResults } from "./client-summary-counts"
 import { buildClientSummaryCountQueries } from "./client-summary-query"
 
+const LOCATION_CURRENCY_CONTEXT_TTL_MS = 10 * 60_000
+const locationCurrencyContextCache = new Map<string, { expiresAt: number; data: Map<string, string> }>()
+
 export async function fetchStudioReportClassSessionsWindow(args: {
   studioId: string
   startDate: Date
@@ -118,6 +121,9 @@ function resolveClassSessionLocationFilter(args: { locationId?: string; currency
 }
 
 async function fetchLocationCurrencyContext(studioId: string) {
+  const cached = locationCurrencyContextCache.get(studioId)
+  if (cached && cached.expiresAt > Date.now()) return cached.data
+
   const [locations, accounts] = await Promise.all([
     db.location.findMany({
       where: { studioId },
@@ -174,6 +180,10 @@ async function fetchLocationCurrencyContext(studioId: string) {
     }
   }
 
+  locationCurrencyContextCache.set(studioId, {
+    expiresAt: Date.now() + LOCATION_CURRENCY_CONTEXT_TTL_MS,
+    data: locationCurrencyById,
+  })
   return locationCurrencyById
 }
 
@@ -273,6 +283,7 @@ async function fetchStandalonePaymentsWindow(args: {
     where: {
       studioId,
       ...(currency ? { currency } : {}),
+      status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
       createdAt: {
         gte: startDate,
         lt: endDate,
