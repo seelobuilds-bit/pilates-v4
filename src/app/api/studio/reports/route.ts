@@ -3,6 +3,13 @@ import { getSession } from "@/lib/session"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { buildStudioReportRequestArgs } from "@/lib/reporting/studio-report-request-args"
 import { buildStudioReportResponse } from "@/lib/reporting/studio-report-response"
+import {
+  isReportSnapshotFresh,
+  isReportSnapshotUsable,
+  readStudioReportSnapshot,
+  studioReportSnapshotCacheKey,
+  writeStudioReportSnapshot,
+} from "@/lib/reporting/studio-report-snapshots"
 
 const REPORT_CACHE_TTL_MS = 120_000
 const MAX_REPORT_RESPONSE_CACHE_ENTRIES = 100
@@ -13,6 +20,20 @@ function reportCacheKey(studioId: string, searchParams: URLSearchParams) {
   params.delete("rid")
   params.delete("attempt")
   return `${studioId}:${params.toString()}`
+}
+
+async function buildAndCacheReportPayload(studioId: string, searchParams: URLSearchParams, cacheKey: string) {
+  const response = await buildStudioReportResponse(buildStudioReportRequestArgs(studioId, searchParams))
+  const payload = await response.json()
+  void writeStudioReportSnapshot({ cacheKey, studioId, payload })
+  return payload
+}
+
+function refreshReportSnapshotInBackground(studioId: string, searchParams: URLSearchParams, cacheKey: string) {
+  const params = new URLSearchParams(searchParams.toString())
+  void buildAndCacheReportPayload(studioId, params, cacheKey).catch((error) => {
+    console.error("Failed to refresh studio report snapshot:", error)
+  })
 }
 
 export async function GET(request: NextRequest) {
@@ -33,6 +54,7 @@ export async function GET(request: NextRequest) {
   if (disabledResponse) return disabledResponse
 
   const cacheKey = reportCacheKey(studioId, request.nextUrl.searchParams)
+  const snapshotCacheKey = studioReportSnapshotCacheKey(studioId, request.nextUrl.searchParams)
   const forceRefresh = request.headers.has("x-force-refresh")
   const cached = reportResponseCache.get(cacheKey)
   if (!forceRefresh && cached?.payload && cached.expiresAt > Date.now()) {
@@ -43,8 +65,29 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(payload, { headers: { "x-report-cache": "HIT" } })
   }
 
-  const promise = buildStudioReportResponse(buildStudioReportRequestArgs(studioId, request.nextUrl.searchParams))
-    .then((response) => response.json())
+  if (!forceRefresh) {
+    const snapshot = await readStudioReportSnapshot(snapshotCacheKey)
+    if (snapshot && isReportSnapshotFresh(snapshot)) {
+      reportResponseCache.set(cacheKey, { expiresAt: Date.now() + REPORT_CACHE_TTL_MS, payload: snapshot.payload })
+      return NextResponse.json(snapshot.payload, {
+        headers: {
+          "x-report-cache": "SNAPSHOT_HIT",
+          "x-report-snapshot-generated-at": snapshot.generatedAt.toISOString(),
+        },
+      })
+    }
+    if (snapshot && isReportSnapshotUsable(snapshot)) {
+      refreshReportSnapshotInBackground(studioId, request.nextUrl.searchParams, snapshotCacheKey)
+      return NextResponse.json(snapshot.payload, {
+        headers: {
+          "x-report-cache": "SNAPSHOT_STALE",
+          "x-report-snapshot-generated-at": snapshot.generatedAt.toISOString(),
+        },
+      })
+    }
+  }
+
+  const promise = buildAndCacheReportPayload(studioId, request.nextUrl.searchParams, snapshotCacheKey)
     .then((payload) => {
       pruneReportResponseCache()
       reportResponseCache.set(cacheKey, { expiresAt: Date.now() + REPORT_CACHE_TTL_MS, payload })

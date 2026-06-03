@@ -1499,6 +1499,18 @@ model Payment {
   @@index([stripeConnectedAccountId])
 }
 
+model StudioReportSnapshot {
+  cacheKey    String   @id
+  studioId    String
+  payload     Json
+  generatedAt DateTime @default(now())
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([studioId, expiresAt])
+}
+
 // Website Analytics Configuration
 model WebsiteAnalyticsConfig {
   id         String  @id @default(cuid())
