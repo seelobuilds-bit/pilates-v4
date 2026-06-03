@@ -12,6 +12,7 @@ import {
   studioLinkGroups,
   studioLinkHrefs,
 } from "@/components/layout/nav-config"
+import { prefetchDashboardApi } from "@/components/dashboard-api-cache"
 import {
   LayoutDashboard,
   Building2,
@@ -190,6 +191,63 @@ function isRouteMatch(pathname: string, href: string): boolean {
     return false
   }
   return pathname.startsWith(`${href}/`)
+}
+
+function currentWeekScheduleUrls() {
+  const today = new Date()
+  const start = new Date(today)
+  start.setDate(today.getDate() - today.getDay())
+  start.setHours(0, 0, 0, 0)
+  const end = new Date(start)
+  end.setDate(start.getDate() + 6)
+  end.setHours(23, 59, 59, 999)
+  const startParam = encodeURIComponent(start.toISOString())
+  const endParam = encodeURIComponent(end.toISOString())
+  return [
+    `/api/studio/schedule?start=${startParam}&end=${endParam}`,
+    `/api/studio/blocked-times?start=${startParam}&end=${endParam}`,
+    "/api/studio/class-swaps?status=PENDING",
+    "/api/studio/locations",
+    "/api/studio/teachers",
+    "/api/studio/class-types",
+  ]
+}
+
+function apiPrefetchUrlsForHref(href: string) {
+  switch (href) {
+    case "/studio/schedule":
+      return currentWeekScheduleUrls()
+    case "/studio/clients":
+      return ["/api/studio/clients"]
+    case "/studio/inbox":
+      return ["/api/studio/messages", "/api/studio/clients", "/api/social-media/messages"]
+    case "/studio/reports":
+      return ["/api/studio/reports?days=30"]
+    case "/studio/marketing":
+      return [
+        "/api/studio/automations",
+        "/api/studio/campaigns",
+        "/api/studio/clients",
+        "/api/studio/segments",
+        "/api/studio/message-templates",
+      ]
+    case "/studio/locations":
+      return ["/api/studio/locations"]
+    case "/studio/classes":
+      return ["/api/studio/class-types", "/api/studio/settings"]
+    case "/studio/class-flows":
+      return ["/api/studio/class-flows/admin", "/api/class-flows/training-requests", "/api/studio/teachers"]
+    case "/studio/vault":
+      return ["/api/vault/courses", "/api/vault/enrollments", "/api/vault/affiliates", "/api/vault/subscription"]
+    case "/studio/leaderboards":
+      return ["/api/leaderboards?type=STUDIO", "/api/leaderboards?type=TEACHER"]
+    case "/studio/settings":
+      return ["/api/studio/settings"]
+    case "/studio/employees":
+      return ["/api/studio/module-access", "/api/time-off/requests", "/api/studio/teachers"]
+    default:
+      return []
+  }
 }
 
 export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleAccess }) {
@@ -383,6 +441,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     }
 
     prefetchCandidates.forEach((href) => router.prefetch(href))
+    prefetchDashboardApi(Array.from(prefetchCandidates).flatMap(apiPrefetchUrlsForHref))
   }, [isStudioOwner, links, router, sidebarMode, workingPrimaryLinks])
 
   useEffect(() => {
@@ -471,6 +530,14 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
         key={link.href}
         href={link.href}
         title={isCompact ? link.label : undefined}
+        onMouseEnter={() => {
+          router.prefetch(link.href)
+          prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
+        }}
+        onFocus={() => {
+          router.prefetch(link.href)
+          prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
+        }}
         className={cn(
           "rounded-lg text-sm font-medium transition-colors",
           isCompact

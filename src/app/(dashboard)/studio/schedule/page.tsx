@@ -327,19 +327,22 @@ export default function SchedulePage() {
     const endDate = new Date(weekDates[6])
     endDate.setHours(23, 59, 59, 999)
     
-    const classesRes = await fetch(`/api/studio/schedule?start=${startDate}&end=${endDate.toISOString()}`)
+    const [classesRes, blockedRes, swapRes] = await Promise.all([
+      fetch(`/api/studio/schedule?start=${startDate}&end=${endDate.toISOString()}`),
+      fetch(`/api/studio/blocked-times?start=${startDate}&end=${endDate.toISOString()}`),
+      fetch("/api/studio/class-swaps?status=PENDING"),
+    ])
+
     if (classesRes.ok) {
       const classesData = await classesRes.json()
       setClasses(classesData)
     }
 
-    const blockedRes = await fetch(`/api/studio/blocked-times?start=${startDate}&end=${endDate.toISOString()}`)
     if (blockedRes.ok) {
       const blockedData = await blockedRes.json()
       setBlockedTimes(blockedData)
     }
 
-    const swapRes = await fetch("/api/studio/class-swaps?status=PENDING")
     if (swapRes.ok) {
       const swapData = await swapRes.json()
       setSwapRequests(swapData)
@@ -351,28 +354,27 @@ export default function SchedulePage() {
     async function fetchData() {
       setLoading(true)
       try {
-        // Fetch locations
-        const locRes = await fetch('/api/studio/locations')
+        const [locRes, teacherRes, classTypeRes] = await Promise.all([
+          fetch('/api/studio/locations'),
+          fetch('/api/studio/teachers'),
+          fetch('/api/studio/class-types'),
+        ])
+
         if (locRes.ok) {
           const locData = await locRes.json()
           setLocations(locData)
         }
 
-        // Fetch teachers
-        const teacherRes = await fetch('/api/studio/teachers')
         if (teacherRes.ok) {
           const teacherData = await teacherRes.json()
           setTeachers(teacherData)
         }
 
-        // Fetch class types
-        const classTypeRes = await fetch('/api/studio/class-types')
         if (classTypeRes.ok) {
           const classTypeData = await classTypeRes.json()
           setClassTypes(classTypeData)
         }
 
-        // Fetch classes for the week
         await fetchSchedule()
       } catch (error) {
         console.error("Failed to fetch schedule data:", error)
