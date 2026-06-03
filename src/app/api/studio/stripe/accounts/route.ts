@@ -5,6 +5,8 @@ import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { getStripe, isStripeConfigured } from "@/lib/stripe"
 
+export const dynamic = "force-dynamic"
+
 function normalizeOptionalString(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null
 }
@@ -69,6 +71,10 @@ export async function GET() {
     legacyAccountId: studio?.stripeAccountId || null,
     legacyCurrency: studio?.stripeCurrency || "usd",
     accounts: accounts.map(serializeAccount),
+  }, {
+    headers: {
+      "Cache-Control": "no-store",
+    },
   })
 }
 

@@ -474,7 +474,7 @@ export default function SettingsPage() {
   const fetchMultiStripeAccounts = async () => {
     setMultiStripeLoading(true)
     try {
-      const res = await fetch("/api/studio/stripe/accounts")
+      const res = await fetch("/api/studio/stripe/accounts", { cache: "no-store" })
       if (!res.ok) return
       const data = await res.json()
       const accounts = Array.isArray(data.accounts) ? data.accounts as StudioStripeAccountRecord[] : []

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import { resolveStripeAccountFromStudio } from "../../src/lib/studio-stripe-accounts"
 import { resolveAccountScopedStripeCustomerId } from "../../src/lib/stripe-customer-logic"
 
@@ -175,6 +176,23 @@ assert.equal(
   }),
   null,
   "callers must pass the legacy studio Stripe account before a legacy customer can be reused"
+)
+
+const studioStripeAccountsRouteSource = fs.readFileSync("src/app/api/studio/stripe/accounts/route.ts", "utf8")
+assert.match(
+  studioStripeAccountsRouteSource,
+  /accounts: accounts\.map\(serializeAccount\)/,
+  "studio Stripe accounts GET should return saved draft rows after refresh"
+)
+assert.match(
+  studioStripeAccountsRouteSource,
+  /multiStripeAccountsAllowed: \(studio\?\.multiStripeAccountsAllowed \?\? false\) \|\| accounts\.length > 0/,
+  "saved draft rows should make the location Stripe accounts section visible"
+)
+assert.match(
+  studioStripeAccountsRouteSource,
+  /"Cache-Control": "no-store"/,
+  "studio Stripe account list should bypass stale cached responses"
 )
 
 console.log("Multi-Stripe routing logic passed")
