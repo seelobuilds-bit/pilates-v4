@@ -19,6 +19,7 @@
     "test:booking:flow-config": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-config-logic.ts",
     "test:booking:selection-price-display": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-selection-price-display-logic.ts",
     "test:reformed:booking-pricing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reformed-booking-pricing-logic.ts",
+    "test:reformed:class-description-copy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reformed-class-description-copy-logic.ts",
     "reformed:booking-pricing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/update-reformed-booking-pricing.ts",
     "test:booking:vault-embed": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-vault-embed-logic.ts",
     "test:embed-fonts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/embed-fonts-logic.ts",

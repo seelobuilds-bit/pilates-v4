@@ -469,7 +469,7 @@ async function main() {
       where: { id },
       update: {
         name,
-        description: publicDefinition?.description || "Imported historical Reformed class.",
+        description: publicDefinition?.description || "",
         duration: publicDefinition?.duration || 50,
         capacity: publicDefinition?.capacity || 10,
         price: publicDefinition?.price || 17,
@@ -478,7 +478,7 @@ async function main() {
       create: {
         id,
         name,
-        description: publicDefinition?.description || "Imported historical Reformed class.",
+        description: publicDefinition?.description || "",
         duration: publicDefinition?.duration || 50,
         capacity: publicDefinition?.capacity || 10,
         price: publicDefinition?.price || 17,
