@@ -6,12 +6,14 @@ This project uses Prisma with PostgreSQL. Supabase is a PostgreSQL provider, so 
 
 For each database (`prod`, `staging`) keep two URLs:
 
-- `DATABASE_URL`: Supabase pooler URL (port `6543`) with:
-  - `?pgbouncer=true&connection_limit=1`
+- `DATABASE_URL`: Supabase pooler URL (port `6543`) with enough app-side concurrency for dashboard/report query batches:
+  - Recommended starting point: `?pgbouncer=true&connection_limit=10`
+  - Avoid `connection_limit=1` for runtime dashboard traffic; it forces serial query mode and makes multi-query pages feel slow.
 - `DIRECT_URL`: Supabase direct/session URL (port `5432`)
 
 `DATABASE_URL` is for runtime app traffic.  
 `DIRECT_URL` is for migrations (`prisma migrate`).
+Set `DB_QUERY_MODE=parallel` when the runtime pool is sized above one connection; use `DB_QUERY_MODE=serial` only for emergency low-pool deployments.
 
 ## 2) Vercel Environment Mapping
 
