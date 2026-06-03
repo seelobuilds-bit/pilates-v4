@@ -41,7 +41,7 @@ type LegacyStudioStripeSource = {
 }
 
 function isUsableAccount(account: StudioStripeCandidate) {
-  return account.disabledAt == null && account.status !== "DISABLED"
+  return account.disabledAt == null && account.status !== "DISABLED" && account.chargesEnabled
 }
 
 function fromAccount(

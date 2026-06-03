@@ -79,13 +79,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         where: { id: auth.studioId },
         data: {
           multiStripeAccountsAllowed: true,
-          multiStripeAccountsEnabled: true,
-          stripeAccountId: record.stripeAccountId,
-          stripeCurrency: record.currency,
-          stripeChargesEnabled: record.chargesEnabled,
-          stripePayoutsEnabled: record.payoutsEnabled,
-          stripeDetailsSubmitted: record.detailsSubmitted,
-          stripeOnboardingComplete: record.onboardingComplete,
+          ...(record.chargesEnabled
+            ? {
+                multiStripeAccountsEnabled: true,
+                stripeAccountId: record.stripeAccountId,
+                stripeCurrency: record.currency,
+                stripeChargesEnabled: record.chargesEnabled,
+                stripePayoutsEnabled: record.payoutsEnabled,
+                stripeDetailsSubmitted: record.detailsSubmitted,
+                stripeOnboardingComplete: record.onboardingComplete,
+              }
+            : {}),
         },
       })
     }
@@ -116,9 +120,74 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const stripe = getStripe()
 
   try {
+    let stripeAccountId = account.stripeAccountId
+    if (account.stripeAccountId.startsWith("pending_")) {
+      const studio = await db.studio.findUnique({
+        where: { id: auth.studioId },
+        include: { owner: true },
+      })
+      if (!studio) return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+
+      const createdAccount = await stripe.accounts.create({
+        type: "express",
+        email: studio.owner.email,
+        default_currency: account.currency,
+        country: account.country || undefined,
+        metadata: {
+          studioId: studio.id,
+          studioName: studio.name,
+          locationId: account.locationId || "",
+          source: "current_multi_stripe",
+          draftRecordId: account.id,
+        },
+        business_profile: {
+          name: account.locationId ? `${studio.name} - ${account.label}` : studio.name,
+          product_description: "Pilates and fitness studio",
+        },
+        capabilities: {
+          card_payments: { requested: true },
+          transfers: { requested: true },
+        },
+      })
+
+      stripeAccountId = createdAccount.id
+
+      await db.$transaction(async (tx) => {
+        const updated = await tx.studioStripeAccount.update({
+          where: { id: account.id },
+          data: {
+            stripeAccountId,
+            country: createdAccount.country || account.country,
+            businessName: createdAccount.business_profile?.name || account.label,
+            status: createdAccount.charges_enabled ? "ACTIVE" : "PENDING",
+            chargesEnabled: createdAccount.charges_enabled,
+            payoutsEnabled: createdAccount.payouts_enabled,
+            detailsSubmitted: createdAccount.details_submitted,
+            onboardingComplete: createdAccount.charges_enabled && createdAccount.payouts_enabled,
+          },
+        })
+
+        if (updated.isDefault || !studio.stripeAccountId) {
+          await tx.studio.update({
+            where: { id: studio.id },
+            data: {
+              multiStripeAccountsAllowed: true,
+              multiStripeAccountsEnabled: true,
+              stripeAccountId,
+              stripeCurrency: updated.currency,
+              stripeChargesEnabled: updated.chargesEnabled,
+              stripePayoutsEnabled: updated.payoutsEnabled,
+              stripeDetailsSubmitted: updated.detailsSubmitted,
+              stripeOnboardingComplete: updated.onboardingComplete,
+            },
+          })
+        }
+      })
+    }
+
     if (action === "session") {
       const session = await stripe.accountSessions.create({
-        account: account.stripeAccountId,
+        account: stripeAccountId,
         components: {
           payments: { enabled: true },
           payouts: { enabled: true },
@@ -126,20 +195,20 @@ export async function POST(request: NextRequest, context: RouteContext) {
           notification_banner: { enabled: true },
         },
       })
-      return NextResponse.json({ clientSecret: session.client_secret, accountId: account.stripeAccountId })
+      return NextResponse.json({ clientSecret: session.client_secret, accountId: stripeAccountId })
     }
 
     let baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").trim().replace(/\\n/g, "").replace(/\n/g, "")
     if (!baseUrl.startsWith("http")) baseUrl = `https://${baseUrl}`
 
     const link = await stripe.accountLinks.create({
-      account: account.stripeAccountId,
+      account: stripeAccountId,
       refresh_url: `${baseUrl}/studio/settings?stripe=refresh&account=${account.id}`,
       return_url: `${baseUrl}/studio/settings?stripe=success&account=${account.id}`,
       type: "account_onboarding",
     })
 
-    return NextResponse.json({ url: link.url, accountId: account.stripeAccountId })
+    return NextResponse.json({ url: link.url, accountId: stripeAccountId })
   } catch (error) {
     console.error("Failed to create Stripe account onboarding action:", error)
     return NextResponse.json(

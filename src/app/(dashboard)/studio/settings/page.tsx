@@ -60,6 +60,7 @@ type StudioStripeAccountRecord = {
   id: string
   label: string
   stripeAccountId: string
+  isDraft?: boolean
   currency: string
   country: string | null
   businessName: string | null
@@ -276,6 +277,7 @@ export default function SettingsPage() {
   const [locations, setLocations] = useState<StudioLocationOption[]>([])
   const [multiStripeLoading, setMultiStripeLoading] = useState(false)
   const [creatingStripeAccount, setCreatingStripeAccount] = useState(false)
+  const [createStripeImmediately, setCreateStripeImmediately] = useState(false)
   const [stripeAccountMessage, setStripeAccountMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const createStripeAccountInFlightRef = useRef(false)
   const [savingStripeAccountId, setSavingStripeAccountId] = useState<string | null>(null)
@@ -550,12 +552,22 @@ export default function SettingsPage() {
           currency: newStripeAccount.currency,
           country: newStripeAccount.country,
           isDefault: newStripeAccount.isDefault,
+          draftOnly: !createStripeImmediately,
         }),
       })
 
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.account?.id) {
         throw new Error(data?.error || "Failed to create Stripe account")
+      }
+
+      if (!createStripeImmediately || data.account.isDraft) {
+        await fetchMultiStripeAccounts()
+        setStripeAccountMessage({
+          type: "success",
+          text: "Draft Stripe location saved. Use Continue Setup later when Stripe is ready.",
+        })
+        return
       }
 
       const onboardingRes = await fetch(`/api/studio/stripe/accounts/${data.account.id}`, {
@@ -1441,6 +1453,19 @@ export default function SettingsPage() {
                       }
                     />
                   </div>
+                  <div className="flex items-start justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:col-span-2">
+                    <div>
+                      <Label htmlFor="new-stripe-create-now">Create in Stripe now</Label>
+                      <p className="mt-1 text-xs text-amber-800">
+                        Leave this off to save the location/currency settings only. Turn it on when Stripe Connect is ready.
+                      </p>
+                    </div>
+                    <Switch
+                      id="new-stripe-create-now"
+                      checked={createStripeImmediately}
+                      onCheckedChange={setCreateStripeImmediately}
+                    />
+                  </div>
                 </div>
                 <Button
                   type="button"
@@ -1453,7 +1478,7 @@ export default function SettingsPage() {
                   ) : (
                     <Plus className="h-4 w-4 mr-2" />
                   )}
-                  Add Stripe Account
+                  {createStripeImmediately ? "Add Stripe Account" : "Save Draft Account"}
                 </Button>
                 {stripeAccountMessage && (
                   <div
@@ -1489,12 +1514,14 @@ export default function SettingsPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="font-medium text-gray-900">{account.label}</p>
                               {account.isDefault && <Badge className="bg-violet-100 text-violet-700">Default</Badge>}
+                              {account.isDraft && <Badge className="bg-slate-100 text-slate-700">Draft</Badge>}
                               <Badge className={account.chargesEnabled ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
                                 {account.chargesEnabled ? "Charge-ready" : account.status.toLowerCase()}
                               </Badge>
                             </div>
                             <p className="mt-1 text-xs text-gray-500">
-                              {locationNameById(account.locationId)} · {account.currency.toUpperCase()} · acct_...{account.stripeAccountId.slice(-4)}
+                              {locationNameById(account.locationId)} · {account.currency.toUpperCase()} ·{" "}
+                              {account.isDraft ? "not connected yet" : `acct_...${account.stripeAccountId.slice(-4)}`}
                             </p>
                           </div>
                           <div className="flex flex-col gap-2 sm:flex-row">

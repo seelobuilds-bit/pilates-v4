@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
@@ -20,10 +21,12 @@ function getErrorMessage(error: unknown, fallback: string) {
 type StripeAccountRecord = Awaited<ReturnType<typeof db.studioStripeAccount.findMany>>[number]
 
 function serializeAccount(account: StripeAccountRecord) {
+  const isDraft = account.stripeAccountId.startsWith("pending_")
   return {
     id: account.id,
     label: account.label,
     stripeAccountId: account.stripeAccountId,
+    isDraft,
     currency: account.currency,
     country: account.country,
     businessName: account.businessName,
@@ -73,10 +76,6 @@ export async function POST(request: NextRequest) {
   const auth = await requireOwnerStudioAccess()
   if ("error" in auth) return auth.error
 
-  if (!isStripeConfigured()) {
-    return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
-  }
-
   try {
     const body = await request.json()
     const label = normalizeOptionalString(body.label) || "Payment account"
@@ -84,6 +83,7 @@ export async function POST(request: NextRequest) {
     const currency = normalizeCurrencyCode(body.currency)
     const country = normalizeOptionalString(body.country)
     const isDefault = body.isDefault === true
+    const draftOnly = body.draftOnly !== false
 
     const studio = await db.studio.findUnique({
       where: { id: auth.studioId },
@@ -103,6 +103,50 @@ export async function POST(request: NextRequest) {
         select: { id: true },
       })
       if (!location) return NextResponse.json({ error: "Location not found" }, { status: 404 })
+    }
+
+    if (draftOnly) {
+      const created = await db.$transaction(async (tx) => {
+        if (isDefault) {
+          await tx.studioStripeAccount.updateMany({
+            where: { studioId: studio.id },
+            data: { isDefault: false },
+          })
+        }
+
+        const record = await tx.studioStripeAccount.create({
+          data: {
+            studioId: studio.id,
+            locationId,
+            label,
+            stripeAccountId: `pending_${randomUUID()}`,
+            currency,
+            country,
+            businessName: label,
+            isDefault,
+            status: "PENDING",
+            chargesEnabled: false,
+            payoutsEnabled: false,
+            detailsSubmitted: false,
+            onboardingComplete: false,
+          },
+        })
+
+        await tx.studio.update({
+          where: { id: studio.id },
+          data: {
+            multiStripeAccountsAllowed: true,
+          },
+        })
+
+        return record
+      })
+
+      return NextResponse.json({ account: serializeAccount(created) })
+    }
+
+    if (!isStripeConfigured()) {
+      return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
     }
 
     const stripe = getStripe()

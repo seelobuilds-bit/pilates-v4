@@ -73,6 +73,29 @@ const activeAccount = (overrides: Partial<NonNullable<Parameters<typeof resolveS
 {
   const resolved = resolveStripeAccountFromStudio({
     ...baseStudio,
+    multiStripeAccountsAllowed: true,
+    multiStripeAccountsEnabled: true,
+    stripeAccounts: [
+      activeAccount({
+        id: "draft",
+        stripeAccountId: "pending_draft",
+        locationId: "loc_draft",
+        currency: "eur",
+        chargesEnabled: false,
+        payoutsEnabled: false,
+        onboardingComplete: false,
+        status: "PENDING",
+      }),
+    ],
+  }, { locationId: "loc_draft", currency: "eur" })
+
+  assert.equal(resolved.accountId, "acct_legacy")
+  assert.equal(resolved.source, "legacy")
+}
+
+{
+  const resolved = resolveStripeAccountFromStudio({
+    ...baseStudio,
     multiStripeAccountsAllowed: false,
     multiStripeAccountsEnabled: true,
     stripeAccounts: [activeAccount({ stripeAccountId: "acct_multi", locationId: "loc_enabled" })],
