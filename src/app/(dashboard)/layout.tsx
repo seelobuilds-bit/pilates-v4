@@ -44,7 +44,7 @@ export default async function DashboardLayout({
       style={brandVariables}
     >
       <Sidebar initialModuleAccess={studioShellContext ?? undefined} />
-      <main className="app-scrollbar min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+5.5rem)] pt-14 lg:pb-8 lg:pt-0">
+      <main className="app-scrollbar min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] pt-14 lg:pb-8 lg:pt-0">
         <DemoEntryScrollReset />
         {children}
       </main>
