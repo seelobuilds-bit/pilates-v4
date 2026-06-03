@@ -393,10 +393,10 @@ export default function ReportsPage() {
       }
 
       try {
+        const requestedDisplayCurrency = displayCurrencyRef.current || undefined
         const query = buildReportsQuery(
           requestedPeriod,
-          requestedLocationId,
-          displayCurrencyRef.current || undefined
+          requestedLocationId
         )
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/studio/reports?${query}${query ? "&" : ""}attempt=${attempt}`, {
@@ -503,8 +503,6 @@ export default function ReportsPage() {
             : "inactive clients / total clients"
 
         // Build real data object
-        displayCurrencyRef.current = reportDisplayCurrency
-        setDisplayCurrency((current) => current || reportDisplayCurrency)
         const nextReportData = {
           revenue: {
             total: totalRevenue,
@@ -627,13 +625,20 @@ export default function ReportsPage() {
             conversionRate: social.conversionRate || 0,
           },
         }
-        setReportData(nextReportData)
-        writeCachedReportPageState(requestedPeriod, requestedLocationId, displayCurrencyRef.current || undefined, {
-          data: nextReportData,
+        const finalDisplayCurrency = requestedDisplayCurrency || reportDisplayCurrency
+        const finalReportData =
+          requestedDisplayCurrency && requestedDisplayCurrency !== reportDisplayCurrency
+            ? convertReportDataCurrency(nextReportData, reportDisplayCurrency, requestedDisplayCurrency)
+            : nextReportData
+        displayCurrencyRef.current = finalDisplayCurrency
+        setDisplayCurrency((current) => current || finalDisplayCurrency)
+        setReportData(finalReportData)
+        writeCachedReportPageState(requestedPeriod, requestedLocationId, undefined, {
+          data: finalReportData,
           reportLocations: nextReportLocations,
           currencyOptions: nextCurrencyOptions,
           defaultCurrency: defaultCurrencyRef.current,
-          displayCurrency: reportDisplayCurrency,
+          displayCurrency: finalDisplayCurrency,
           lastUpdatedAt: fetchedAt.toISOString(),
           savedAt: fetchedAt.getTime(),
         })
@@ -660,7 +665,7 @@ export default function ReportsPage() {
     const cached = readCachedReportPageState(
       period,
       locationId,
-      displayCurrencyRef.current || undefined,
+      undefined,
       !lastSuccessfulFetchRef.current
     )
     if (!cached) return
@@ -690,10 +695,10 @@ export default function ReportsPage() {
     const urls = new Set<string>()
     const warmLocationIds = ["all", ...reportLocations.slice(0, 6).map((location) => location.id)]
     warmLocationIds.forEach((warmLocationId) => {
-      urls.add(reportsApiUrl(period, warmLocationId, displayCurrencyRef.current || undefined))
+      urls.add(reportsApiUrl(period, warmLocationId))
     })
     ;["7", "30", "90", "365"].forEach((warmPeriod) => {
-      urls.add(reportsApiUrl(warmPeriod, locationId, displayCurrencyRef.current || undefined))
+      urls.add(reportsApiUrl(warmPeriod, locationId))
     })
     prefetchDashboardApi(Array.from(urls))
   }, [locationId, period, reportLocations])

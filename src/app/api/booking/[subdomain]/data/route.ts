@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
 import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import { inferLocationCurrency } from "@/lib/location-currency"
 
 export const dynamic = "force-dynamic"
 
@@ -95,19 +96,20 @@ export async function GET(
     }
 
     const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
-    const configuredPaymentAccounts = studio.stripeAccounts.filter((account) => account.locationId && account.currency)
+    const configuredCurrencyByLocationId = new Map(
+      studio.stripeAccounts
+        .filter((account) => account.locationId && account.currency)
+        .map((account) => [account.locationId!, account.currency.toLowerCase()])
+    )
     const activePaymentAccounts = studio.stripeAccounts.filter((account) => account.chargesEnabled && account.onboardingComplete)
-    const multiCurrencyEnabled = studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
-    const locationCurrencies = multiCurrencyEnabled
-      ? configuredPaymentAccounts
-          .map((account) => ({
-            locationId: account.locationId!,
-            currency: account.currency.toLowerCase(),
-          }))
-      : []
+    const locationCurrencies = studio.locations.map((location) => ({
+      locationId: location.id,
+      currency: configuredCurrencyByLocationId.get(location.id) || inferLocationCurrency(location, defaultCurrency),
+    }))
     const paymentCurrencies = Array.from(
       new Set([
         defaultCurrency,
+        ...locationCurrencies.map((entry) => entry.currency),
         ...activePaymentAccounts.map((account) => account.currency?.toLowerCase()).filter(Boolean),
       ])
     ).sort()

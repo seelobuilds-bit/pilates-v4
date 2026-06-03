@@ -21,6 +21,7 @@ import {
   parseClassBookingFlowOverride,
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
+import { inferLocationCurrency } from "@/lib/location-currency"
 import { 
   ArrowLeft, 
   Clock, 
@@ -52,6 +53,10 @@ interface Location {
   id: string
   name: string
   isActive: boolean
+  city?: string | null
+  state?: string | null
+  zipCode?: string | null
+  timezone?: string | null
   currency?: string | null
 }
 
@@ -173,7 +178,7 @@ export default function EditClassTypePage({
           const locData = await locationsRes.json()
           const locationsWithCurrency = locData.map((location: Location) => ({
             ...location,
-            currency: currencyByLocationId.get(location.id) || classCurrency,
+            currency: currencyByLocationId.get(location.id) || inferLocationCurrency(location, classCurrency),
           }))
           setLocations(locationsWithCurrency)
           // If no locations selected yet and we have locations, select all by default

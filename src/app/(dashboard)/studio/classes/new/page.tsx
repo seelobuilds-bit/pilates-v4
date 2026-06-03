@@ -15,6 +15,7 @@ import {
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
+import { inferLocationCurrency } from "@/lib/location-currency"
 import { ArrowLeft, Clock, Users } from "lucide-react"
 import { getCurrencySymbol } from "@/lib/utils"
 
@@ -22,6 +23,10 @@ type LocationOption = {
   id: string
   name: string
   isActive: boolean
+  city?: string | null
+  state?: string | null
+  zipCode?: string | null
+  timezone?: string | null
   currency?: string | null
 }
 
@@ -77,7 +82,7 @@ export default function NewClassTypePage() {
               .filter((location: LocationOption) => location?.id && location?.name && location.isActive !== false)
               .map((location: LocationOption) => ({
                 ...location,
-                currency: currencyByLocationId.get(location.id) || defaultCurrency,
+                currency: currencyByLocationId.get(location.id) || inferLocationCurrency(location, defaultCurrency),
               }))
           )
         }
