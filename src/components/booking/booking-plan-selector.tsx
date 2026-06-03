@@ -12,6 +12,12 @@ import {
   describeSubscriptionCadence,
   resolveBookingFlowOffer,
 } from "@/lib/booking-flow-config"
+import {
+  calculatePackSavingPercent,
+  calculateSingleBookingPrice,
+  calculateSubscriptionSavingPercent,
+  formatSavingLabel,
+} from "@/lib/booking-flow-savings"
 import { Calendar, RefreshCw, Sparkles } from "lucide-react"
 
 type ChooseArgs = {
@@ -111,8 +117,15 @@ export function BookingPlanSelector({
   const selectedPackOffer: BookingFlowPackOffer | null =
     selectedPackOfferRaw && "packSize" in selectedPackOfferRaw ? selectedPackOfferRaw : null
 
-  const maxSubscriptionDiscount = subscriptionOffers.reduce((max, offer) => Math.max(max, offer.discountPercent), 0)
-  const maxPackDiscount = packOffers.reduce((max, offer) => Math.max(max, offer.discountPercent), 0)
+  const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow, offerId: selectedSingleOffer?.id })
+  const subscriptionSavings = subscriptionOffers.map((offer) =>
+    calculateSubscriptionSavingPercent({ basePrice, flow, offer, singlePrice: selectedSinglePrice })
+  )
+  const packSavings = packOffers.map((offer) =>
+    calculatePackSavingPercent({ basePrice, flow, offer, singlePrice: selectedSinglePrice })
+  )
+  const maxSubscriptionSaving = subscriptionSavings.reduce((max, value) => Math.max(max, value), 0)
+  const maxPackSaving = packSavings.reduce((max, value) => Math.max(max, value), 0)
   const singleHeadline =
     normalizedSingleOffer?.pricingMode === "classPrice" &&
     !normalizedSingleOffer.fixedPrice &&
@@ -141,7 +154,7 @@ export function BookingPlanSelector({
                 setExpandedMode(singleOffers.length > 1 ? (expandedMode === "single" ? null : "single") : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
-                bookingType === "single" ? "" : "hover:border-gray-300"
+                bookingType === "single" ? "border-2 shadow-sm" : "border-gray-300 bg-white hover:border-gray-500 hover:shadow-sm"
               }`}
               style={
                 bookingType === "single"
@@ -234,7 +247,7 @@ export function BookingPlanSelector({
                 setExpandedMode(subscriptionOffers.length > 1 ? (expandedMode === "recurring" ? null : "recurring") : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
-                bookingType === "recurring" ? "" : "hover:border-gray-300"
+                bookingType === "recurring" ? "border-2 shadow-sm" : "border-gray-300 bg-white hover:border-gray-500 hover:shadow-sm"
               }`}
               style={
                 bookingType === "recurring"
@@ -256,7 +269,16 @@ export function BookingPlanSelector({
                     <div className="flex items-center gap-2">
                       <p className="font-medium text-gray-900">{selectedRecurringOffer.label}</p>
                       <Badge className="border-0" style={accentBadgeStyle}>
-                        {subscriptionOffers.length > 1 ? `Save up to ${maxSubscriptionDiscount}%` : `Save ${selectedRecurringOffer.discountPercent}%`}
+                        {subscriptionOffers.length > 1
+                          ? formatSavingLabel(maxSubscriptionSaving, "Save up to")
+                          : formatSavingLabel(
+                              calculateSubscriptionSavingPercent({
+                                basePrice,
+                                flow,
+                                offer: selectedRecurringOffer,
+                                singlePrice: selectedSinglePrice,
+                              })
+                            )}
                       </Badge>
                     </div>
                     <p className="text-sm text-gray-500">{selectedRecurringOffer.description}</p>
@@ -316,7 +338,14 @@ export function BookingPlanSelector({
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-gray-900">{offer.label}</p>
                             <Badge className="border-0" style={accentBadgeStyle}>
-                              Save {offer.discountPercent}%
+                              {formatSavingLabel(
+                                calculateSubscriptionSavingPercent({
+                                  basePrice,
+                                  flow,
+                                  offer,
+                                  singlePrice: selectedSinglePrice,
+                                })
+                              )}
                             </Badge>
                           </div>
                           <p className="text-sm text-gray-500">{offer.description}</p>
@@ -351,7 +380,7 @@ export function BookingPlanSelector({
                 setExpandedMode(packOffers.length > 1 ? (expandedMode === "pack" ? null : "pack") : null)
               }}
               className={`w-full p-4 border rounded-xl transition-all ${
-                bookingType === "pack" ? "" : "hover:border-gray-300"
+                bookingType === "pack" ? "border-2 shadow-sm" : "border-gray-300 bg-white hover:border-gray-500 hover:shadow-sm"
               }`}
               style={
                 bookingType === "pack"
@@ -373,7 +402,18 @@ export function BookingPlanSelector({
                     <div className="flex items-center gap-2">
                       <p className="font-medium text-gray-900">{packOffers.length > 1 ? "Class Pack" : selectedPackOffer?.label ?? packOffers[0]?.label}</p>
                       <Badge className="border-0" style={accentBadgeStyle}>
-                        {packOffers.length > 1 ? `Up to ${maxPackDiscount}% off` : `${selectedPackOffer?.discountPercent ?? packOffers[0]?.discountPercent ?? 0}% off`}
+                        {packOffers.length > 1
+                          ? formatSavingLabel(maxPackSaving, "Save up to")
+                          : selectedPackOffer
+                            ? formatSavingLabel(
+                                calculatePackSavingPercent({
+                                  basePrice,
+                                  flow,
+                                  offer: selectedPackOffer,
+                                  singlePrice: selectedSinglePrice,
+                                })
+                              )
+                            : "Fixed price"}
                       </Badge>
                     </div>
                     <p className="text-sm text-gray-500">
@@ -423,7 +463,16 @@ export function BookingPlanSelector({
                       >
                         <p className="font-bold text-gray-900">{offer.packSize}</p>
                         <p className="text-xs text-gray-500">classes</p>
-                        <p className="text-xs text-emerald-600">{offer.discountPercent}% off</p>
+                        <p className="text-xs text-emerald-600">
+                          {formatSavingLabel(
+                            calculatePackSavingPercent({
+                              basePrice,
+                              flow,
+                              offer,
+                              singlePrice: selectedSinglePrice,
+                            })
+                          )}
+                        </p>
                       </button>
                     )
                   })}

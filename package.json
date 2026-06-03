@@ -17,6 +17,7 @@
     "test:stripe:subscription-invoice": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-subscription-invoice-logic.ts",
     "test:booking": "TEST_BOOKING_SUBDOMAIN=${TEST_BOOKING_SUBDOMAIN:-zenith} node scripts/tests/booking-payment-subscription.mjs",
     "test:booking:flow-config": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-config-logic.ts",
+    "test:booking:plan-savings": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-plan-savings-logic.ts",
     "test:booking:selection-price-display": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-selection-price-display-logic.ts",
     "test:reformed:booking-pricing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reformed-booking-pricing-logic.ts",
     "test:reformed:class-description-copy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/reformed-class-description-copy-logic.ts",

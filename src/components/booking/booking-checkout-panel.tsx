@@ -12,6 +12,11 @@ import type {
   StudioNormalBookingFlow,
 } from "@/lib/booking-flow-config"
 import { describeSubscriptionCadence } from "@/lib/booking-flow-config"
+import {
+  calculatePackSavingPercent,
+  calculateSingleBookingPrice,
+  calculateSubscriptionSavingPercent,
+} from "@/lib/booking-flow-savings"
 import { Check, CreditCard, RefreshCw, Sparkles } from "lucide-react"
 
 type ChooseArgs = {
@@ -71,6 +76,24 @@ export function BookingCheckoutPanel({
   comparePrice?: string | null
   useCreditNote?: string | null
 }) {
+  const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
+  const selectedSubscriptionSaving = selectedSubscriptionOffer
+    ? calculateSubscriptionSavingPercent({
+        basePrice,
+        flow,
+        offer: selectedSubscriptionOffer,
+        singlePrice: selectedSinglePrice,
+      })
+    : 0
+  const selectedPackSaving = selectedPackOffer
+    ? calculatePackSavingPercent({
+        basePrice,
+        flow,
+        offer: selectedPackOffer,
+        singlePrice: selectedSinglePrice,
+      })
+    : 0
+
   return (
     <Card className="border-0 shadow-none bg-transparent">
       <CardContent className="p-3 sm:p-6">
@@ -107,7 +130,9 @@ export function BookingCheckoutPanel({
               </p>
               <p className="flex items-center gap-2">
                 <Check className="h-4 w-4" style={accentTextStyle} />
-                {selectedSubscriptionOffer.discountPercent}% discount on each renewal
+                {selectedSubscriptionSaving > 0
+                  ? `${selectedSubscriptionSaving}% saving compared with single classes`
+                  : "Fixed membership price"}
               </p>
             </div>
           </div>
@@ -122,7 +147,10 @@ export function BookingCheckoutPanel({
             <div className="mb-4 space-y-2 text-sm text-gray-600">
               <p>{selectedPackOffer.description}</p>
               <p>
-                {selectedPackOffer.packSize} total credits with {selectedPackOffer.discountPercent}% off the normal class price.
+                {selectedPackOffer.packSize} total credits
+                {selectedPackSaving > 0
+                  ? ` with a ${selectedPackSaving}% saving compared with single classes.`
+                  : " at a fixed pack price."}
               </p>
             </div>
             <div className="flex flex-col gap-3 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
