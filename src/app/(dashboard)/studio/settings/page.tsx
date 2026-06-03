@@ -36,6 +36,9 @@ import {
   Settings,
   Plus,
   Trash2,
+  Search,
+  Check,
+  ChevronsUpDown,
 } from "lucide-react"
 import Link from "next/link"
 
@@ -94,12 +97,114 @@ type StripeAccountDraft = {
   isDefault: boolean
 }
 
+type FontPickerProps = {
+  id: string
+  value: EmbedFontKey
+  onChange: (value: EmbedFontKey) => void
+  placeholder: string
+}
+
 const CURRENCY_OPTIONS = ["usd", "eur", "gbp", "cad", "aud", "nzd"] as const
 const COUNTRY_OPTIONS = ["IE", "UK", "US"] as const
 const STRIPE_COUNTRY_OPTIONS = ["IE", "GB", "US", "CA", "AU", "NZ"] as const
 
 type CurrencyCode = (typeof CURRENCY_OPTIONS)[number]
 type CountryCode = (typeof COUNTRY_OPTIONS)[number]
+
+function FontPicker({ id, value, onChange, placeholder }: FontPickerProps) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const pickerRef = useRef<HTMLDivElement | null>(null)
+  const selectedFont = EMBED_FONT_OPTIONS.find((fontOption) => fontOption.key === value) ?? EMBED_FONT_OPTIONS[0]
+  const normalizedQuery = query.trim().toLowerCase()
+  const filteredFonts = normalizedQuery
+    ? EMBED_FONT_OPTIONS.filter(
+        (fontOption) =>
+          fontOption.label.toLowerCase().includes(normalizedQuery) ||
+          fontOption.key.toLowerCase().includes(normalizedQuery)
+      )
+    : EMBED_FONT_OPTIONS
+
+  useEffect(() => {
+    if (!open) return
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown)
+    return () => document.removeEventListener("mousedown", handlePointerDown)
+  }, [open])
+
+  return (
+    <div ref={pickerRef} className="relative">
+      <Button
+        id={id}
+        type="button"
+        variant="outline"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="h-10 w-full justify-between bg-white px-3 text-left font-normal"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className="truncate" style={{ fontFamily: selectedFont.fontFamily }}>
+          {selectedFont?.label ?? placeholder}
+        </span>
+        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 text-gray-400" />
+      </Button>
+
+      {open && (
+        <div className="absolute left-0 z-50 mt-2 w-full rounded-xl border border-gray-200 bg-white p-2 shadow-xl">
+          <div className="relative mb-2">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search fonts"
+              className="h-9 pl-9"
+            />
+          </div>
+
+          <div role="listbox" aria-labelledby={id} className="max-h-72 space-y-1 overflow-y-auto overscroll-contain">
+            {filteredFonts.map((fontOption) => {
+              const isSelected = fontOption.key === value
+
+              return (
+                <button
+                  key={fontOption.key}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
+                  onClick={() => {
+                    onChange(fontOption.key)
+                    setOpen(false)
+                    setQuery("")
+                  }}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-gray-900">{fontOption.label}</span>
+                    <span className="block truncate text-xs text-gray-500" style={{ fontFamily: fontOption.fontFamily }}>
+                      The quick brown fox
+                    </span>
+                  </span>
+                  {isSelected && <Check className="h-4 w-4 shrink-0 text-red-600" />}
+                </button>
+              )
+            })}
+
+            {filteredFonts.length === 0 && (
+              <p className="px-3 py-6 text-center text-sm text-gray-500">No fonts found</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 type StudioSettings = {
   name: string
@@ -1921,10 +2026,11 @@ export default function SettingsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="display-font">Display Font</Label>
-                <Select
+                <FontPicker
+                  id="display-font"
                   value={studio?.typography.displayFontKey ?? "instrument-serif"}
-                  onValueChange={(value) => {
-                    if (!isEmbedFontKey(value)) return
+                  placeholder="Select display font"
+                  onChange={(value) => {
                     setStudio((prev) =>
                       prev
                         ? {
@@ -1937,26 +2043,16 @@ export default function SettingsPage() {
                         : prev
                     )
                   }}
-                >
-                  <SelectTrigger id="display-font">
-                    <SelectValue placeholder="Select display font" />
-                  </SelectTrigger>
-                  <SelectContent position="item-aligned" className="max-h-80 overflow-y-auto overscroll-contain">
-                    {EMBED_FONT_OPTIONS.map((fontOption) => (
-                      <SelectItem key={`display-${fontOption.key}`} value={fontOption.key}>
-                        {fontOption.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 <p className="text-xs text-gray-500">Used for branded headings across future app surfaces.</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="body-font">Body/UI Font</Label>
-                <Select
+                <FontPicker
+                  id="body-font"
                   value={studio?.typography.bodyFontKey ?? "dm-sans"}
-                  onValueChange={(value) => {
-                    if (!isEmbedFontKey(value)) return
+                  placeholder="Select body font"
+                  onChange={(value) => {
                     setEmbedFont(value)
                     setStudio((prev) =>
                       prev
@@ -1970,18 +2066,7 @@ export default function SettingsPage() {
                         : prev
                     )
                   }}
-                >
-                  <SelectTrigger id="body-font">
-                    <SelectValue placeholder="Select body font" />
-                  </SelectTrigger>
-                  <SelectContent position="item-aligned" className="max-h-80 overflow-y-auto overscroll-contain">
-                    {EMBED_FONT_OPTIONS.map((fontOption) => (
-                      <SelectItem key={`body-${fontOption.key}`} value={fontOption.key}>
-                        {fontOption.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 <p className="text-xs text-gray-500">Also drives the booking embed/body font server-side now.</p>
               </div>
             </div>

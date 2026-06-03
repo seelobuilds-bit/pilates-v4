@@ -237,6 +237,12 @@ export const EMBED_FONT_OPTIONS = [
     googleHref: "https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400;500;600;700&display=swap",
   },
   {
+    key: "league-spartan",
+    label: "League Spartan (Google)",
+    fontFamily: "'League Spartan', ui-sans-serif, system-ui, sans-serif",
+    googleHref: "https://fonts.googleapis.com/css2?family=League+Spartan:wght@300;400;500;600;700&display=swap",
+  },
+  {
     key: "inconsolata",
     label: "Inconsolata (Google)",
     fontFamily: "'Inconsolata', monospace",
@@ -361,6 +367,12 @@ export const EMBED_FONT_OPTIONS = [
     label: "Lora (Google)",
     fontFamily: "'Lora', Georgia, serif",
     googleHref: "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600;700&display=swap",
+  },
+  {
+    key: "sanchez",
+    label: "Sanchez (Google)",
+    fontFamily: "'Sanchez', Georgia, serif",
+    googleHref: "https://fonts.googleapis.com/css2?family=Sanchez:ital@0;1&display=swap",
   },
   {
     key: "ibm-plex-sans",
