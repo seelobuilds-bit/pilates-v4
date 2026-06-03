@@ -28,6 +28,7 @@
     "test:forms:evidence-storage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-evidence-storage-logic.ts",
     "test:forms:audit": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-audit-logic.ts",
     "test:email-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-email-routing-logic.ts",
+    "test:outbound-comms-lock": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/outbound-communications-lock-logic.ts",
     "test:platform-audit": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/platform-completion-audit-logic.ts",
     "test:provider-preflight": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/provider-preflight-logic.ts",
     "qa:provider-preflight": "node scripts/provider-qa-preflight.mjs",

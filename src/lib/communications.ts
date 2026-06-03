@@ -6,6 +6,10 @@ import {
   formatFromAddress,
   getStudioEmailRouting,
 } from "@/lib/studio-email-routing"
+import {
+  createBlockedOutboundMessageId,
+  getStudioOutboundCommunicationLock,
+} from "@/lib/studio-outbound-communications"
 
 /**
  * Communications Service
@@ -83,6 +87,20 @@ export async function sendSMS(
   // Support legacy 'message' field
   const messageBody = smsParams.body || smsParams.message || ""
 
+  if (studioId) {
+    const communicationLock = await getStudioOutboundCommunicationLock(studioId)
+
+    if (communicationLock.locked) {
+      console.warn("[SMS BLOCKED BY STUDIO OUTBOUND COMMUNICATION LOCK]", {
+        studioId,
+        subdomain: communicationLock.subdomain,
+        reason: communicationLock.reason,
+        to: smsParams.to,
+      })
+      return { success: true, messageId: createBlockedOutboundMessageId("sms") }
+    }
+  }
+
   if (!twilioClient) {
     if (process.env.NODE_ENV === "production") {
       return { success: false, error: "SMS provider is not configured" }
@@ -144,6 +162,21 @@ export async function sendEmail(
     emailParams = params!
   } else {
     emailParams = studioIdOrParams
+  }
+
+  if (studioId) {
+    const communicationLock = await getStudioOutboundCommunicationLock(studioId)
+
+    if (communicationLock.locked) {
+      console.warn("[EMAIL BLOCKED BY STUDIO OUTBOUND COMMUNICATION LOCK]", {
+        studioId,
+        subdomain: communicationLock.subdomain,
+        reason: communicationLock.reason,
+        to: emailParams.to,
+        subject: emailParams.subject,
+      })
+      return { success: true, messageId: createBlockedOutboundMessageId("email") }
+    }
   }
 
   if (!resend) {

@@ -10,6 +10,10 @@ import {
   formatFromAddress,
   getStudioEmailRouting,
 } from "@/lib/studio-email-routing"
+import {
+  createBlockedOutboundMessageId,
+  getStudioOutboundCommunicationLock,
+} from "@/lib/studio-outbound-communications"
 import { formatCurrency } from "@/lib/utils"
 
 // Initialize Resend client
@@ -76,6 +80,21 @@ export async function getStudioFromAddress(studioId: string): Promise<{
  */
 export async function sendEmail(params: SendEmailParams): Promise<SendEmailResult> {
   const { to, subject, html, text, replyTo, studioId } = params
+
+  if (studioId) {
+    const communicationLock = await getStudioOutboundCommunicationLock(studioId)
+
+    if (communicationLock.locked) {
+      console.warn("[EMAIL BLOCKED BY STUDIO OUTBOUND COMMUNICATION LOCK]", {
+        studioId,
+        subdomain: communicationLock.subdomain,
+        reason: communicationLock.reason,
+        to,
+        subject,
+      })
+      return { success: true, messageId: createBlockedOutboundMessageId("email") }
+    }
+  }
 
   // If Resend not configured, simulate
   if (!resend) {
