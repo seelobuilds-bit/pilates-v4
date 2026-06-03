@@ -173,6 +173,7 @@ const DEFAULT_REPORT_PERIOD_DAYS = 30
 const REPORT_PAGE_CACHE_PREFIX = "current-studio-report-page-cache"
 const REPORT_PAGE_LAST_CACHE_KEY = `${REPORT_PAGE_CACHE_PREFIX}:last`
 const REPORT_PAGE_CACHE_MAX_AGE_MS = 6 * 60 * 60_000
+const WEEKDAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 type CachedReportPageState = {
   data: ReportDataState
@@ -182,6 +183,16 @@ type CachedReportPageState = {
   displayCurrency: string
   lastUpdatedAt: string
   savedAt: number
+}
+
+function normalizeFillRateByDay(rows: ReportDataState["utilisation"]["byDay"]) {
+  const byShortDay = new Map(rows.map((row) => [row.day.slice(0, 3), row]))
+
+  return WEEKDAY_ORDER.map((day) => ({
+    day,
+    fill: byShortDay.get(day)?.fill ?? 0,
+    classes: byShortDay.get(day)?.classes ?? 0,
+  }))
 }
 
 function toLocalDateInputValue(date: Date) {
@@ -359,6 +370,11 @@ export default function ReportsPage() {
       /^\d{4}-\d{2}-\d{2}$/.test(customEndDate) &&
       new Date(customStartDate) <= new Date(customEndDate)
   )
+  const fillRateByDayRows = useMemo(
+    () => normalizeFillRateByDay(reportData.utilisation.byDay),
+    [reportData.utilisation.byDay]
+  )
+  const hasFillRateByDayData = fillRateByDayRows.some((day) => day.classes > 0)
   
   const fetchReportData = useCallback(
     async (
@@ -1375,21 +1391,40 @@ export default function ReportsPage() {
                     </Button>
                   </Link>
                 </div>
-                <div className="flex items-end justify-between h-40 gap-2">
-                  {reportData.utilisation.byDay.map((day, i) => {
-                    const height = day.fill
-                    const isAboveAvg = day.fill >= reportData.utilisation.averageFill
-                    return (
-                      <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                        <span className="text-xs font-medium text-gray-900">{day.fill}%</span>
-                        <div 
-                          className={`w-full rounded-t ${isAboveAvg ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                          style={{ height: `${height}%` }}
-                        />
-                        <span className="text-xs text-gray-500">{day.day.slice(0, 3)}</span>
-                      </div>
-                    )
-                  })}
+                <div className="h-48">
+                  {hasFillRateByDayData ? (
+                    <div className="grid h-full grid-cols-7 items-end gap-2">
+                      {fillRateByDayRows.map((day) => {
+                        const fill = Math.max(0, Math.min(100, day.fill))
+                        const isAboveAvg = fill >= reportData.utilisation.averageFill
+                        return (
+                          <div key={day.day} className="flex h-full min-w-0 flex-col items-center justify-end gap-2">
+                            <span className="text-xs font-semibold text-gray-900">{fill}%</span>
+                            <div className="flex h-28 w-full items-end rounded-md bg-gray-100">
+                              <div
+                                className={`w-full rounded-md transition-all ${
+                                  isAboveAvg ? "bg-emerald-500" : "bg-amber-500"
+                                }`}
+                                style={{ height: `${Math.max(fill, 3)}%` }}
+                                aria-label={`${day.day} fill rate ${fill}% across ${day.classes} classes`}
+                                title={`${day.day}: ${fill}% fill across ${day.classes} classes`}
+                              />
+                            </div>
+                            <div className="text-center leading-tight">
+                              <p className="text-xs font-medium text-gray-700">{day.day}</p>
+                              <p className="text-[11px] text-gray-400">{day.classes} cls</p>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex h-full flex-col items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 text-center">
+                      <BarChart3 className="mb-2 h-5 w-5 text-gray-400" />
+                      <p className="text-sm font-medium text-gray-700">No class fill data yet</p>
+                      <p className="mt-1 text-xs text-gray-500">Classes with attendance will appear here.</p>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

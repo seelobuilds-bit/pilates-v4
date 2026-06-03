@@ -66,6 +66,21 @@ assert.match(
   /reportQuery={buildReportsQuery\(period, locationId, moneyCurrency\)}/,
   "metric drilldowns should inherit the selected report location"
 )
+assert.match(
+  reportsPageSource,
+  /normalizeFillRateByDay/,
+  "reports page should normalize fill-rate-by-day chart rows into a stable weekday graphic"
+)
+assert.match(
+  reportsPageSource,
+  /grid h-full grid-cols-7 items-end gap-2/,
+  "class fill rate by day should render a seven-day bar chart graphic"
+)
+assert.match(
+  reportsPageSource,
+  /No class fill data yet/,
+  "class fill rate by day should show a clear empty state instead of a blank chart"
+)
 
 const baseQuerySource = fs.readFileSync("src/lib/reporting/studio-report-base-query.ts", "utf8")
 const classLocationFilters = baseQuerySource.match(/\.\.\.classSessionLocationFilter/g) || []
