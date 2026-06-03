@@ -5,10 +5,17 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
+  type BookingFlowLocationOverride,
   type BookingFlowMode,
   type ClassBookingFlowOverride,
   type StudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
+
+type LocationPriceOption = {
+  id: string
+  name: string
+  currency?: string | null
+}
 
 function cloneStudioDefaults(flow: StudioBookingFlowConfig): ClassBookingFlowOverride {
   return {
@@ -20,6 +27,7 @@ function cloneStudioDefaults(flow: StudioBookingFlowConfig): ClassBookingFlowOve
     packSizes: [...flow.normal.packSizes],
     packDiscountPercentBySize: { ...flow.normal.packDiscountPercentBySize },
     autoRenewPackEnabled: flow.normal.autoRenewPackEnabled,
+    locationOverrides: [],
   }
 }
 
@@ -28,10 +36,13 @@ export function ClassBookingFlowOverrideEditor(props: {
   useOverride: boolean
   value: ClassBookingFlowOverride | null
   disabled?: boolean
+  locations?: LocationPriceOption[]
+  basePrice?: number
+  defaultCurrency?: string
   onUseOverrideChange: (enabled: boolean, nextValue: ClassBookingFlowOverride | null) => void
   onChange: (nextValue: ClassBookingFlowOverride) => void
 }) {
-  const { studioFlow, useOverride, value, disabled, onUseOverrideChange, onChange } = props
+  const { studioFlow, useOverride, value, disabled, locations = [], basePrice, defaultCurrency = "usd", onUseOverrideChange, onChange } = props
   const current = value ?? cloneStudioDefaults(studioFlow)
   const enabledModes =
     current.enabledModes && current.enabledModes.length > 0
@@ -49,6 +60,62 @@ export function ClassBookingFlowOverrideEditor(props: {
       ...current,
       ...nextPatch,
     })
+  }
+
+  const getLocationOverride = (locationId: string) =>
+    current.locationOverrides?.find((override) => override.locationId === locationId) || null
+
+  const getLocationSingleFixedPrice = (locationId: string) => {
+    const override = getLocationOverride(locationId)
+    const offer = override?.singleOffers?.[0]
+    return offer?.pricingMode === "fixedPrice" && typeof offer.fixedPrice === "number"
+      ? String(offer.fixedPrice)
+      : ""
+  }
+
+  const updateLocationSinglePrice = (location: LocationPriceOption, rawValue: string) => {
+    const cleanedValue = rawValue.trim()
+    const existingOverrides = current.locationOverrides ?? []
+    const remainingOverrides = existingOverrides.filter((override) => override.locationId !== location.id)
+    const existing = getLocationOverride(location.id)
+
+    if (!cleanedValue) {
+      if (existing?.subscriptionOffers?.length || existing?.packOffers?.length) {
+        update({
+          locationOverrides: [
+            ...remainingOverrides,
+            {
+              ...existing,
+              singleOffers: null,
+            },
+          ],
+        })
+        return
+      }
+      update({ locationOverrides: remainingOverrides })
+      return
+    }
+
+    const parsedPrice = Number(cleanedValue)
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) return
+
+    const nextOverride: BookingFlowLocationOverride = {
+      ...existing,
+      locationId: location.id,
+      locationName: location.name,
+      singleOffers: [
+        {
+          id: "single-drop-in",
+          label: "Single Session",
+          description: `Book one class at ${location.name}.`,
+          pricingMode: "fixedPrice",
+          fixedPrice: Math.round(parsedPrice * 100) / 100,
+          discountPercent: null,
+        },
+      ],
+    }
+
+    update({ locationOverrides: [...remainingOverrides, nextOverride] })
   }
 
   const toggleMode = (mode: BookingFlowMode, enabled: boolean) => {
@@ -196,6 +263,40 @@ export function ClassBookingFlowOverrideEditor(props: {
               disabled={disabled}
             />
           </div>
+
+          {locations.length > 0 ? (
+            <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-3">
+              <div>
+                <p className="text-sm font-medium text-gray-900">Location drop-in prices</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Optional fixed single-class prices for multi-currency locations. Blank locations inherit the normal class price
+                  {typeof basePrice === "number" ? ` (${basePrice})` : ""}.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {locations.map((location) => {
+                  const currency = (location.currency || defaultCurrency).toUpperCase()
+                  return (
+                    <div key={location.id} className="space-y-2">
+                      <Label htmlFor={`location-drop-in-price-${location.id}`}>
+                        {location.name} ({currency})
+                      </Label>
+                      <Input
+                        id={`location-drop-in-price-${location.id}`}
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={getLocationSingleFixedPrice(location.id)}
+                        onChange={(event) => updateLocationSinglePrice(location, event.target.value)}
+                        disabled={disabled}
+                        placeholder={typeof basePrice === "number" ? String(basePrice) : "Inherit"}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-3">
             <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-3">

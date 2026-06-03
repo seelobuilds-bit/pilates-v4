@@ -63,15 +63,25 @@ assert.match(
 )
 assert.match(
   reportsPageSource,
-  /reportQuery={buildReportsQuery\(period, locationId, currency, revenueMode\)}/,
+  /reportQuery={buildReportsQuery\(period, locationId, moneyCurrency\)}/,
   "metric drilldowns should inherit the selected report location"
 )
 
 const baseQuerySource = fs.readFileSync("src/lib/reporting/studio-report-base-query.ts", "utf8")
-const classLocationFilters = baseQuerySource.match(/\.\.\.\(locationId \? { locationId } : {}\)/g) || []
+const classLocationFilters = baseQuerySource.match(/\.\.\.classSessionLocationFilter/g) || []
 assert.ok(
-  classLocationFilters.length >= 5,
-  `expected locationId filters across report class, booking, client, and cancellation queries; saw ${classLocationFilters.length}`
+  classLocationFilters.length >= 4,
+  `expected locationId filters across report class, booking, and cancellation queries; saw ${classLocationFilters.length}`
+)
+assert.match(
+  baseQuerySource,
+  /function resolveClassSessionLocationFilter\(args: { locationId\?: string; currencyLocationIds\?: string\[\] }\)/,
+  "report class/session queries should resolve combined location and currency location filters"
+)
+assert.match(
+  baseQuerySource,
+  /const locationClientFilter = locationId[\s\S]*bookings:[\s\S]*some:[\s\S]*classSession:[\s\S]*locationId/,
+  "client report rows should be limited to clients with bookings at the selected location"
 )
 assert.match(
   baseQuerySource,

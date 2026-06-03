@@ -312,12 +312,31 @@ async function fetchStandalonePaymentsWindow(args: {
 }
 
 async function fetchStudioPaymentCurrencies(studioId: string) {
-  const rows = await db.payment.findMany({
-    where: { studioId },
-    distinct: ["currency"],
-    select: { currency: true },
-  })
-  return rows.map((row) => row.currency).filter(Boolean).sort()
+  const [studio, paymentRows, accountRows, locationCurrencyById] = await Promise.all([
+    db.studio.findUnique({
+      where: { id: studioId },
+      select: { stripeCurrency: true },
+    }),
+    db.payment.findMany({
+      where: { studioId },
+      distinct: ["currency"],
+      select: { currency: true },
+    }),
+    db.studioStripeAccount.findMany({
+      where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
+      distinct: ["currency"],
+      select: { currency: true },
+    }),
+    fetchLocationCurrencyContext(studioId),
+  ])
+  return Array.from(
+    new Set([
+      studio?.stripeCurrency?.toLowerCase() || "usd",
+      ...paymentRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+      ...accountRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+      ...Array.from(locationCurrencyById.values()).map((currency) => currency.toLowerCase()),
+    ])
+  ).sort()
 }
 
 export async function fetchStudioReportBaseData(args: {

@@ -91,6 +91,7 @@ export type ClassBookingFlowOverride = {
   singleOffers?: BookingFlowSingleOffer[] | null
   subscriptionOffers?: BookingFlowSubscriptionOffer[] | null
   packOffers?: BookingFlowPackOffer[] | null
+  locationOverrides?: BookingFlowLocationOverride[] | null
 }
 
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
@@ -719,6 +720,9 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
     singleOffers,
     subscriptionOffers,
     packOffers,
+    locationOverrides: Array.isArray(parsed.locationOverrides)
+      ? normalizeLocationOverrides(parsed.locationOverrides)
+      : null,
   }
 }
 
@@ -793,7 +797,10 @@ export function resolveClassBookingFlow(args: {
     singleOffers,
     subscriptionOffers,
     packOffers,
-    locationOverrides: studioConfig.normal.locationOverrides,
+    locationOverrides:
+      classOverride.locationOverrides && classOverride.locationOverrides.length > 0
+        ? classOverride.locationOverrides
+        : studioConfig.normal.locationOverrides,
   }
 }
 

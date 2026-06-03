@@ -169,7 +169,7 @@ export async function buildFastStudioReportResponse(args: {
     ? Prisma.sql`0`
     : Prisma.sql`COALESCE(p."refundedAmount", 0)`
 
-  const [studio, locations, paymentCurrencyRows] = await Promise.all([
+  const [studio, locations, paymentCurrencyRows, stripeAccountCurrencyRows] = await Promise.all([
     db.studio.findUnique({
       where: { id: studioId },
       select: { stripeCurrency: true },
@@ -184,9 +184,20 @@ export async function buildFastStudioReportResponse(args: {
       distinct: ["currency"],
       select: { currency: true },
     }),
+    db.studioStripeAccount.findMany({
+      where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
+      distinct: ["currency"],
+      select: { currency: true },
+    }),
   ])
   const reportDisplayCurrency = (displayCurrency || studio?.stripeCurrency || "usd").toLowerCase()
-  const paymentCurrencies = paymentCurrencyRows.map((row) => row.currency).filter(Boolean).sort()
+  const paymentCurrencies = Array.from(
+    new Set([
+      studio?.stripeCurrency?.toLowerCase() || "usd",
+      ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+      ...stripeAccountCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+    ])
+  ).sort()
 
   const [
     bookingRevenueRows,

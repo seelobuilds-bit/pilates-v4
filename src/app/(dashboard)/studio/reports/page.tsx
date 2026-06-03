@@ -712,15 +712,11 @@ export default function ReportsPage() {
   useEffect(() => {
     const fetchFilterMetadata = async () => {
       try {
-        const [settingsRes, accountsRes, locationsRes] = await Promise.all([
-          fetch('/api/studio/settings'),
-          fetch('/api/studio/stripe/accounts'),
-          fetch('/api/studio/locations'),
-        ])
-        const settingsData = settingsRes.ok ? await settingsRes.json() : null
-        const defaultCurrency = String(settingsData?.stripeCurrency || 'usd').toLowerCase()
+        const filtersRes = await fetch('/api/studio/reports/filters')
+        const filtersData = filtersRes.ok ? await filtersRes.json() : null
+        const defaultCurrency = String(filtersData?.defaultCurrency || 'usd').toLowerCase()
         setDefaultCurrency(defaultCurrency)
-        const locationsData = locationsRes.ok ? await locationsRes.json() : null
+        const locationsData = filtersData?.locations
         if (Array.isArray(locationsData)) {
           setReportLocations(
             locationsData
@@ -728,13 +724,12 @@ export default function ReportsPage() {
               .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
           )
         }
-        const accountData = accountsRes.ok ? await accountsRes.json() : null
-        const accountCurrencies = Array.isArray(accountData?.accounts)
-          ? accountData.accounts
-              .filter((account: { disabledAt?: string | null; currency?: string | null }) => !account.disabledAt && account.currency)
-              .map((account: { currency: string }) => account.currency.toLowerCase())
+        const reportCurrencies = Array.isArray(filtersData?.paymentCurrencies)
+          ? filtersData.paymentCurrencies.map((value: string) => String(value).toLowerCase()).filter(Boolean)
           : []
-        const uniqueCurrencies = Array.from(new Set([defaultCurrency, ...accountCurrencies])).filter(Boolean)
+        const uniqueCurrencies = Array.from(
+          new Set([...currencyOptionsRef.current.map((option) => option.value), defaultCurrency, ...reportCurrencies])
+        ).filter(Boolean).sort()
         defaultCurrencyRef.current = defaultCurrency
         const nextCurrencyOptions = uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() }))
         currencyOptionsRef.current = nextCurrencyOptions

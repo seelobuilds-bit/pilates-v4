@@ -52,6 +52,7 @@ interface Location {
   id: string
   name: string
   isActive: boolean
+  currency?: string | null
 }
 
 interface Teacher {
@@ -138,11 +139,12 @@ export default function EditClassTypePage({
           params.set("days", reportPeriod === CUSTOM_PERIOD_VALUE ? DEFAULT_REPORT_PERIOD : reportPeriod)
         }
 
-        const [classTypeRes, locationsRes, teachersRes, settingsRes] = await Promise.all([
+        const [classTypeRes, locationsRes, teachersRes, settingsRes, stripeAccountsRes] = await Promise.all([
           fetch(`/api/studio/class-types/${resolvedParams.classTypeId}?${params.toString()}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/teachers"),
           fetch("/api/studio/settings"),
+          fetch("/api/studio/stripe/accounts"),
         ])
         
         if (!classTypeRes.ok) {
@@ -163,17 +165,31 @@ export default function EditClassTypePage({
         setSelectedLocations(data.locationIds || [])
         setSelectedTeachers(data.teacherIds || [])
         setStats(data.stats || emptyClassTypeStats)
-        setCurrency(typeof data.currency === "string" ? data.currency : "usd")
+        const classCurrency = typeof data.currency === "string" ? data.currency.toLowerCase() : "usd"
+        setCurrency(classCurrency)
         const parsedClassBookingFlow = parseClassBookingFlowOverride(data.bookingFlowConfig)
         setUseBookingFlowOverride(Boolean(parsedClassBookingFlow))
         setBookingFlowOverride(parsedClassBookingFlow)
         
+        const stripeAccountsData = stripeAccountsRes.ok ? await stripeAccountsRes.json() : null
+        const currencyByLocationId = new Map<string, string>()
+        if (Array.isArray(stripeAccountsData?.accounts)) {
+          for (const account of stripeAccountsData.accounts) {
+            if (!account?.locationId || !account?.currency || account.disabledAt) continue
+            currencyByLocationId.set(String(account.locationId), String(account.currency).toLowerCase())
+          }
+        }
+
         if (locationsRes.ok) {
           const locData = await locationsRes.json()
-          setLocations(locData)
+          const locationsWithCurrency = locData.map((location: Location) => ({
+            ...location,
+            currency: currencyByLocationId.get(location.id) || classCurrency,
+          }))
+          setLocations(locationsWithCurrency)
           // If no locations selected yet and we have locations, select all by default
-          if (locData.length > 0) {
-            setSelectedLocations(prev => prev.length === 0 ? locData.filter((l: Location) => l.isActive).map((l: Location) => l.id) : prev)
+          if (locationsWithCurrency.length > 0) {
+            setSelectedLocations(prev => prev.length === 0 ? locationsWithCurrency.filter((l: Location) => l.isActive).map((l: Location) => l.id) : prev)
           }
         }
         
@@ -671,6 +687,9 @@ export default function EditClassTypePage({
                   studioFlow={studioBookingFlow}
                   useOverride={useBookingFlowOverride}
                   value={bookingFlowOverride}
+                  locations={activeLocations}
+                  basePrice={Number(formData.price || 0)}
+                  defaultCurrency={currency}
                   disabled={saving}
                   onUseOverrideChange={(enabled, nextValue) => {
                     setUseBookingFlowOverride(enabled)

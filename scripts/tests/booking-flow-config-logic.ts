@@ -185,6 +185,35 @@ assert.equal(calculateBookingFlowPrice({
   offerId: "donegal-membership-4",
 }), 70)
 
+const classLocationFlow = resolveClassBookingFlowForLocation({
+  studioConfig: studioFlow,
+  locationName: "Donegal Town",
+  classOverride: {
+    enabledModes: ["single", "pack"],
+    defaultMode: "single",
+    locationOverrides: [
+      {
+        locationName: "Donegal Town",
+        singleOffers: [
+          {
+            id: "single-drop-in",
+            label: "Single Session",
+            description: "Class-specific Donegal price",
+            pricingMode: "fixedPrice",
+            fixedPrice: 23,
+          },
+        ],
+      },
+    ],
+  },
+})
+assert.equal(calculateBookingFlowPrice({
+  basePrice: 17,
+  bookingType: "single",
+  flow: classLocationFlow,
+  offerId: "single-drop-in",
+}), 23)
+
 const classFlow = resolveClassBookingFlow({
   studioConfig: studioFlow,
   classOverride: {

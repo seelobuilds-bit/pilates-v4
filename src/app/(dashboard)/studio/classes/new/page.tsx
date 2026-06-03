@@ -18,6 +18,13 @@ import {
 import { ArrowLeft, Clock, Users } from "lucide-react"
 import { getCurrencySymbol } from "@/lib/utils"
 
+type LocationOption = {
+  id: string
+  name: string
+  isActive: boolean
+  currency?: string | null
+}
+
 export default function NewClassTypePage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
@@ -25,6 +32,7 @@ export default function NewClassTypePage() {
   const [studioBookingFlow, setStudioBookingFlow] = useState<StudioBookingFlowConfig>(
     DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
   )
+  const [locations, setLocations] = useState<LocationOption[]>([])
   const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
   const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
   const [formData, setFormData] = useState({
@@ -36,25 +44,49 @@ export default function NewClassTypePage() {
   })
 
   useEffect(() => {
-    async function fetchCurrency() {
+    async function fetchSetupData() {
       try {
-        const res = await fetch("/api/studio/settings")
-        if (!res.ok) return
-        const data = await res.json()
+        const [settingsRes, locationsRes, stripeAccountsRes] = await Promise.all([
+          fetch("/api/studio/settings"),
+          fetch("/api/studio/locations"),
+          fetch("/api/studio/stripe/accounts"),
+        ])
+        if (!settingsRes.ok) return
+        const data = await settingsRes.json()
+        const defaultCurrency = typeof data?.stripeCurrency === "string" ? data.stripeCurrency.toLowerCase() : "usd"
         if (typeof data?.stripeCurrency === "string") {
-          setCurrency(data.stripeCurrency.toLowerCase())
+          setCurrency(defaultCurrency)
         }
         setStudioBookingFlow(
           parseStudioBookingFlowConfig(
             data?.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
           )
         )
+        const stripeAccountsData = stripeAccountsRes.ok ? await stripeAccountsRes.json() : null
+        const currencyByLocationId = new Map<string, string>()
+        if (Array.isArray(stripeAccountsData?.accounts)) {
+          for (const account of stripeAccountsData.accounts) {
+            if (!account?.locationId || !account?.currency || account.disabledAt) continue
+            currencyByLocationId.set(String(account.locationId), String(account.currency).toLowerCase())
+          }
+        }
+        const locationsData = locationsRes.ok ? await locationsRes.json() : null
+        if (Array.isArray(locationsData)) {
+          setLocations(
+            locationsData
+              .filter((location: LocationOption) => location?.id && location?.name && location.isActive !== false)
+              .map((location: LocationOption) => ({
+                ...location,
+                currency: currencyByLocationId.get(location.id) || defaultCurrency,
+              }))
+          )
+        }
       } catch (error) {
-        console.error("Failed to load studio currency:", error)
+        console.error("Failed to load class setup data:", error)
       }
     }
 
-    void fetchCurrency()
+    void fetchSetupData()
   }, [])
 
   const currencySymbol = getCurrencySymbol(currency)
@@ -187,6 +219,9 @@ export default function NewClassTypePage() {
               studioFlow={studioBookingFlow}
               useOverride={useBookingFlowOverride}
               value={bookingFlowOverride}
+              locations={locations}
+              basePrice={Number(formData.price || 0)}
+              defaultCurrency={currency}
               disabled={loading}
               onUseOverrideChange={(enabled, nextValue) => {
                 setUseBookingFlowOverride(enabled)
