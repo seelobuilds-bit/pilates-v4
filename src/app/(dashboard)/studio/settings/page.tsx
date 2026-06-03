@@ -670,7 +670,11 @@ export default function SettingsPage() {
       setSaveMessage({ type: "error", text: "Demo account is read-only." })
       return
     }
-    if (!confirm(`Disable ${account.label}? Payments will no longer route to this account.`)) return
+    const actionLabel = account.isDraft ? "Delete draft" : "Disable"
+    const confirmMessage = account.isDraft
+      ? `Delete draft ${account.label}? This only removes the saved location/currency setup.`
+      : `Disable ${account.label}? Payments will no longer route to this account.`
+    if (!confirm(confirmMessage)) return
 
     setSavingStripeAccountId(account.id)
     setSaveMessage(null)
@@ -684,12 +688,15 @@ export default function SettingsPage() {
         throw new Error(data?.error || "Failed to disable Stripe account")
       }
       await Promise.all([fetchMultiStripeAccounts(), fetchStripeStatus()])
-      setStripeAccountMessage({ type: "success", text: "Stripe account disabled" })
+      setStripeAccountMessage({
+        type: "success",
+        text: account.isDraft ? "Draft account deleted" : "Stripe account disabled",
+      })
     } catch (error) {
-      console.error("Error disabling Stripe account:", error)
+      console.error(`Error ${actionLabel.toLowerCase()} Stripe account:`, error)
       setStripeAccountMessage({
         type: "error",
-        text: error instanceof Error ? error.message : "Failed to disable Stripe account",
+        text: error instanceof Error ? error.message : `Failed to ${actionLabel.toLowerCase()} Stripe account`,
       })
     } finally {
       setSavingStripeAccountId(null)
@@ -1554,7 +1561,7 @@ export default function SettingsPage() {
                               className="text-red-600 hover:text-red-700"
                             >
                               <Trash2 className="h-4 w-4 mr-2" />
-                              Disable
+                              {account.isDraft ? "Delete Draft" : "Disable"}
                             </Button>
                           </div>
                         </div>

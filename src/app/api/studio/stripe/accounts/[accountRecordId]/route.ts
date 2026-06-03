@@ -221,15 +221,24 @@ export async function POST(request: NextRequest, context: RouteContext) {
 export async function DELETE(_request: NextRequest, context: RouteContext) {
   const auth = await requireOwnerStudioAccess()
   if ("error" in auth) return auth.error
-  if (!(await requireMultiStripeAccess(auth.studioId))) {
+  const { accountRecordId } = await context.params
+  const account = await getOwnedAccount(auth.studioId, accountRecordId)
+  if (!account) return NextResponse.json({ error: "Stripe account not found" }, { status: 404 })
+
+  if (!account.stripeAccountId.startsWith("pending_") && !(await requireMultiStripeAccess(auth.studioId))) {
     return NextResponse.json(
       { error: "Multiple Stripe accounts are not enabled for this studio" },
       { status: 403 }
     )
   }
-  const { accountRecordId } = await context.params
-  const account = await getOwnedAccount(auth.studioId, accountRecordId)
-  if (!account) return NextResponse.json({ error: "Stripe account not found" }, { status: 404 })
+
+  if (account.stripeAccountId.startsWith("pending_")) {
+    await db.studioStripeAccount.delete({
+      where: { id: account.id },
+    })
+
+    return NextResponse.json({ success: true, deleted: true })
+  }
 
   await db.studioStripeAccount.update({
     where: { id: account.id },
