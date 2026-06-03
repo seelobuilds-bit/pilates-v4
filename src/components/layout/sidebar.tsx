@@ -69,7 +69,8 @@ const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed-v1"
 const SIDEBAR_MODE_KEY = "sidebar-mode-v1"
 const SIDEBAR_WORKING_LINKS_KEY = "sidebar-working-links-v1"
 const WORKING_SLOT_COUNT = 4
-const ROUTE_PREFETCH_BATCH_DELAY_MS = 180
+const ROUTE_PREFETCH_BATCH_DELAY_MS = 350
+const MAX_BACKGROUND_ROUTE_PREFETCHES = 4
 const DEFAULT_MODULE_ACCESS: ModuleAccess = {
   invoicesEnabled: true,
   employeesEnabled: false,
@@ -435,7 +436,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     setWorkingLinkHrefs((prev) => normalizeWorkingLinks(prev, filteredStudioHrefList))
   }, [filteredStudioHrefList, isStudioOwner, moduleAccessLoaded])
 
-  // Keep the most likely routes warm quickly so top-level nav feels instant.
+  // Keep only the most likely routes warm; broad API warming can compete with the active page.
   useEffect(() => {
     const prefetchCandidates = new Set<string>()
     const primaryHref =
@@ -448,17 +449,22 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     if (isStudioOwner && sidebarMode === "working") {
       workingPrimaryLinks.forEach((link) => prefetchCandidates.add(link.href))
     } else {
-      links.slice(0, 6).forEach((link) => prefetchCandidates.add(link.href))
+      links.slice(0, 3).forEach((link) => prefetchCandidates.add(link.href))
     }
 
     prefetchCandidates.forEach((href) => router.prefetch(href))
-    prefetchDashboardApi(Array.from(prefetchCandidates).flatMap(apiPrefetchUrlsForHref))
+    if (primaryHref) {
+      prefetchDashboardApi(apiPrefetchUrlsForHref(primaryHref))
+    }
   }, [isStudioOwner, links, router, sidebarMode, workingPrimaryLinks])
 
-  // Then warm the rest of the app quietly after the shell is usable.
+  // Then warm a small number of route bundles quietly. API data warms on hover/focus/click.
   useEffect(() => {
     if (!moduleAccessLoaded) return
-    const hrefs = links.map((link) => link.href)
+    const hrefs = links
+      .map((link) => link.href)
+      .filter((href) => href !== pathname)
+      .slice(0, MAX_BACKGROUND_ROUTE_PREFETCHES)
     const timeouts: Array<ReturnType<typeof setTimeout>> = []
     let cancelled = false
 
@@ -467,7 +473,6 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
         const timeout = setTimeout(() => {
           if (cancelled) return
           router.prefetch(href)
-          prefetchDashboardApi(apiPrefetchUrlsForHref(href))
         }, index * ROUTE_PREFETCH_BATCH_DELAY_MS)
         timeouts.push(timeout)
       })
@@ -478,7 +483,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
       cancelIdle()
       timeouts.forEach((timeout) => clearTimeout(timeout))
     }
-  }, [links, moduleAccessLoaded, router])
+  }, [links, moduleAccessLoaded, pathname, router])
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(isCollapsed))

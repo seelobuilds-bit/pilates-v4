@@ -3,8 +3,7 @@ import { DM_Sans, Instrument_Serif } from "next/font/google"
 import Script from "next/script"
 import "./globals.css"
 import { Providers } from "@/components/providers"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
+import { getSession } from "@/lib/session"
 
 const dmSans = DM_Sans({
   subsets: ["latin"],
@@ -30,7 +29,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const session = await getServerSession(authOptions)
+  const session = await getSession()
   const shouldLoadClarity = process.env.NODE_ENV === "production"
 
   return (
