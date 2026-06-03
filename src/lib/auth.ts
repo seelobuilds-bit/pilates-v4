@@ -90,9 +90,10 @@ export const authOptions: NextAuthOptions = {
     })
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id
+        token.email = user.email
         token.role = user.role
         token.firstName = user.firstName
         token.lastName = user.lastName
@@ -101,11 +102,22 @@ export const authOptions: NextAuthOptions = {
         token.teacherId = user.teacherId
         token.isDemoSession = Boolean((user as { isDemoSession?: boolean }).isDemoSession)
       }
+      if (trigger === "update" && session?.user) {
+        const nextUser = session.user as {
+          email?: unknown
+          firstName?: unknown
+          lastName?: unknown
+        }
+        if (typeof nextUser.email === "string") token.email = nextUser.email
+        if (typeof nextUser.firstName === "string") token.firstName = nextUser.firstName
+        if (typeof nextUser.lastName === "string") token.lastName = nextUser.lastName
+      }
       return token
     },
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.id as string
+        session.user.email = token.email as string
         session.user.role = token.role as string
         session.user.firstName = token.firstName as string
         session.user.lastName = token.lastName as string

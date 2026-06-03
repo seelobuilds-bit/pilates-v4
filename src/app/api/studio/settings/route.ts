@@ -65,6 +65,13 @@ export async function GET() {
           nonRefundableCancellationHours: true,
           country: true,
           timezone: true,
+          owner: {
+            select: {
+              firstName: true,
+              lastName: true,
+              email: true,
+            },
+          },
           timeOffPolicyOverride: {
             select: {
               annualLeaveWeeksOverride: true,

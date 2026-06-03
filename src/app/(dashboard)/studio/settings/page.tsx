@@ -254,7 +254,7 @@ type StudioSettings = {
 }
 
 export default function SettingsPage() {
-  const { data: session } = useSession()
+  const { data: session, update: updateSession } = useSession()
   const searchParams = useSearchParams()
   const stripeParam = searchParams.get("stripe")
   const isDemoSession = session?.user?.isDemoSession === true
@@ -262,8 +262,10 @@ export default function SettingsPage() {
   const [studio, setStudio] = useState<StudioSettings | null>(null)
   const [loading, setLoading] = useState(true)
   const [savingStudio, setSavingStudio] = useState(false)
+  const [savingOwner, setSavingOwner] = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
   const [saveMessage, setSaveMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
+  const [ownerMessage, setOwnerMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const [stripeStatus, setStripeStatus] = useState<StripeStatus | null>(null)
   const [activeTemplates, setActiveTemplates] = useState(0)
   const [baseUrl, setBaseUrl] = useState("")
@@ -284,6 +286,11 @@ export default function SettingsPage() {
     currency: "gbp",
     country: "GB",
     isDefault: false,
+  })
+  const [ownerAccount, setOwnerAccount] = useState({
+    firstName: "",
+    lastName: "",
+    email: "",
   })
 
   useEffect(() => {
@@ -359,6 +366,11 @@ export default function SettingsPage() {
             ? storedFont
             : "inter"
         setEmbedFont(resolvedFont)
+        setOwnerAccount({
+          firstName: String(data.owner?.firstName || ""),
+          lastName: String(data.owner?.lastName || ""),
+          email: String(data.owner?.email || ""),
+        })
         setStudio({
           name: data.name,
           subdomain: data.subdomain,
@@ -746,6 +758,54 @@ export default function SettingsPage() {
       alert("Failed to connect Stripe. Please check your connection and try again.")
     } finally {
       setConnectingStripe(false)
+    }
+  }
+
+  const handleSaveOwnerAccount = async () => {
+    if (isDemoSession) {
+      setOwnerMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+
+    const firstName = ownerAccount.firstName.trim()
+    const lastName = ownerAccount.lastName.trim()
+    const email = ownerAccount.email.trim().toLowerCase()
+
+    if (!firstName || !lastName || !email) {
+      setOwnerMessage({ type: "error", text: "First name, last name, and email are required" })
+      return
+    }
+
+    setSavingOwner(true)
+    setOwnerMessage(null)
+
+    try {
+      const res = await fetch("/api/studio/settings/owner", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ firstName, lastName, email }),
+      })
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok || !data?.owner) {
+        setOwnerMessage({ type: "error", text: data?.error || "Failed to save owner account" })
+        return
+      }
+
+      setOwnerAccount(data.owner)
+      await updateSession({
+        user: {
+          firstName: data.owner.firstName,
+          lastName: data.owner.lastName,
+          email: data.owner.email,
+        },
+      })
+      setOwnerMessage({ type: "success", text: "Owner account saved" })
+    } catch (error) {
+      console.error("Error saving owner account:", error)
+      setOwnerMessage({ type: "error", text: "Failed to save owner account" })
+    } finally {
+      setSavingOwner(false)
     }
   }
 
@@ -1834,6 +1894,71 @@ export default function SettingsPage() {
             <Button onClick={handleSaveStudioSettings} disabled={savingStudio || isDemoSession} className="bg-violet-600 hover:bg-violet-700">
               {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Owner Account */}
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Settings className="h-5 w-5 text-gray-400" />
+              Owner Account
+            </CardTitle>
+            <CardDescription>
+              Update the studio owner name and login email.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="owner-first-name">First Name</Label>
+                <Input
+                  id="owner-first-name"
+                  value={ownerAccount.firstName}
+                  onChange={(event) =>
+                    setOwnerAccount((prev) => ({ ...prev, firstName: event.target.value }))
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="owner-last-name">Last Name</Label>
+                <Input
+                  id="owner-last-name"
+                  value={ownerAccount.lastName}
+                  onChange={(event) =>
+                    setOwnerAccount((prev) => ({ ...prev, lastName: event.target.value }))
+                  }
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="owner-email">Owner Email</Label>
+              <Input
+                id="owner-email"
+                type="email"
+                value={ownerAccount.email}
+                onChange={(event) =>
+                  setOwnerAccount((prev) => ({ ...prev, email: event.target.value }))
+                }
+              />
+              <p className="text-xs text-gray-500">
+                This is the email used to log in and for owner-level Stripe setup.
+              </p>
+            </div>
+            {ownerMessage && (
+              <p className={`text-sm ${ownerMessage.type === "success" ? "text-emerald-600" : "text-red-600"}`}>
+                {ownerMessage.text}
+              </p>
+            )}
+            <Button
+              type="button"
+              onClick={handleSaveOwnerAccount}
+              disabled={savingOwner || isDemoSession}
+              className="bg-violet-600 hover:bg-violet-700"
+            >
+              {savingOwner && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save Owner Account
             </Button>
           </CardContent>
         </Card>
