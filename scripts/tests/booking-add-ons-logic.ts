@@ -13,6 +13,9 @@ function readSource(file: string) {
 const addOnsPanel = readSource("src/components/booking/booking-add-ons-panel.tsx")
 const bookPage = readSource("src/app/(booking)/[subdomain]/book/page.tsx")
 const embedPage = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
+const bookingDataApi = readSource("src/app/api/booking/[subdomain]/data/route.ts")
+const bookingFlowPage = readSource("src/app/(dashboard)/studio/booking-flow/page.tsx")
+const settingsPage = readSource("src/app/(dashboard)/studio/settings/page.tsx")
 const storeApi = readSource("src/app/api/booking/[subdomain]/store/route.ts")
 const storeCheckout = readSource("src/app/api/booking/[subdomain]/store/checkout/route.ts")
 
@@ -27,6 +30,12 @@ assert.match(addOnsPanel, /\/\$\{subdomain\}\/store\/\$\{product\.id\}/, "Bookin
 
 assert.match(bookPage, /<BookingAddOnsPanel/, "Public booking checkout should render booking add-ons")
 assert.match(embedPage, /<BookingAddOnsPanel/, "Embedded booking checkout should render booking add-ons")
+assert.match(embedPage, /readCachedEmbedStudioData/, "Embedded booking should render from short browser-side studio data cache")
+assert.match(embedPage, /writeCachedEmbedStudioData/, "Embedded booking should refresh the browser-side studio data cache")
+assert.doesNotMatch(embedPage, /\/api\/booking\/\$\{subdomain\}\/data`,\s*\{\s*cache:\s*"no-store"/, "Embedded booking should not bypass public booking data caching")
+assert.match(bookingDataApi, /public, max-age=60, s-maxage=300, stale-while-revalidate=600/, "Public booking data should be briefly cacheable for faster embeds")
+assert.match(bookingFlowPage, /loading="eager" fetchpriority="high"/, "Booking flow embed snippet should prioritize iframe loading")
+assert.match(settingsPage, /loading="eager" fetchpriority="high"/, "Settings embed snippet should prioritize iframe loading")
 assert.match(storeApi, /embedMode \? \{ showOnBookingEmbed: true \} : \{\}/, "Store API should filter embed products by booking add-on visibility")
 assert.match(storeCheckout, /origin:\s*"STORE"/, "Add-on cart checkout should remain store-attributed")
 

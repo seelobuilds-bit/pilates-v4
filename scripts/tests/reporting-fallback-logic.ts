@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import { buildPartialReportsPayload } from "../../src/lib/reporting/fallback"
 
 const startDate = new Date("2026-03-01T00:00:00.000Z")
@@ -50,5 +51,22 @@ assert.equal(withChurnMeta.retention.churnDefinition, "inactive clients / total 
 assert.equal(withChurnMeta.range.days, 7)
 assert.equal(withChurnMeta.range.startDate, startDate.toISOString())
 assert.equal(withChurnMeta.range.endDate, endDate.toISOString())
+
+const studioReportResponseSource = fs.readFileSync("src/lib/reporting/studio-report-response.ts", "utf8")
+assert.match(
+  studioReportResponseSource,
+  /Fast custom reports payload failed; retrying with full report builder/,
+  "custom reports should try the full builder before returning degraded fallback data"
+)
+assert.match(
+  studioReportResponseSource,
+  /full_after_fast_failure_build/,
+  "custom reports fallback retry should be visible in report timing"
+)
+assert.match(
+  studioReportResponseSource,
+  /buildStudioReportFallbackResponse/,
+  "reports should still keep the partial fallback as the final safety net"
+)
 
 console.log("Reporting fallback payload logic passed")

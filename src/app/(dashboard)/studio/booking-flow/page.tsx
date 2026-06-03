@@ -123,17 +123,17 @@ export default function StudioBookingFlowPage() {
 
   const bookingEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
-    return `<iframe id="sf-booking-embed-${studio.subdomain}" src="${bookingEmbedUrl}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>`
+    return `<iframe id="sf-booking-embed-${studio.subdomain}" src="${bookingEmbedUrl}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>`
   }, [bookingEmbedUrl, studio?.subdomain])
 
   const accountEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
-    return `<iframe id="sf-account-embed-${studio.subdomain}" src="${accountEmbedUrl}" width="100%" style="display:block;width:100%;height:960px;min-height:960px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>`
+    return `<iframe id="sf-account-embed-${studio.subdomain}" src="${accountEmbedUrl}" width="100%" style="display:block;width:100%;height:960px;min-height:960px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>`
   }, [accountEmbedUrl, studio?.subdomain])
 
   const vaultEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
-    return `<iframe id="sf-vault-embed-${studio.subdomain}" src="${vaultEmbedUrl}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="lazy" allowtransparency="true"></iframe>`
+    return `<iframe id="sf-vault-embed-${studio.subdomain}" src="${vaultEmbedUrl}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>`
   }, [studio?.subdomain, vaultEmbedUrl])
 
   const copy = async (value: string) => {

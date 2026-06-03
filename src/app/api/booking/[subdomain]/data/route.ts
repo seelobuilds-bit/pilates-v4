@@ -5,6 +5,8 @@ import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 
 export const dynamic = "force-dynamic"
 
+const PUBLIC_BOOKING_DATA_CACHE_CONTROL = "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -145,7 +147,7 @@ export async function GET(
       hasVault: studio.vaultSubscriptionPlans.length > 0
     }, {
       headers: {
-        "Cache-Control": "no-store, max-age=0",
+        "Cache-Control": PUBLIC_BOOKING_DATA_CACHE_CONTROL,
       },
     })
   } catch (error) {
