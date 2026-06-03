@@ -23,9 +23,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { SegmentTargetPicker } from "@/components/studio/segment-target-picker"
 import {
   DELAY_UNIT_OPTIONS,
@@ -34,6 +34,7 @@ import {
   splitDelayMinutes,
   toDelayMinutes,
 } from "@/lib/automation-delay"
+import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
 
 const TRIGGERS = [
   {
@@ -110,6 +111,8 @@ type StepForm = {
   delayUnit: DelayUnit
   subject: string
   body: string
+  htmlBody: string
+  emailMode: "builder" | "plain" | "html"
 }
 
 type Location = {
@@ -130,6 +133,26 @@ type FormTemplateOption = {
   type: string
 }
 
+type StudioSettingsResponse = {
+  name?: string
+  primaryColor?: string | null
+  logoUrl?: string | null
+  brandingFoundation?: {
+    branding?: {
+      primaryColor?: string
+      canvasColor?: string
+      surfaceColor?: string
+      textPrimary?: string
+      textMuted?: string
+      logoUrl?: string | null
+    }
+    typography?: {
+      displayFontFamily?: string
+      bodyFontFamily?: string
+    }
+  }
+}
+
 function makeStep(index: number): StepForm {
   const seedDelay = index === 0 ? 1 : index * 24 * 60
   const initialDelay = splitDelayMinutes(seedDelay)
@@ -140,6 +163,8 @@ function makeStep(index: number): StepForm {
     delayUnit: initialDelay.unit,
     subject: index === 0 ? "Welcome to {{studioName}}" : "",
     body: "",
+    htmlBody: "",
+    emailMode: "builder",
   }
 }
 
@@ -161,6 +186,7 @@ export default function NewAutomationPage() {
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
   const [formTemplates, setFormTemplates] = useState<FormTemplateOption[]>([])
+  const [branding, setBranding] = useState<MarketingPreviewBranding | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -187,10 +213,11 @@ export default function NewAutomationPage() {
   useEffect(() => {
     async function fetchDependencies() {
       try {
-        const [locationsRes, segmentsRes, formsRes] = await Promise.all([
+        const [locationsRes, segmentsRes, formsRes, settingsRes] = await Promise.all([
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/forms"),
+          fetch("/api/studio/settings"),
         ])
 
         if (locationsRes.ok) {
@@ -216,6 +243,21 @@ export default function NewAutomationPage() {
                   }))
               : []
           )
+        }
+
+        if (settingsRes.ok) {
+          const settings = (await settingsRes.json()) as StudioSettingsResponse
+          setBranding({
+            studioName: settings.name,
+            primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
+            canvasColor: settings.brandingFoundation?.branding?.canvasColor,
+            surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
+            textColor: settings.brandingFoundation?.branding?.textPrimary,
+            mutedColor: settings.brandingFoundation?.branding?.textMuted,
+            bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
+            displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
+            logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
+          })
         }
       } catch (err) {
         console.error("Failed to fetch automation dependencies", err)
@@ -281,7 +323,12 @@ export default function NewAutomationPage() {
           channel: step.channel,
           subject: step.channel === "EMAIL" ? step.subject.trim() : null,
           body: step.body,
-          htmlBody: null,
+          htmlBody:
+            step.channel === "EMAIL"
+              ? step.emailMode === "html"
+                ? step.htmlBody
+                : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, body: step.body, branding })
+              : null,
           delayMinutes: toDelayMinutes(step.delayValue, step.delayUnit),
         })),
       }
@@ -539,7 +586,15 @@ export default function NewAutomationPage() {
                   <div className="grid gap-4 md:grid-cols-5">
                     <div className="space-y-2 md:col-span-2">
                       <Label>Channel</Label>
-                      <Select value={step.channel} onValueChange={(value) => updateStep(step.id, { channel: value as "EMAIL" | "SMS" })}>
+                      <Select
+                        value={step.channel}
+                        onValueChange={(value) =>
+                          updateStep(step.id, {
+                            channel: value as "EMAIL" | "SMS",
+                            emailMode: value === "SMS" ? "plain" : step.emailMode,
+                          })
+                        }
+                      >
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
@@ -592,24 +647,18 @@ export default function NewAutomationPage() {
                     Choose a delay greater than 0. This step sends {formatDelayLabel(step.delayValue, step.delayUnit)} after trigger.
                   </p>
 
-                  {step.channel === "EMAIL" && (
-                    <div className="mt-4 space-y-2">
-                      <Label>Subject</Label>
-                      <Input
-                        value={step.subject}
-                        onChange={(e) => updateStep(step.id, { subject: e.target.value })}
-                        placeholder="e.g. Quick check-in from {{studioName}}"
-                      />
-                    </div>
-                  )}
-
-                  <div className="mt-4 space-y-2">
-                    <Label>Message</Label>
-                    <Textarea
-                      rows={5}
-                      value={step.body}
-                      onChange={(e) => updateStep(step.id, { body: e.target.value })}
-                      placeholder="Use variables like {{firstName}}, {{studioName}}, {{className}}"
+                  <div className="mt-4">
+                    <MarketingMessageComposer
+                      channel={step.channel}
+                      subject={step.subject}
+                      body={step.body}
+                      htmlBody={step.htmlBody}
+                      emailMode={step.emailMode}
+                      branding={branding}
+                      onSubjectChange={(value) => updateStep(step.id, { subject: value })}
+                      onBodyChange={(value) => updateStep(step.id, { body: value })}
+                      onHtmlBodyChange={(value) => updateStep(step.id, { htmlBody: value })}
+                      onEmailModeChange={(value) => updateStep(step.id, { emailMode: value })}
                     />
                   </div>
                 </div>

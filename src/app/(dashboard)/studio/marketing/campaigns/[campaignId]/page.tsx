@@ -25,7 +25,11 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentTargetPicker, type SegmentTargetOption } from "@/components/studio/segment-target-picker"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
-import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import {
+  buildMarketingEmailHtml,
+  parseMarketingEmailBuilderDocument,
+  type MarketingPreviewBranding,
+} from "@/lib/marketing-message-preview"
 
 type CampaignDetail = {
   id: string
@@ -62,7 +66,7 @@ type CampaignFormState = {
   subject: string
   body: string
   htmlBody: string
-  emailMode: "plain" | "html"
+  emailMode: "builder" | "plain" | "html"
 }
 
 type StudioSettingsResponse = {
@@ -108,7 +112,7 @@ function buildFormState(campaign: CampaignDetail): CampaignFormState {
     subject: campaign.subject ?? "",
     body: campaign.body,
     htmlBody: campaign.htmlBody ?? "",
-    emailMode: campaign.htmlBody ? "html" : "plain",
+    emailMode: campaign.htmlBody ? (parseMarketingEmailBuilderDocument(campaign.htmlBody) ? "builder" : "html") : "plain",
   }
 }
 
@@ -229,7 +233,7 @@ export default function CampaignDetailPage({
             campaign.channel === "EMAIL"
               ? form.emailMode === "html"
                 ? form.htmlBody
-                : buildMarketingEmailHtml({
+                : form.htmlBody || buildMarketingEmailHtml({
                     subject: form.subject,
                     body: form.body,
                     branding: studioBranding,
@@ -278,7 +282,7 @@ export default function CampaignDetailPage({
         ? editing
           ? form.emailMode === "html"
             ? form.htmlBody
-            : buildMarketingEmailHtml({ subject: form.subject, body: form.body, branding: studioBranding })
+            : form.htmlBody || buildMarketingEmailHtml({ subject: form.subject, body: form.body, branding: studioBranding })
           : campaign.htmlBody || buildMarketingEmailHtml({ subject: campaign.subject, body: campaign.body, branding: studioBranding })
         : null
 

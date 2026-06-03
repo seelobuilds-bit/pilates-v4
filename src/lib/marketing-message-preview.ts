@@ -10,6 +10,38 @@ export type MarketingPreviewBranding = {
   logoUrl?: string | null
 }
 
+export type MarketingEmailBlockType = "heading" | "text" | "button" | "divider" | "spacer" | "image" | "footer"
+export type MarketingEmailTextAlign = "left" | "center" | "right"
+
+export type MarketingEmailBuilderBlock = {
+  id: string
+  type: MarketingEmailBlockType
+  content?: string
+  label?: string
+  url?: string
+  imageUrl?: string
+  altText?: string
+  align?: MarketingEmailTextAlign
+  backgroundColor?: string
+  buttonColor?: string
+  dividerColor?: string
+  spacingY?: number
+  height?: number
+  width?: number
+}
+
+export type MarketingEmailBuilderDocument = {
+  version: 1
+  settings: {
+    showHeader: boolean
+    showLogo: boolean
+    showFooter: boolean
+  }
+  blocks: MarketingEmailBuilderBlock[]
+}
+
+export type MarketingEmailPresetKey = "announcement" | "winBack" | "classReminder" | "promotion" | "newsletter"
+
 const PREVIEW_VARIABLES: Record<string, string> = {
   firstName: "Ava",
   lastName: "Murphy",
@@ -22,6 +54,13 @@ const PREVIEW_VARIABLES: Record<string, string> = {
   locationName: "Main Studio",
 }
 
+const BUILDER_METADATA_PREFIX = "current-email-builder:"
+const DEFAULT_BUILDER_SETTINGS: MarketingEmailBuilderDocument["settings"] = {
+  showHeader: true,
+  showLogo: true,
+  showFooter: true,
+}
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -31,10 +70,24 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#39;")
 }
 
+function escapeAttribute(value: string) {
+  return escapeHtml(value).replace(/`/g, "&#96;")
+}
+
 function normalizeHexColor(value: string | null | undefined, fallback: string) {
   if (!value) return fallback
   const trimmed = value.trim()
   return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : fallback
+}
+
+function normalizeNumber(value: unknown, fallback: number, min: number, max: number) {
+  const parsed = Math.round(Number(value))
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, parsed))
+}
+
+function normalizeAlign(value: unknown): MarketingEmailTextAlign {
+  return value === "center" || value === "right" ? value : "left"
 }
 
 function fontStack(value: string | null | undefined, fallback: string) {
@@ -42,8 +95,289 @@ function fontStack(value: string | null | undefined, fallback: string) {
   return normalized ? `${normalized}, ${fallback}` : fallback
 }
 
+function makeBlockId(type: MarketingEmailBlockType) {
+  return `${type}-${Math.random().toString(36).slice(2, 9)}`
+}
+
+function safeUrl(value: string | null | undefined, fallback = "#") {
+  const rendered = renderMarketingPreviewVariables(value || "").trim()
+  if (!rendered) return fallback
+
+  if (/^(https?:|mailto:|tel:)/i.test(rendered)) {
+    return escapeAttribute(rendered)
+  }
+
+  if (rendered.startsWith("/") || rendered.startsWith("#")) {
+    return escapeAttribute(rendered)
+  }
+
+  return fallback
+}
+
+function serializeBuilderDocument(builder: MarketingEmailBuilderDocument) {
+  return `<!-- ${BUILDER_METADATA_PREFIX}${encodeURIComponent(JSON.stringify(builder))} -->`
+}
+
+function sanitizeBuilderBlock(input: unknown, fallbackIndex: number): MarketingEmailBuilderBlock | null {
+  if (!input || typeof input !== "object") return null
+  const record = input as Record<string, unknown>
+  const type = record.type
+  if (
+    type !== "heading" &&
+    type !== "text" &&
+    type !== "button" &&
+    type !== "divider" &&
+    type !== "spacer" &&
+    type !== "image" &&
+    type !== "footer"
+  ) {
+    return null
+  }
+
+  return {
+    id: typeof record.id === "string" && record.id ? record.id : `${type}-${fallbackIndex + 1}`,
+    type,
+    content: typeof record.content === "string" ? record.content : "",
+    label: typeof record.label === "string" ? record.label : "",
+    url: typeof record.url === "string" ? record.url : "",
+    imageUrl: typeof record.imageUrl === "string" ? record.imageUrl : "",
+    altText: typeof record.altText === "string" ? record.altText : "",
+    align: normalizeAlign(record.align),
+    backgroundColor:
+      typeof record.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(record.backgroundColor)
+        ? record.backgroundColor
+        : undefined,
+    buttonColor:
+      typeof record.buttonColor === "string" && /^#[0-9a-fA-F]{6}$/.test(record.buttonColor)
+        ? record.buttonColor
+        : undefined,
+    dividerColor:
+      typeof record.dividerColor === "string" && /^#[0-9a-fA-F]{6}$/.test(record.dividerColor)
+        ? record.dividerColor
+        : undefined,
+    spacingY: normalizeNumber(record.spacingY, 20, 0, 56),
+    height: normalizeNumber(record.height, 24, 8, 96),
+    width: normalizeNumber(record.width, 520, 96, 640),
+  }
+}
+
 export function renderMarketingPreviewVariables(value: string) {
   return value.replace(/\{\{?([a-zA-Z][a-zA-Z0-9]*)\}?\}/g, (match, key: string) => PREVIEW_VARIABLES[key] || match)
+}
+
+export function parseMarketingEmailBuilderDocument(htmlBody: string | null | undefined): MarketingEmailBuilderDocument | null {
+  if (!htmlBody) return null
+  const match = htmlBody.match(/<!--\s*current-email-builder:([^>]*)-->/)
+  if (!match?.[1]) return null
+
+  try {
+    const parsed = JSON.parse(decodeURIComponent(match[1].trim())) as Partial<MarketingEmailBuilderDocument>
+    const blocks = Array.isArray(parsed.blocks)
+      ? parsed.blocks
+          .map((block, index) => sanitizeBuilderBlock(block, index))
+          .filter((block): block is MarketingEmailBuilderBlock => Boolean(block))
+      : []
+
+    return {
+      version: 1,
+      settings: {
+        showHeader: parsed.settings?.showHeader !== false,
+        showLogo: parsed.settings?.showLogo !== false,
+        showFooter: parsed.settings?.showFooter !== false,
+      },
+      blocks: blocks.length ? blocks : createMarketingEmailBuilderDocument({ body: "" }).blocks,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function createMarketingEmailBuilderDocument(params: { body?: string | null } = {}): MarketingEmailBuilderDocument {
+  const body = params.body?.trim()
+
+  return {
+    version: 1,
+    settings: { ...DEFAULT_BUILDER_SETTINGS },
+    blocks: body
+      ? body.split(/\n{2,}/).map((content, index) => ({
+          id: `text-${index + 1}`,
+          type: "text",
+          content: content.trim(),
+          align: "left",
+          spacingY: 18,
+        }))
+      : [
+          {
+            id: "heading-1",
+            type: "heading",
+            content: "A fresh update from {studioName}",
+            align: "left",
+            spacingY: 18,
+          },
+          {
+            id: "text-1",
+            type: "text",
+            content: "Hi {firstName},\n\nAdd your message here and make it feel unmistakably like your studio.",
+            align: "left",
+            spacingY: 18,
+          },
+          {
+            id: "button-1",
+            type: "button",
+            label: "Book your next class",
+            url: "{bookingLink}",
+            align: "left",
+            spacingY: 22,
+          },
+        ],
+  }
+}
+
+export function createMarketingEmailBuilderBlock(type: MarketingEmailBlockType): MarketingEmailBuilderBlock {
+  const base = { id: makeBlockId(type), type, align: "left" as MarketingEmailTextAlign, spacingY: 18 }
+
+  switch (type) {
+    case "heading":
+      return { ...base, content: "New section heading" }
+    case "text":
+      return { ...base, content: "Write a short, useful paragraph for your clients." }
+    case "button":
+      return { ...base, label: "Book now", url: "{bookingLink}", spacingY: 22 }
+    case "divider":
+      return { ...base, dividerColor: "#e5e7eb", spacingY: 18 }
+    case "spacer":
+      return { ...base, height: 24, spacingY: 0 }
+    case "image":
+      return { ...base, imageUrl: "", altText: "Studio image", align: "center", width: 520, spacingY: 18 }
+    case "footer":
+      return { ...base, content: "Questions? Reply to this email and we will help.", align: "center", spacingY: 18 }
+  }
+}
+
+export function getMarketingEmailBuilderPreset(key: MarketingEmailPresetKey): MarketingEmailBuilderDocument {
+  const preset = createMarketingEmailBuilderDocument({ body: "" })
+
+  const presets: Record<MarketingEmailPresetKey, MarketingEmailBuilderBlock[]> = {
+    announcement: [
+      { ...createMarketingEmailBuilderBlock("heading"), id: "announcement-heading", content: "Something new is waiting" },
+      {
+        ...createMarketingEmailBuilderBlock("text"),
+        id: "announcement-text",
+        content: "Hi {firstName},\n\nWe have a studio update to share with you. Here is what is changing and why it matters.",
+      },
+      { ...createMarketingEmailBuilderBlock("button"), id: "announcement-button", label: "View the update", url: "{bookingLink}" },
+    ],
+    winBack: [
+      { ...createMarketingEmailBuilderBlock("heading"), id: "winback-heading", content: "We saved you a spot, {firstName}" },
+      {
+        ...createMarketingEmailBuilderBlock("text"),
+        id: "winback-text",
+        content: "It has been a little while since we saw you in the studio. Come back for {className} and ease back in.",
+      },
+      { ...createMarketingEmailBuilderBlock("button"), id: "winback-button", label: "Find a class", url: "{bookingLink}" },
+    ],
+    classReminder: [
+      { ...createMarketingEmailBuilderBlock("heading"), id: "reminder-heading", content: "Your {className} class is coming up" },
+      {
+        ...createMarketingEmailBuilderBlock("text"),
+        id: "reminder-text",
+        content: "Hi {firstName},\n\nA quick reminder that you are booked for {className} on {date} at {time}.",
+      },
+      { ...createMarketingEmailBuilderBlock("divider"), id: "reminder-divider" },
+      { ...createMarketingEmailBuilderBlock("footer"), id: "reminder-footer", content: "Need to make a change? Manage your booking before the cancellation window closes." },
+    ],
+    promotion: [
+      { ...createMarketingEmailBuilderBlock("heading"), id: "promo-heading", content: "A little extra motivation" },
+      {
+        ...createMarketingEmailBuilderBlock("text"),
+        id: "promo-text",
+        content: "Hi {firstName},\n\nFor a limited time, you can claim this studio offer and put your next class on the calendar.",
+      },
+      { ...createMarketingEmailBuilderBlock("button"), id: "promo-button", label: "Claim the offer", url: "{bookingLink}" },
+    ],
+    newsletter: [
+      { ...createMarketingEmailBuilderBlock("heading"), id: "newsletter-heading", content: "This month at {studioName}" },
+      {
+        ...createMarketingEmailBuilderBlock("text"),
+        id: "newsletter-intro",
+        content: "Hi {firstName},\n\nHere is what is happening in the studio this month.",
+      },
+      { ...createMarketingEmailBuilderBlock("divider"), id: "newsletter-divider" },
+      {
+        ...createMarketingEmailBuilderBlock("text"),
+        id: "newsletter-story",
+        content: "Add a teacher spotlight, schedule note, member story, or seasonal class recommendation.",
+      },
+      { ...createMarketingEmailBuilderBlock("button"), id: "newsletter-button", label: "See the schedule", url: "{bookingLink}" },
+    ],
+  }
+
+  return {
+    ...preset,
+    blocks: presets[key],
+  }
+}
+
+export function buildPlainTextFromMarketingEmailBuilder(builder: MarketingEmailBuilderDocument) {
+  return builder.blocks
+    .map((block) => {
+      if (block.type === "heading" || block.type === "text" || block.type === "footer") return block.content?.trim() || ""
+      if (block.type === "button") return [block.label, block.url].filter(Boolean).join(": ")
+      if (block.type === "image") return block.altText?.trim() || ""
+      return ""
+    })
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+function renderBuilderBlock(block: MarketingEmailBuilderBlock, colors: { textColor: string; mutedColor: string; primaryColor: string }) {
+  const align = normalizeAlign(block.align)
+  const backgroundColor = block.backgroundColor ? normalizeHexColor(block.backgroundColor, "#ffffff") : "transparent"
+  const spacingY = normalizeNumber(block.spacingY, 18, 0, 56)
+  const tdStyle = `padding:${spacingY}px 0;background:${backgroundColor};text-align:${align};`
+
+  if (block.type === "heading") {
+    const content = escapeHtml(renderMarketingPreviewVariables(block.content || ""))
+    return `<tr><td style="${tdStyle}"><h2 style="margin:0;color:${colors.textColor};font-size:24px;line-height:1.2;font-weight:700;">${content}</h2></td></tr>`
+  }
+
+  if (block.type === "text") {
+    const paragraphs = renderMarketingPreviewVariables(block.content || "")
+      .split(/\n{2,}/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .map((item) => `<p style="margin:0 0 12px;color:${colors.textColor};font-size:16px;line-height:1.65;">${escapeHtml(item).replace(/\n/g, "<br />")}</p>`)
+      .join("")
+    return `<tr><td style="${tdStyle}">${paragraphs || `<p style="margin:0;color:${colors.mutedColor};font-size:16px;line-height:1.6;">Add your message text.</p>`}</td></tr>`
+  }
+
+  if (block.type === "button") {
+    const label = escapeHtml(renderMarketingPreviewVariables(block.label || "Book now"))
+    const href = safeUrl(block.url, "#")
+    const buttonColor = normalizeHexColor(block.buttonColor, colors.primaryColor)
+    return `<tr><td style="${tdStyle}"><a href="${href}" style="display:inline-block;background:${buttonColor};color:#ffffff;text-decoration:none;border-radius:999px;padding:13px 22px;font-size:15px;font-weight:700;line-height:1.2;">${label}</a></td></tr>`
+  }
+
+  if (block.type === "divider") {
+    const color = normalizeHexColor(block.dividerColor, "#e5e7eb")
+    return `<tr><td style="${tdStyle}"><div style="height:1px;background:${color};font-size:0;line-height:0;">&nbsp;</div></td></tr>`
+  }
+
+  if (block.type === "spacer") {
+    const height = normalizeNumber(block.height, 24, 8, 96)
+    return `<tr><td style="height:${height}px;background:${backgroundColor};font-size:0;line-height:0;">&nbsp;</td></tr>`
+  }
+
+  if (block.type === "image") {
+    const src = safeUrl(block.imageUrl, "")
+    if (!src) return `<tr><td style="${tdStyle}"><p style="margin:0;color:${colors.mutedColor};font-size:14px;">Add an image URL or use your studio logo.</p></td></tr>`
+    const width = normalizeNumber(block.width, 520, 96, 640)
+    const alt = escapeAttribute(renderMarketingPreviewVariables(block.altText || "Studio image"))
+    return `<tr><td style="${tdStyle}"><img src="${src}" alt="${alt}" width="${width}" style="display:inline-block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:12px;" /></td></tr>`
+  }
+
+  const content = escapeHtml(renderMarketingPreviewVariables(block.content || ""))
+  return `<tr><td style="${tdStyle}"><p style="margin:0;color:${colors.mutedColor};font-size:13px;line-height:1.6;">${content}</p></td></tr>`
 }
 
 export function buildMarketingEmailHtml(params: {
@@ -51,6 +385,7 @@ export function buildMarketingEmailHtml(params: {
   preheader?: string | null
   body: string
   branding?: MarketingPreviewBranding | null
+  builder?: MarketingEmailBuilderDocument | null
 }) {
   const branding = params.branding || {}
   const primaryColor = normalizeHexColor(branding.primaryColor, "#7c3aed")
@@ -63,9 +398,14 @@ export function buildMarketingEmailHtml(params: {
   const studioName = escapeHtml(branding.studioName || PREVIEW_VARIABLES.studioName)
   const subject = escapeHtml(renderMarketingPreviewVariables(params.subject || "A note from your studio"))
   const preheader = renderMarketingPreviewVariables(params.preheader || "")
-  const logo = branding.logoUrl
+  const builder = params.builder
+  const logo = branding.logoUrl && (!builder || builder.settings.showLogo)
     ? `<img src="${escapeHtml(branding.logoUrl)}" alt="${studioName}" style="max-height:48px;max-width:180px;margin-bottom:20px;" />`
     : `<div style="font-family:${displayFont};font-size:22px;font-weight:700;color:${textColor};margin-bottom:20px;">${studioName}</div>`
+
+  const builderBlocks = builder
+    ? builder.blocks.map((block) => renderBuilderBlock(block, { textColor, mutedColor, primaryColor })).join("")
+    : ""
 
   const paragraphs = renderMarketingPreviewVariables(params.body || "")
     .split(/\n{2,}/)
@@ -89,11 +429,11 @@ export function buildMarketingEmailHtml(params: {
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:${surfaceColor};border-radius:18px;overflow:hidden;border:1px solid rgba(17,24,39,0.08);">
             <tr>
               <td style="padding:32px;">
-                ${logo}
+                ${!builder || builder.settings.showHeader ? logo : ""}
                 <h1 style="font-family:${displayFont};font-size:30px;line-height:1.15;margin:0 0 18px;color:${textColor};">${subject}</h1>
-                ${paragraphs || `<p style="margin:0;color:${mutedColor};">Your email preview will appear here.</p>`}
-                <div style="height:1px;background:rgba(17,24,39,0.08);margin:28px 0 18px;"></div>
-                <p style="margin:0;color:${mutedColor};font-size:13px;">Sent by ${studioName}</p>
+                ${builder ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${builderBlocks}</table>` : paragraphs || `<p style="margin:0;color:${mutedColor};">Your email preview will appear here.</p>`}
+                ${!builder || builder.settings.showFooter ? `<div style="height:1px;background:rgba(17,24,39,0.08);margin:28px 0 18px;"></div>
+                <p style="margin:0;color:${mutedColor};font-size:13px;">Sent by ${studioName}</p>` : ""}
               </td>
             </tr>
             <tr>
@@ -104,5 +444,5 @@ export function buildMarketingEmailHtml(params: {
       </tr>
     </table>
   </body>
-</html>`
+</html>${builder ? serializeBuilderDocument(builder) : ""}`
 }

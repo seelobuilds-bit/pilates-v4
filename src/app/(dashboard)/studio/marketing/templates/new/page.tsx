@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
-import { type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save } from "lucide-react"
 
 type TemplateType = "EMAIL" | "SMS"
@@ -45,7 +45,7 @@ export default function NewTemplatePage() {
     subject: "",
     body: "",
     htmlBody: "",
-    emailMode: "plain" as "plain" | "html",
+    emailMode: "builder" as "builder" | "plain" | "html",
   })
 
   useEffect(() => {
@@ -85,7 +85,10 @@ export default function NewTemplatePage() {
           type: template.type,
           subject: template.type === "EMAIL" ? template.subject : null,
           body: template.body,
-          htmlBody: template.type === "EMAIL" && template.emailMode === "html" ? template.htmlBody : null,
+          htmlBody:
+            template.type === "EMAIL" && template.emailMode !== "plain"
+              ? template.htmlBody || buildMarketingEmailHtml({ subject: template.subject, body: template.body, branding })
+              : null,
         }),
       })
       const data = await res.json().catch(() => null)

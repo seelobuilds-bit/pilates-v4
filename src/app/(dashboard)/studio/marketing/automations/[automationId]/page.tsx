@@ -9,9 +9,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import { SegmentTargetPicker } from "@/components/studio/segment-target-picker"
 import {
   DELAY_UNIT_OPTIONS,
@@ -20,6 +20,11 @@ import {
   splitDelayMinutes,
   toDelayMinutes,
 } from "@/lib/automation-delay"
+import {
+  buildMarketingEmailHtml,
+  parseMarketingEmailBuilderDocument,
+  type MarketingPreviewBranding,
+} from "@/lib/marketing-message-preview"
 
 type StepForm = {
   id: string
@@ -28,6 +33,8 @@ type StepForm = {
   delayUnit: DelayUnit
   subject: string
   body: string
+  htmlBody: string
+  emailMode: "builder" | "plain" | "html"
 }
 
 type Location = {
@@ -46,6 +53,26 @@ type FormTemplateOption = {
   id: string
   title: string
   type: string
+}
+
+type StudioSettingsResponse = {
+  name?: string
+  primaryColor?: string | null
+  logoUrl?: string | null
+  brandingFoundation?: {
+    branding?: {
+      primaryColor?: string
+      canvasColor?: string
+      surfaceColor?: string
+      textPrimary?: string
+      textMuted?: string
+      logoUrl?: string | null
+    }
+    typography?: {
+      displayFontFamily?: string
+      bodyFontFamily?: string
+    }
+  }
 }
 
 type AutomationResponse = {
@@ -91,6 +118,7 @@ type AutomationResponse = {
     channel: "EMAIL" | "SMS"
     subject: string | null
     body: string
+    htmlBody: string | null
     delayMinutes: number
   }>
   triggerDelay?: number
@@ -116,6 +144,8 @@ function getDefaultStep(index = 0): StepForm {
     delayUnit: "minutes",
     subject: "",
     body: "",
+    htmlBody: "",
+    emailMode: "builder",
   }
 }
 
@@ -142,6 +172,7 @@ export default function AutomationConfigPage({
   const [locations, setLocations] = useState<Location[]>([])
   const [segments, setSegments] = useState<SegmentOption[]>([])
   const [formTemplates, setFormTemplates] = useState<FormTemplateOption[]>([])
+  const [branding, setBranding] = useState<MarketingPreviewBranding | null>(null)
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -156,11 +187,12 @@ export default function AutomationConfigPage({
   useEffect(() => {
     async function load() {
       try {
-        const [automationRes, locationsRes, segmentsRes, formsRes] = await Promise.all([
+        const [automationRes, locationsRes, segmentsRes, formsRes, settingsRes] = await Promise.all([
           fetch(`/api/studio/automations/${automationId}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/segments"),
           fetch("/api/studio/forms"),
+          fetch("/api/studio/settings"),
         ])
 
         if (!automationRes.ok) {
@@ -202,6 +234,12 @@ export default function AutomationConfigPage({
                     delayUnit: splitDelay.unit,
                     subject: loadedStep.subject || "",
                     body: loadedStep.body || "",
+                    htmlBody: loadedStep.htmlBody || "",
+                    emailMode: loadedStep.htmlBody
+                      ? parseMarketingEmailBuilderDocument(loadedStep.htmlBody)
+                        ? "builder"
+                        : "html"
+                      : "plain",
                   } as StepForm
                 })
             : (() => {
@@ -214,6 +252,8 @@ export default function AutomationConfigPage({
                     delayUnit: splitDelay.unit,
                     subject: automation.subject || "",
                     body: automation.body || "",
+                    htmlBody: "",
+                    emailMode: "builder",
                   } satisfies StepForm,
                 ]
               })()
@@ -243,6 +283,21 @@ export default function AutomationConfigPage({
                   }))
               : []
           )
+        }
+
+        if (settingsRes.ok) {
+          const settings = (await settingsRes.json()) as StudioSettingsResponse
+          setBranding({
+            studioName: settings.name,
+            primaryColor: settings.brandingFoundation?.branding?.primaryColor || settings.primaryColor,
+            canvasColor: settings.brandingFoundation?.branding?.canvasColor,
+            surfaceColor: settings.brandingFoundation?.branding?.surfaceColor,
+            textColor: settings.brandingFoundation?.branding?.textPrimary,
+            mutedColor: settings.brandingFoundation?.branding?.textMuted,
+            bodyFontFamily: settings.brandingFoundation?.typography?.bodyFontFamily,
+            displayFontFamily: settings.brandingFoundation?.typography?.displayFontFamily,
+            logoUrl: settings.brandingFoundation?.branding?.logoUrl || settings.logoUrl,
+          })
         }
       } catch (err) {
         console.error("Failed to load automation", err)
@@ -304,7 +359,12 @@ export default function AutomationConfigPage({
         channel: step.channel,
         subject: step.channel === "EMAIL" ? step.subject.trim() : null,
         body: step.body,
-        htmlBody: null,
+        htmlBody:
+          step.channel === "EMAIL"
+            ? step.emailMode === "html"
+              ? step.htmlBody
+              : step.htmlBody || buildMarketingEmailHtml({ subject: step.subject, body: step.body, branding })
+            : null,
         delayMinutes: toDelayMinutes(step.delayValue, step.delayUnit),
       })),
   })
@@ -582,7 +642,15 @@ export default function AutomationConfigPage({
                   <div className="grid gap-4 md:grid-cols-5">
                     <div className="space-y-2 md:col-span-2">
                       <Label>Channel</Label>
-                      <Select value={step.channel} onValueChange={(value) => updateStep(step.id, { channel: value as "EMAIL" | "SMS" })}>
+                      <Select
+                        value={step.channel}
+                        onValueChange={(value) =>
+                          updateStep(step.id, {
+                            channel: value as "EMAIL" | "SMS",
+                            emailMode: value === "SMS" ? "plain" : step.emailMode,
+                          })
+                        }
+                      >
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
@@ -635,16 +703,19 @@ export default function AutomationConfigPage({
                     Choose a delay greater than 0. This step sends {formatDelayLabel(step.delayValue, step.delayUnit)} after trigger.
                   </p>
 
-                  {step.channel === "EMAIL" && (
-                    <div className="mt-4 space-y-2">
-                      <Label>Subject</Label>
-                      <Input value={step.subject} onChange={(e) => updateStep(step.id, { subject: e.target.value })} />
-                    </div>
-                  )}
-
-                  <div className="mt-4 space-y-2">
-                    <Label>Message</Label>
-                    <Textarea rows={6} value={step.body} onChange={(e) => updateStep(step.id, { body: e.target.value })} />
+                  <div className="mt-4">
+                    <MarketingMessageComposer
+                      channel={step.channel}
+                      subject={step.subject}
+                      body={step.body}
+                      htmlBody={step.htmlBody}
+                      emailMode={step.emailMode}
+                      branding={branding}
+                      onSubjectChange={(value) => updateStep(step.id, { subject: value })}
+                      onBodyChange={(value) => updateStep(step.id, { body: value })}
+                      onHtmlBodyChange={(value) => updateStep(step.id, { htmlBody: value })}
+                      onEmailModeChange={(value) => updateStep(step.id, { emailMode: value })}
+                    />
                   </div>
                 </div>
               ))}

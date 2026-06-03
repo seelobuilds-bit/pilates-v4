@@ -9,7 +9,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
-import { buildMarketingEmailHtml, type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import {
+  buildMarketingEmailHtml,
+  parseMarketingEmailBuilderDocument,
+  type MarketingPreviewBranding,
+} from "@/lib/marketing-message-preview"
 import { 
   ArrowLeft, 
   Mail, 
@@ -101,7 +105,7 @@ export default function NewCampaignPage() {
     emailPreheader: "",
     emailBody: "",
     emailHtmlBody: "",
-    emailMode: "plain" as "plain" | "html",
+    emailMode: "builder" as "builder" | "plain" | "html",
     smsBody: "",
     scheduleType: "now" as "now" | "scheduled",
     scheduledDate: "",
@@ -178,7 +182,7 @@ export default function NewCampaignPage() {
         emailSubject: template.subject || "",
         emailBody: template.body,
         emailHtmlBody: template.htmlBody || "",
-        emailMode: template.htmlBody ? "html" : "plain",
+        emailMode: template.htmlBody ? (parseMarketingEmailBuilderDocument(template.htmlBody) ? "builder" : "html") : "plain",
       }))
       setSelectedEmailTemplate(template.id)
     } else {
@@ -200,7 +204,7 @@ export default function NewCampaignPage() {
         emailSubject: template.subject || "",
         emailBody: template.body,
         emailHtmlBody: template.htmlBody || "",
-        emailMode: template.htmlBody ? "html" : "plain",
+        emailMode: template.htmlBody ? (parseMarketingEmailBuilderDocument(template.htmlBody) ? "builder" : "html") : "plain",
       })
       setSelectedEmailTemplate(templateId)
     }
@@ -241,7 +245,7 @@ export default function NewCampaignPage() {
               channel === "EMAIL"
                 ? campaign.emailMode === "html"
                   ? campaign.emailHtmlBody
-                  : buildMarketingEmailHtml({
+                  : campaign.emailHtmlBody || buildMarketingEmailHtml({
                       subject: campaign.emailSubject,
                       preheader: campaign.emailPreheader,
                       body: campaign.emailBody,
@@ -304,7 +308,7 @@ export default function NewCampaignPage() {
             htmlBody:
               campaign.emailMode === "html"
                 ? campaign.emailHtmlBody
-                : buildMarketingEmailHtml({
+                : campaign.emailHtmlBody || buildMarketingEmailHtml({
                     subject: campaign.emailSubject,
                     preheader: campaign.emailPreheader,
                     body: campaign.emailBody,

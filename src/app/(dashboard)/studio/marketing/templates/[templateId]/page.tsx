@@ -10,7 +10,11 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
-import { type MarketingPreviewBranding } from "@/lib/marketing-message-preview"
+import {
+  buildMarketingEmailHtml,
+  parseMarketingEmailBuilderDocument,
+  type MarketingPreviewBranding,
+} from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save, Send, Trash2 } from "lucide-react"
 
 type TemplateType = "EMAIL" | "SMS"
@@ -65,7 +69,7 @@ export default function TemplateDetailPage({
   const [error, setError] = useState<string | null>(null)
   const [branding, setBranding] = useState<MarketingPreviewBranding | null>(null)
   const [template, setTemplate] = useState<MessageTemplate | null>(null)
-  const [emailMode, setEmailMode] = useState<"plain" | "html">("plain")
+  const [emailMode, setEmailMode] = useState<"builder" | "plain" | "html">("plain")
 
   useEffect(() => {
     async function fetchTemplate() {
@@ -83,7 +87,7 @@ export default function TemplateDetailPage({
         }
         const loaded = payload.template as MessageTemplate
         setTemplate(loaded)
-        setEmailMode(loaded.htmlBody ? "html" : "plain")
+        setEmailMode(loaded.htmlBody ? (parseMarketingEmailBuilderDocument(loaded.htmlBody) ? "builder" : "html") : "plain")
 
         if (settingsRes.ok) {
           const settings = (await settingsRes.json()) as StudioSettingsResponse
@@ -122,7 +126,10 @@ export default function TemplateDetailPage({
           type: template.type,
           subject: template.type === "EMAIL" ? template.subject : null,
           body: template.body,
-          htmlBody: template.type === "EMAIL" && emailMode === "html" ? template.htmlBody : null,
+          htmlBody:
+            template.type === "EMAIL" && emailMode !== "plain"
+              ? template.htmlBody || buildMarketingEmailHtml({ subject: template.subject, body: template.body, branding })
+              : null,
         }),
       })
       const data = await res.json().catch(() => null)
@@ -130,7 +137,7 @@ export default function TemplateDetailPage({
         throw new Error(data?.error || "Failed to save template")
       }
       setTemplate(data.template)
-      setEmailMode(data.template.htmlBody ? "html" : "plain")
+      setEmailMode(data.template.htmlBody ? (parseMarketingEmailBuilderDocument(data.template.htmlBody) ? "builder" : "html") : "plain")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save template")
     } finally {
