@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import {
   BOOKING_FLOW_MODES,
+  type BookingFlowLocationOverride,
   type BookingFlowMode,
   type BookingFlowPackOffer,
   type BookingFlowSingleOffer,
@@ -16,6 +17,12 @@ import {
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
 import { Plus, Trash2 } from "lucide-react"
+
+type LocationPriceOption = {
+  id: string
+  name: string
+  currency?: string | null
+}
 
 function createId(prefix: string) {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -30,6 +37,18 @@ function modeLabel(mode: BookingFlowMode) {
   return "Class pack"
 }
 
+function moneyInputValue(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : ""
+}
+
+function parseMoneyInput(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const parsed = Number(trimmed)
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined
+  return Math.round(parsed * 100) / 100
+}
+
 function commitFlow(next: StudioBookingFlowConfig, onChange: (value: StudioBookingFlowConfig) => void) {
   onChange(parseStudioBookingFlowConfig(next))
 }
@@ -38,9 +57,11 @@ export function StudioBookingFlowEditor(props: {
   value: StudioBookingFlowConfig
   disabled?: boolean
   accentColor?: string
+  locations?: LocationPriceOption[]
+  defaultCurrency?: string
   onChange: (value: StudioBookingFlowConfig) => void
 }) {
-  const { value, disabled, accentColor = "#e3120b", onChange } = props
+  const { value, disabled, accentColor = "#e3120b", locations = [], defaultCurrency = "usd", onChange } = props
 
   const setNormal = (updater: (normal: StudioBookingFlowConfig["normal"]) => StudioBookingFlowConfig["normal"]) => {
     commitFlow(
@@ -118,6 +139,94 @@ export function StudioBookingFlowEditor(props: {
     setNormal((normal) => ({
       ...normal,
       packOffers: normal.packOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
+    }))
+  }
+
+  const getLocationOverride = (location: LocationPriceOption) =>
+    value.normal.locationOverrides?.find((override) =>
+      (override.locationId && override.locationId === location.id) ||
+      (!override.locationId && override.locationName === location.name)
+    ) || null
+
+  const setLocationOverride = (
+    location: LocationPriceOption,
+    updater: (override: BookingFlowLocationOverride) => BookingFlowLocationOverride
+  ) => {
+    setNormal((normal) => {
+      const existing = normal.locationOverrides?.find((override) =>
+        (override.locationId && override.locationId === location.id) ||
+        (!override.locationId && override.locationName === location.name)
+      )
+      const baseOverride: BookingFlowLocationOverride = existing || {
+        locationId: location.id,
+        locationName: location.name,
+        enabledModes: normal.enabledModes,
+        defaultMode: normal.defaultMode,
+        defaultSelection: normal.defaultSelection,
+        singleOffers: normal.singleOffers,
+        subscriptionOffers: normal.subscriptionOffers,
+        packOffers: normal.packOffers,
+      }
+      const nextOverride = updater({
+        ...baseOverride,
+        locationId: location.id,
+        locationName: location.name,
+      })
+
+      return {
+        ...normal,
+        locationOverrides: [
+          ...(normal.locationOverrides || []).filter((override) =>
+            override.locationId
+              ? override.locationId !== location.id
+              : override.locationName !== location.name
+          ),
+          nextOverride,
+        ],
+      }
+    })
+  }
+
+  const updateLocationSinglePrice = (location: LocationPriceOption, offer: BookingFlowSingleOffer, rawValue: string) => {
+    const fixedPrice = parseMoneyInput(rawValue)
+    if (fixedPrice === undefined) return
+    setLocationOverride(location, (override) => ({
+      ...override,
+      singleOffers: value.normal.singleOffers.map((baseOffer) => {
+        const entry = override.singleOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
+        return entry.id === offer.id
+          ? {
+              ...entry,
+              pricingMode: fixedPrice === null ? "classPrice" : "fixedPrice",
+              fixedPrice,
+              discountPercent: fixedPrice === null ? entry.discountPercent : null,
+            }
+          : entry
+      }),
+    }))
+  }
+
+  const updateLocationSubscriptionPrice = (location: LocationPriceOption, offer: BookingFlowSubscriptionOffer, rawValue: string) => {
+    const fixedPrice = parseMoneyInput(rawValue)
+    if (fixedPrice === undefined) return
+    setLocationOverride(location, (override) => ({
+      ...override,
+      subscriptionOffers: value.normal.subscriptionOffers.map((baseOffer) => {
+        const entry = override.subscriptionOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
+        return entry.id === offer.id ? { ...entry, fixedPrice } : entry
+      }),
+    }))
+  }
+
+  const updateLocationPackPrice = (location: LocationPriceOption, offer: BookingFlowPackOffer, rawValue: string) => {
+    const fixedPrice = parseMoneyInput(rawValue)
+    if (fixedPrice === undefined) return
+    setLocationOverride(location, (override) => ({
+      ...override,
+      packOffers: value.normal.packOffers.map((baseOffer) => {
+        const entry = override.packOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
+        return entry.id === offer.id ? { ...entry, fixedPrice } : entry
+      }),
     }))
   }
 
@@ -370,7 +479,17 @@ export function StudioBookingFlowEditor(props: {
                 {offer.pricingMode === "fixedPrice" ? (
                   <div className="space-y-2">
                     <Label>Fixed price</Label>
-                    <Input type="number" min={0} step="0.01" value={offer.fixedPrice ?? 0} disabled={disabled} onChange={(e) => updateSingleOffer(offer.id, { fixedPrice: Number(e.target.value || 0) })} />
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={moneyInputValue(offer.fixedPrice)}
+                      disabled={disabled}
+                      onChange={(e) => {
+                        const fixedPrice = parseMoneyInput(e.target.value)
+                        if (fixedPrice !== undefined) updateSingleOffer(offer.id, { fixedPrice })
+                      }}
+                    />
                   </div>
                 ) : null}
                 {offer.pricingMode === "discountPercent" ? (
@@ -447,6 +566,21 @@ export function StudioBookingFlowEditor(props: {
                   <Label>Discount (%)</Label>
                   <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
                 </div>
+                <div className="space-y-2">
+                  <Label>Fixed price</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={moneyInputValue(offer.fixedPrice)}
+                    disabled={disabled}
+                    placeholder="Use discount"
+                    onChange={(e) => {
+                      const fixedPrice = parseMoneyInput(e.target.value)
+                      if (fixedPrice !== undefined) updateSubscriptionOffer(offer.id, { fixedPrice })
+                    }}
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -501,6 +635,21 @@ export function StudioBookingFlowEditor(props: {
                   <Label>Discount (%)</Label>
                   <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent} disabled={disabled} onChange={(e) => updatePackOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
                 </div>
+                <div className="space-y-2">
+                  <Label>Fixed price</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={moneyInputValue(offer.fixedPrice)}
+                    disabled={disabled}
+                    placeholder="Use discount"
+                    onChange={(e) => {
+                      const fixedPrice = parseMoneyInput(e.target.value)
+                      if (fixedPrice !== undefined) updatePackOffer(offer.id, { fixedPrice })
+                    }}
+                  />
+                </div>
                 <div className="space-y-2 md:col-span-2 xl:col-span-3">
                   <Label>Description</Label>
                   <Input value={offer.description} disabled={disabled} onChange={(e) => updatePackOffer(offer.id, { description: e.target.value })} />
@@ -517,6 +666,123 @@ export function StudioBookingFlowEditor(props: {
           ))}
         </CardContent>
       </Card>
+
+      {locations.length > 0 ? (
+        <Card className="border-0 shadow-sm">
+          <CardHeader>
+            <CardTitle>Location Pricing</CardTitle>
+            <CardDescription>
+              Set fixed prices per location for studios using different currencies or regional pricing.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {locations.map((location) => {
+              const override = getLocationOverride(location)
+              const currency = (location.currency || defaultCurrency).toUpperCase()
+              const singleOffers = override?.singleOffers && override.singleOffers.length > 0
+                ? override.singleOffers
+                : value.normal.singleOffers
+              const subscriptionOffers = override?.subscriptionOffers && override.subscriptionOffers.length > 0
+                ? override.subscriptionOffers
+                : value.normal.subscriptionOffers
+              const packOffers = override?.packOffers && override.packOffers.length > 0
+                ? override.packOffers
+                : value.normal.packOffers
+
+              return (
+                <div key={location.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                  <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">{location.name}</p>
+                      <p className="text-xs text-gray-500">Prices shown to clients who choose this location.</p>
+                    </div>
+                    <span className="w-fit rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-semibold text-gray-700">
+                      {currency}
+                    </span>
+                  </div>
+
+                  <div className="space-y-5">
+                    {value.normal.singleOffers.length > 0 ? (
+                      <div className="space-y-3">
+                        <p className="text-xs font-semibold uppercase text-gray-500">Single sessions</p>
+                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                          {value.normal.singleOffers.map((offer) => {
+                            const locationOffer = singleOffers.find((entry) => entry.id === offer.id) || offer
+                            return (
+                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+                                <Label>{offer.label}</Label>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={moneyInputValue(locationOffer.fixedPrice)}
+                                  disabled={disabled}
+                                  placeholder="Use class price"
+                                  onChange={(event) => updateLocationSinglePrice(location, offer, event.target.value)}
+                                />
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {value.normal.subscriptionOffers.length > 0 ? (
+                      <div className="space-y-3">
+                        <p className="text-xs font-semibold uppercase text-gray-500">Memberships</p>
+                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                          {value.normal.subscriptionOffers.map((offer) => {
+                            const locationOffer = subscriptionOffers.find((entry) => entry.id === offer.id) || offer
+                            return (
+                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+                                <Label>{offer.label}</Label>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={moneyInputValue(locationOffer.fixedPrice)}
+                                  disabled={disabled}
+                                  placeholder="Use normal price"
+                                  onChange={(event) => updateLocationSubscriptionPrice(location, offer, event.target.value)}
+                                />
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {value.normal.packOffers.length > 0 ? (
+                      <div className="space-y-3">
+                        <p className="text-xs font-semibold uppercase text-gray-500">Class packs</p>
+                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                          {value.normal.packOffers.map((offer) => {
+                            const locationOffer = packOffers.find((entry) => entry.id === offer.id) || offer
+                            return (
+                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+                                <Label>{offer.label}</Label>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={moneyInputValue(locationOffer.fixedPrice)}
+                                  disabled={disabled}
+                                  placeholder="Use normal price"
+                                  onChange={(event) => updateLocationPackPrice(location, offer, event.target.value)}
+                                />
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="border-0 shadow-sm">
         <CardHeader>

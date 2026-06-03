@@ -23,12 +23,21 @@ type BookingFlowStudioState = {
   bookingFlow: StudioBookingFlowConfig
   bodyFontKey: EmbedFontKey
   primaryColor: string
+  currency: string
+}
+
+type LocationPriceOption = {
+  id: string
+  name: string
+  currency?: string | null
+  isActive?: boolean
 }
 
 export default function StudioBookingFlowPage() {
   const { data: session } = useSession()
   const isDemoSession = session?.user?.isDemoSession === true
   const [studio, setStudio] = useState<BookingFlowStudioState | null>(null)
+  const [locations, setLocations] = useState<LocationPriceOption[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [baseUrl, setBaseUrl] = useState("")
@@ -54,16 +63,55 @@ export default function StudioBookingFlowPage() {
         name: data.name,
         subdomain: data.subdomain,
         primaryColor: typeof data.primaryColor === "string" ? data.primaryColor : "#e3120b",
+        currency: String(data.stripeCurrency || "usd").toLowerCase(),
         bookingFlow: parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG),
         bodyFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.bodyFontKey)
           ? data.brandingFoundation.typography.bodyFontKey
           : "inter",
       })
+      await fetchLocationPricingOptions(String(data.stripeCurrency || "usd").toLowerCase())
     } catch (error) {
       console.error("Failed to load booking flow settings", error)
       setMessage({ type: "error", text: "Failed to load booking flow settings." })
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function fetchLocationPricingOptions(defaultCurrency: string) {
+    try {
+      const [locationsRes, accountsRes] = await Promise.all([
+        fetch("/api/studio/locations", { cache: "no-store" }),
+        fetch("/api/studio/stripe/accounts", { cache: "no-store" }),
+      ])
+
+      if (!locationsRes.ok) return
+      const locationsData = await locationsRes.json()
+      const accountsData = accountsRes.ok ? await accountsRes.json().catch(() => null) : null
+      const currencyByLocation = new Map<string, string>()
+      if (Array.isArray(accountsData?.accounts)) {
+        for (const account of accountsData.accounts) {
+          if (account?.locationId && account?.currency && !account.disabledAt && account.status !== "DISABLED") {
+            currencyByLocation.set(String(account.locationId), String(account.currency).toLowerCase())
+          }
+        }
+      }
+
+      if (Array.isArray(locationsData)) {
+        setLocations(
+          locationsData.map((location) => {
+            const id = String(location.id)
+            return {
+              id,
+              name: String(location.name || "Location"),
+              currency: currencyByLocation.get(id) || defaultCurrency,
+              isActive: location.isActive !== false,
+            }
+          })
+        )
+      }
+    } catch (error) {
+      console.error("Failed to load location pricing options", error)
     }
   }
 
@@ -239,6 +287,8 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
       <StudioBookingFlowEditor
         value={studio.bookingFlow}
         accentColor={studio.primaryColor}
+        locations={locations.filter((location) => location.isActive !== false)}
+        defaultCurrency={studio.currency}
         disabled={saving || isDemoSession}
         onChange={(bookingFlow) => setStudio((current) => (current ? { ...current, bookingFlow } : current))}
       />

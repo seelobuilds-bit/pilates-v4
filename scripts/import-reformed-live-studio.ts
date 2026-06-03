@@ -10,6 +10,7 @@ import {
   Role,
   StudioMigrationSource,
 } from "@prisma/client"
+import { buildReformedBookingFlowConfig } from "../src/lib/reformed-booking-flow-config"
 
 const prisma = new PrismaClient()
 
@@ -256,44 +257,6 @@ function paymentStatus(record: CsvRecord) {
   return PaymentStatus.PENDING
 }
 
-function reformedBookingFlowConfig() {
-  return {
-    normal: {
-      enabledModes: ["single", "recurring", "pack"],
-      defaultMode: "single",
-      defaultSelection: { mode: "single", offerId: "single-drop-in" },
-      singleOffers: [{ id: "single-drop-in", label: "Single Session", description: "Book one class.", pricingMode: "classPrice" }],
-      subscriptionOffers: [],
-      packOffers: [],
-      locationOverrides: [
-        {
-          locationName: "Enniskillen",
-          singleOffers: [{ id: "ni-single", label: "Single Class", description: "One Enniskillen class.", pricingMode: "fixedPrice", fixedPrice: 17 }],
-          subscriptionOffers: [{ id: "ni-membership-8", label: "Membership · 8", description: "Eight classes every four weeks.", billingInterval: "week", intervalCount: 4, discountPercent: 0, fixedPrice: 110 }],
-          packOffers: [
-            { id: "ni-pack-5", label: "5 Class Pass", description: "Five Enniskillen classes.", packSize: 5, discountPercent: 0, fixedPrice: 80, autoRenewEnabled: true },
-            { id: "ni-pack-10", label: "10 Class Pass", description: "Ten Enniskillen classes.", packSize: 10, discountPercent: 0, fixedPrice: 150, autoRenewEnabled: true },
-          ],
-        },
-        {
-          locationName: "Donegal Town",
-          singleOffers: [{ id: "ie-single", label: "Single Class", description: "One Donegal class.", pricingMode: "fixedPrice", fixedPrice: 21 }],
-          subscriptionOffers: [
-            { id: "ie-membership-4", label: "Membership · 4", description: "Four classes every four weeks.", billingInterval: "week", intervalCount: 4, discountPercent: 0, fixedPrice: 70 },
-            { id: "ie-membership-8", label: "Membership · 8", description: "Eight classes every four weeks.", billingInterval: "week", intervalCount: 4, discountPercent: 0, fixedPrice: 140 },
-            { id: "ie-membership-12", label: "Membership · 12", description: "Twelve classes every four weeks.", billingInterval: "week", intervalCount: 4, discountPercent: 0, fixedPrice: 210 },
-          ],
-          packOffers: [
-            { id: "ie-pack-5", label: "5 Class Pass", description: "Five Donegal classes.", packSize: 5, discountPercent: 0, fixedPrice: 100, autoRenewEnabled: true },
-            { id: "ie-pack-10", label: "10 Class Pass", description: "Ten Donegal classes.", packSize: 10, discountPercent: 0, fixedPrice: 180, autoRenewEnabled: true },
-          ],
-        },
-      ],
-    },
-    vault: { enabled: false, headline: "", subheadline: "", showSubscriptionPlans: false, showBundles: false, showCourses: false },
-  }
-}
-
 async function main() {
   if (APPLY && !OWNER_PASSWORD) {
     throw new Error("Set REFORMED_OWNER_PASSWORD before running with --apply")
@@ -456,8 +419,8 @@ async function main() {
 
   await prisma.studioAppConfig.upsert({
     where: { studioId },
-    update: { bookingFlowConfig: reformedBookingFlowConfig() as Prisma.InputJsonValue },
-    create: { studioId, appDisplayName: "Reformed", supportEmail: "info@reformedpilates.co", bookingFlowConfig: reformedBookingFlowConfig() as Prisma.InputJsonValue },
+    update: { bookingFlowConfig: buildReformedBookingFlowConfig() as Prisma.InputJsonValue },
+    create: { studioId, appDisplayName: "Reformed", supportEmail: "info@reformedpilates.co", bookingFlowConfig: buildReformedBookingFlowConfig() as Prisma.InputJsonValue },
   })
 
   const locationIdByCode = new Map<LocationCode, string>()
