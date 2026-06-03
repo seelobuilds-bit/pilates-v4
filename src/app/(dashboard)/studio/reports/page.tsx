@@ -17,6 +17,7 @@ import {
   type ReportMetricDrilldownKey,
   type ReportMetricSeriesPoint,
 } from "@/components/studio/report-metric-drilldown"
+import { prefetchDashboardApi } from "@/components/dashboard-api-cache"
 import {
   nextInstructorReportSort,
   sortInstructorReportRows,
@@ -212,6 +213,11 @@ function buildReportsQuery(
   const days = Number.isFinite(parsedDays) ? parsedDays : DEFAULT_REPORT_PERIOD_DAYS
   params.set("days", String(days))
   return params.toString()
+}
+
+function reportsApiUrl(period: string, locationId?: string, displayCurrency?: string) {
+  const query = buildReportsQuery(period, locationId, displayCurrency)
+  return `/api/studio/reports${query ? `?${query}` : ""}`
 }
 
 function waitFor(ms: number) {
@@ -565,6 +571,19 @@ export default function ReportsPage() {
     void fetchReportData(period, locationId, { signal: controller.signal })
     return () => controller.abort()
   }, [period, locationId, fetchReportData])
+
+  useEffect(() => {
+    if (reportLocations.length === 0) return
+    const urls = new Set<string>()
+    const warmLocationIds = ["all", ...reportLocations.slice(0, 6).map((location) => location.id)]
+    warmLocationIds.forEach((warmLocationId) => {
+      urls.add(reportsApiUrl(period, warmLocationId, displayCurrencyRef.current || undefined))
+    })
+    ;["7", "30", "90", "365"].forEach((warmPeriod) => {
+      urls.add(reportsApiUrl(warmPeriod, locationId, displayCurrencyRef.current || undefined))
+    })
+    prefetchDashboardApi(Array.from(urls))
+  }, [locationId, period, reportLocations])
 
   useEffect(() => {
     const refreshOnReturn = () => {
