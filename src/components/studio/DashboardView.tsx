@@ -89,6 +89,50 @@ const DASHBOARD_RANGE_LABELS: Record<string, string> = {
   "90": "Last 90 days",
   "365": "Last 365 days",
 }
+const DASHBOARD_STATE_CACHE_PREFIX = "current-studio-dashboard-state-cache"
+const DASHBOARD_STATE_CACHE_MAX_AGE_MS = 6 * 60 * 60_000
+
+type CachedDashboardState = {
+  data: DashboardData
+  savedAt: number
+}
+
+function dashboardCacheKey(pathname: string, params: URLSearchParams, linkPrefix: string) {
+  const comparable = new URLSearchParams(params.toString())
+  comparable.delete("rid")
+  comparable.sort()
+  return `${DASHBOARD_STATE_CACHE_PREFIX}:${linkPrefix}:${pathname}?${comparable.toString()}`
+}
+
+function readCachedDashboardState(pathname: string, params: URLSearchParams, linkPrefix: string) {
+  if (typeof window === "undefined") return null
+  const key = dashboardCacheKey(pathname, params, linkPrefix)
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return null
+    const cached = JSON.parse(raw) as CachedDashboardState
+    if (!cached?.data || Date.now() - cached.savedAt > DASHBOARD_STATE_CACHE_MAX_AGE_MS) {
+      window.localStorage.removeItem(key)
+      return null
+    }
+    return cached.data
+  } catch {
+    window.localStorage.removeItem(key)
+    return null
+  }
+}
+
+function writeCachedDashboardState(pathname: string, params: URLSearchParams, linkPrefix: string, data: DashboardData) {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(
+      dashboardCacheKey(pathname, params, linkPrefix),
+      JSON.stringify({ data, savedAt: Date.now() } satisfies CachedDashboardState)
+    )
+  } catch {
+    // Dashboard state caching is opportunistic.
+  }
+}
 
 function formatDashboardTime(value: Date | string, timeZone: string) {
   return new Intl.DateTimeFormat("en-US", {
@@ -118,10 +162,12 @@ function reorderWidgets(order: WidgetId[], draggedId: WidgetId, targetId: Widget
   return next
 }
 
-export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewProps) {
+export function DashboardView({ data: initialData, linkPrefix = "/studio" }: DashboardViewProps) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const [viewData, setViewData] = useState(initialData)
+  const data = viewData
   const now = new Date()
   const displayTimeZone = data.timezone || "UTC"
   const moduleAccess = data.moduleAccess ?? {
@@ -168,10 +214,11 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
   const [isRangeUpdating, startRangeTransition] = useTransition()
   const serverSelectedCurrency = data.selectedCurrency || data.currency || "all"
   const currencyOptions = data.currencyOptions || []
-  const selectedLocationId = data.selectedLocationId || "all"
+  const serverSelectedLocationId = data.selectedLocationId || "all"
   const locationOptions = data.locationOptions || []
   const [displayCurrency, setDisplayCurrency] = useState(serverSelectedCurrency)
   const [displayRevenue, setDisplayRevenue] = useState(data.stats.monthlyRevenue)
+  const [selectedLocationUiId, setSelectedLocationUiId] = useState(serverSelectedLocationId)
   const displayCurrencyRef = useRef(serverSelectedCurrency)
 
   const isCustomRangeValid = Boolean(
@@ -181,6 +228,15 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
       /^\d{4}-\d{2}-\d{2}$/.test(customEndDate) &&
       new Date(customStartDate) <= new Date(customEndDate)
   )
+
+  useEffect(() => {
+    setViewData(initialData)
+  }, [initialData])
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString())
+    writeCachedDashboardState(pathname, params, linkPrefix, initialData)
+  }, [initialData, linkPrefix, pathname, searchParams])
 
   useEffect(() => {
     const defaultHiddenStats = availableStatCardIds.filter(
@@ -256,6 +312,31 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
     setDisplayRevenue(data.stats.monthlyRevenue)
   }, [serverSelectedCurrency, data.stats.monthlyRevenue])
 
+  useEffect(() => {
+    setSelectedLocationUiId(serverSelectedLocationId)
+  }, [serverSelectedLocationId])
+
+  useEffect(() => {
+    if (!supportsRangeFiltering || locationOptions.length <= 1) return
+    const baseParams = new URLSearchParams(searchParams.toString())
+    baseParams.delete("rid")
+    const candidates = [
+      "all",
+      ...locationOptions.slice(0, 8).map((location) => location.id),
+    ]
+    for (const locationId of candidates) {
+      const params = new URLSearchParams(baseParams.toString())
+      if (locationId === "all") params.delete("locationId")
+      else params.set("locationId", locationId)
+      router.prefetch(`${pathname}?${params.toString()}`)
+    }
+  }, [locationOptions, pathname, router, searchParams, supportsRangeFiltering])
+
+  function applyCachedDashboardRoute(params: URLSearchParams) {
+    const cached = readCachedDashboardState(pathname, params, linkPrefix)
+    if (cached) setViewData(cached)
+  }
+
   const updateDashboardRange = (period: "today" | "this_month" | "7" | "30" | "90" | "365" | "custom", startDate?: string, endDate?: string) => {
     if (!supportsRangeFiltering) return
     const currentComparable = new URLSearchParams(searchParams.toString())
@@ -278,6 +359,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
       params.delete("rid")
     }
     startRangeTransition(() => {
+      applyCachedDashboardRoute(params)
       router.replace(`${pathname}?${params.toString()}`, { scroll: false })
     })
   }
@@ -317,17 +399,20 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
     params.set("currency", nextCurrency)
     params.delete("rid")
     startRangeTransition(() => {
+      applyCachedDashboardRoute(params)
       router.replace(`${pathname}?${params.toString()}`, { scroll: false })
     })
   }
 
   const updateDashboardLocation = (value: string) => {
     if (!supportsRangeFiltering) return
+    setSelectedLocationUiId(value)
     const params = new URLSearchParams(searchParams.toString())
     if (value === "all") params.delete("locationId")
     else params.set("locationId", value)
     params.delete("rid")
     startRangeTransition(() => {
+      applyCachedDashboardRoute(params)
       router.replace(`${pathname}?${params.toString()}`, { scroll: false })
     })
   }
@@ -1029,7 +1114,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
               </div>
 
               {locationOptions.length > 1 ? (
-                <Select value={selectedLocationId} onValueChange={updateDashboardLocation}>
+                <Select value={selectedLocationUiId} onValueChange={updateDashboardLocation}>
                   <SelectTrigger className="w-full border-[#cfc8be] bg-white sm:w-[220px]">
                     <MapPin className="h-4 w-4 mr-2 text-gray-400" />
                     <SelectValue placeholder="Location" />
