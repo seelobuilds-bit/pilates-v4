@@ -23,7 +23,7 @@ import {
   type StudioBookingFlowConfig,
   calculateBookingFlowPrice,
   resolveBookingFlowOffer,
-  resolveClassBookingFlow,
+  resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import { 
@@ -384,11 +384,26 @@ interface StudioData {
   timezone?: string | null
   bookingFontKey?: string | null
   stripeCurrency?: string | null
+  defaultCurrency?: string | null
+  paymentCurrencies?: string[]
+  locationCurrencies?: Array<{ locationId: string; currency: string }>
   bookingFlowConfig?: StudioBookingFlowConfig
   locations: Location[]
   classTypes: ClassType[]
   teachers: Teacher[]
   stripeEnabled: boolean
+}
+
+function normalizeCurrencyCode(currency?: string | null) {
+  const normalized = String(currency || "").trim().toLowerCase()
+  return /^[a-z]{3}$/.test(normalized) ? normalized : "usd"
+}
+
+function resolveDisplayCurrency(studioData: StudioData | null, locationId?: string | null) {
+  const locationCurrency = locationId
+    ? studioData?.locationCurrencies?.find((entry) => entry.locationId === locationId)?.currency
+    : null
+  return normalizeCurrencyCode(locationCurrency || studioData?.stripeCurrency || studioData?.defaultCurrency)
 }
 
 interface ClientInfo {
@@ -510,10 +525,13 @@ export default function BookingPage() {
   const [clientSecret, setClientSecret] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
+  const [paymentCurrency, setPaymentCurrency] = useState<string | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
+  const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
+  const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -648,11 +666,13 @@ export default function BookingPage() {
 
   const resolvedBookingFlow = useMemo(
     () =>
-      resolveClassBookingFlow({
+      resolveClassBookingFlowForLocation({
         studioConfig: studioData?.bookingFlowConfig,
         classOverride: selectedClass?.bookingFlowConfig,
+        locationId: selectedLocation?.id,
+        locationName: selectedLocation?.name,
       }),
-    [selectedClass?.bookingFlowConfig, studioData?.bookingFlowConfig]
+    [selectedClass?.bookingFlowConfig, selectedLocation?.id, selectedLocation?.name, studioData?.bookingFlowConfig]
   )
 
   const selectedBookingOffer = useMemo(
@@ -670,9 +690,11 @@ export default function BookingPage() {
       : null
 
   function applyBookingFlowDefaultsForClass(classType: ClassType | null) {
-    const flow = resolveClassBookingFlow({
+    const flow = resolveClassBookingFlowForLocation({
       studioConfig: studioData?.bookingFlowConfig,
       classOverride: classType?.bookingFlowConfig,
+      locationId: selectedLocation?.id,
+      locationName: selectedLocation?.name,
     })
     setBookingType(flow.defaultSelection.mode)
     setSelectedOfferId(flow.defaultSelection.offerId)
@@ -999,6 +1021,7 @@ export default function BookingPage() {
         setClientSecret(data.clientSecret)
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
+        setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
       } catch (err) {
         setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
       }
@@ -1016,6 +1039,7 @@ export default function BookingPage() {
     activeTrackingCode,
     bookingType,
     selectedBookingOffer?.id,
+    selectedDisplayCurrency,
     packSize,
     autoRenew,
     useCredit,
@@ -1028,6 +1052,7 @@ export default function BookingPage() {
     setClientSecret(null)
     setPaymentId(null)
     setConnectedAccountId(null)
+    setPaymentCurrency(null)
     setPaymentError(null)
   }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id])
 
@@ -1457,8 +1482,8 @@ export default function BookingPage() {
   }
 
   const primaryColor = resolveStudioPrimaryColor(studioData.primaryColor)
-  const studioCurrency = (studioData.stripeCurrency || "usd").toLowerCase()
-  const formatPrice = (amount: number) => formatCurrency(amount, studioCurrency)
+  const paymentFormCurrency = paymentCurrency || selectedDisplayCurrency
+  const formatPrice = (amount: number) => formatCurrency(amount, selectedDisplayCurrency)
   const accentBadgeStyle = {
     backgroundColor: primaryColor,
     color: "#ffffff",
@@ -1591,7 +1616,7 @@ export default function BookingPage() {
 
             <BookingAddOnsPanel
               subdomain={subdomain}
-              currency={studioCurrency}
+              currency={selectedDisplayCurrency}
               primaryColor={primaryColor}
             />
 
@@ -1748,6 +1773,7 @@ export default function BookingPage() {
                             onClick={() => {
                               setClientSecret(null)
                               setPaymentError(null)
+                              setPaymentCurrency(null)
                             }}
                           >
                             Try Again
@@ -1766,7 +1792,7 @@ export default function BookingPage() {
                           selectedClass={selectedClass}
                           selectedLocation={selectedLocation}
                           primaryColor={primaryColor}
-                          currencyCode={studioCurrency}
+                          currencyCode={paymentFormCurrency}
                         />
                       ) : (
                         <div className="text-center py-4">

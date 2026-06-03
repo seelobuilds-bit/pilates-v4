@@ -35,7 +35,7 @@ export async function GET(
       },
       location: true,
       bookings: {
-        where: { status: "CONFIRMED" },
+        where: { status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] } },
         include: {
           client: {
             select: {

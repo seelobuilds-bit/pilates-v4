@@ -24,6 +24,21 @@ export async function GET(
         stripeCurrency: true,
         stripeChargesEnabled: true,
         stripeOnboardingComplete: true,
+        multiStripeAccountsAllowed: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          where: {
+            disabledAt: null,
+            status: { not: "DISABLED" },
+          },
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            onboardingComplete: true,
+          },
+        },
         typographyConfig: {
           select: {
             displayFontKey: true,
@@ -77,6 +92,24 @@ export async function GET(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
+    const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
+    const activePaymentAccounts = studio.stripeAccounts.filter((account) => account.chargesEnabled && account.onboardingComplete)
+    const multiCurrencyEnabled = studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
+    const locationCurrencies = multiCurrencyEnabled
+      ? activePaymentAccounts
+          .filter((account) => account.locationId && account.currency)
+          .map((account) => ({
+            locationId: account.locationId!,
+            currency: account.currency.toLowerCase(),
+          }))
+      : []
+    const paymentCurrencies = Array.from(
+      new Set([
+        defaultCurrency,
+        ...activePaymentAccounts.map((account) => account.currency?.toLowerCase()).filter(Boolean),
+      ])
+    ).sort()
+
     const brandingFoundation = buildStudioBrandingFoundation({
       id: studio.id,
       name: studio.name,
@@ -84,7 +117,7 @@ export async function GET(
       primaryColor: studio.primaryColor,
       logoUrl: studio.logoUrl,
       logoScale: studio.logoScale,
-      stripeCurrency: studio.stripeCurrency,
+      stripeCurrency: defaultCurrency,
       typographyConfig: studio.typographyConfig,
     })
 
@@ -95,14 +128,19 @@ export async function GET(
       timezone: studio.timezone,
       logoUrl: studio.logoUrl,
       logoScale: studio.logoScale,
-      stripeCurrency: studio.stripeCurrency || "usd",
+      stripeCurrency: defaultCurrency,
+      defaultCurrency,
+      paymentCurrencies,
+      locationCurrencies,
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,
       bookingFlowConfig: parseStudioBookingFlowConfig(studio.appConfig?.bookingFlowConfig),
       locations: studio.locations,
       classTypes: studio.classTypes,
       teachers: studio.teachers,
-      stripeEnabled: studio.stripeChargesEnabled && studio.stripeOnboardingComplete,
+      stripeEnabled:
+        (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
+        activePaymentAccounts.length > 0,
       hasStore: studio.merchStore?.isEnabled ?? false,
       hasVault: studio.vaultSubscriptionPlans.length > 0
     }, {
