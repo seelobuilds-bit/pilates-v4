@@ -1,4 +1,5 @@
 import { buildStudioReportFallbackResponse } from "@/lib/reporting/studio-report-fallback-response"
+import { buildFastStudioReportResponse } from "@/lib/reporting/studio-report-fast-response"
 import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import { runStudioReport } from "@/lib/reporting/studio-report-runner"
 import {
@@ -51,6 +52,24 @@ export async function buildStudioReportResponse(args: {
   const timer = createReportPerformanceTimer()
 
   try {
+    if (fastMode) {
+      const response = await timeReportStep(timer, "fast_aggregate", () =>
+        buildFastStudioReportResponse({
+          studioId,
+          days,
+          startDate,
+          reportEndDate,
+          previousStartDate,
+          locationId,
+          displayCurrency,
+          refundMode,
+        })
+      )
+      applyReportPerformanceHeaders(response, timer)
+      console.info("studio report performance", reportPerformanceLogPayload({ ...args, partial: false, timer }))
+      return response
+    }
+
     const dataKey = reportDataCacheKey({ studioId, reportVersion, fastMode, startDate, reportEndDate, previousStartDate, locationId, currency })
     const cachedData = reportDataCache.get(dataKey)
     const data = cachedData && cachedData.expiresAt > Date.now()
