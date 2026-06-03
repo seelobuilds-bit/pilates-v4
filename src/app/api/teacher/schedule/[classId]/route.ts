@@ -40,7 +40,7 @@ export async function GET(
         },
         bookings: {
           where: {
-            status: "CONFIRMED"
+            status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] }
           },
           include: {
             client: {
@@ -59,7 +59,7 @@ export async function GET(
         _count: {
           select: {
             bookings: {
-              where: { status: "CONFIRMED" }
+              where: { status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] } }
             }
           }
         }
@@ -132,7 +132,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
 
 
 

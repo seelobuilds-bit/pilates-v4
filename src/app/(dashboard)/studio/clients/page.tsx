@@ -35,6 +35,7 @@ interface Client {
   credits: number
   isActive: boolean
   createdAt: string
+  lastBookingAt?: string | null
   _count: {
     bookings: number
   }
@@ -51,10 +52,13 @@ const availableSegments: Segment[] = [
   { id: "all", name: "All Subscribers", description: "Everyone who has opted in" },
   { id: "vip", name: "VIP Clients", description: "Premium clients" },
   { id: "active", name: "Active Clients", description: "Recently active" },
+  { id: "at-risk", name: "At-Risk Clients", description: "Booked before but not recently" },
   { id: "new", name: "New Clients", description: "Recently joined" },
   { id: "inactive", name: "Inactive Clients", description: "Need re-engagement" },
   { id: "birthday-month", name: "Birthday This Month", description: "Birthday specials" },
 ]
+
+const AT_RISK_DAYS = 21
 
 export default function ClientsPage() {
   const searchParams = useSearchParams()
@@ -67,11 +71,13 @@ export default function ClientsPage() {
   // Filters
   const [showFilters, setShowFilters] = useState(false)
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">(
-    initialFilter === "at-risk" ? "inactive" : 
-    initialFilter === "new" ? "all" : "all"
+    initialFilter === "inactive" ? "inactive" : "all"
   )
   const [bookingsFilter, setBookingsFilter] = useState<"all" | "0" | "1-5" | "5-10" | "10+">("all")
-  const [segmentFilter, setSegmentFilter] = useState<string>("all")
+  const [segmentFilter, setSegmentFilter] = useState<string>(
+    initialFilter === "at-risk" ? "at-risk" :
+    initialFilter === "new" ? "new" : "all"
+  )
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name" | "bookings">("newest")
   
   // Selection
@@ -101,6 +107,9 @@ export default function ClientsPage() {
   const clientInSegment = (client: Client, segmentId: string): boolean => {
     const bookings = client._count.bookings
     const daysSinceCreated = Math.floor((Date.now() - new Date(client.createdAt).getTime()) / (1000 * 60 * 60 * 24))
+    const daysSinceLastBooking = client.lastBookingAt
+      ? Math.floor((Date.now() - new Date(client.lastBookingAt).getTime()) / (1000 * 60 * 60 * 24))
+      : null
     
     switch (segmentId) {
       case "all":
@@ -109,6 +118,8 @@ export default function ClientsPage() {
         return bookings >= 10
       case "active":
         return client.isActive && bookings > 0
+      case "at-risk":
+        return client.isActive && daysSinceLastBooking !== null && daysSinceLastBooking >= AT_RISK_DAYS
       case "new":
         return daysSinceCreated <= 30
       case "inactive":

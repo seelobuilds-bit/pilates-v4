@@ -143,7 +143,23 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
 
     const studio = await db.studio.findUnique({
       where: { id: studioId },
-      select: { stripeCurrency: true, timezone: true },
+      select: {
+        stripeCurrency: true,
+        timezone: true,
+        multiStripeAccountsAllowed: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          where: {
+            disabledAt: null,
+            status: { not: "DISABLED" },
+          },
+          select: {
+            currency: true,
+            chargesEnabled: true,
+            onboardingComplete: true,
+          },
+        },
+      },
     })
 
     const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
@@ -167,7 +183,18 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         : Promise.resolve(null),
     ])
     const detectedCurrencies = Array.from(
-      new Set([studioCurrency, ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean)])
+      new Set([
+        studioCurrency,
+        ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+        ...(
+          studio?.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
+            ? studio.stripeAccounts
+                .filter((account) => account.chargesEnabled && account.onboardingComplete)
+                .map((account) => account.currency?.toLowerCase())
+                .filter(Boolean)
+            : []
+        ),
+      ])
     ).sort()
     const currencyOptions = detectedCurrencies.map((value) => ({ value, label: value.toUpperCase() }))
     const displayCurrency = selectedCurrency || studioCurrency

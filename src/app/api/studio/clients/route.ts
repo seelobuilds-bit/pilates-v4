@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import bcrypt from "bcryptjs"
@@ -11,15 +12,37 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const clients = await db.client.findMany({
-    where: { studioId: session.user.studioId },
-    include: {
-      _count: { select: { bookings: true } }
-    },
-    orderBy: { createdAt: "desc" }
-  })
+  const [clients, lastBookingRows] = await Promise.all([
+    db.client.findMany({
+      where: { studioId: session.user.studioId },
+      include: {
+        _count: { select: { bookings: true } }
+      },
+      orderBy: { createdAt: "desc" }
+    }),
+    db.$queryRaw<Array<{ clientId: string; lastBookingAt: Date | string | null }>>(Prisma.sql`
+      SELECT b."clientId", MAX(cs."startTime") AS "lastBookingAt"
+      FROM "Booking" b
+      INNER JOIN "ClassSession" cs ON cs.id = b."classSessionId"
+      WHERE b."studioId" = ${session.user.studioId}
+        AND b.status::text <> 'CANCELLED'
+      GROUP BY b."clientId"
+    `),
+  ])
 
-  return NextResponse.json(clients)
+  const lastBookingByClientId = new Map(
+    lastBookingRows.map((row) => [
+      row.clientId,
+      row.lastBookingAt ? new Date(row.lastBookingAt).toISOString() : null,
+    ])
+  )
+
+  return NextResponse.json(
+    clients.map((client) => ({
+      ...client,
+      lastBookingAt: lastBookingByClientId.get(client.id) || null,
+    }))
+  )
 }
 
 export async function POST(request: NextRequest) {

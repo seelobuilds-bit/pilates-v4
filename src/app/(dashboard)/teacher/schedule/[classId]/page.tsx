@@ -21,8 +21,12 @@ import {
   Send,
   X,
   CheckCircle,
-  AlertTriangle
+  AlertTriangle,
+  RotateCcw,
+  UserX
 } from "lucide-react"
+
+type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
 
 interface ClassSession {
   id: string
@@ -34,6 +38,7 @@ interface ClassSession {
   location: { id: string; name: string; timezone?: string | null }
   bookings: { 
     id: string
+    status: BookingStatus
     client: { 
       id: string
       firstName: string
@@ -64,6 +69,18 @@ interface ClassSession {
     adminNotes?: string | null
   } | null
   teacherInboxEnabled: boolean
+}
+
+function getBookingStatusLabel(status: BookingStatus) {
+  if (status === "COMPLETED") return "Checked in"
+  if (status === "NO_SHOW") return "No show"
+  return "Confirmed"
+}
+
+function getBookingStatusBadgeClass(status: BookingStatus) {
+  if (status === "COMPLETED") return "border-emerald-200 bg-emerald-50 text-emerald-700"
+  if (status === "NO_SHOW") return "border-red-200 bg-red-50 text-red-700"
+  return "border-blue-200 bg-blue-50 text-blue-700"
 }
 
 function getClassSessionTimeZone(classSession: Pick<ClassSession, "timezone" | "location">) {
@@ -101,6 +118,7 @@ export default function TeacherClassDetailPage({
   const [swapNotes, setSwapNotes] = useState("")
   const [submittingSwap, setSubmittingSwap] = useState(false)
   const [swapFeedback, setSwapFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null)
+  const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null)
 
   const fetchData = useCallback(async () => {
     try {
@@ -208,6 +226,37 @@ export default function TeacherClassDetailPage({
       })
     } finally {
       setSubmittingSwap(false)
+    }
+  }
+
+  const handleBookingStatusChange = async (bookingId: string, status: BookingStatus) => {
+    if (!classSession) return
+
+    setUpdatingBookingId(bookingId)
+    try {
+      const res = await fetch(`/api/teacher/schedule/${classSession.id}/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to update attendance")
+      }
+
+      setClassSession((current) =>
+        current
+          ? {
+              ...current,
+              bookings: current.bookings.map((booking) => (booking.id === bookingId ? data : booking)),
+            }
+          : current
+      )
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to update attendance")
+    } finally {
+      setUpdatingBookingId(null)
     }
   }
 
@@ -436,8 +485,8 @@ export default function TeacherClassDetailPage({
                     const hasClientAlerts = Boolean(healthIssues || classNotes)
 
                     return (
-                    <Link key={booking.id} href={`/teacher/clients/${booking.client.id}`}>
-                      <div className="flex flex-col gap-3 rounded-lg bg-gray-50 p-3 transition-colors hover:bg-gray-100 cursor-pointer sm:flex-row sm:items-center sm:justify-between">
+                    <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-3 transition-colors hover:bg-gray-100 sm:flex-row sm:items-center sm:justify-between">
+                      <Link href={`/teacher/clients/${booking.client.id}`} className="min-w-0 flex-1">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-sm font-medium">
                             {booking.client.firstName[0]}{booking.client.lastName[0]}
@@ -465,11 +514,52 @@ export default function TeacherClassDetailPage({
                             )}
                           </div>
                         </div>
-                        <Badge variant="outline" className="w-fit text-emerald-600 border-emerald-200">
-                          Confirmed
+                      </Link>
+                      <div className="flex flex-col gap-2 sm:items-end">
+                        <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
+                          {getBookingStatusLabel(booking.status)}
                         </Badge>
+                        <div className="flex flex-wrap gap-2">
+                          {booking.status !== "COMPLETED" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="bg-emerald-600 hover:bg-emerald-700"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleBookingStatusChange(booking.id, "COMPLETED")}
+                            >
+                              {updatingBookingId === booking.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-1" />}
+                              Check in
+                            </Button>
+                          ) : null}
+                          {booking.status !== "NO_SHOW" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="border-red-200 text-red-600 hover:bg-red-50"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleBookingStatusChange(booking.id, "NO_SHOW")}
+                            >
+                              <UserX className="h-4 w-4 mr-1" />
+                              No show
+                            </Button>
+                          ) : null}
+                          {booking.status !== "CONFIRMED" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleBookingStatusChange(booking.id, "CONFIRMED")}
+                            >
+                              <RotateCcw className="h-4 w-4 mr-1" />
+                              Reset
+                            </Button>
+                          ) : null}
+                        </div>
                       </div>
-                    </Link>
+                    </div>
                   )})}
                 </div>
               ) : (

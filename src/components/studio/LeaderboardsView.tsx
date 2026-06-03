@@ -182,10 +182,10 @@ export function LeaderboardsView({
                     return (
                       <div
                         key={lbId}
-                        className="min-w-[112px] rounded-xl border border-white/15 bg-white/12 px-4 py-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur"
+                        className="min-w-[112px] rounded-xl border border-white/35 bg-black/35 px-4 py-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_24px_rgba(0,0,0,0.18)] backdrop-blur"
                       >
-                        <p className="mb-1 text-xs font-medium text-white/75">{lb.name}</p>
-                        <p className="text-2xl font-bold">#{rank.rank}</p>
+                        <p className="mb-1 text-xs font-semibold text-white">{lb.name}</p>
+                        <p className="text-2xl font-bold text-white drop-shadow-sm">#{rank.rank}</p>
                       </div>
                     )
                   })}
@@ -531,5 +531,4 @@ export function LeaderboardsView({
     </div>
   )
 }
-
 
