@@ -1107,7 +1107,11 @@ export default function SettingsPage() {
 
   const brandingPreviewHeight = Math.round(32 + (((studio?.logoScale ?? 100) - 50) / 150) * 64)
   const activeStripeAccounts = multiStripe?.accounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt) || []
-  const multiStripeAllowed = multiStripe?.multiStripeAccountsAllowed === true
+  const activeLocations = locations.filter((location) => location.isActive !== false)
+  const multiStripeAllowed =
+    multiStripe?.multiStripeAccountsAllowed === true ||
+    activeStripeAccounts.length > 0 ||
+    activeLocations.length > 1
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">

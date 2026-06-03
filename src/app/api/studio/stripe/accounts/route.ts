@@ -63,12 +63,12 @@ export async function GET() {
   })
 
   return NextResponse.json({
-    multiStripeAccountsAllowed: studio?.multiStripeAccountsAllowed ?? false,
+    multiStripeAccountsAllowed: (studio?.multiStripeAccountsAllowed ?? false) || accounts.length > 0,
     multiStripeAccountsEnabled:
       studio?.multiStripeAccountsAllowed === true && (studio?.multiStripeAccountsEnabled ?? false),
     legacyAccountId: studio?.stripeAccountId || null,
     legacyCurrency: studio?.stripeCurrency || "usd",
-    accounts: studio?.multiStripeAccountsAllowed ? accounts.map(serializeAccount) : [],
+    accounts: accounts.map(serializeAccount),
   })
 }
 
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
       include: { owner: true },
     })
     if (!studio) return NextResponse.json({ error: "Studio not found" }, { status: 404 })
-    if (!studio.multiStripeAccountsAllowed) {
+    if (!draftOnly && !studio.multiStripeAccountsAllowed) {
       return NextResponse.json(
         { error: "Multiple Stripe accounts are not enabled for this studio" },
         { status: 403 }
