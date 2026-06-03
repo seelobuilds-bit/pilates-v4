@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { isDemoStudioId } from "@/lib/demo-studio"
 import { applyGlobalFeatureVisibility } from "@/lib/studio-feature-visibility"
 import { getPlatformSettings } from "@/lib/platform-settings"
+import { cache } from "react"
 
 export type StudioModuleAccess = {
   invoicesEnabled: boolean
@@ -21,7 +22,7 @@ export type StudioModuleAccess = {
   formsEnabled: boolean
 }
 
-export async function getStudioModuleAccess(studioId: string): Promise<StudioModuleAccess> {
+export const getStudioModuleAccess = cache(async function getStudioModuleAccess(studioId: string): Promise<StudioModuleAccess> {
   const [studio, isDemoStudio, platformSettings] = await Promise.all([
     db.studio.findUnique({
       where: { id: studioId },
@@ -68,4 +69,4 @@ export async function getStudioModuleAccess(studioId: string): Promise<StudioMod
     socialEnabled: featureVisibility.socialEnabled,
     formsEnabled: featureVisibility.formsEnabled,
   }
-}
+})

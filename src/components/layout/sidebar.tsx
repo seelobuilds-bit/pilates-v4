@@ -69,6 +69,7 @@ const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed-v1"
 const SIDEBAR_MODE_KEY = "sidebar-mode-v1"
 const SIDEBAR_WORKING_LINKS_KEY = "sidebar-working-links-v1"
 const WORKING_SLOT_COUNT = 4
+const ROUTE_PREFETCH_BATCH_DELAY_MS = 180
 const DEFAULT_MODULE_ACCESS: ModuleAccess = {
   invoicesEnabled: true,
   employeesEnabled: false,
@@ -250,6 +251,16 @@ function apiPrefetchUrlsForHref(href: string) {
   }
 }
 
+function scheduleIdleWork(callback: () => void) {
+  if (typeof window === "undefined") return () => {}
+  if ("requestIdleCallback" in window) {
+    const idleId = window.requestIdleCallback(callback, { timeout: 2500 })
+    return () => window.cancelIdleCallback(idleId)
+  }
+  const timeoutId = globalThis.setTimeout(callback, 500)
+  return () => globalThis.clearTimeout(timeoutId)
+}
+
 export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleAccess }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -424,7 +435,7 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     setWorkingLinkHrefs((prev) => normalizeWorkingLinks(prev, filteredStudioHrefList))
   }, [filteredStudioHrefList, isStudioOwner, moduleAccessLoaded])
 
-  // Keep the dashboard route warm so top-level nav feels instant.
+  // Keep the most likely routes warm quickly so top-level nav feels instant.
   useEffect(() => {
     const prefetchCandidates = new Set<string>()
     const primaryHref =
@@ -443,6 +454,31 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
     prefetchCandidates.forEach((href) => router.prefetch(href))
     prefetchDashboardApi(Array.from(prefetchCandidates).flatMap(apiPrefetchUrlsForHref))
   }, [isStudioOwner, links, router, sidebarMode, workingPrimaryLinks])
+
+  // Then warm the rest of the app quietly after the shell is usable.
+  useEffect(() => {
+    if (!moduleAccessLoaded) return
+    const hrefs = links.map((link) => link.href)
+    const timeouts: Array<ReturnType<typeof setTimeout>> = []
+    let cancelled = false
+
+    const cancelIdle = scheduleIdleWork(() => {
+      hrefs.forEach((href, index) => {
+        const timeout = setTimeout(() => {
+          if (cancelled) return
+          router.prefetch(href)
+          prefetchDashboardApi(apiPrefetchUrlsForHref(href))
+        }, index * ROUTE_PREFETCH_BATCH_DELAY_MS)
+        timeouts.push(timeout)
+      })
+    })
+
+    return () => {
+      cancelled = true
+      cancelIdle()
+      timeouts.forEach((timeout) => clearTimeout(timeout))
+    }
+  }, [links, moduleAccessLoaded, router])
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(isCollapsed))
@@ -531,6 +567,10 @@ export function Sidebar({ initialModuleAccess }: { initialModuleAccess?: ModuleA
         href={link.href}
         title={isCompact ? link.label : undefined}
         onMouseEnter={() => {
+          router.prefetch(link.href)
+          prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
+        }}
+        onMouseDown={() => {
           router.prefetch(link.href)
           prefetchDashboardApi(apiPrefetchUrlsForHref(link.href))
         }}
