@@ -430,6 +430,75 @@ export default function NewAutomationPage() {
               </div>
             </div>
 
+            {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
+              <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-amber-900">Trigger setting</p>
+                  <p className="text-xs text-amber-700">
+                    {trigger === "CLIENT_INACTIVE"
+                      ? "Choose how long a client must be inactive before this automation starts."
+                      : "Choose how many days before a membership expires this automation starts."}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label>{trigger === "CLIENT_INACTIVE" ? "Inactive days" : "Days before expiry"}</Label>
+                  <Input
+                    type="number"
+                    value={triggerDays}
+                    onChange={(e) => setTriggerDays(Math.max(1, Number(e.target.value || 1)))}
+                    min={1}
+                    max={365}
+                    className="w-full max-w-[220px] bg-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            {trigger === "CLASS_REMINDER" && (
+              <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-blue-900">Trigger setting</p>
+                  <p className="text-xs text-blue-700">Choose how long before class starts this reminder is queued.</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Hours before class</Label>
+                  <Input
+                    type="number"
+                    value={reminderHours}
+                    onChange={(e) => setReminderHours(Math.max(1, Number(e.target.value || 1)))}
+                    min={1}
+                    max={168}
+                    className="w-full max-w-[220px] bg-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            {trigger === "REVIEW_REQUEST" && (
+              <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-amber-900">Trigger setting</p>
+                  <p className="text-xs text-amber-700">
+                    Choose the completed-class milestone that should request a teacher review.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Send after every X completed classes</Label>
+                  <Input
+                    type="number"
+                    value={reviewRequestFrequency}
+                    onChange={(e) => setReviewRequestFrequency(Math.max(1, Number(e.target.value || 1)))}
+                    min={1}
+                    max={100}
+                    className="w-full max-w-[220px] bg-white"
+                  />
+                  <p className="text-xs text-amber-700">
+                    Example: setting this to 5 sends after a client's 5th, 10th, 15th class and so on.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label>Location</Label>
@@ -478,51 +547,6 @@ export default function NewAutomationPage() {
                 If selected, this automation will create or reuse a signing link and include it in the message automatically.
               </p>
             </div>
-
-            {(trigger === "CLIENT_INACTIVE" || trigger === "MEMBERSHIP_EXPIRING") && (
-              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
-                <Label>{trigger === "CLIENT_INACTIVE" ? "Inactive days" : "Days before expiry"}</Label>
-                <Input
-                  type="number"
-                  value={triggerDays}
-                  onChange={(e) => setTriggerDays(Math.max(1, Number(e.target.value || 1)))}
-                  min={1}
-                  max={365}
-                  className="w-full max-w-[220px] bg-white"
-                />
-              </div>
-            )}
-
-            {trigger === "CLASS_REMINDER" && (
-              <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-4">
-                <Label>Hours before class</Label>
-                <Input
-                  type="number"
-                  value={reminderHours}
-                  onChange={(e) => setReminderHours(Math.max(1, Number(e.target.value || 1)))}
-                  min={1}
-                  max={168}
-                  className="w-full max-w-[220px] bg-white"
-                />
-              </div>
-            )}
-
-            {trigger === "REVIEW_REQUEST" && (
-              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
-                <Label>Send after every X completed classes</Label>
-                <Input
-                  type="number"
-                  value={reviewRequestFrequency}
-                  onChange={(e) => setReviewRequestFrequency(Math.max(1, Number(e.target.value || 1)))}
-                  min={1}
-                  max={100}
-                  className="w-full max-w-[220px] bg-white"
-                />
-                <p className="text-xs text-amber-700">
-                  Example: setting this to 5 sends a review request after a client completes their 5th, 10th, 15th class and so on.
-                </p>
-              </div>
-            )}
 
             <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
               <div className="flex items-center justify-between gap-3">
