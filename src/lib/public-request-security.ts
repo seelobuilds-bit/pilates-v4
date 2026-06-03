@@ -1,4 +1,8 @@
+import { createHash } from "node:crypto"
+
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>()
+const PASSWORD_RESET_TOKEN_TTL_MS = 60 * 60_000
+const PASSWORD_RESET_EMAIL_COOLDOWN_MS = 10 * 60_000
 
 export function getClientIpAddress(request: Request) {
   const forwardedFor = request.headers.get("x-forwarded-for") || request.headers.get("cf-connecting-ip") || ""
@@ -18,6 +22,27 @@ export function isSameOriginPost(request: Request) {
 
 export function buildPublicRateLimitKey(scope: string, request: Request) {
   return `${scope}:${getClientIpAddress(request)}`
+}
+
+export function normalizePublicEmail(value: unknown) {
+  if (typeof value !== "string") return ""
+  return value.trim().toLowerCase()
+}
+
+export function buildHashedPublicRateLimitKey(scope: string, value: string) {
+  const digest = createHash("sha256").update(value).digest("hex").slice(0, 24)
+  return `${scope}:${digest}`
+}
+
+export function shouldSendPasswordResetEmail(resetTokenExpiry: Date | string | null | undefined, now = Date.now()) {
+  if (!resetTokenExpiry) return true
+
+  const expiresAt = resetTokenExpiry instanceof Date
+    ? resetTokenExpiry.getTime()
+    : new Date(resetTokenExpiry).getTime()
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) return true
+
+  return expiresAt <= now + PASSWORD_RESET_TOKEN_TTL_MS - PASSWORD_RESET_EMAIL_COOLDOWN_MS
 }
 
 export function checkPublicRateLimit(params: {

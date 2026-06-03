@@ -1,6 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import bcrypt from "bcryptjs"
+import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
+
+const RATE_LIMIT_MESSAGE = "Too many reset attempts. Please try again later."
+
+function rateLimitResponse(retryAfterSeconds: number) {
+  return NextResponse.json(
+    { error: RATE_LIMIT_MESSAGE },
+    {
+      status: 429,
+      headers: { "Retry-After": String(retryAfterSeconds) },
+    }
+  )
+}
 
 export async function POST(
   request: NextRequest,
@@ -8,6 +21,13 @@ export async function POST(
 ) {
   try {
     const { subdomain } = await params
+    const rateLimit = checkPublicRateLimit({
+      key: buildPublicRateLimitKey(`booking-reset-password:${subdomain}:ip`, request),
+      limit: 20,
+      windowMs: 15 * 60_000,
+    })
+    if (!rateLimit.allowed) return rateLimitResponse(rateLimit.retryAfterSeconds)
+
     const body = await request.json()
     const { token, password } = body
 
@@ -60,5 +80,4 @@ export async function POST(
     return NextResponse.json({ error: "Failed to reset password" }, { status: 500 })
   }
 }
-
 
