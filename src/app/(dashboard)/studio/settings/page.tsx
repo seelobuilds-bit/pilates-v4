@@ -274,6 +274,7 @@ export default function SettingsPage() {
   const [locations, setLocations] = useState<StudioLocationOption[]>([])
   const [multiStripeLoading, setMultiStripeLoading] = useState(false)
   const [creatingStripeAccount, setCreatingStripeAccount] = useState(false)
+  const [stripeAccountMessage, setStripeAccountMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const createStripeAccountInFlightRef = useRef(false)
   const [savingStripeAccountId, setSavingStripeAccountId] = useState<string | null>(null)
   const [stripeAccountDrafts, setStripeAccountDrafts] = useState<Record<string, StripeAccountDraft>>({})
@@ -526,6 +527,7 @@ export default function SettingsPage() {
     createStripeAccountInFlightRef.current = true
     setCreatingStripeAccount(true)
     setSaveMessage(null)
+    setStripeAccountMessage(null)
     try {
       const res = await fetch("/api/studio/stripe/accounts", {
         method: "POST",
@@ -554,13 +556,15 @@ export default function SettingsPage() {
       }
 
       await fetchMultiStripeAccounts()
-      setSaveMessage({
+      setStripeAccountMessage({
         type: "success",
-        text: "Stripe account created. Use Continue setup when Stripe is ready.",
+        text: onboardingData?.error
+          ? `Stripe account created, but setup link failed: ${onboardingData.error}. Use Continue setup below.`
+          : "Stripe account created. Use Continue setup below to finish Stripe onboarding.",
       })
     } catch (error) {
       console.error("Error creating Stripe account:", error)
-      setSaveMessage({
+      setStripeAccountMessage({
         type: "error",
         text: error instanceof Error ? error.message : "Failed to create Stripe account",
       })
@@ -580,6 +584,7 @@ export default function SettingsPage() {
 
     setSavingStripeAccountId(accountId)
     setSaveMessage(null)
+    setStripeAccountMessage(null)
     try {
       const res = await fetch(`/api/studio/stripe/accounts/${accountId}`, {
         method: "PATCH",
@@ -596,10 +601,10 @@ export default function SettingsPage() {
         throw new Error(data?.error || "Failed to save Stripe account")
       }
       await Promise.all([fetchMultiStripeAccounts(), fetchStripeStatus()])
-      setSaveMessage({ type: "success", text: "Stripe account saved" })
+      setStripeAccountMessage({ type: "success", text: "Stripe account saved" })
     } catch (error) {
       console.error("Error saving Stripe account:", error)
-      setSaveMessage({
+      setStripeAccountMessage({
         type: "error",
         text: error instanceof Error ? error.message : "Failed to save Stripe account",
       })
@@ -614,6 +619,7 @@ export default function SettingsPage() {
       return
     }
     setSavingStripeAccountId(accountId)
+    setStripeAccountMessage(null)
     try {
       const res = await fetch(`/api/studio/stripe/accounts/${accountId}`, {
         method: "POST",
@@ -626,7 +632,7 @@ export default function SettingsPage() {
       throw new Error(data?.error || "Failed to create onboarding link")
     } catch (error) {
       console.error("Error continuing Stripe account onboarding:", error)
-      setSaveMessage({
+      setStripeAccountMessage({
         type: "error",
         text: error instanceof Error ? error.message : "Failed to continue Stripe setup",
       })
@@ -644,6 +650,7 @@ export default function SettingsPage() {
 
     setSavingStripeAccountId(account.id)
     setSaveMessage(null)
+    setStripeAccountMessage(null)
     try {
       const res = await fetch(`/api/studio/stripe/accounts/${account.id}`, {
         method: "DELETE",
@@ -653,10 +660,10 @@ export default function SettingsPage() {
         throw new Error(data?.error || "Failed to disable Stripe account")
       }
       await Promise.all([fetchMultiStripeAccounts(), fetchStripeStatus()])
-      setSaveMessage({ type: "success", text: "Stripe account disabled" })
+      setStripeAccountMessage({ type: "success", text: "Stripe account disabled" })
     } catch (error) {
       console.error("Error disabling Stripe account:", error)
-      setSaveMessage({
+      setStripeAccountMessage({
         type: "error",
         text: error instanceof Error ? error.message : "Failed to disable Stripe account",
       })
@@ -1376,6 +1383,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <Button
+                  type="button"
                   onClick={handleCreateStripeAccount}
                   disabled={creatingStripeAccount || isDemoSession}
                   className="mt-4 bg-violet-600 hover:bg-violet-700"
@@ -1387,6 +1395,17 @@ export default function SettingsPage() {
                   )}
                   Add Stripe Account
                 </Button>
+                {stripeAccountMessage && (
+                  <div
+                    className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
+                      stripeAccountMessage.type === "success"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-red-200 bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {stripeAccountMessage.text}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -1421,6 +1440,7 @@ export default function SettingsPage() {
                           <div className="flex flex-col gap-2 sm:flex-row">
                             {!account.onboardingComplete && (
                               <Button
+                                type="button"
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleContinueStripeAccountOnboarding(account.id)}
@@ -1435,6 +1455,7 @@ export default function SettingsPage() {
                               </Button>
                             )}
                             <Button
+                              type="button"
                               variant="outline"
                               size="sm"
                               onClick={() => handleDisableStripeAccount(account)}
@@ -1516,6 +1537,7 @@ export default function SettingsPage() {
                         </div>
 
                         <Button
+                          type="button"
                           onClick={() => handleSaveStripeAccount(account.id)}
                           disabled={isSaving || isDemoSession}
                           className="mt-4 bg-violet-600 hover:bg-violet-700"

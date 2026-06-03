@@ -10,6 +10,15 @@ function normalizeOptionalString(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null
 }
 
+function getErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message) return error.message
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === "string" && message.trim()) return message
+  }
+  return fallback
+}
+
 async function getOwnedAccount(studioId: string, accountRecordId: string) {
   return db.studioStripeAccount.findFirst({
     where: { id: accountRecordId, studioId },
@@ -106,30 +115,38 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const action = body?.action === "session" ? "session" : "onboarding_link"
   const stripe = getStripe()
 
-  if (action === "session") {
-    const session = await stripe.accountSessions.create({
+  try {
+    if (action === "session") {
+      const session = await stripe.accountSessions.create({
+        account: account.stripeAccountId,
+        components: {
+          payments: { enabled: true },
+          payouts: { enabled: true },
+          balances: { enabled: true },
+          notification_banner: { enabled: true },
+        },
+      })
+      return NextResponse.json({ clientSecret: session.client_secret, accountId: account.stripeAccountId })
+    }
+
+    let baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").trim().replace(/\\n/g, "").replace(/\n/g, "")
+    if (!baseUrl.startsWith("http")) baseUrl = `https://${baseUrl}`
+
+    const link = await stripe.accountLinks.create({
       account: account.stripeAccountId,
-      components: {
-        payments: { enabled: true },
-        payouts: { enabled: true },
-        balances: { enabled: true },
-        notification_banner: { enabled: true },
-      },
+      refresh_url: `${baseUrl}/studio/settings?stripe=refresh&account=${account.id}`,
+      return_url: `${baseUrl}/studio/settings?stripe=success&account=${account.id}`,
+      type: "account_onboarding",
     })
-    return NextResponse.json({ clientSecret: session.client_secret, accountId: account.stripeAccountId })
+
+    return NextResponse.json({ url: link.url, accountId: account.stripeAccountId })
+  } catch (error) {
+    console.error("Failed to create Stripe account onboarding action:", error)
+    return NextResponse.json(
+      { error: getErrorMessage(error, "Failed to create Stripe onboarding link") },
+      { status: 500 }
+    )
   }
-
-  let baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").trim().replace(/\\n/g, "").replace(/\n/g, "")
-  if (!baseUrl.startsWith("http")) baseUrl = `https://${baseUrl}`
-
-  const link = await stripe.accountLinks.create({
-    account: account.stripeAccountId,
-    refresh_url: `${baseUrl}/studio/settings?stripe=refresh&account=${account.id}`,
-    return_url: `${baseUrl}/studio/settings?stripe=success&account=${account.id}`,
-    type: "account_onboarding",
-  })
-
-  return NextResponse.json({ url: link.url, accountId: account.stripeAccountId })
 }
 
 export async function DELETE(_request: NextRequest, context: RouteContext) {
