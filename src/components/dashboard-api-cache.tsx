@@ -14,7 +14,11 @@ type CachedApiResponse = {
 
 const CACHE_TTL_MS = 60_000
 const STALE_WHILE_REVALIDATE_MS = 10 * 60_000
+const PERSISTED_STALE_MS = 60 * 60_000
 const MAX_CACHE_ENTRIES = 150
+const MAX_PERSISTED_BODY_BYTES = 2_500_000
+const STORAGE_PREFIX = "current-dashboard-api-cache"
+const IGNORED_CACHE_PARAMS = new Set(["attempt", "rid"])
 const CACHEABLE_API_PREFIXES = [
   "/api/studio/",
   "/api/time-off/",
@@ -28,6 +32,7 @@ const cache = new Map<string, CachedApiResponse>()
 const pending = new Map<string, Promise<Response>>()
 let originalFetch: typeof window.fetch | null = null
 let installed = false
+let storageNamespace = "anonymous"
 
 declare global {
   interface Window {
@@ -41,6 +46,35 @@ function responseFromCache(entry: CachedApiResponse) {
     statusText: entry.statusText,
     headers: new Headers(entry.headers),
   })
+}
+
+function storageKeyFor(key: string) {
+  return `${STORAGE_PREFIX}:${storageNamespace}:${encodeURIComponent(key)}`
+}
+
+function readPersistedCache(key: string) {
+  try {
+    const raw = window.localStorage.getItem(storageKeyFor(key))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as CachedApiResponse
+    if (!parsed || parsed.staleUntil <= Date.now()) {
+      window.localStorage.removeItem(storageKeyFor(key))
+      return null
+    }
+    cache.set(key, parsed)
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function persistCacheEntry(key: string, entry: CachedApiResponse) {
+  if (entry.body.length > MAX_PERSISTED_BODY_BYTES) return
+  try {
+    window.localStorage.setItem(storageKeyFor(key), JSON.stringify(entry))
+  } catch {
+    // Browser storage is opportunistic; memory cache still works.
+  }
 }
 
 function requestMethod(input: RequestInfo | URL, init?: RequestInit) {
@@ -70,6 +104,10 @@ function cacheKeyFor(input: RequestInfo | URL, init?: RequestInit) {
   if (url.origin !== window.location.origin) return null
   if (!CACHEABLE_API_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return null
 
+  for (const param of IGNORED_CACHE_PARAMS) {
+    url.searchParams.delete(param)
+  }
+  url.searchParams.sort()
   return `${url.pathname}${url.search}`
 }
 
@@ -100,15 +138,17 @@ async function cacheNetworkResponse(key: string, response: Response) {
 
   const body = await response.text()
   pruneCache()
-  cache.set(key, {
+  const entry = {
     body,
     headers: Array.from(response.headers.entries()),
     status: response.status,
     statusText: response.statusText,
     expiresAt: Date.now() + CACHE_TTL_MS,
-    staleUntil: Date.now() + CACHE_TTL_MS + STALE_WHILE_REVALIDATE_MS,
-  })
-  return responseFromCache(cache.get(key)!)
+    staleUntil: Date.now() + CACHE_TTL_MS + STALE_WHILE_REVALIDATE_MS + PERSISTED_STALE_MS,
+  }
+  cache.set(key, entry)
+  persistCacheEntry(key, entry)
+  return responseFromCache(entry)
 }
 
 function refreshInBackground(key: string, input: RequestInfo | URL, init?: RequestInit) {
@@ -124,10 +164,11 @@ export function prefetchDashboardApi(urls: string[]) {
   window.__currentPrefetchApi?.(urls)
 }
 
-export function DashboardApiCache() {
+export function DashboardApiCache({ namespace = "anonymous" }: { namespace?: string }) {
   const pathname = usePathname()
 
   useEffect(() => {
+    storageNamespace = namespace
     if (installed || typeof window === "undefined") return
     originalFetch = window.fetch.bind(window)
     installed = true
@@ -143,7 +184,7 @@ export function DashboardApiCache() {
       if (!key) return originalFetch!(input, init)
 
       const now = Date.now()
-      const cached = cache.get(key)
+      const cached = cache.get(key) ?? readPersistedCache(key)
       if (cached && cached.expiresAt > now) return responseFromCache(cached)
       if (cached && cached.staleUntil > now) {
         refreshInBackground(key, input, init)
@@ -168,6 +209,10 @@ export function DashboardApiCache() {
       })
     }
   }, [])
+
+  useEffect(() => {
+    storageNamespace = namespace
+  }, [namespace])
 
   useEffect(() => {
     if (!pathname?.startsWith("/studio")) return
