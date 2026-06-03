@@ -9,6 +9,7 @@ import {
   Copy,
   Eye,
   Image as ImageIcon,
+  Loader2,
   Mail,
   MessageSquare,
   MousePointerClick,
@@ -16,6 +17,7 @@ import {
   Rows3,
   Trash2,
   Type,
+  Upload,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -277,6 +279,15 @@ export function MarketingMessageComposer({
                     Footer
                   </label>
                 </div>
+                <div className="mt-3 border-t border-gray-200 pt-3">
+                  <AlignControl
+                    label="Logo alignment"
+                    value={builder.settings.headerAlign}
+                    onChange={(value) =>
+                      persistBuilder({ ...builder, settings: { ...builder.settings, headerAlign: value } })
+                    }
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -417,6 +428,8 @@ function BuilderBlockEditor({
   onRemove: () => void
   onMove: (direction: "up" | "down") => void
 }) {
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const title = block.type[0].toUpperCase() + block.type.slice(1)
   const textValue = block.type === "button" ? block.label || "" : block.content || ""
 
@@ -426,6 +439,42 @@ function BuilderBlockEditor({
       return
     }
     onChange({ content: `${block.content || ""}${variable}` })
+  }
+
+  const handleImageUpload = async (file: File | undefined) => {
+    if (!file) return
+    if (!file.type.startsWith("image/")) {
+      setUploadError("Choose an image file.")
+      return
+    }
+
+    setUploadingImage(true)
+    setUploadError(null)
+    try {
+      const formData = new FormData()
+      formData.append("file", file)
+      formData.append("folder", "marketing/email-images")
+      formData.append("visibility", "public")
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      })
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || "Failed to upload image")
+      }
+
+      onChange({
+        imageUrl: data.url,
+        altText: block.altText || file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "),
+      })
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "Failed to upload image")
+    } finally {
+      setUploadingImage(false)
+    }
   }
 
   return (
@@ -477,6 +526,35 @@ function BuilderBlockEditor({
 
       {block.type === "image" && (
         <div className="space-y-3">
+          <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-3">
+            <Label className="mb-2 block">Upload image</Label>
+            <label className="flex cursor-pointer items-center justify-center rounded-lg bg-white px-3 py-4 text-sm font-medium text-gray-700 ring-1 ring-gray-200 transition hover:bg-gray-50">
+              {uploadingImage ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Uploading...
+                </>
+              ) : (
+                <>
+                  <Upload className="mr-2 h-4 w-4" />
+                  Choose image
+                </>
+              )}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                className="sr-only"
+                disabled={uploadingImage}
+                onChange={(event) => {
+                  void handleImageUpload(event.target.files?.[0])
+                  event.target.value = ""
+                }}
+              />
+            </label>
+            <p className="mt-2 text-xs text-gray-500">Images upload to studio storage and are inserted into this email block.</p>
+            {uploadError ? <p className="mt-2 text-xs text-red-600">{uploadError}</p> : null}
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px]">
             <div className="space-y-2">
               <Label>Image URL</Label>
@@ -529,7 +607,7 @@ function BuilderBlockEditor({
 
       <div className="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-2">
         {block.type !== "divider" && block.type !== "spacer" ? (
-          <AlignControl value={block.align || "left"} onChange={(value) => onChange({ align: value })} />
+          <AlignControl label="Alignment" value={block.align || "left"} onChange={(value) => onChange({ align: value })} />
         ) : null}
         <div className="space-y-2">
           <Label>Spacing</Label>
@@ -573,10 +651,18 @@ function BuilderBlockEditor({
   )
 }
 
-function AlignControl({ value, onChange }: { value: MarketingEmailTextAlign; onChange: (value: MarketingEmailTextAlign) => void }) {
+function AlignControl({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: MarketingEmailTextAlign
+  onChange: (value: MarketingEmailTextAlign) => void
+}) {
   return (
     <div className="space-y-2">
-      <Label>Alignment</Label>
+      <Label>{label}</Label>
       <div className="flex gap-1 rounded-lg bg-gray-100 p-1">
         {[
           { value: "left", icon: AlignLeft },

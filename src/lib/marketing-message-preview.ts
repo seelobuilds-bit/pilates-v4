@@ -36,6 +36,7 @@ export type MarketingEmailBuilderDocument = {
     showHeader: boolean
     showLogo: boolean
     showFooter: boolean
+    headerAlign: MarketingEmailTextAlign
   }
   blocks: MarketingEmailBuilderBlock[]
 }
@@ -59,6 +60,7 @@ const DEFAULT_BUILDER_SETTINGS: MarketingEmailBuilderDocument["settings"] = {
   showHeader: true,
   showLogo: true,
   showFooter: true,
+  headerAlign: "left",
 }
 
 function escapeHtml(value: string) {
@@ -184,6 +186,7 @@ export function parseMarketingEmailBuilderDocument(htmlBody: string | null | und
         showHeader: parsed.settings?.showHeader !== false,
         showLogo: parsed.settings?.showLogo !== false,
         showFooter: parsed.settings?.showFooter !== false,
+        headerAlign: normalizeAlign(parsed.settings?.headerAlign),
       },
       blocks: blocks.length ? blocks : createMarketingEmailBuilderDocument({ body: "" }).blocks,
     }
@@ -399,9 +402,10 @@ export function buildMarketingEmailHtml(params: {
   const subject = escapeHtml(renderMarketingPreviewVariables(params.subject || "A note from your studio"))
   const preheader = renderMarketingPreviewVariables(params.preheader || "")
   const builder = params.builder
+  const headerAlign = builder ? normalizeAlign(builder.settings.headerAlign) : "left"
   const logo = branding.logoUrl && (!builder || builder.settings.showLogo)
-    ? `<img src="${escapeHtml(branding.logoUrl)}" alt="${studioName}" style="max-height:48px;max-width:180px;margin-bottom:20px;" />`
-    : `<div style="font-family:${displayFont};font-size:22px;font-weight:700;color:${textColor};margin-bottom:20px;">${studioName}</div>`
+    ? `<div style="text-align:${headerAlign};"><img src="${escapeHtml(branding.logoUrl)}" alt="${studioName}" style="display:inline-block;max-height:48px;max-width:180px;margin-bottom:20px;border:0;" /></div>`
+    : `<div style="font-family:${displayFont};font-size:22px;font-weight:700;color:${textColor};margin-bottom:20px;text-align:${headerAlign};">${studioName}</div>`
 
   const builderBlocks = builder
     ? builder.blocks.map((block) => renderBuilderBlock(block, { textColor, mutedColor, primaryColor })).join("")

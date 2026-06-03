@@ -46,6 +46,7 @@ assert.doesNotMatch(
 assert.equal(renderMarketingPreviewVariables("Hi {{firstName}} from {studioName}"), "Hi Ava from Current Studio")
 
 const builder = createMarketingEmailBuilderDocument({ body: "Hi {firstName},\n\nBook at {bookingLink}" })
+builder.settings.headerAlign = "center"
 builder.blocks.push({
   id: "cta-test",
   type: "button",
@@ -68,11 +69,13 @@ const builderHtml = buildMarketingEmailHtml({
   builder,
 })
 assert.match(builderHtml, /current-email-builder:/, "builder HTML should persist structured editor metadata")
+assert.match(builderHtml, /text-align:center/, "builder HTML should support centered logo/header alignment")
 assert.match(builderHtml, /Book for Ava/, "builder HTML should render variables in CTA labels")
 assert.match(builderHtml, /href="https:\/\/studio\.example\/book"/, "builder HTML should render variables in CTA URLs")
 assert.doesNotMatch(builderHtml, /javascript:alert/, "builder HTML should reject unsafe URLs")
 assert.doesNotMatch(builderHtml, /<script>/, "builder HTML should escape unsafe block content")
 assert.equal(parseMarketingEmailBuilderDocument(builderHtml)?.blocks.length, builder.blocks.length, "builder metadata should reload block JSON")
+assert.equal(parseMarketingEmailBuilderDocument(builderHtml)?.settings.headerAlign, "center", "builder metadata should reload logo alignment")
 assert.equal(
   buildPlainTextFromMarketingEmailBuilder(builder).includes("Book for {firstName}: {bookingLink}"),
   true,
@@ -86,6 +89,10 @@ assert.match(composer, /TabsTrigger value="builder"/, "composer should expose a 
 assert.match(composer, /TabsTrigger value="html"/, "composer should expose a raw HTML editing tab")
 assert.match(composer, /getMarketingEmailBuilderPreset/, "composer should expose reusable email builder presets")
 assert.match(composer, /createMarketingEmailBuilderBlock/, "composer should let owners add builder blocks")
+assert.match(composer, /Logo alignment/, "composer should let owners align the logo/header")
+assert.match(composer, /fetch\("\/api\/upload"/, "composer image blocks should upload images through the existing upload API")
+assert.match(composer, /marketing\/email-images/, "composer image uploads should use the marketing email image folder")
+assert.match(composer, /type="file"/, "composer image blocks should expose direct file upload")
 assert.match(composer, /srcDoc=\{previewHtml\}/, "composer should render the live email preview from generated or raw HTML")
 assert.match(composer, /sandbox=""/, "composer email preview should render in a sandboxed iframe")
 assert.match(composer, /Preview uses studio colors and fonts/, "composer should describe the brand preview source")
