@@ -40,6 +40,7 @@ import {
 } from "lucide-react"
 import { DashboardData } from "./types"
 import { formatCurrency } from "@/lib/utils"
+import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
 
 interface DashboardViewProps {
   data: DashboardData
@@ -165,10 +166,13 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
   const [pendingRangeLabel, setPendingRangeLabel] = useState<string | null>(null)
   const refreshNonceRef = useRef(0)
   const [isRangeUpdating, startRangeTransition] = useTransition()
-  const selectedCurrency = data.selectedCurrency || "all"
+  const serverSelectedCurrency = data.selectedCurrency || data.currency || "all"
   const currencyOptions = data.currencyOptions || []
   const selectedLocationId = data.selectedLocationId || "all"
   const locationOptions = data.locationOptions || []
+  const [displayCurrency, setDisplayCurrency] = useState(serverSelectedCurrency)
+  const [displayRevenue, setDisplayRevenue] = useState(data.stats.monthlyRevenue)
+  const displayCurrencyRef = useRef(serverSelectedCurrency)
 
   const isCustomRangeValid = Boolean(
     customStartDate &&
@@ -246,6 +250,12 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
     setPendingRangeLabel(null)
   }, [supportsRangeFiltering, isCustomRange, selectedRange.key, selectedRange.startDate, selectedRange.endDate])
 
+  useEffect(() => {
+    displayCurrencyRef.current = serverSelectedCurrency
+    setDisplayCurrency(serverSelectedCurrency)
+    setDisplayRevenue(data.stats.monthlyRevenue)
+  }, [serverSelectedCurrency, data.stats.monthlyRevenue])
+
   const updateDashboardRange = (period: "today" | "this_month" | "7" | "30" | "90" | "365" | "custom", startDate?: string, endDate?: string) => {
     if (!supportsRangeFiltering) return
     const currentComparable = new URLSearchParams(searchParams.toString())
@@ -298,8 +308,13 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
 
   const updateDashboardCurrency = (value: string) => {
     if (!supportsRangeFiltering) return
+    const nextCurrency = value || serverSelectedCurrency
+    const currentCurrency = displayCurrencyRef.current
+    displayCurrencyRef.current = nextCurrency
+    setDisplayCurrency(nextCurrency)
+    setDisplayRevenue((currentRevenue) => convertReportCurrency(currentRevenue, currentCurrency, nextCurrency))
     const params = new URLSearchParams(searchParams.toString())
-    params.set("currency", value)
+    params.set("currency", nextCurrency)
     params.delete("rid")
     startRangeTransition(() => {
       router.replace(`${pathname}?${params.toString()}`, { scroll: false })
@@ -433,7 +448,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
                         <div className="flex items-start justify-between">
                           <div>
                             <p className="text-sm text-gray-500 mb-1">{statCardMeta[cardId]?.title ?? "Revenue in Period"}</p>
-                            <p className="text-xl font-bold text-gray-900 sm:text-2xl">{formatCurrency(data.stats.monthlyRevenue, data.currency)}</p>
+                            <p className="text-xl font-bold text-gray-900 sm:text-2xl">{formatCurrency(displayRevenue, displayCurrency)}</p>
                             <p className="text-sm mt-1.5 flex items-center gap-1">
                               <TrendingUp className="h-3.5 w-3.5 text-emerald-500" />
                               <span className="text-emerald-500 font-medium">
@@ -1031,7 +1046,7 @@ export function DashboardView({ data, linkPrefix = "/studio" }: DashboardViewPro
               ) : null}
 
               {currencyOptions.length > 1 ? (
-                <Select value={selectedCurrency} onValueChange={updateDashboardCurrency}>
+                <Select value={displayCurrency} onValueChange={updateDashboardCurrency}>
                   <SelectTrigger className="w-full border-[#cfc8be] bg-white sm:w-[160px]">
                     <DollarSign className="h-4 w-4 mr-2 text-gray-400" />
                     <SelectValue placeholder="Currency" />
