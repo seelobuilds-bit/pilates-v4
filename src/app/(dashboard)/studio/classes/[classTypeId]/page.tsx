@@ -55,13 +55,6 @@ interface Location {
   currency?: string | null
 }
 
-interface Teacher {
-  id: string
-  user: { firstName: string; lastName: string }
-  specialties: string[]
-  isActive: boolean
-}
-
 interface ClassTypeStats {
   totalBookings: number
   totalRevenue: number
@@ -101,9 +94,7 @@ export default function EditClassTypePage({
   const [saving, setSaving] = useState(false)
   const [classType, setClassType] = useState<ClassType | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
-  const [teachers, setTeachers] = useState<Teacher[]>([])
   const [selectedLocations, setSelectedLocations] = useState<string[]>([])
-  const [selectedTeachers, setSelectedTeachers] = useState<string[]>([])
   const [stats, setStats] = useState<ClassTypeStats | null>(null)
   const [currency, setCurrency] = useState("usd")
   const [studioBookingFlow, setStudioBookingFlow] = useState<StudioBookingFlowConfig>(
@@ -139,10 +130,9 @@ export default function EditClassTypePage({
           params.set("days", reportPeriod === CUSTOM_PERIOD_VALUE ? DEFAULT_REPORT_PERIOD : reportPeriod)
         }
 
-        const [classTypeRes, locationsRes, teachersRes, settingsRes, stripeAccountsRes] = await Promise.all([
+        const [classTypeRes, locationsRes, settingsRes, stripeAccountsRes] = await Promise.all([
           fetch(`/api/studio/class-types/${resolvedParams.classTypeId}?${params.toString()}`),
           fetch("/api/studio/locations"),
-          fetch("/api/studio/teachers"),
           fetch("/api/studio/settings"),
           fetch("/api/studio/stripe/accounts"),
         ])
@@ -163,7 +153,6 @@ export default function EditClassTypePage({
           isActive: data.isActive
         })
         setSelectedLocations(data.locationIds || [])
-        setSelectedTeachers(data.teacherIds || [])
         setStats(data.stats || emptyClassTypeStats)
         const classCurrency = typeof data.currency === "string" ? data.currency.toLowerCase() : "usd"
         setCurrency(classCurrency)
@@ -193,15 +182,6 @@ export default function EditClassTypePage({
           }
         }
         
-        if (teachersRes.ok) {
-          const teacherData = await teachersRes.json()
-          setTeachers(teacherData)
-          // If no teachers selected yet and we have teachers, select all by default
-          if (teacherData.length > 0) {
-            setSelectedTeachers(prev => prev.length === 0 ? teacherData.filter((t: Teacher) => t.isActive).map((t: Teacher) => t.id) : prev)
-          }
-        }
-
         if (settingsRes.ok) {
           const settingsData = await settingsRes.json()
           setStudioBookingFlow(
@@ -229,20 +209,8 @@ export default function EditClassTypePage({
     )
   }
 
-  const toggleTeacher = (teacherId: string) => {
-    setSelectedTeachers(prev => 
-      prev.includes(teacherId)
-        ? prev.filter(id => id !== teacherId)
-        : [...prev, teacherId]
-    )
-  }
-
   const selectAllLocations = () => {
     setSelectedLocations(locations.filter(l => l.isActive).map(l => l.id))
-  }
-
-  const selectAllTeachers = () => {
-    setSelectedTeachers(teachers.filter(t => t.isActive).map(t => t.id))
   }
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -261,7 +229,6 @@ export default function EditClassTypePage({
           price: parseFloat(formData.price),
           isActive: formData.isActive,
           locationIds: selectedLocations.length === locations.filter(l => l.isActive).length ? [] : selectedLocations,
-          teacherIds: selectedTeachers.length === teachers.filter(t => t.isActive).length ? [] : selectedTeachers,
           bookingFlowConfig: useBookingFlowOverride ? bookingFlowOverride : null,
         })
       })
@@ -319,9 +286,7 @@ export default function EditClassTypePage({
   }
 
   const activeLocations = locations.filter(l => l.isActive)
-  const activeTeachers = teachers.filter(t => t.isActive)
   const allLocationsSelected = selectedLocations.length === 0 || selectedLocations.length === activeLocations.length
-  const allTeachersSelected = selectedTeachers.length === 0 || selectedTeachers.length === activeTeachers.length
   const safeStats = stats || emptyClassTypeStats
   const hasClassReportData =
     safeStats.totalBookings > 0 ||
@@ -585,92 +550,6 @@ export default function EditClassTypePage({
                             </div>
                             {selectedLocations.includes(location.id) && (
                               <Check className="h-5 w-5 text-violet-600" />
-                            )}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Teacher Assignment */}
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-6">
-                <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-2">
-                    <GraduationCap className="h-5 w-5 text-blue-500" />
-                    <h2 className="text-lg font-semibold text-gray-900">Assigned Teachers</h2>
-                  </div>
-                  {activeTeachers.length > 0 && (
-                    <Button variant="outline" size="sm" onClick={selectAllTeachers} className="w-full sm:w-auto">
-                      Select All
-                    </Button>
-                  )}
-                </div>
-                <p className="text-sm text-gray-500 mb-4">
-                  Choose which teachers can teach this class. Customers booking will only see selected teachers for this class.
-                </p>
-
-                {activeTeachers.length === 0 ? (
-                  <div className="text-center py-8 bg-gray-50 rounded-lg">
-                    <GraduationCap className="h-10 w-10 text-gray-300 mx-auto mb-3" />
-                    <p className="text-gray-500 mb-2">No teachers found</p>
-                    <Link href="/studio/teachers/invite">
-                      <Button variant="outline" size="sm">Invite a Teacher</Button>
-                    </Link>
-                  </div>
-                ) : (
-                  <>
-                    {allTeachersSelected && (
-                      <div className="mb-4 p-3 bg-blue-50 rounded-lg">
-                        <p className="text-sm text-blue-700">
-                          <strong>All teachers selected</strong> - Any active teacher can be assigned to this class
-                        </p>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {activeTeachers.map((teacher) => (
-                        <button
-                          key={teacher.id}
-                          type="button"
-                          onClick={() => toggleTeacher(teacher.id)}
-                          className={`p-4 border-2 rounded-xl text-left transition-all ${
-                            selectedTeachers.includes(teacher.id)
-                              ? "border-blue-500 bg-blue-50"
-                              : "border-gray-200 hover:border-gray-300"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                                selectedTeachers.includes(teacher.id) 
-                                  ? "bg-blue-500 text-white" 
-                                  : "bg-gray-100 text-gray-600"
-                              }`}>
-                                {teacher.user.firstName[0]}{teacher.user.lastName[0]}
-                              </div>
-                              <div>
-                                <span className="font-medium text-gray-900">{teacher.user.firstName} {teacher.user.lastName}</span>
-                                {teacher.specialties && teacher.specialties.length > 0 && (
-                                  <div className="mt-1 flex flex-wrap gap-1.5">
-                                    {teacher.specialties.slice(0, 2).map((s, i) => (
-                                      <Badge
-                                        key={i}
-                                        variant="outline"
-                                        className="rounded-full border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 shadow-sm"
-                                      >
-                                        {s}
-                                      </Badge>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                            {selectedTeachers.includes(teacher.id) && (
-                              <Check className="h-5 w-5 text-blue-600" />
                             )}
                           </div>
                         </button>
