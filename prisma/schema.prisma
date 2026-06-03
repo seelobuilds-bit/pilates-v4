@@ -1503,12 +1503,20 @@ model StudioReportSnapshot {
   cacheKey    String   @id
   studioId    String
   payload     Json
+  version     Int      @default(0)
   generatedAt DateTime @default(now())
   expiresAt   DateTime
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([studioId, expiresAt])
+  @@index([studioId, version])
+}
+
+model StudioReportFreshness {
+  studioId  String   @id
+  version   Int      @default(0)
+  updatedAt DateTime @updatedAt
 }
 
 // Website Analytics Configuration

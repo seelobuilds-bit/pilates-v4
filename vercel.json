@@ -6,7 +6,7 @@
     },
     {
       "path": "/api/cron/reports",
-      "schedule": "*/15 * * * *"
+      "schedule": "10 1 * * *"
     },
     {
       "path": "/api/cron/social-trending-ingest",

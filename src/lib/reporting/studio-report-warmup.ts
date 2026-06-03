@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { buildStudioReportRequestArgs } from "./studio-report-request-args"
 import { buildStudioReportResponse } from "./studio-report-response"
 import {
+  readStudioReportVersion,
   studioReportSnapshotCacheKey,
   writeStudioReportSnapshot,
 } from "./studio-report-snapshots"
@@ -11,9 +12,13 @@ const DEFAULT_MAX_LOCATIONS_PER_STUDIO = 5
 
 export async function warmStudioReportSnapshot(studioId: string, searchParams = new URLSearchParams({ days: "30" })) {
   const cacheKey = studioReportSnapshotCacheKey(studioId, searchParams)
-  const response = await buildStudioReportResponse(buildStudioReportRequestArgs(studioId, searchParams))
+  const version = await readStudioReportVersion(studioId)
+  const response = await buildStudioReportResponse({
+    ...buildStudioReportRequestArgs(studioId, searchParams),
+    reportVersion: version,
+  })
   const payload = await response.json()
-  await writeStudioReportSnapshot({ cacheKey, studioId, payload })
+  await writeStudioReportSnapshot({ cacheKey, studioId, payload, version })
   return { cacheKey }
 }
 

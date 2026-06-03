@@ -6,6 +6,7 @@ const IGNORED_REPORT_CACHE_PARAMS = new Set(["attempt", "rid"])
 
 export type StudioReportSnapshot = {
   payload: unknown
+  version: number
   generatedAt: Date
   expiresAt: Date
 }
@@ -36,6 +37,7 @@ export async function readStudioReportSnapshot(cacheKey: string) {
     const rows = await db.$queryRaw<StudioReportSnapshot[]>`
       SELECT
         "payload",
+        "version",
         "generatedAt",
         "expiresAt"
       FROM "StudioReportSnapshot"
@@ -49,19 +51,36 @@ export async function readStudioReportSnapshot(cacheKey: string) {
   }
 }
 
+export async function readStudioReportVersion(studioId: string) {
+  try {
+    const rows = await db.$queryRaw<Array<{ version: number }>>`
+      SELECT "version"
+      FROM "StudioReportFreshness"
+      WHERE "studioId" = ${studioId}
+      LIMIT 1
+    `
+    return rows[0]?.version ?? 0
+  } catch (error) {
+    console.warn("Studio report freshness read skipped:", error)
+    return 0
+  }
+}
+
 export async function writeStudioReportSnapshot(args: {
   cacheKey: string
   studioId: string
   payload: unknown
+  version?: number
   expiresAt?: Date
 }) {
-  const { cacheKey, studioId, payload, expiresAt = studioReportSnapshotExpiry() } = args
+  const { cacheKey, studioId, payload, version = 0, expiresAt = studioReportSnapshotExpiry() } = args
   try {
     await db.$executeRaw`
       INSERT INTO "StudioReportSnapshot" (
         "cacheKey",
         "studioId",
         "payload",
+        "version",
         "generatedAt",
         "expiresAt",
         "createdAt",
@@ -71,6 +90,7 @@ export async function writeStudioReportSnapshot(args: {
         ${cacheKey},
         ${studioId},
         ${JSON.stringify(payload)}::jsonb,
+        ${version},
         NOW(),
         ${expiresAt},
         NOW(),
@@ -78,6 +98,7 @@ export async function writeStudioReportSnapshot(args: {
       )
       ON CONFLICT ("cacheKey") DO UPDATE SET
         "payload" = EXCLUDED."payload",
+        "version" = EXCLUDED."version",
         "generatedAt" = EXCLUDED."generatedAt",
         "expiresAt" = EXCLUDED."expiresAt",
         "updatedAt" = EXCLUDED."updatedAt"

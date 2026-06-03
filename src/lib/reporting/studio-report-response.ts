@@ -14,6 +14,7 @@ const reportDataCache = new Map<string, { expiresAt: number; data: Awaited<Retur
 
 function reportDataCacheKey(args: {
   studioId: string
+  reportVersion?: number
   startDate: Date
   reportEndDate: Date
   previousStartDate: Date
@@ -22,6 +23,7 @@ function reportDataCacheKey(args: {
 }) {
   return [
     args.studioId,
+    args.reportVersion ?? 0,
     args.startDate.toISOString(),
     args.reportEndDate.toISOString(),
     args.previousStartDate.toISOString(),
@@ -40,12 +42,13 @@ export async function buildStudioReportResponse(args: {
   currency?: string
   displayCurrency?: string
   refundMode?: RevenueRefundMode
+  reportVersion?: number
 }) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode } = args
+  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode, reportVersion } = args
   const timer = createReportPerformanceTimer()
 
   try {
-    const dataKey = reportDataCacheKey({ studioId, startDate, reportEndDate, previousStartDate, locationId, currency })
+    const dataKey = reportDataCacheKey({ studioId, reportVersion, startDate, reportEndDate, previousStartDate, locationId, currency })
     const cachedData = reportDataCache.get(dataKey)
     const data = cachedData && cachedData.expiresAt > Date.now()
       ? cachedData.data
