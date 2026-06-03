@@ -20,9 +20,11 @@ function studioReportDataCacheKey(args: {
   previousStartDate: Date
   locationId?: string
   currency?: string
+  fastMode?: boolean
 }) {
   return [
     args.studioId,
+    args.fastMode ? "fast" : "full",
     args.startDate.toISOString(),
     args.reportEndDate.toISOString(),
     args.previousStartDate.toISOString(),
@@ -38,6 +40,7 @@ export async function loadStudioReportData(args: {
   previousStartDate: Date
   locationId?: string
   currency?: string
+  fastMode?: boolean
 }) {
   const cacheKey = studioReportDataCacheKey(args)
   const now = Date.now()
@@ -81,8 +84,9 @@ async function loadStudioReportDataUncached(args: {
   previousStartDate: Date
   locationId?: string
   currency?: string
+  fastMode?: boolean
 }) {
-  const { studioId, startDate, reportEndDate, previousStartDate, locationId, currency } = args
+  const { studioId, startDate, reportEndDate, previousStartDate, locationId, currency, fastMode = false } = args
 
   const activityLookbackStart = new Date(reportEndDate)
   activityLookbackStart.setDate(activityLookbackStart.getDate() - 365)
@@ -96,18 +100,31 @@ async function loadStudioReportDataUncached(args: {
       locationId,
       currency,
     }),
-    fetchMarketingAndSocialInputs({
-      studioId,
-      startDate,
-      reportEndDate,
-      previousStartDate,
-    }),
-    fetchActiveClientVisitRows({
-      studioId,
-      activityLookbackStart,
-      reportEndDate,
-      locationId,
-    }),
+    fastMode
+      ? Promise.resolve({
+          periodMessages: [],
+          previousPeriodMessages: [],
+          reminderAutomations: [],
+          winbackAutomations: [],
+          activeSocialFlows: 0,
+          totalSocialTriggered: 0,
+          totalSocialResponded: 0,
+          totalSocialBooked: 0,
+        })
+      : fetchMarketingAndSocialInputs({
+          studioId,
+          startDate,
+          reportEndDate,
+          previousStartDate,
+        }),
+    fastMode
+      ? Promise.resolve([])
+      : fetchActiveClientVisitRows({
+          studioId,
+          activityLookbackStart,
+          reportEndDate,
+          locationId,
+        }),
   ])
 
   return {

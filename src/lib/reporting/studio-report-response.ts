@@ -20,10 +20,12 @@ function reportDataCacheKey(args: {
   previousStartDate: Date
   locationId?: string
   currency?: string
+  fastMode?: boolean
 }) {
   return [
     args.studioId,
     args.reportVersion ?? 0,
+    args.fastMode ? "fast" : "full",
     args.startDate.toISOString(),
     args.reportEndDate.toISOString(),
     args.previousStartDate.toISOString(),
@@ -43,12 +45,13 @@ export async function buildStudioReportResponse(args: {
   displayCurrency?: string
   refundMode?: RevenueRefundMode
   reportVersion?: number
+  fastMode?: boolean
 }) {
-  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode, reportVersion } = args
+  const { studioId, days, startDate, reportEndDate, previousStartDate, locationId, currency, displayCurrency, refundMode, reportVersion, fastMode } = args
   const timer = createReportPerformanceTimer()
 
   try {
-    const dataKey = reportDataCacheKey({ studioId, reportVersion, startDate, reportEndDate, previousStartDate, locationId, currency })
+    const dataKey = reportDataCacheKey({ studioId, reportVersion, fastMode, startDate, reportEndDate, previousStartDate, locationId, currency })
     const cachedData = reportDataCache.get(dataKey)
     const data = cachedData && cachedData.expiresAt > Date.now()
       ? cachedData.data
@@ -60,6 +63,7 @@ export async function buildStudioReportResponse(args: {
           previousStartDate,
           locationId,
           currency,
+          fastMode,
         })
         reportDataCache.set(dataKey, { expiresAt: Date.now() + REPORT_DATA_CACHE_TTL_MS, data: loaded })
         return loaded
@@ -75,6 +79,7 @@ export async function buildStudioReportResponse(args: {
         currency,
         displayCurrency,
         refundMode,
+        fastMode,
         data,
       })
     )

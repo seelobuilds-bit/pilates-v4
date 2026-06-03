@@ -11,6 +11,8 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
   const rawDisplayCurrency = searchParams.get("displayCurrency")?.trim().toLowerCase()
   const displayCurrency = rawDisplayCurrency && rawDisplayCurrency !== "all" ? rawDisplayCurrency : undefined
   const refundMode = normalizeRevenueRefundMode(searchParams.get("revenueMode")?.trim())
+  const hasCustomRange = Boolean(searchParams.get("startDate") && searchParams.get("endDate"))
+  const fastMode = hasCustomRange && searchParams.get("full") !== "true"
   return {
     studioId,
     days,
@@ -21,5 +23,6 @@ export function buildStudioReportRequestArgs(studioId: string, searchParams: URL
     currency,
     displayCurrency,
     refundMode,
+    fastMode,
   }
 }

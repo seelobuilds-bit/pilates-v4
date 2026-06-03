@@ -8,6 +8,7 @@ import { buildRevenueSummary } from "@/lib/reporting/revenue-summary"
 import {
   buildRetentionAndClientSummary,
 } from "@/lib/reporting/retention-composition"
+import { buildClientSummary } from "@/lib/reporting/retention"
 import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import { buildStudioReportPayload } from "./studio-report-payload"
 import { buildNonRefundableCancellationReportMetrics } from "./non-refundable-cancellations"
@@ -25,9 +26,10 @@ export async function runStudioReport(args: {
   currency?: string
   displayCurrency?: string
   refundMode?: RevenueRefundMode
+  fastMode?: boolean
   data: StudioReportLoadedData
 }) {
-  const { studioId, days, startDate, reportEndDate, locationId, data, displayCurrency, refundMode = "net" } = args
+  const { studioId, days, startDate, reportEndDate, locationId, data, displayCurrency, refundMode = "net", fastMode = false } = args
   const {
     bookings,
     previousBookings,
@@ -107,17 +109,32 @@ export async function runStudioReport(args: {
     totalCapacity,
   })
 
-  const marketing = await buildMarketingSummary({
-    studioId,
-    startDate,
-    reportEndDate,
-    periodMessages,
-    previousPeriodMessages,
-    reminderAutomations,
-    winbackAutomations,
-    bookings,
-    previousBookings,
-  })
+  const marketing = fastMode
+    ? {
+        emailsSent: 0,
+        emailOpenRate: 0,
+        emailClickRate: 0,
+        previousEmailOpenRate: 0,
+        previousEmailClickRate: 0,
+        bookingsFromEmail: 0,
+        remindersSent: 0,
+        noShowRate: 0,
+        previousNoShowRate: 0,
+        winbackSuccess: 0,
+        campaigns: [],
+        insights: [{ type: "info" as const, message: "Marketing insights are loaded on standard report ranges." }],
+      }
+    : await buildMarketingSummary({
+        studioId,
+        startDate,
+        reportEndDate,
+        periodMessages,
+        previousPeriodMessages,
+        reminderAutomations,
+        winbackAutomations,
+        bookings,
+        previousBookings,
+      })
 
   const social = buildSocialSummary({
     activeFlows: activeSocialFlows,
@@ -133,16 +150,29 @@ export async function runStudioReport(args: {
     previousClassCountByTeacherId,
   })
 
-  const { clients, retention } = await buildRetentionAndClientSummary({
-    studioClients,
-    activeClientVisitRows,
-    cancelledBookingsInPeriod,
-    reportEndDate,
-    totalClients,
-    newClients,
-    activeClients,
-    churnedClients,
-  })
+  const { clients, retention } = fastMode
+    ? {
+        clients: buildClientSummary(totalClients, newClients, activeClients, churnedClients),
+        retention: {
+          atRiskClients: 0,
+          atRiskList: [],
+          membershipBreakdown: [],
+          churnReasons: [],
+          cohortRetention: [],
+          churnRate: totalClients > 0 ? Math.round((churnedClients / totalClients) * 1000) / 10 : 0,
+          churnDefinition: "inactive clients / total clients",
+        },
+      }
+    : await buildRetentionAndClientSummary({
+        studioClients,
+        activeClientVisitRows,
+        cancelledBookingsInPeriod,
+        reportEndDate,
+        totalClients,
+        newClients,
+        activeClients,
+        churnedClients,
+      })
 
   const series = buildStudioReportSeries({
     bookings,
@@ -183,6 +213,7 @@ export async function runStudioReport(args: {
       social,
       series,
       paymentCurrencies,
+      fastMode,
     })
   )
 }

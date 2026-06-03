@@ -26,6 +26,7 @@ export function buildStudioReportPayload<
   marketing: Marketing
   social: Social
   series?: Series
+  fastMode?: boolean
 }) {
   return {
     revenue: args.revenue,
@@ -41,5 +42,6 @@ export function buildStudioReportPayload<
     selectedLocationId: args.locationId ?? null,
     locations: args.locations ?? [],
     paymentCurrencies: args.paymentCurrencies ?? [],
+    ...(args.fastMode ? { fastMode: true } : {}),
   }
 }
