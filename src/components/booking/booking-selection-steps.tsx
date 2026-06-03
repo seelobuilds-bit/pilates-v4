@@ -19,6 +19,7 @@ type ClassOption = {
   description: string
   duration: number
   price: number
+  bookingFlowConfig?: unknown
 }
 
 type TeacherOption = {
@@ -59,6 +60,7 @@ export function BookingSelectionSteps({
   slotsLoading,
   timeSlots,
   formatPrice,
+  getClassPrice,
   onSelectLocation,
   onSelectClass,
   onSelectTeacher,
@@ -79,6 +81,7 @@ export function BookingSelectionSteps({
   slotsLoading: boolean
   timeSlots: SlotOption[]
   formatPrice: (amount: number) => string
+  getClassPrice?: (classType: ClassOption) => number
   onSelectLocation: (location: LocationOption) => void
   onSelectClass: (classType: ClassOption) => void
   onSelectTeacher: (teacher: TeacherOption | null) => void
@@ -139,7 +142,7 @@ export function BookingSelectionSteps({
                         <Clock className="w-4 h-4" />
                         {ct.duration} min
                       </span>
-                      <span className="font-medium text-gray-900">{formatPrice(ct.price)}</span>
+                      <span className="font-medium text-gray-900">{formatPrice(getClassPrice ? getClassPrice(ct) : ct.price)}</span>
                     </div>
                   </div>
                   <ChevronRight className="w-5 h-5 text-gray-300 mt-1" />

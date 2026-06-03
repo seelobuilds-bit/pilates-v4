@@ -681,6 +681,21 @@ export default function BookingPage() {
       ? selectedBookingOffer
       : null
 
+  function getClassSelectionPrice(classType: ClassType) {
+    const flow = resolveClassBookingFlowForLocation({
+      studioConfig: studioData?.bookingFlowConfig,
+      classOverride: classType.bookingFlowConfig,
+      locationId: selectedLocation?.id,
+      locationName: selectedLocation?.name,
+    })
+    return calculateBookingFlowPrice({
+      basePrice: classType.price,
+      bookingType: "single",
+      flow,
+      offerId: flow.defaultSelection.mode === "single" ? flow.defaultSelection.offerId : undefined,
+    })
+  }
+
   function applyBookingFlowDefaultsForClass(classType: ClassType | null) {
     const flow = resolveClassBookingFlowForLocation({
       studioConfig: studioData?.bookingFlowConfig,
@@ -1517,6 +1532,7 @@ export default function BookingPage() {
             slotsLoading={slotsLoading}
             timeSlots={timeSlots}
             formatPrice={formatPrice}
+            getClassPrice={getClassSelectionPrice}
             onSelectLocation={selectLocationAndContinue}
             onSelectClass={selectClassAndContinue}
             onSelectTeacher={selectTeacherAndContinue}
