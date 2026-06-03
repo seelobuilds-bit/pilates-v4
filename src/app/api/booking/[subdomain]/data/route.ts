@@ -95,11 +95,11 @@ export async function GET(
     }
 
     const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
+    const configuredPaymentAccounts = studio.stripeAccounts.filter((account) => account.locationId && account.currency)
     const activePaymentAccounts = studio.stripeAccounts.filter((account) => account.chargesEnabled && account.onboardingComplete)
     const multiCurrencyEnabled = studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
     const locationCurrencies = multiCurrencyEnabled
-      ? activePaymentAccounts
-          .filter((account) => account.locationId && account.currency)
+      ? configuredPaymentAccounts
           .map((account) => ({
             locationId: account.locationId!,
             currency: account.currency.toLowerCase(),

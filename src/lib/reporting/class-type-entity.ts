@@ -37,6 +37,12 @@ export type ClassTypeEntityBookingLike = {
   }
 }
 
+function resolveClassTypeBookingRevenue(paidAmount: number | null, classPrice: number) {
+  return paidAmount !== null && paidAmount > 0
+    ? resolveBookingRevenue(paidAmount, classPrice)
+    : resolveBookingRevenue(null, classPrice)
+}
+
 export function buildClassTypeEntityStats(params: {
   classSessions: ClassTypeEntitySessionLike[]
   bookings: ClassTypeEntityBookingLike[]
@@ -47,7 +53,7 @@ export function buildClassTypeEntityStats(params: {
   const { nonCancelledBookings, totalRevenue } = buildNonCancelledBookingAggregate({
     bookings,
     getStatus: (booking) => booking.status,
-    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, classPrice),
+    getRevenue: (booking) => resolveClassTypeBookingRevenue(booking.paidAmount, classPrice),
   })
 
   const teacherCounts = new Map<string, number>()

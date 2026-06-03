@@ -33,7 +33,7 @@ const bookings = [
   },
   {
     status: "CONFIRMED",
-    paidAmount: 55,
+    paidAmount: 0,
     classSession: {
       startTime: new Date("2026-03-01T09:00:00.000Z"),
       location: { name: "City Studio" },
@@ -57,7 +57,7 @@ const stats = buildClassTypeEntityStats({
 })
 
 assert.equal(stats.totalBookings, 3)
-assert.equal(stats.totalRevenue, 105)
+assert.equal(stats.totalRevenue, 100)
 assert.equal(stats.avgAttendance, 1)
 assert.equal(stats.topTeachers[0]?.name, "Ada Bell")
 assert.equal(stats.topLocations[0]?.name, "City Studio")
@@ -66,4 +66,3 @@ assert.equal(stats.recentClasses.length, 2)
 assert.equal(stats.popularTimes.length > 0, true)
 
 console.log("Reporting class-type entity logic passed")
-

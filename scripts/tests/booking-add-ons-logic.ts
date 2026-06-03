@@ -35,6 +35,8 @@ assert.match(embedPage, /readCachedEmbedStudioData/, "Embedded booking should re
 assert.match(embedPage, /writeCachedEmbedStudioData/, "Embedded booking should refresh the browser-side studio data cache")
 assert.doesNotMatch(embedPage, /\/api\/booking\/\$\{subdomain\}\/data`,\s*\{\s*cache:\s*"no-store"/, "Embedded booking should not bypass public booking data caching")
 assert.match(bookingDataApi, /public, max-age=60, s-maxage=300, stale-while-revalidate=600/, "Public booking data should be briefly cacheable for faster embeds")
+assert.match(bookingDataApi, /configuredPaymentAccounts/, "Public booking data should expose configured location currencies before Stripe onboarding is complete")
+assert.match(bookingDataApi, /locationCurrencies = multiCurrencyEnabled[\s\S]*configuredPaymentAccounts/, "Location display currencies should use configured accounts, not only charge-ready accounts")
 assert.match(bookingFlowPage, /loading="eager" fetchpriority="high"/, "Booking flow embed snippet should prioritize iframe loading")
 assert.match(bookingFlowPage, /buildEmbedResizeScript/, "Booking flow embed snippet should include the resize listener script")
 assert.match(settingsPage, /loading="eager" fetchpriority="high"/, "Settings embed snippet should prioritize iframe loading")
