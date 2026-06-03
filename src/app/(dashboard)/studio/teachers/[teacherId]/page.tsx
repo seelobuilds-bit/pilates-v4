@@ -416,6 +416,8 @@ export default function TeacherDetailPage({
     safeExtendedStats.classBreakdown.length > 0 ||
     safeExtendedStats.locationBreakdown.length > 0 ||
     safeExtendedStats.monthlyClasses.some((month) => month.count > 0)
+  const maxMonthlyClassCount = Math.max(...safeExtendedStats.monthlyClasses.map((month) => month.count), 0)
+  const hasMonthlyClassData = maxMonthlyClassCount > 0
   const pendingReviews = teacherReviews.filter((review) => review.status === "SUBMITTED")
 
   return (
@@ -844,21 +846,34 @@ export default function TeacherDetailPage({
                     <TrendingUp className="h-5 w-5 text-gray-400" />
                     <h3 className="font-semibold text-gray-900">Classes Over Time</h3>
                   </div>
-                  <div className="flex items-end justify-between h-32 gap-2 sm:gap-4">
-                    {safeExtendedStats.monthlyClasses.map((month, i) => {
-                      const maxCount = Math.max(...safeExtendedStats.monthlyClasses.map(m => m.count))
-                      const height = maxCount > 0 ? (month.count / maxCount) * 100 : 0
-                      return (
-                        <div key={i} className="flex-1 flex flex-col items-center gap-2">
-                          <span className="text-sm font-medium text-gray-900">{month.count}</span>
-                          <div 
-                            className="w-full bg-violet-500 rounded-t"
-                            style={{ height: `${height}%` }}
-                          />
-                          <span className="text-xs text-gray-500">{month.month}</span>
-                        </div>
-                      )
-                    })}
+                  <div className="h-44">
+                    {hasMonthlyClassData ? (
+                      <div className="grid h-full grid-cols-3 items-end gap-3 sm:grid-cols-6 sm:gap-4">
+                        {safeExtendedStats.monthlyClasses.map((month) => {
+                          const height = maxMonthlyClassCount > 0 ? (month.count / maxMonthlyClassCount) * 100 : 0
+                          return (
+                            <div key={month.month} className="flex h-full min-w-0 flex-col items-center justify-end gap-2">
+                              <span className="text-sm font-semibold text-gray-900">{month.count}</span>
+                              <div className="flex h-28 w-full items-end rounded-md bg-gray-100">
+                                <div
+                                  className="w-full rounded-md bg-violet-500 transition-all"
+                                  style={{ height: `${Math.max(height, 4)}%` }}
+                                  aria-label={`${month.month}: ${month.count} classes`}
+                                  title={`${month.month}: ${month.count} classes`}
+                                />
+                              </div>
+                              <span className="truncate text-xs text-gray-500">{month.month}</span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex h-full flex-col items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 text-center">
+                        <BarChart3 className="mb-2 h-5 w-5 text-gray-400" />
+                        <p className="text-sm font-medium text-gray-700">No classes over time yet</p>
+                        <p className="mt-1 text-xs text-gray-500">Classes taught by this teacher will appear here.</p>
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>

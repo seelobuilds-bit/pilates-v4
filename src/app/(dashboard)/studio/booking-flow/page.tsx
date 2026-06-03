@@ -120,20 +120,58 @@ export default function StudioBookingFlowPage() {
     : ""
   const accountEmbedUrl = studio?.subdomain ? `${baseUrl}/${studio.subdomain}/embed/account` : ""
   const vaultEmbedUrl = studio?.subdomain ? `${baseUrl}/${studio.subdomain}/embed/vault` : ""
+  const buildEmbedResizeScript = (iframeId: string, minHeight: number) => `<script>
+(function () {
+  var iframe = document.getElementById("${iframeId}");
+  if (!iframe) return;
+  function clearFrameChrome() {
+    iframe.style.background = "transparent";
+    iframe.style.border = "0";
+    iframe.style.outline = "0";
+    iframe.style.boxShadow = "none";
+    iframe.style.borderRadius = "0";
+    var parent = iframe.parentElement;
+    if (parent) {
+      parent.style.background = "transparent";
+      parent.style.border = "0";
+      parent.style.boxShadow = "none";
+    }
+  }
+  function setFrameHeight(height) {
+    iframe.style.setProperty("height", height + "px", "important");
+    iframe.style.setProperty("min-height", height + "px", "important");
+  }
+  setFrameHeight(${minHeight});
+  clearFrameChrome();
+  window.addEventListener("message", function (event) {
+    var data = event.data;
+    if (!data || data.type !== "sf-booking-embed-resize") return;
+    var height = Math.max(${minHeight}, Number(data.height) || 0);
+    setFrameHeight(height);
+    clearFrameChrome();
+  });
+})();
+</script>`
 
   const bookingEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
-    return `<iframe id="sf-booking-embed-${studio.subdomain}" src="${bookingEmbedUrl}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>`
+    const iframeId = `sf-booking-embed-${studio.subdomain}`
+    return `<iframe id="${iframeId}" src="${bookingEmbedUrl}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>
+${buildEmbedResizeScript(iframeId, 1200)}`
   }, [bookingEmbedUrl, studio?.subdomain])
 
   const accountEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
-    return `<iframe id="sf-account-embed-${studio.subdomain}" src="${accountEmbedUrl}" width="100%" style="display:block;width:100%;height:960px;min-height:960px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>`
+    const iframeId = `sf-account-embed-${studio.subdomain}`
+    return `<iframe id="${iframeId}" src="${accountEmbedUrl}" width="100%" style="display:block;width:100%;height:960px;min-height:960px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>
+${buildEmbedResizeScript(iframeId, 960)}`
   }, [accountEmbedUrl, studio?.subdomain])
 
   const vaultEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
-    return `<iframe id="sf-vault-embed-${studio.subdomain}" src="${vaultEmbedUrl}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>`
+    const iframeId = `sf-vault-embed-${studio.subdomain}`
+    return `<iframe id="${iframeId}" src="${vaultEmbedUrl}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>
+${buildEmbedResizeScript(iframeId, 1100)}`
   }, [studio?.subdomain, vaultEmbedUrl])
 
   const copy = async (value: string) => {

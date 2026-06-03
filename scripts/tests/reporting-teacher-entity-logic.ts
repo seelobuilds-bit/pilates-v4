@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import { buildTeacherEntityReportSummary } from "../../src/lib/reporting/teacher-entity"
 
 const allClassSessions = [
@@ -75,5 +76,21 @@ assert.deepEqual(
   [1, 1, 1]
 )
 
-console.log("Reporting teacher entity logic passed")
+const teacherProfileSource = fs.readFileSync("src/app/(dashboard)/studio/teachers/[teacherId]/page.tsx", "utf8")
+assert.match(
+  teacherProfileSource,
+  /maxMonthlyClassCount/,
+  "teacher profile should compute a stable scale for the classes-over-time chart"
+)
+assert.match(
+  teacherProfileSource,
+  /grid h-full grid-cols-3 items-end gap-3 sm:grid-cols-6/,
+  "teacher profile classes-over-time should render a fixed-height bar chart graphic"
+)
+assert.match(
+  teacherProfileSource,
+  /No classes over time yet/,
+  "teacher profile classes-over-time should show a clear empty state instead of a blank chart"
+)
 
+console.log("Reporting teacher entity logic passed")

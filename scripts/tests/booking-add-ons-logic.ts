@@ -16,6 +16,7 @@ const embedPage = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
 const bookingDataApi = readSource("src/app/api/booking/[subdomain]/data/route.ts")
 const bookingFlowPage = readSource("src/app/(dashboard)/studio/booking-flow/page.tsx")
 const settingsPage = readSource("src/app/(dashboard)/studio/settings/page.tsx")
+const embedResize = readSource("src/lib/embed-resize.ts")
 const storeApi = readSource("src/app/api/booking/[subdomain]/store/route.ts")
 const storeCheckout = readSource("src/app/api/booking/[subdomain]/store/checkout/route.ts")
 
@@ -35,7 +36,10 @@ assert.match(embedPage, /writeCachedEmbedStudioData/, "Embedded booking should r
 assert.doesNotMatch(embedPage, /\/api\/booking\/\$\{subdomain\}\/data`,\s*\{\s*cache:\s*"no-store"/, "Embedded booking should not bypass public booking data caching")
 assert.match(bookingDataApi, /public, max-age=60, s-maxage=300, stale-while-revalidate=600/, "Public booking data should be briefly cacheable for faster embeds")
 assert.match(bookingFlowPage, /loading="eager" fetchpriority="high"/, "Booking flow embed snippet should prioritize iframe loading")
+assert.match(bookingFlowPage, /buildEmbedResizeScript/, "Booking flow embed snippet should include the resize listener script")
 assert.match(settingsPage, /loading="eager" fetchpriority="high"/, "Settings embed snippet should prioritize iframe loading")
+assert.match(embedResize, /EMBED_RESIZE_BOTTOM_PADDING = 48/, "Embed resize should add bottom padding so flow endings are not cut off")
+assert.match(embedResize, /MutationObserver/, "Embed resize should react to flow content changes after initial load")
 assert.match(storeApi, /embedMode \? \{ showOnBookingEmbed: true \} : \{\}/, "Store API should filter embed products by booking add-on visibility")
 assert.match(storeCheckout, /origin:\s*"STORE"/, "Add-on cart checkout should remain store-attributed")
 
