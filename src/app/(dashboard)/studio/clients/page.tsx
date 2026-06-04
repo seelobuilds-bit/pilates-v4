@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
@@ -84,6 +84,13 @@ export default function ClientsPage() {
   const [selectedClients, setSelectedClients] = useState<Set<string>>(new Set())
   const [showSegmentDropdown, setShowSegmentDropdown] = useState(false)
   const [addingToSegment, setAddingToSegment] = useState(false)
+  const [isFilteringPending, startFilterTransition] = useTransition()
+  const deferredSearchQuery = useDeferredValue(searchQuery)
+  const normalizedSearchQuery = useMemo(
+    () => deferredSearchQuery.trim().toLowerCase(),
+    [deferredSearchQuery]
+  )
+  const now = useMemo(() => Date.now(), [clients])
 
   // Fetch clients
   useEffect(() => {
@@ -104,11 +111,11 @@ export default function ClientsPage() {
   }, [])
 
   // Helper function to check if client belongs to a segment
-  const clientInSegment = (client: Client, segmentId: string): boolean => {
+  const clientInSegment = useCallback((client: Client, segmentId: string): boolean => {
     const bookings = client._count.bookings
-    const daysSinceCreated = Math.floor((Date.now() - new Date(client.createdAt).getTime()) / (1000 * 60 * 60 * 24))
+    const daysSinceCreated = Math.floor((now - new Date(client.createdAt).getTime()) / (1000 * 60 * 60 * 24))
     const daysSinceLastBooking = client.lastBookingAt
-      ? Math.floor((Date.now() - new Date(client.lastBookingAt).getTime()) / (1000 * 60 * 60 * 24))
+      ? Math.floor((now - new Date(client.lastBookingAt).getTime()) / (1000 * 60 * 60 * 24))
       : null
     
     switch (segmentId) {
@@ -130,36 +137,34 @@ export default function ClientsPage() {
       default:
         return true
     }
-  }
+  }, [now])
 
   // Filter and sort clients
-  const filteredClients = clients
-    .filter(client => {
-      // Search filter
-      const matchesSearch = 
-        `${client.firstName} ${client.lastName} ${client.email}`.toLowerCase().includes(searchQuery.toLowerCase())
-      
-      // Status filter
-      const matchesStatus = 
+  const filteredClients = useMemo(() => {
+    const next = clients.filter(client => {
+      const matchesSearch =
+        !normalizedSearchQuery ||
+        `${client.firstName} ${client.lastName} ${client.email}`.toLowerCase().includes(normalizedSearchQuery)
+
+      const matchesStatus =
         statusFilter === "all" ? true :
         statusFilter === "active" ? client.isActive :
         !client.isActive
-      
-      // Bookings filter
+
       const bookings = client._count.bookings
-      const matchesBookings = 
+      const matchesBookings =
         bookingsFilter === "all" ? true :
         bookingsFilter === "0" ? bookings === 0 :
         bookingsFilter === "1-5" ? bookings >= 1 && bookings <= 5 :
         bookingsFilter === "5-10" ? bookings > 5 && bookings <= 10 :
         bookings > 10
-      
-      // Segment filter
+
       const matchesSegment = segmentFilter === "all" ? true : clientInSegment(client, segmentFilter)
 
       return matchesSearch && matchesStatus && matchesBookings && matchesSegment
     })
-    .sort((a, b) => {
+
+    return next.sort((a, b) => {
       switch (sortBy) {
         case "newest":
           return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -173,6 +178,23 @@ export default function ClientsPage() {
           return 0
       }
     })
+  }, [bookingsFilter, clientInSegment, clients, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
+
+  const updateStatusFilter = (value: typeof statusFilter) => {
+    startFilterTransition(() => setStatusFilter(value))
+  }
+
+  const updateBookingsFilter = (value: typeof bookingsFilter) => {
+    startFilterTransition(() => setBookingsFilter(value))
+  }
+
+  const updateSegmentFilter = (value: string) => {
+    startFilterTransition(() => setSegmentFilter(value))
+  }
+
+  const updateSortBy = (value: typeof sortBy) => {
+    startFilterTransition(() => setSortBy(value))
+  }
 
   const handleSelectAll = () => {
     if (selectedClients.size === filteredClients.length) {
@@ -212,11 +234,13 @@ export default function ClientsPage() {
   }
 
   const clearFilters = () => {
-    setStatusFilter("all")
-    setBookingsFilter("all")
-    setSegmentFilter("all")
-    setSortBy("newest")
     setSearchQuery("")
+    startFilterTransition(() => {
+      setStatusFilter("all")
+      setBookingsFilter("all")
+      setSegmentFilter("all")
+      setSortBy("newest")
+    })
   }
 
   const hasActiveFilters = statusFilter !== "all" || bookingsFilter !== "all" || segmentFilter !== "all"
@@ -238,10 +262,11 @@ export default function ClientsPage() {
       <div className="mb-8 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Clients</h1>
-          <p className="text-gray-500 mt-1">
-            {filteredClients.length} of {clients.length} clients
-            {hasActiveFilters && " (filtered)"}
-          </p>
+            <p className="text-gray-500 mt-1">
+              {filteredClients.length} of {clients.length} clients
+              {hasActiveFilters && " (filtered)"}
+              {isFilteringPending && " · updating..."}
+            </p>
         </div>
         <Link href="/studio/clients/new" className="w-full sm:w-auto">
           <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
@@ -282,7 +307,7 @@ export default function ClientsPage() {
             </Button>
 
             {/* Sort */}
-            <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+            <Select value={sortBy} onValueChange={(v) => updateSortBy(v as typeof sortBy)}>
               <SelectTrigger className="w-full sm:w-40">
                 <SelectValue placeholder="Sort by" />
               </SelectTrigger>
@@ -301,7 +326,7 @@ export default function ClientsPage() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-4 md:items-end">
                 <div>
                   <Label className="text-sm text-gray-500 mb-1.5 block">Status</Label>
-                  <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+                  <Select value={statusFilter} onValueChange={(v) => updateStatusFilter(v as typeof statusFilter)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -315,7 +340,7 @@ export default function ClientsPage() {
 
                 <div>
                   <Label className="text-sm text-gray-500 mb-1.5 block">Bookings</Label>
-                  <Select value={bookingsFilter} onValueChange={(v) => setBookingsFilter(v as typeof bookingsFilter)}>
+                  <Select value={bookingsFilter} onValueChange={(v) => updateBookingsFilter(v as typeof bookingsFilter)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -331,7 +356,7 @@ export default function ClientsPage() {
 
                 <div>
                   <Label className="text-sm text-gray-500 mb-1.5 block">Segment</Label>
-                  <Select value={segmentFilter} onValueChange={setSegmentFilter}>
+                  <Select value={segmentFilter} onValueChange={updateSegmentFilter}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>

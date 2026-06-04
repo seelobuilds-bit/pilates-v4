@@ -28,6 +28,7 @@
     "test:schedule:timezone": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/schedule-timezone-logic.ts",
     "test:client-profile:communications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-communications-logic.ts",
     "test:client-profile:commerce": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-profile-commerce-logic.ts",
+    "test:clients:filters": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-list-filter-performance-logic.ts",
     "test:support-widget:layout": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/support-widget-layout-logic.ts",
     "test:forms:evidence": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-evidence-logic.ts",
     "test:forms:evidence-storage": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/forms-evidence-storage-logic.ts",
