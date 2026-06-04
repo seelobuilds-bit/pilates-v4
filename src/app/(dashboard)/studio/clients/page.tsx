@@ -23,7 +23,9 @@ import {
   Minus,
   UserPlus,
   Loader2,
-  ChevronDown
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react"
 
 interface Client {
@@ -59,6 +61,7 @@ const availableSegments: Segment[] = [
 ]
 
 const AT_RISK_DAYS = 21
+const CLIENTS_PAGE_SIZE = 50
 
 export default function ClientsPage() {
   const searchParams = useSearchParams()
@@ -84,6 +87,7 @@ export default function ClientsPage() {
   const [selectedClients, setSelectedClients] = useState<Set<string>>(new Set())
   const [showSegmentDropdown, setShowSegmentDropdown] = useState(false)
   const [addingToSegment, setAddingToSegment] = useState(false)
+  const [currentPage, setCurrentPage] = useState(1)
   const [isFilteringPending, startFilterTransition] = useTransition()
   const deferredSearchQuery = useDeferredValue(searchQuery)
   const normalizedSearchQuery = useMemo(
@@ -180,28 +184,63 @@ export default function ClientsPage() {
     })
   }, [bookingsFilter, clientInSegment, clients, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
 
+  const totalPages = Math.max(1, Math.ceil(filteredClients.length / CLIENTS_PAGE_SIZE))
+  const safeCurrentPage = Math.min(currentPage, totalPages)
+  const visibleClients = useMemo(() => {
+    const start = (safeCurrentPage - 1) * CLIENTS_PAGE_SIZE
+    return filteredClients.slice(start, start + CLIENTS_PAGE_SIZE)
+  }, [filteredClients, safeCurrentPage])
+  const visibleStart = filteredClients.length === 0 ? 0 : (safeCurrentPage - 1) * CLIENTS_PAGE_SIZE + 1
+  const visibleEnd = Math.min(safeCurrentPage * CLIENTS_PAGE_SIZE, filteredClients.length)
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [bookingsFilter, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages)
+  }, [currentPage, totalPages])
+
   const updateStatusFilter = (value: typeof statusFilter) => {
-    startFilterTransition(() => setStatusFilter(value))
+    startFilterTransition(() => {
+      setStatusFilter(value)
+      setCurrentPage(1)
+    })
   }
 
   const updateBookingsFilter = (value: typeof bookingsFilter) => {
-    startFilterTransition(() => setBookingsFilter(value))
+    startFilterTransition(() => {
+      setBookingsFilter(value)
+      setCurrentPage(1)
+    })
   }
 
   const updateSegmentFilter = (value: string) => {
-    startFilterTransition(() => setSegmentFilter(value))
+    startFilterTransition(() => {
+      setSegmentFilter(value)
+      setCurrentPage(1)
+    })
   }
 
   const updateSortBy = (value: typeof sortBy) => {
-    startFilterTransition(() => setSortBy(value))
+    startFilterTransition(() => {
+      setSortBy(value)
+      setCurrentPage(1)
+    })
   }
 
   const handleSelectAll = () => {
-    if (selectedClients.size === filteredClients.length) {
-      setSelectedClients(new Set())
+    const visibleIds = visibleClients.map((client) => client.id)
+    const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedClients.has(id))
+    const nextSelected = new Set(selectedClients)
+
+    if (allVisibleSelected) {
+      visibleIds.forEach((id) => nextSelected.delete(id))
     } else {
-      setSelectedClients(new Set(filteredClients.map(c => c.id)))
+      visibleIds.forEach((id) => nextSelected.add(id))
     }
+
+    setSelectedClients(nextSelected)
   }
 
   const handleSelectClient = (clientId: string) => {
@@ -245,8 +284,9 @@ export default function ClientsPage() {
 
   const hasActiveFilters = statusFilter !== "all" || bookingsFilter !== "all" || segmentFilter !== "all"
 
-  const isAllSelected = filteredClients.length > 0 && selectedClients.size === filteredClients.length
-  const isPartialSelected = selectedClients.size > 0 && selectedClients.size < filteredClients.length
+  const selectedVisibleCount = visibleClients.filter((client) => selectedClients.has(client.id)).length
+  const isAllSelected = visibleClients.length > 0 && selectedVisibleCount === visibleClients.length
+  const isPartialSelected = selectedVisibleCount > 0 && selectedVisibleCount < visibleClients.length
 
   if (loading) {
     return (
@@ -481,7 +521,7 @@ export default function ClientsPage() {
             </div>
 
             <div className="divide-y divide-gray-100 md:hidden">
-              {filteredClients.map((client) => (
+              {visibleClients.map((client) => (
                 <div 
                   key={client.id}
                   className={`p-4 ${
@@ -571,7 +611,7 @@ export default function ClientsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredClients.map((client) => (
+                  {visibleClients.map((client) => (
                     <tr 
                       key={client.id} 
                       className={`hover:bg-violet-50 transition-colors ${
@@ -636,6 +676,39 @@ export default function ClientsPage() {
                 </tbody>
               </table>
             </div>
+
+            {filteredClients.length > CLIENTS_PAGE_SIZE ? (
+              <div className="flex flex-col gap-3 border-t border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-gray-500">
+                  Showing {visibleStart}-{visibleEnd} of {filteredClients.length}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                    disabled={safeCurrentPage <= 1}
+                  >
+                    <ChevronLeft className="mr-1 h-4 w-4" />
+                    Previous
+                  </Button>
+                  <span className="min-w-20 text-center text-sm text-gray-600">
+                    {safeCurrentPage} / {totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                    disabled={safeCurrentPage >= totalPages}
+                  >
+                    Next
+                    <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : (
