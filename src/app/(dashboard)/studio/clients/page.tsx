@@ -35,6 +35,13 @@ interface Client {
   email: string
   phone?: string | null
   credits: number
+  locationScopedCreditsEnabled?: boolean
+  creditBalances?: Array<{
+    id: string
+    locationId: string
+    locationName: string
+    credits: number
+  }>
   isActive: boolean
   createdAt: string
   lastBookingAt?: string | null
@@ -62,6 +69,67 @@ const availableSegments: Segment[] = [
 
 const AT_RISK_DAYS = 21
 const CLIENTS_PAGE_SIZE = 50
+
+function formatCreditCount(credits: number) {
+  return `${credits} credit${credits === 1 ? "" : "s"}`
+}
+
+function getClientCreditBalances(client: Client) {
+  return client.creditBalances?.filter((balance) => balance.credits !== 0) || []
+}
+
+function getClientCreditTotal(client: Client) {
+  if (!client.locationScopedCreditsEnabled) return client.credits
+
+  return client.creditBalances?.reduce((total, balance) => total + balance.credits, 0) || 0
+}
+
+function ClientCredits({ client, compact = false }: { client: Client; compact?: boolean }) {
+  const totalCredits = getClientCreditTotal(client)
+  const balances = getClientCreditBalances(client)
+
+  if (!client.locationScopedCreditsEnabled) {
+    return <span>{compact ? formatCreditCount(totalCredits) : totalCredits}</span>
+  }
+
+  if (compact) {
+    return (
+      <span className="min-w-0">
+        <span>{formatCreditCount(totalCredits)}</span>
+        {balances.length > 0 ? (
+          <span className="ml-1 text-xs text-gray-400">across {balances.length} location{balances.length === 1 ? "" : "s"}</span>
+        ) : null}
+      </span>
+    )
+  }
+
+  const visibleBalances = balances.slice(0, 3)
+
+  return (
+    <div className="min-w-32">
+      <div className="flex items-center gap-1 text-gray-700">
+        <CreditCard className="h-4 w-4 shrink-0 text-gray-400" />
+        <span className="font-medium">{totalCredits}</span>
+        <span className="text-gray-500">total</span>
+      </div>
+      <div className="mt-1 space-y-0.5 text-xs text-gray-500">
+        {visibleBalances.length > 0 ? (
+          visibleBalances.map((balance) => (
+            <div key={balance.id} className="flex max-w-44 items-center justify-between gap-2">
+              <span className="truncate">{balance.locationName}</span>
+              <span className="font-medium text-gray-600">{balance.credits}</span>
+            </div>
+          ))
+        ) : (
+          <span>Location credits</span>
+        )}
+        {balances.length > visibleBalances.length ? (
+          <div>+{balances.length - visibleBalances.length} more</div>
+        ) : null}
+      </div>
+    </div>
+  )
+}
 
 export default function ClientsPage() {
   const searchParams = useSearchParams()
@@ -565,7 +633,7 @@ export default function ClientsPage() {
                     </div>
                     <div className="flex items-center gap-1 text-gray-600">
                       <CreditCard className="h-4 w-4 text-gray-400" />
-                      {client.credits} credits
+                      <ClientCredits client={client} compact />
                     </div>
                   </div>
 
@@ -656,10 +724,7 @@ export default function ClientsPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4">
-                        <span className="text-gray-600 flex items-center gap-1">
-                          <CreditCard className="h-4 w-4 text-gray-400" />
-                          {client.credits}
-                        </span>
+                        <ClientCredits client={client} />
                       </td>
                       <td className="px-6 py-4">
                         <Badge variant={client.isActive ? "success" : "secondary"}>

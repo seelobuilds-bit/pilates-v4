@@ -12,13 +12,39 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const [clients, lastBookingRows] = await Promise.all([
+  const [studio, clients, lastBookingRows] = await Promise.all([
+    db.studio.findUnique({
+      where: { id: session.user.studioId },
+      select: { locationScopedCreditsEnabled: true },
+    }),
     db.client.findMany({
       where: { studioId: session.user.studioId },
-      include: {
-        _count: { select: { bookings: true } }
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        credits: true,
+        isActive: true,
+        createdAt: true,
+        _count: { select: { bookings: true } },
+        locationCreditBalances: {
+          select: {
+            id: true,
+            locationId: true,
+            credits: true,
+            location: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
+          orderBy: [{ credits: "desc" }, { updatedAt: "desc" }],
+        },
       },
-      orderBy: { createdAt: "desc" }
+      orderBy: { createdAt: "desc" },
     }),
     db.$queryRaw<Array<{ clientId: string; lastBookingAt: Date | string | null }>>(Prisma.sql`
       SELECT b."clientId", MAX(cs."startTime") AS "lastBookingAt"
@@ -37,11 +63,27 @@ export async function GET() {
     ])
   )
 
+  const locationScopedCreditsEnabled = studio?.locationScopedCreditsEnabled === true
+
   return NextResponse.json(
-    clients.map((client) => ({
-      ...client,
-      lastBookingAt: lastBookingByClientId.get(client.id) || null,
-    }))
+    clients.map((client) => {
+      const creditBalances = client.locationCreditBalances.map((balance) => ({
+        id: balance.id,
+        locationId: balance.locationId,
+        locationName: balance.location.name,
+        credits: balance.credits,
+      }))
+      const totalLocationCredits = creditBalances.reduce((sum, balance) => sum + balance.credits, 0)
+      const { locationCreditBalances: _locationCreditBalances, ...clientFields } = client
+
+      return {
+        ...clientFields,
+        credits: locationScopedCreditsEnabled ? totalLocationCredits : client.credits,
+        locationScopedCreditsEnabled,
+        creditBalances,
+        lastBookingAt: lastBookingByClientId.get(client.id) || null,
+      }
+    })
   )
 }
 
