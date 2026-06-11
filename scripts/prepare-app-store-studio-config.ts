@@ -1,7 +1,7 @@
 import { PrismaClient } from "@prisma/client"
-import { loadEnvConfig } from "@next/env"
+import { loadLocalEnv } from "./lib/load-local-env"
 
-loadEnvConfig(process.cwd())
+loadLocalEnv()
 
 const db = new PrismaClient()
 const apply = process.argv.includes("--apply")
