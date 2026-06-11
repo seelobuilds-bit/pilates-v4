@@ -30,7 +30,10 @@ import {
   Mail,
   MessageSquare,
   Send,
-  X
+  X,
+  CheckCircle,
+  RotateCcw,
+  UserX
 } from "lucide-react"
 import {
   formatDateInTimeZone,
@@ -52,6 +55,8 @@ const DAYS_OF_WEEK = [
   { id: 6, name: "Sat", fullName: "Saturday" },
 ]
 
+type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
+
 interface ClassSession {
   id: string
   startTime: string
@@ -64,6 +69,7 @@ interface ClassSession {
   location: { id: string; name: string; timezone?: string | null }
   bookings: {
     id: string
+    status: BookingStatus
     client: {
       id: string
       firstName: string
@@ -78,6 +84,18 @@ interface ClassSession {
   healthAlertCount: number
   noteAlertCount: number
   clientAlertCount: number
+}
+
+function getBookingStatusLabel(status: BookingStatus) {
+  if (status === "COMPLETED") return "Checked in"
+  if (status === "NO_SHOW") return "No show"
+  return "Confirmed"
+}
+
+function getBookingStatusBadgeClass(status: BookingStatus) {
+  if (status === "COMPLETED") return "border-emerald-200 bg-emerald-50 text-emerald-700"
+  if (status === "NO_SHOW") return "border-red-200 bg-red-50 text-red-700"
+  return "border-blue-200 bg-blue-50 text-blue-700"
 }
 
 interface Teacher {
@@ -144,6 +162,7 @@ export default function ClassSessionDetailPage({
   const [messageBody, setMessageBody] = useState("")
   const [sendingMessage, setSendingMessage] = useState(false)
   const [messageSent, setMessageSent] = useState(false)
+  const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null)
   
   // Recurring series management
   const [showRecurringActions, setShowRecurringActions] = useState(false)
@@ -512,6 +531,37 @@ export default function ClassSessionDetailPage({
       )
     }
     setShowMessageModal(true)
+  }
+
+  const handleBookingStatusChange = async (bookingId: string, status: BookingStatus) => {
+    if (!classSession) return
+
+    setUpdatingBookingId(bookingId)
+    try {
+      const res = await fetch(`/api/demo/schedule/${classSession.id}/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to update attendance")
+      }
+
+      setClassSession((current) =>
+        current
+          ? {
+              ...current,
+              bookings: current.bookings.map((booking) => (booking.id === bookingId ? data : booking)),
+            }
+          : current
+      )
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to update attendance")
+    } finally {
+      setUpdatingBookingId(null)
+    }
   }
 
   if (loading) {
@@ -1125,8 +1175,8 @@ export default function ClassSessionDetailPage({
                     const hasClientAlerts = Boolean(healthIssues || classNotes)
 
                     return (
-                    <Link key={booking.id} href={`/demo/clients/${booking.id}`}>
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer">
+                    <div key={booking.id} className="flex flex-col gap-3 rounded-lg bg-gray-50 p-3 transition-colors hover:bg-gray-100 sm:flex-row sm:items-center sm:justify-between">
+                      <Link href={`/demo/clients/${booking.client.id}`} className="min-w-0 flex-1">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-sm font-medium">
                             {booking.client.firstName[0]}{booking.client.lastName[0]}
@@ -1152,11 +1202,52 @@ export default function ClassSessionDetailPage({
                             )}
                           </div>
                         </div>
-                        <Badge variant="outline" className="text-emerald-600 border-emerald-200">
-                          Confirmed
+                      </Link>
+                      <div className="flex flex-col gap-2 sm:items-end">
+                        <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
+                          {getBookingStatusLabel(booking.status)}
                         </Badge>
+                        <div className="flex flex-wrap gap-2">
+                          {booking.status !== "COMPLETED" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="bg-emerald-600 hover:bg-emerald-700"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleBookingStatusChange(booking.id, "COMPLETED")}
+                            >
+                              {updatingBookingId === booking.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-1" />}
+                              Check in
+                            </Button>
+                          ) : null}
+                          {booking.status !== "NO_SHOW" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="border-red-200 text-red-600 hover:bg-red-50"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleBookingStatusChange(booking.id, "NO_SHOW")}
+                            >
+                              <UserX className="h-4 w-4 mr-1" />
+                              No show
+                            </Button>
+                          ) : null}
+                          {booking.status !== "CONFIRMED" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={updatingBookingId === booking.id}
+                              onClick={() => handleBookingStatusChange(booking.id, "CONFIRMED")}
+                            >
+                              <RotateCcw className="h-4 w-4 mr-1" />
+                              Reset
+                            </Button>
+                          ) : null}
+                        </div>
                       </div>
-                    </Link>
+                    </div>
                   )})}
                 </div>
               ) : (

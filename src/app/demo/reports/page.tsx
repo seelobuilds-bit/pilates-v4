@@ -19,6 +19,7 @@ import {
   type ReportMetricDrilldownKey,
   type ReportMetricSeriesPoint,
 } from "@/components/demo/report-metric-drilldown"
+import { prefetchDashboardApi } from "@/components/dashboard-api-cache"
 import {
   nextInstructorReportSort,
   sortInstructorReportRows,
@@ -171,6 +172,31 @@ type ReportDataState = typeof defaultData
 
 const CUSTOM_PERIOD_SEPARATOR = " to "
 const DEFAULT_REPORT_PERIOD_DAYS = 30
+const REPORT_PAGE_CACHE_PREFIX = "current-studio-report-page-cache"
+const REPORT_PAGE_LAST_CACHE_KEY = `${REPORT_PAGE_CACHE_PREFIX}:last`
+const REPORT_PAGE_CACHE_MAX_AGE_MS = 6 * 60 * 60_000
+const WEEKDAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+type CachedReportPageState = {
+  data: ReportDataState
+  reportLocations: Array<{ id: string; name: string }>
+  currencyOptions: Array<{ value: string; label: string }>
+  defaultCurrency: string
+  displayCurrency: string
+  lastUpdatedAt: string
+  savedAt: number
+}
+
+function normalizeFillRateByDay(rows: ReportDataState["utilisation"]["byDay"]) {
+  const byShortDay = new Map(rows.map((row) => [row.day.slice(0, 3), row]))
+
+  return WEEKDAY_ORDER.map((day) => ({
+    day,
+    fill: byShortDay.get(day)?.fill ?? 0,
+    classes: byShortDay.get(day)?.classes ?? 0,
+  }))
+}
+
 function toLocalDateInputValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
   return local.toISOString().slice(0, 10)
@@ -214,6 +240,57 @@ function buildReportsQuery(
   const days = Number.isFinite(parsedDays) ? parsedDays : DEFAULT_REPORT_PERIOD_DAYS
   params.set("days", String(days))
   return params.toString()
+}
+
+function reportsApiUrl(period: string, locationId?: string, displayCurrency?: string) {
+  const query = buildReportsQuery(period, locationId, displayCurrency)
+  return `/api/demo/reports${query ? `?${query}` : ""}`
+}
+
+function reportPageCacheKey(period: string, locationId: string, displayCurrency?: string) {
+  return `${REPORT_PAGE_CACHE_PREFIX}:${encodeURIComponent(reportsApiUrl(period, locationId, displayCurrency))}`
+}
+
+function readCachedReportPageState(period: string, locationId: string, displayCurrency?: string, allowLastFallback = false) {
+  if (typeof window === "undefined") return null
+
+  const keys = [
+    reportPageCacheKey(period, locationId, displayCurrency),
+    ...(allowLastFallback ? [REPORT_PAGE_LAST_CACHE_KEY] : []),
+  ]
+
+  for (const key of keys) {
+    try {
+      const raw = window.localStorage.getItem(key)
+      if (!raw) continue
+      const cached = JSON.parse(raw) as CachedReportPageState
+      if (!cached?.data || Date.now() - cached.savedAt > REPORT_PAGE_CACHE_MAX_AGE_MS) {
+        window.localStorage.removeItem(key)
+        continue
+      }
+      return cached
+    } catch {
+      window.localStorage.removeItem(key)
+    }
+  }
+
+  return null
+}
+
+function writeCachedReportPageState(
+  period: string,
+  locationId: string,
+  displayCurrency: string | undefined,
+  cached: CachedReportPageState
+) {
+  if (typeof window === "undefined") return
+  try {
+    const serialized = JSON.stringify(cached)
+    window.localStorage.setItem(reportPageCacheKey(period, locationId, displayCurrency), serialized)
+    window.localStorage.setItem(REPORT_PAGE_LAST_CACHE_KEY, serialized)
+  } catch {
+    // The page can still use the API cache if browser storage is full.
+  }
 }
 
 function waitFor(ms: number) {
@@ -285,6 +362,8 @@ export default function ReportsPage() {
   const activeFetchRef = useRef(0)
   const lastSuccessfulFetchRef = useRef(0)
   const displayCurrencyRef = useRef("")
+  const currencyOptionsRef = useRef<Array<{ value: string; label: string }>>([])
+  const defaultCurrencyRef = useRef("")
   const selectedCustomRange = getCustomPeriodRange(period)
   const isCustomRangeValid = Boolean(
     customStartDate &&
@@ -293,6 +372,11 @@ export default function ReportsPage() {
       /^\d{4}-\d{2}-\d{2}$/.test(customEndDate) &&
       new Date(customStartDate) <= new Date(customEndDate)
   )
+  const fillRateByDayRows = useMemo(
+    () => normalizeFillRateByDay(reportData.utilisation.byDay),
+    [reportData.utilisation.byDay]
+  )
+  const hasFillRateByDayData = fillRateByDayRows.some((day) => day.classes > 0)
   
   const fetchReportData = useCallback(
     async (
@@ -311,10 +395,10 @@ export default function ReportsPage() {
       }
 
       try {
+        const requestedDisplayCurrency = displayCurrencyRef.current || undefined
         const query = buildReportsQuery(
           requestedPeriod,
-          requestedLocationId,
-          displayCurrencyRef.current || undefined
+          requestedLocationId
         )
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/demo/reports?${query}${query ? "&" : ""}attempt=${attempt}`, {
@@ -338,14 +422,15 @@ export default function ReportsPage() {
         const data = await response.json()
         if (activeFetchRef.current !== fetchId) return
         lastSuccessfulFetchRef.current = Date.now()
-        setLastUpdatedAt(new Date())
-        setReportLocations(
-          Array.isArray(data?.locations)
-            ? data.locations
-                .filter((location: { id?: string; name?: string }) => Boolean(location?.id && location?.name))
-                .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
-            : []
-        )
+        const fetchedAt = new Date()
+        setLastUpdatedAt(fetchedAt)
+        const nextReportLocations = Array.isArray(data?.locations)
+          ? data.locations
+              .filter((location: { id?: string; name?: string }) => Boolean(location?.id && location?.name))
+              .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
+          : []
+        setReportLocations(nextReportLocations)
+        let nextCurrencyOptions = currencyOptionsRef.current
         if (Array.isArray(data?.paymentCurrencies) && data.paymentCurrencies.length > 0) {
           setCurrencyOptions((current) => {
             const values = new Set<string>([
@@ -354,7 +439,9 @@ export default function ReportsPage() {
             ])
             const sortedValues = Array.from(values).filter((value) => value !== "all").sort()
             setDisplayCurrency((currentCurrency) => sortedValues.includes(currentCurrency) ? currentCurrency : "")
-            return sortedValues.map((value) => ({ value, label: value.toUpperCase() }))
+            nextCurrencyOptions = sortedValues.map((value) => ({ value, label: value.toUpperCase() }))
+            currencyOptionsRef.current = nextCurrencyOptions
+            return nextCurrencyOptions
           })
         }
         const isPartialResponse = Boolean(data?.partial)
@@ -362,7 +449,7 @@ export default function ReportsPage() {
         // Calculate percentages and trends from real data
         const totalRevenue = data.revenue?.total || 0
         const previousRevenue = data.revenue?.previousTotal || 0
-        const reportDisplayCurrency = String(data.revenue?.displayCurrency || defaultCurrency || "usd").toLowerCase()
+        const reportDisplayCurrency = String(data.revenue?.displayCurrency || defaultCurrencyRef.current || "usd").toLowerCase()
         const revenuePercentChange =
           previousRevenue > 0
             ? Math.round((((totalRevenue - previousRevenue) / previousRevenue) * 100) * 10) / 10
@@ -418,9 +505,7 @@ export default function ReportsPage() {
             : "inactive clients / total clients"
 
         // Build real data object
-        displayCurrencyRef.current = reportDisplayCurrency
-        setDisplayCurrency((current) => current || reportDisplayCurrency)
-        setReportData({
+        const nextReportData = {
           revenue: {
             total: totalRevenue,
             previousPeriod: previousRevenue,
@@ -541,6 +626,23 @@ export default function ReportsPage() {
             totalBooked: social.totalBooked || 0,
             conversionRate: social.conversionRate || 0,
           },
+        }
+        const finalDisplayCurrency = requestedDisplayCurrency || reportDisplayCurrency
+        const finalReportData =
+          requestedDisplayCurrency && requestedDisplayCurrency !== reportDisplayCurrency
+            ? convertReportDataCurrency(nextReportData, reportDisplayCurrency, requestedDisplayCurrency)
+            : nextReportData
+        displayCurrencyRef.current = finalDisplayCurrency
+        setDisplayCurrency((current) => current || finalDisplayCurrency)
+        setReportData(finalReportData)
+        writeCachedReportPageState(requestedPeriod, requestedLocationId, undefined, {
+          data: finalReportData,
+          reportLocations: nextReportLocations,
+          currencyOptions: nextCurrencyOptions,
+          defaultCurrency: defaultCurrencyRef.current,
+          displayCurrency: finalDisplayCurrency,
+          lastUpdatedAt: fetchedAt.toISOString(),
+          savedAt: fetchedAt.getTime(),
         })
         if (isPartialResponse) {
           setReportsError("Reports are temporarily degraded. Showing fallback data.")
@@ -561,12 +663,47 @@ export default function ReportsPage() {
     []
   )
 
+  useEffect(() => {
+    const cached = readCachedReportPageState(
+      period,
+      locationId,
+      undefined,
+      !lastSuccessfulFetchRef.current
+    )
+    if (!cached) return
+
+    lastSuccessfulFetchRef.current = cached.savedAt
+    displayCurrencyRef.current = cached.displayCurrency || displayCurrencyRef.current
+    currencyOptionsRef.current = cached.currencyOptions
+    defaultCurrencyRef.current = cached.defaultCurrency
+    setReportData(cached.data)
+    setReportLocations(cached.reportLocations)
+    setCurrencyOptions(cached.currencyOptions)
+    setDefaultCurrency(cached.defaultCurrency)
+    setDisplayCurrency(cached.displayCurrency)
+    setLastUpdatedAt(new Date(cached.lastUpdatedAt))
+    setLoadingReports(true)
+  }, [period, locationId])
+
   // Fetch real reports data from API
   useEffect(() => {
     const controller = new AbortController()
     void fetchReportData(period, locationId, { signal: controller.signal })
     return () => controller.abort()
   }, [period, locationId, fetchReportData])
+
+  useEffect(() => {
+    if (reportLocations.length === 0) return
+    const urls = new Set<string>()
+    const warmLocationIds = ["all", ...reportLocations.slice(0, 6).map((location) => location.id)]
+    warmLocationIds.forEach((warmLocationId) => {
+      urls.add(reportsApiUrl(period, warmLocationId))
+    })
+    ;["7", "30", "90", "365"].forEach((warmPeriod) => {
+      urls.add(reportsApiUrl(warmPeriod, locationId))
+    })
+    prefetchDashboardApi(Array.from(urls))
+  }, [locationId, period, reportLocations])
 
   useEffect(() => {
     const refreshOnReturn = () => {
@@ -596,29 +733,36 @@ export default function ReportsPage() {
   }, [fetchReportData, loadingReports, locationId, period])
 
   useEffect(() => {
-    const fetchCurrency = async () => {
+    const fetchFilterMetadata = async () => {
       try {
-        const [settingsRes, accountsRes] = await Promise.all([
-          fetch('/api/demo/settings'),
-          fetch('/api/demo/stripe/accounts'),
-        ])
-        const settingsData = settingsRes.ok ? await settingsRes.json() : null
-        const defaultCurrency = String(settingsData?.stripeCurrency || 'usd').toLowerCase()
+        const filtersRes = await fetch('/api/demo/reports/filters')
+        const filtersData = filtersRes.ok ? await filtersRes.json() : null
+        const defaultCurrency = String(filtersData?.defaultCurrency || 'usd').toLowerCase()
         setDefaultCurrency(defaultCurrency)
-        const accountData = accountsRes.ok ? await accountsRes.json() : null
-        const accountCurrencies = Array.isArray(accountData?.accounts)
-          ? accountData.accounts
-              .filter((account: { disabledAt?: string | null; currency?: string | null }) => !account.disabledAt && account.currency)
-              .map((account: { currency: string }) => account.currency.toLowerCase())
+        const locationsData = filtersData?.locations
+        if (Array.isArray(locationsData)) {
+          setReportLocations(
+            locationsData
+              .filter((location: { id?: string; name?: string; isActive?: boolean }) => location.id && location.name && location.isActive !== false)
+              .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
+          )
+        }
+        const reportCurrencies = Array.isArray(filtersData?.paymentCurrencies)
+          ? filtersData.paymentCurrencies.map((value: string) => String(value).toLowerCase()).filter(Boolean)
           : []
-        const uniqueCurrencies = Array.from(new Set([defaultCurrency, ...accountCurrencies])).filter(Boolean)
-        setCurrencyOptions(uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() })))
+        const uniqueCurrencies = Array.from(
+          new Set([...currencyOptionsRef.current.map((option) => option.value), defaultCurrency, ...reportCurrencies])
+        ).filter(Boolean).sort()
+        defaultCurrencyRef.current = defaultCurrency
+        const nextCurrencyOptions = uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() }))
+        currencyOptionsRef.current = nextCurrencyOptions
+        setCurrencyOptions(nextCurrencyOptions)
       } catch (error) {
-        console.error('Failed to fetch studio currency:', error)
+        console.error('Failed to fetch report filters:', error)
       }
     }
 
-    fetchCurrency()
+    fetchFilterMetadata()
   }, [])
 
   const handleDisplayCurrencyChange = (nextCurrency: string) => {
@@ -825,6 +969,12 @@ export default function ReportsPage() {
           {lastUpdatedLabel ? (
             <div className="inline-flex items-center rounded-full border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-600 shadow-sm">
               Last updated {lastUpdatedLabel}
+            </div>
+          ) : null}
+          {loadingReports ? (
+            <div className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-medium text-violet-700 shadow-sm">
+              <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+              Refreshing
             </div>
           ) : null}
           <div className="relative w-full sm:w-auto">
@@ -1057,15 +1207,7 @@ export default function ReportsPage() {
           </TabsTrigger>
         </TabsList>
 
-        {loadingReports && !lastSuccessfulFetchRef.current ? (
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-10 text-center">
-              <Loader2 className="mx-auto mb-4 h-10 w-10 animate-spin text-violet-500" />
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">Loading report data</h3>
-              <p className="text-gray-500">Pulling together revenue, bookings, classes, clients, and marketing activity.</p>
-            </CardContent>
-          </Card>
-        ) : !hasReportsData ? (
+        {!loadingReports && !hasReportsData ? (
           <Card className="border-0 shadow-sm">
             <CardContent className="p-10 text-center">
               <div className="w-14 h-14 rounded-full bg-violet-100 flex items-center justify-center mx-auto mb-4">
@@ -1084,7 +1226,7 @@ export default function ReportsPage() {
           <>
         {/* Overview Tab */}
         <TabsContent value="overview" className="space-y-6">
-          {!hasOverviewData && (
+          {!loadingReports && !hasOverviewData && (
             <Card className="border-0 shadow-sm border-dashed border-gray-300 bg-white">
               <CardContent className="p-8 text-center">
                 <BarChart3 className="mx-auto mb-3 h-10 w-10 text-gray-300" />
@@ -1256,21 +1398,40 @@ export default function ReportsPage() {
                     </Button>
                   </Link>
                 </div>
-                <div className="flex items-end justify-between h-40 gap-2">
-                  {reportData.utilisation.byDay.map((day, i) => {
-                    const height = day.fill
-                    const isAboveAvg = day.fill >= reportData.utilisation.averageFill
-                    return (
-                      <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                        <span className="text-xs font-medium text-gray-900">{day.fill}%</span>
-                        <div 
-                          className={`w-full rounded-t ${isAboveAvg ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                          style={{ height: `${height}%` }}
-                        />
-                        <span className="text-xs text-gray-500">{day.day.slice(0, 3)}</span>
-                      </div>
-                    )
-                  })}
+                <div className="h-48">
+                  {hasFillRateByDayData ? (
+                    <div className="grid h-full grid-cols-7 items-end gap-2">
+                      {fillRateByDayRows.map((day) => {
+                        const fill = Math.max(0, Math.min(100, day.fill))
+                        const isAboveAvg = fill >= reportData.utilisation.averageFill
+                        return (
+                          <div key={day.day} className="flex h-full min-w-0 flex-col items-center justify-end gap-2">
+                            <span className="text-xs font-semibold text-gray-900">{fill}%</span>
+                            <div className="flex h-28 w-full items-end rounded-md bg-gray-100">
+                              <div
+                                className={`w-full rounded-md transition-all ${
+                                  isAboveAvg ? "bg-emerald-500" : "bg-amber-500"
+                                }`}
+                                style={{ height: `${Math.max(fill, 3)}%` }}
+                                aria-label={`${day.day} fill rate ${fill}% across ${day.classes} classes`}
+                                title={`${day.day}: ${fill}% fill across ${day.classes} classes`}
+                              />
+                            </div>
+                            <div className="text-center leading-tight">
+                              <p className="text-xs font-medium text-gray-700">{day.day}</p>
+                              <p className="text-[11px] text-gray-400">{day.classes} cls</p>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex h-full flex-col items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 text-center">
+                      <BarChart3 className="mb-2 h-5 w-5 text-gray-400" />
+                      <p className="text-sm font-medium text-gray-700">No class fill data yet</p>
+                      <p className="mt-1 text-xs text-gray-500">Classes with attendance will appear here.</p>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -1706,7 +1867,7 @@ export default function ReportsPage() {
                 </Link>
               </div>
               
-              {loadingReports ? (
+              {loadingReports && reportData.instructors.length === 0 && !lastSuccessfulFetchRef.current ? (
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="h-6 w-6 animate-spin text-violet-500" />
                   <span className="ml-2 text-gray-500">Loading instructors...</span>
