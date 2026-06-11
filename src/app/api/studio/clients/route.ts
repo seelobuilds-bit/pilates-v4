@@ -43,6 +43,22 @@ export async function GET() {
           },
           orderBy: [{ credits: "desc" }, { updatedAt: "desc" }],
         },
+        bookingPlans: {
+          where: {
+            locationId: { not: null },
+          },
+          select: {
+            locationId: true,
+            locationName: true,
+            location: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
+          orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
+        },
       },
       orderBy: { createdAt: "desc" },
     }),
@@ -92,10 +108,16 @@ export async function GET() {
         credits: balance.credits,
       }))
       const totalLocationCredits = creditBalances.reduce((sum, balance) => sum + balance.credits, 0)
-      const { locationCreditBalances: _locationCreditBalances, ...clientFields } = client
+      const { locationCreditBalances: _locationCreditBalances, bookingPlans: _bookingPlans, ...clientFields } = client
       const locationMap = new Map((locationsByClientId.get(client.id) || []).map((location) => [location.id, location]))
       for (const balance of creditBalances) {
         locationMap.set(balance.locationId, { id: balance.locationId, name: balance.locationName })
+      }
+      for (const plan of client.bookingPlans) {
+        if (!plan.locationId) continue
+        const locationName = plan.location?.name || plan.locationName
+        if (!locationName) continue
+        locationMap.set(plan.locationId, { id: plan.locationId, name: locationName })
       }
 
       return {
