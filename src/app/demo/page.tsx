@@ -72,7 +72,7 @@ export default function DemoDashboardPage() {
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Today's Classes</CardTitle>
+            <CardTitle className="text-base">Today&apos;s Classes</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {demoTodayClasses.slice(0, 5).map((classSession) => {

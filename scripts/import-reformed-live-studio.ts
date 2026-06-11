@@ -695,7 +695,6 @@ async function main() {
     const clientId = clientIdByEmail.get(email)
     const startTime = parseDate(row["Session Date"])
     if (!clientId || !startTime) continue
-    const className = normalizeSourceClassName(row.Session)
     const sourceSessionName = normalizeName(row.Session)
     const sessionId = idFor("session", `${SUBDOMAIN}:${row.locationCode}:${sourceSessionName}:${startTime.toISOString()}`)
     const status = bookingStatus(row, startTime)

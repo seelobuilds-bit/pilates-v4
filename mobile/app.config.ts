@@ -19,6 +19,8 @@ const nativeStudioSegment = nativeIdentifierSegment(studioSubdomain, "studio")
 const studioName = process.env.EXPO_PUBLIC_STUDIO_NAME || "Current Studio"
 const primaryColor = process.env.EXPO_PUBLIC_BRAND_PRIMARY || "#7c3aed"
 const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL || "https://www.thecurrent.app"
+const appSlug = sanitizeSegment(process.env.EXPO_PUBLIC_APP_SLUG || `current-${studioSubdomain}`, "current-studio")
+const appScheme = sanitizeSegment(process.env.EXPO_PUBLIC_APP_SCHEME || appSlug, "current-studio")
 
 const iosBundleIdentifier =
   process.env.IOS_BUNDLE_IDENTIFIER || `app.current.studio.${nativeStudioSegment}`
@@ -27,11 +29,11 @@ const androidPackage =
 
 const config: ExpoConfig = {
   name: studioName,
-  slug: `current-${studioSubdomain}`,
+  slug: appSlug,
   version: "1.0.0",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
-  scheme: `current-${studioSubdomain}`,
+  scheme: appScheme,
   userInterfaceStyle: "automatic",
   newArchEnabled: true,
   ios: {

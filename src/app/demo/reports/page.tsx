@@ -596,15 +596,24 @@ export default function ReportsPage() {
   }, [fetchReportData, loadingReports, locationId, period])
 
   useEffect(() => {
-    const fetchCurrency = async () => {
+    const fetchFilterMetadata = async () => {
       try {
-        const [settingsRes, accountsRes] = await Promise.all([
+        const [settingsRes, accountsRes, locationsRes] = await Promise.all([
           fetch('/api/demo/settings'),
           fetch('/api/demo/stripe/accounts'),
+          fetch('/api/demo/locations'),
         ])
         const settingsData = settingsRes.ok ? await settingsRes.json() : null
         const defaultCurrency = String(settingsData?.stripeCurrency || 'usd').toLowerCase()
         setDefaultCurrency(defaultCurrency)
+        const locationsData = locationsRes.ok ? await locationsRes.json() : null
+        if (Array.isArray(locationsData)) {
+          setReportLocations(
+            locationsData
+              .filter((location: { id?: string; name?: string; isActive?: boolean }) => location.id && location.name && location.isActive !== false)
+              .map((location: { id: string; name: string }) => ({ id: location.id, name: location.name }))
+          )
+        }
         const accountData = accountsRes.ok ? await accountsRes.json() : null
         const accountCurrencies = Array.isArray(accountData?.accounts)
           ? accountData.accounts
@@ -614,11 +623,11 @@ export default function ReportsPage() {
         const uniqueCurrencies = Array.from(new Set([defaultCurrency, ...accountCurrencies])).filter(Boolean)
         setCurrencyOptions(uniqueCurrencies.map((value) => ({ value, label: value.toUpperCase() })))
       } catch (error) {
-        console.error('Failed to fetch studio currency:', error)
+        console.error('Failed to fetch report filters:', error)
       }
     }
 
-    fetchCurrency()
+    fetchFilterMetadata()
   }, [])
 
   const handleDisplayCurrencyChange = (nextCurrency: string) => {

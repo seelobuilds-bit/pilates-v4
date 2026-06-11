@@ -13,12 +13,45 @@
       "distribution": "internal",
       "channel": "preview"
     },
+    "review": {
+      "channel": "production",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_APP_SLUG": "current-reformed",
+        "EXPO_PUBLIC_APP_SCHEME": "current-reformed",
+        "EXPO_PUBLIC_STUDIO_NAME": "Reformed Pilates Studio",
+        "EXPO_PUBLIC_STUDIO_SUBDOMAIN": "reformed-review",
+        "EXPO_PUBLIC_API_BASE_URL": "https://staging.thecurrent.app",
+        "IOS_BUNDLE_IDENTIFIER": "com.reformedpilates.app",
+        "ANDROID_PACKAGE": "com.reformedpilates.app",
+        "EXPO_PROJECT_ID": "039490c7-07d7-4df8-89d5-b3afe03d2d50"
+      }
+    },
     "production": {
       "channel": "production",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_APP_SLUG": "current-reformed",
+        "EXPO_PUBLIC_APP_SCHEME": "current-reformed",
+        "EXPO_PUBLIC_STUDIO_NAME": "Reformed Pilates Studio",
+        "EXPO_PUBLIC_STUDIO_SUBDOMAIN": "reformed",
+        "EXPO_PUBLIC_API_BASE_URL": "https://www.thecurrent.app",
+        "IOS_BUNDLE_IDENTIFIER": "com.reformedpilates.app",
+        "ANDROID_PACKAGE": "com.reformedpilates.app",
+        "EXPO_PROJECT_ID": "039490c7-07d7-4df8-89d5-b3afe03d2d50"
+      }
     }
   },
   "submit": {
-    "production": {}
+    "review": {
+      "ios": {
+        "ascAppId": "6776762578"
+      }
+    },
+    "production": {
+      "ios": {
+        "ascAppId": "6776762578"
+      }
+    }
   }
 }

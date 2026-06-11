@@ -203,9 +203,14 @@ export function toDateTimeLocalInputValue(date: Date | string, timeZone: string)
 export function getDatePartsInTimeZone(date: Date | string, timeZone: string) {
   const resolvedDate = typeof date === "string" ? new Date(date) : date
   const parts = getPartsInTimeZone(resolvedDate, timeZone)
+  const weekdayShort = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+  }).format(resolvedDate)
   return {
     date: `${parts.year}-${parts.month.toString().padStart(2, "0")}-${parts.day.toString().padStart(2, "0")}`,
     time: `${parts.hour.toString().padStart(2, "0")}:${parts.minute.toString().padStart(2, "0")}`,
+    weekdayShort,
   }
 }
 

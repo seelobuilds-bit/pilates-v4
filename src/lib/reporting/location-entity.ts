@@ -12,9 +12,11 @@ import {
   standalonePaymentRevenue,
   type StandaloneReportPayment,
 } from "./standalone-payments"
+import { getDatePartsInTimeZone, resolveClassSessionTimeZone } from "../timezone"
 
 export type LocationEntitySessionLike = {
   startTime: Date
+  timezone?: string | null
   teacher: {
     user: {
       firstName: string
@@ -35,6 +37,7 @@ export type LocationEntityBookingLike = {
   }
   classSession: {
     startTime: Date
+    timezone?: string | null
     classType: {
       name: string
       price: number
@@ -51,8 +54,9 @@ export function buildLocationEntityStats(params: {
   standalonePayments?: StandaloneReportPayment[]
   endDate: Date
   displayCurrency?: string
+  locationTimeZone?: string | null
 }) {
-  const { classSessions, bookings, standalonePayments = [], endDate, displayCurrency = "usd" } = params
+  const { classSessions, bookings, standalonePayments = [], endDate, displayCurrency = "usd", locationTimeZone } = params
   const { nonCancelledBookings } = buildNonCancelledBookingAggregate({
     bookings,
     getStatus: (booking) => booking.status,
@@ -89,7 +93,13 @@ export function buildLocationEntityStats(params: {
     const className = booking.classSession.classType.name
     classCounts.set(className, (classCounts.get(className) || 0) + 1)
 
-    const dayKey = new Date(booking.classSession.startTime).toLocaleDateString("en-US", { weekday: "short" })
+    const sessionTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: booking.classSession.timezone,
+      locationTimeZone,
+      studioTimeZone: null,
+      country: null,
+    })
+    const dayKey = getDatePartsInTimeZone(booking.classSession.startTime, sessionTimeZone).weekdayShort
     bookingsByDayMap.set(dayKey, (bookingsByDayMap.get(dayKey) || 0) + 1)
   }
 

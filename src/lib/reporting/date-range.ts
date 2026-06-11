@@ -93,13 +93,14 @@ export function resolveReportRange(input: ReportRangeInput, options: ResolveOpti
   }
 
   const days = parseReportDays(input.days || null, options)
-  const reportEndDate = options.now ? new Date(options.now) : new Date()
-  const responseEndDate = new Date(reportEndDate)
-  const startDate = new Date(reportEndDate)
-  startDate.setHours(0, 0, 0, 0)
-  startDate.setDate(startDate.getDate() - (days - 1))
+  const responseEndDate = options.now ? new Date(options.now) : new Date()
+  responseEndDate.setUTCHours(0, 0, 0, 0)
+  const reportEndDate = new Date(responseEndDate)
+  reportEndDate.setUTCDate(reportEndDate.getUTCDate() + 1)
+  const startDate = new Date(responseEndDate)
+  startDate.setUTCDate(startDate.getUTCDate() - (days - 1))
   const previousStartDate = new Date(startDate)
-  previousStartDate.setDate(previousStartDate.getDate() - days)
+  previousStartDate.setUTCDate(previousStartDate.getUTCDate() - days)
 
   return {
     days,
@@ -112,7 +113,7 @@ export function resolveReportRange(input: ReportRangeInput, options: ResolveOpti
 
 export function resolveEntityReportDateRange(
   searchParams: URLSearchParams,
-  options: { defaultDays: number; allowedDays: number[] }
+  options: { defaultDays: number; allowedDays: number[]; now?: Date }
 ): EntityReportDateRange {
   const requestedStartDate = parseDateInput(searchParams.get("startDate"))
   const requestedEndDate = parseDateInput(searchParams.get("endDate"))
@@ -135,10 +136,13 @@ export function resolveEntityReportDateRange(
     allowedDays: options.allowedDays,
   })
 
-  const endDate = new Date()
+  const responseEndDate = options.now ? new Date(options.now) : new Date()
+  responseEndDate.setUTCHours(0, 0, 0, 0)
+  const endDate = new Date(responseEndDate)
+  endDate.setUTCHours(23, 59, 59, 999)
   const startDate = new Date(endDate)
-  startDate.setHours(0, 0, 0, 0)
-  startDate.setDate(startDate.getDate() - (days - 1))
+  startDate.setUTCHours(0, 0, 0, 0)
+  startDate.setUTCDate(startDate.getUTCDate() - (days - 1))
 
   return { days, startDate, endDate }
 }

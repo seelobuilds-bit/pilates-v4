@@ -42,4 +42,20 @@ assert.equal(summary.underperforming.length, 1)
 assert.equal(summary.underperforming[0].id, "c2")
 assert.equal(summary.underperforming[0].avgFill, 16)
 
+const dublinSummerSummary = buildClassesSummary([
+  {
+    classTypeId: "donegal-reformer",
+    capacity: 6,
+    startTime: new Date("2026-06-04T16:30:00.000Z"),
+    bookings: [{ status: "CONFIRMED" }],
+    location: { name: "Donegal Town", timezone: "Europe/Dublin" },
+    teacher: { user: { firstName: "Thomas", lastName: "Reformed" } },
+    classType: { name: "Reformer Beginner" },
+    _count: { waitlists: 0 },
+  },
+])
+
+assert.equal(dublinSummerSummary.byTimeSlot[0].time, "5:30 PM")
+assert.equal(dublinSummerSummary.byDay.find((day) => day.day === "Thu")?.classes, 1)
+
 console.log("Reporting classes logic passed")

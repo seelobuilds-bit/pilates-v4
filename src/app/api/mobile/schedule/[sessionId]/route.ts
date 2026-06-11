@@ -58,7 +58,7 @@ function resolveClientBookingAction(params: {
       canBook && isPaidClass
         ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
-          ? "No class credits available. Continue to web checkout to pay by card."
+          ? "No class credits available. Continue to checkout to pay by card."
           : null,
   }
 }

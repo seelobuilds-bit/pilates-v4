@@ -30,6 +30,7 @@ export async function fetchStudioReportClassSessionsWindow(args: {
       classTypeId: true,
       capacity: true,
       startTime: true,
+      timezone: true,
       classType: {
         select: {
           name: true,
@@ -40,6 +41,7 @@ export async function fetchStudioReportClassSessionsWindow(args: {
         select: {
           id: true,
           name: true,
+          timezone: true,
         },
       },
       teacher: {
