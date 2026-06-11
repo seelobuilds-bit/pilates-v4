@@ -79,6 +79,19 @@ function run() {
   assert.equal(sevenDayPreset.reportEndDate.toISOString(), matchingCustomRange.reportEndDate.toISOString())
   assert.equal(sevenDayPreset.previousStartDate.toISOString(), matchingCustomRange.previousStartDate.toISOString())
 
+  const summerNow = new Date('2026-06-11T15:30:00.000Z')
+  const summerSevenDayPreset = resolveReportRange(
+    { days: '7' },
+    { defaultDays: 30, maxDays: 365, now: summerNow }
+  )
+  const summerMatchingCustomRange = resolveReportRange(
+    { startDate: '2026-06-05', endDate: '2026-06-11' },
+    { defaultDays: 30, maxDays: 365, now: summerNow }
+  )
+  assert.equal(summerSevenDayPreset.startDate.toISOString(), summerMatchingCustomRange.startDate.toISOString())
+  assert.equal(summerSevenDayPreset.reportEndDate.toISOString(), summerMatchingCustomRange.reportEndDate.toISOString())
+  assert.equal(summerSevenDayPreset.previousStartDate.toISOString(), summerMatchingCustomRange.previousStartDate.toISOString())
+
   const entityCustom = resolveEntityReportDateRange(
     new URLSearchParams({ startDate: '2026-03-01', endDate: '2026-03-03' }),
     { defaultDays: 30, allowedDays: [7, 30, 90] }

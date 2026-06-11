@@ -94,13 +94,13 @@ export function resolveReportRange(input: ReportRangeInput, options: ResolveOpti
 
   const days = parseReportDays(input.days || null, options)
   const responseEndDate = options.now ? new Date(options.now) : new Date()
-  responseEndDate.setHours(0, 0, 0, 0)
+  responseEndDate.setUTCHours(0, 0, 0, 0)
   const reportEndDate = new Date(responseEndDate)
-  reportEndDate.setDate(reportEndDate.getDate() + 1)
+  reportEndDate.setUTCDate(reportEndDate.getUTCDate() + 1)
   const startDate = new Date(responseEndDate)
-  startDate.setDate(startDate.getDate() - (days - 1))
+  startDate.setUTCDate(startDate.getUTCDate() - (days - 1))
   const previousStartDate = new Date(startDate)
-  previousStartDate.setDate(previousStartDate.getDate() - days)
+  previousStartDate.setUTCDate(previousStartDate.getUTCDate() - days)
 
   return {
     days,
