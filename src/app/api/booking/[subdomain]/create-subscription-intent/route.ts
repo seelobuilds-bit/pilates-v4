@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { getStripe, calculatePlatformFee } from "@/lib/stripe"
+import { getStripe } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
@@ -133,14 +133,12 @@ export async function POST(
     }
     const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
     const amountMinor = toMinorCurrencyAmount(price, currency)
-    const platformFee = calculatePlatformFee(amountMinor)
 
     // Create PaymentIntent
     const paymentIntent = await stripe.paymentIntents.create({
       amount: amountMinor,
       currency,
       customer: stripeCustomerId,
-      application_fee_amount: platformFee,
       automatic_payment_methods: {
         enabled: true,
       },
@@ -183,6 +181,5 @@ export async function POST(
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }
-
 
 

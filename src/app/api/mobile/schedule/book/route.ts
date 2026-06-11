@@ -8,7 +8,7 @@ import { lockClassSession } from "@/lib/db-locks"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { calculatePlatformFee, getStripe, isStripeConfigured } from "@/lib/stripe"
+import { getStripe, isStripeConfigured } from "@/lib/stripe"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import {
   decrementClientCredit,
@@ -76,7 +76,6 @@ async function createMobilePaymentSheet({
   paymentAccountId,
   amount,
   currency,
-  platformFee,
 }: {
   studio: MobilePaidBookingStudio
   client: MobilePaidBookingClient
@@ -85,7 +84,6 @@ async function createMobilePaymentSheet({
   paymentAccountId: string
   amount: number
   currency: string
-  platformFee: number
 }) {
   const stripe = getStripe()
   const ephemeralKey = await stripe.ephemeralKeys.create(
@@ -100,7 +98,6 @@ async function createMobilePaymentSheet({
       amount,
       currency,
       customer: stripeCustomerId,
-      application_fee_amount: platformFee,
       automatic_payment_methods: {
         enabled: true,
       },
@@ -131,7 +128,6 @@ async function createMobilePaymentSheet({
       clientId: client.id,
       origin: "BOOKING",
       collectionMethod: "ONLINE",
-      applicationFee: platformFee,
     },
   })
 
@@ -185,7 +181,6 @@ async function tryBookPaidClassWithSavedCard({
   const stripe = getStripe()
   const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
   const amount = toMinorCurrencyAmount(classSession.classType.price, currency)
-  const platformFee = calculatePlatformFee(amount)
   const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
     stripe,
     stripeAccountId: paymentAccount.accountId!,
@@ -216,7 +211,6 @@ async function tryBookPaidClassWithSavedCard({
       paymentAccountId: paymentAccount.accountId!,
       amount,
       currency,
-      platformFee,
     })
   }
 
@@ -260,7 +254,6 @@ async function tryBookPaidClassWithSavedCard({
         collectionMethod: "CARD_ON_FILE",
         cardPresent: false,
         stripeConnectedAccountId: paymentAccount.accountId,
-        applicationFee: platformFee,
       },
     })
 
@@ -309,7 +302,6 @@ async function tryBookPaidClassWithSavedCard({
         description: `${classSession.classType.name} - ${client.firstName} ${client.lastName}`.trim(),
         confirm: true,
         off_session: true,
-        application_fee_amount: platformFee,
         payment_method_types: ["card"],
         metadata: {
           paymentId: reservation.payment.id,
@@ -358,7 +350,6 @@ async function tryBookPaidClassWithSavedCard({
         paymentAccountId: paymentAccount.accountId!,
         amount,
         currency,
-        platformFee,
       })
     }
 
@@ -413,7 +404,6 @@ async function tryBookPaidClassWithSavedCard({
       paymentAccountId: paymentAccount.accountId!,
       amount,
       currency,
-      platformFee,
     })
   }
 }

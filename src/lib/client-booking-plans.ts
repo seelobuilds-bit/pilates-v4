@@ -1,6 +1,6 @@
 import { db } from "@/lib/db"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
-import { calculatePlatformFee, getStripe } from "@/lib/stripe"
+import { getStripe } from "@/lib/stripe"
 import { resolveAccountScopedStripeCustomerId } from "@/lib/stripe-customer-logic"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getClientCreditBalance, incrementClientCredit } from "@/lib/location-scoped-credits"
@@ -197,7 +197,6 @@ export async function triggerClientPackAutoRenew(planId: string) {
   const stripe = getStripe()
   const currency = normalizeCurrencyCode(plan.currency)
   const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
-  const applicationFee = calculatePlatformFee(amountMinor)
 
   const payment = await db.payment.create({
     data: {
@@ -205,7 +204,6 @@ export async function triggerClientPackAutoRenew(planId: string) {
       currency,
       status: "PENDING",
       description: `${plan.title} auto-renew`,
-      applicationFee,
       stripeConnectedAccountId: connectedAccountId,
       studioId: plan.studioId,
       clientId: plan.clientId,
@@ -221,7 +219,6 @@ export async function triggerClientPackAutoRenew(planId: string) {
         payment_method: plan.stripePaymentMethodId,
         confirm: true,
         off_session: true,
-        application_fee_amount: applicationFee,
         metadata: {
           type: "class_pack_auto_renew",
           clientId: plan.clientId,

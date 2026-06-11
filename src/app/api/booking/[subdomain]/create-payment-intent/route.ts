@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { getStripe, calculatePlatformFee } from "@/lib/stripe"
+import { getStripe } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
@@ -501,14 +501,12 @@ export async function POST(
       offerId: bookingOffer.id,
     })
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
-    const platformFee = calculatePlatformFee(amountMinor)
 
     const paymentIntent = await stripe.paymentIntents.create(
       {
         amount: amountMinor,
         currency,
         customer: stripeCustomerId,
-        application_fee_amount: platformFee,
         automatic_payment_methods: {
           enabled: true,
         },

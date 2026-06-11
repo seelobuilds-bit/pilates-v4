@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { getStripe, calculatePlatformFee } from "@/lib/stripe"
+import { getStripe } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
@@ -160,7 +160,6 @@ export async function POST(
 
     const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
     const amountMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
-    const platformFee = calculatePlatformFee(amountMinor)
 
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     let attributedTrackingCode: string | null = null
@@ -203,7 +202,6 @@ export async function POST(
         },
       ],
       payment_intent_data: {
-        application_fee_amount: platformFee,
         metadata: {
           clientId: client.id,
           studioId: studio.id,
