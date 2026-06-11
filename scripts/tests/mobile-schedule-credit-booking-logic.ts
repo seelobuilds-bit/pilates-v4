@@ -13,7 +13,8 @@ function run() {
   assert.match(scheduleRoute, /function resolveClientBookingAction/)
   assert.match(scheduleRoute, /availableCredits: params\.clientCredits/)
   assert.match(scheduleRoute, /canBook && isPaidClass \? "Use 1 credit"/)
-  assert.match(scheduleRoute, /No class credits available\. Continue to checkout/)
+  assert.match(scheduleRoute, /Pay by card/)
+  assert.match(scheduleRoute, /No class credits available\. Continue to payment to book/)
   assert.match(scheduleRoute, /getClientCreditSummary/)
   assert.match(scheduleRoute, /creditByLocation/)
 
@@ -36,7 +37,8 @@ function run() {
   assert.match(scheduleDetailRoute, /function resolveClientBookingAction/)
   assert.match(scheduleDetailRoute, /availableCredits: params\.clientCredits/)
   assert.match(scheduleDetailRoute, /canBook && isPaidClass \? "Use 1 credit"/)
-  assert.match(scheduleDetailRoute, /No class credits available\. Continue to checkout/)
+  assert.match(scheduleDetailRoute, /Pay by card/)
+  assert.match(scheduleDetailRoute, /No class credits available\. Continue to payment to book/)
   assert.match(scheduleDetailRoute, /getClientCreditBalance/)
 
   const scheduleListScreen = read("mobile/app/(app)/schedule.tsx")
