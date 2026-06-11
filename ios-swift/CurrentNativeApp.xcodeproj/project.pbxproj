@@ -7,14 +7,21 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0B3A28E92C9E4D7A8F4C1B20 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6C0A3D4F8A5F4F129ACF0981 /* Assets.xcassets */; };
 		2BEF95800DBBB48AC8F8E16E /* CurrentNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */; };
 		3E66FBE38C71CB0CE7FEF427 /* CurrentNativeFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = E523CB1DE56997D4895FF493 /* CurrentNativeFoundation */; };
 		4F436CA54C8A4D9DEF2C320B /* StudioNativeAppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */; };
+		68AD58EDE3554EDCBDB58D2B /* StudioNativeConfig.plist in Resources */ = {isa = PBXBuildFile; fileRef = 46F5343167494E0896E254D6 /* StudioNativeConfig.plist */; };
+		F2855611E3D94A1FA524A824 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 32FB026D15D74DEAB9F52D83 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		222DABB5FCDFBCB8DD6D5D4D /* StudioNativeAppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioNativeAppConfig.swift; sourceTree = "<group>"; };
+		32FB026D15D74DEAB9F52D83 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		35723E40BA4FD84605C763A5 /* CurrentNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentNativeApp.swift; sourceTree = "<group>"; };
+		46F5343167494E0896E254D6 /* StudioNativeConfig.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = StudioNativeConfig.plist; sourceTree = "<group>"; };
+		4B41B2A47E0A485AA0184A0B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		6C0A3D4F8A5F4F129ACF0981 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A8408BF56441D66EE17D3AD2 /* CurrentNativeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CurrentNativeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = StudioNativeBuild.xcconfig; sourceTree = "<group>"; };
 		F6B7EE330EEB1DE30DCAF84A /* CurrentNativeFoundation */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CurrentNativeFoundation; path = CurrentNativeFoundation; sourceTree = SOURCE_ROOT; };
@@ -67,11 +74,24 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		D78D55D7F71E4605873F8E5E /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				6C0A3D4F8A5F4F129ACF0981 /* Assets.xcassets */,
+				4B41B2A47E0A485AA0184A0B /* Info.plist */,
+				32FB026D15D74DEAB9F52D83 /* PrivacyInfo.xcprivacy */,
+				46F5343167494E0896E254D6 /* StudioNativeConfig.plist */,
+			);
+			name = Resources;
+			path = CurrentNativeApp/Resources;
+			sourceTree = "<group>";
+		};
 		FA62CE1B774B2253934C0372 = {
 			isa = PBXGroup;
 			children = (
 				8F764D9A035AA71AEAA8D5F5 /* Config */,
 				843B60012B8F5DA73B54DCF8 /* Packages */,
+				D78D55D7F71E4605873F8E5E /* Resources */,
 				B5E63109BFF02C2BC4ABB466 /* Sources */,
 				B8096B7697A1EDB62594F3E4 /* Products */,
 			);
@@ -86,6 +106,7 @@
 			buildPhases = (
 				1ED37833BB26187A6C6BF72B /* Sources */,
 				2922A809178C685935276A0A /* Frameworks */,
+				E366908014354263A0E0E7FD /* Resources */,
 			);
 			buildRules = (
 			);
@@ -132,6 +153,19 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		E366908014354263A0E0E7FD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0B3A28E92C9E4D7A8F4C1B20 /* Assets.xcassets in Resources */,
+				F2855611E3D94A1FA524A824 /* PrivacyInfo.xcprivacy in Resources */,
+				68AD58EDE3554EDCBDB58D2B /* StudioNativeConfig.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		1ED37833BB26187A6C6BF72B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -150,11 +184,8 @@
 			baseConfigurationReference = E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CurrentNativeApp/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -235,11 +266,8 @@
 			baseConfigurationReference = E49BB7718E613CDFAF6436A9 /* StudioNativeBuild.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDarkContent;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CurrentNativeApp/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

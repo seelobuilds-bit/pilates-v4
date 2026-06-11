@@ -171,8 +171,31 @@ public struct MobileInboxSendResponse: Decodable, Sendable {
 
 public struct MobileBookingMutationResponse: Decodable, Sendable {
     public let success: Bool
-    public let bookingId: String
-    public let status: String
+    public let bookingId: String?
+    public let status: String?
+    public let requiresCheckout: Bool?
+    public let checkoutUrl: String?
+    public let sessionId: String?
+    public let requiresPaymentSheet: Bool?
+    public let paymentSheet: MobileBookingPaymentSheet?
+    public let message: String?
+    public let chargedCardOnFile: Bool?
+    public let paymentId: String?
+}
+
+public struct MobileBookingPaymentSheet: Decodable, Sendable, Identifiable {
+    public let paymentIntentClientSecret: String
+    public let paymentIntentId: String
+    public let paymentId: String
+    public let customerId: String
+    public let customerEphemeralKeySecret: String
+    public let publishableKey: String
+    public let merchantDisplayName: String
+    public let connectedAccountId: String
+    public let amount: Int
+    public let currency: String
+
+    public var id: String { paymentIntentId }
 }
 
 public struct MobileClientPlanCancelMutationResponse: Decodable, Sendable {
@@ -1620,6 +1643,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
         adminNotes: String?
     ) async throws -> MobileTimeOffMutationResponse
     func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse
+    func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
     func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
@@ -1763,6 +1787,15 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     public func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse {
         let url = baseURL.appending(path: "/api/mobile/schedule/book")
         let body = try JSONEncoder().encode(["classSessionId": classSessionId])
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/confirm-payment")
+        let body = try JSONEncoder().encode([
+            "paymentIntentId": paymentIntentId,
+            "paymentId": paymentId,
+        ])
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 

@@ -13,14 +13,30 @@ function run() {
   assert.match(scheduleRoute, /function resolveClientBookingAction/)
   assert.match(scheduleRoute, /availableCredits: params\.clientCredits/)
   assert.match(scheduleRoute, /canBook && isPaidClass \? "Use 1 credit"/)
-  assert.match(scheduleRoute, /No class credits available\. Continue to web checkout/)
+  assert.match(scheduleRoute, /No class credits available\. Continue to checkout/)
   assert.match(scheduleRoute, /getClientCreditSummary/)
   assert.match(scheduleRoute, /creditByLocation/)
+
+  const scheduleBookRoute = read("src/app/api/mobile/schedule/book/route.ts")
+  assert.match(scheduleBookRoute, /tryBookPaidClassWithSavedCard/)
+  assert.match(scheduleBookRoute, /requireCustomerCardOnFilePaymentMethod/)
+  assert.match(scheduleBookRoute, /collectionMethod: "CARD_ON_FILE"/)
+  assert.match(scheduleBookRoute, /createMobilePaymentSheet/)
+  assert.match(scheduleBookRoute, /requiresPaymentSheet: true/)
+  assert.match(scheduleBookRoute, /resolveStripeAccountFromStudio\(studio, \{[\s\S]*locationId: classSession\.locationId/)
+  assert.doesNotMatch(scheduleBookRoute, /Paid classes must be booked on web checkout for now/)
+
+  const scheduleConfirmPaymentRoute = read("src/app/api/mobile/schedule/confirm-payment/route.ts")
+  assert.match(scheduleConfirmPaymentRoute, /stripe\.paymentIntents\.retrieve/)
+  assert.match(scheduleConfirmPaymentRoute, /stripeAccount: connectedAccountId/)
+  assert.match(scheduleConfirmPaymentRoute, /lockClassSession/)
+  assert.match(scheduleConfirmPaymentRoute, /stripe\.refunds\.create/)
 
   const scheduleDetailRoute = read("src/app/api/mobile/schedule/[sessionId]/route.ts")
   assert.match(scheduleDetailRoute, /function resolveClientBookingAction/)
   assert.match(scheduleDetailRoute, /availableCredits: params\.clientCredits/)
   assert.match(scheduleDetailRoute, /canBook && isPaidClass \? "Use 1 credit"/)
+  assert.match(scheduleDetailRoute, /No class credits available\. Continue to checkout/)
   assert.match(scheduleDetailRoute, /getClientCreditBalance/)
 
   const scheduleListScreen = read("mobile/app/(app)/schedule.tsx")
@@ -38,6 +54,20 @@ function run() {
   assert.match(mobileTypes, /availableCredits\?: number/)
   assert.match(mobileTypes, /bookingActionLabel\?: string \| null/)
   assert.match(mobileTypes, /bookingActionDescription\?: string \| null/)
+
+  const nativeClient = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeFeatureClient.swift")
+  assert.match(nativeClient, /requiresPaymentSheet: Bool\?/)
+  assert.match(nativeClient, /MobileBookingPaymentSheet/)
+  assert.match(nativeClient, /confirmPaymentSheetBooking/)
+
+  const nativeBookingsStore = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveScreenStores.swift")
+  assert.match(nativeBookingsStore, /pendingPaymentSheet/)
+  assert.match(nativeBookingsStore, /confirmPaymentSheet/)
+
+  const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
+  assert.match(nativeBookingsScreen, /StripePaymentSheet/)
+  assert.match(nativeBookingsScreen, /PaymentSheet\([\s\S]*paymentIntentClientSecret/)
+  assert.match(nativeBookingsScreen, /\.sheet\(item: \$paymentSheetPayload/)
 
   console.log("Mobile schedule credit booking logic passed")
 }

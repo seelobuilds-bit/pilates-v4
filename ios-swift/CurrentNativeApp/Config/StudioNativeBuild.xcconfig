@@ -1,6 +1,10 @@
-PRODUCT_BUNDLE_IDENTIFIER = app.current.studio.currentdemoadmin
-INFOPLIST_KEY_CFBundleDisplayName = Current
-PRODUCT_NAME = Current
+PRODUCT_BUNDLE_IDENTIFIER = com.reformedpilates.app
+INFOPLIST_KEY_CFBundleDisplayName = Reformed Pilates Studio
+PRODUCT_NAME = Reformed Pilates Studio
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 10
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 
 // Local phone signing stays out of git. Create LocalSigning.xcconfig on your Mac.
 #include? "LocalSigning.xcconfig"

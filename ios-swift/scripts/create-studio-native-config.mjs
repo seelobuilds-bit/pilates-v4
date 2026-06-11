@@ -47,10 +47,12 @@ function buildPlist({ baseURL, studioSubdomain, appDisplayName }) {
 `
 }
 
-function buildXCConfig({ appDisplayName, bundleIdentifier }) {
+function buildXCConfig({ appDisplayName, bundleIdentifier, marketingVersion, buildNumber }) {
   return `PRODUCT_BUNDLE_IDENTIFIER = ${bundleIdentifier}
 INFOPLIST_KEY_CFBundleDisplayName = ${appDisplayName}
 PRODUCT_NAME = ${appDisplayName}
+MARKETING_VERSION = ${marketingVersion}
+CURRENT_PROJECT_VERSION = ${buildNumber}
 `
 }
 
@@ -66,6 +68,8 @@ const appDisplayName = manifest?.appRelease?.appDisplayName || manifest?.studio?
 const baseURL = getArg("baseURL") || manifest?.links?.appBaseUrl || "https://www.thecurrent.app"
 const dryRun = hasFlag("dry-run")
 const bundleIdentifier = manifest?.appRelease?.iosBundleIdentifier || "app.thecurrent.native"
+const marketingVersion = getArg("marketingVersion") || manifest?.appRelease?.iosMarketingVersion || "1.0.0"
+const buildNumber = getArg("buildNumber") || manifest?.appRelease?.iosBuildNumber || "1"
 
 if (!studioSubdomain) {
   console.error("Manifest is missing studio.subdomain")
@@ -87,6 +91,8 @@ const plist = buildPlist({
 const xcconfig = buildXCConfig({
   appDisplayName,
   bundleIdentifier,
+  marketingVersion,
+  buildNumber,
 })
 
 if (dryRun) {

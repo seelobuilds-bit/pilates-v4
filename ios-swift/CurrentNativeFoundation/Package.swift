@@ -13,9 +13,15 @@ let package = Package(
             targets: ["CurrentNativeFoundation"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/stripe/stripe-ios-spm", from: "25.0.0")
+    ],
     targets: [
         .target(
-            name: "CurrentNativeFoundation"
+            name: "CurrentNativeFoundation",
+            dependencies: [
+                .product(name: "StripePaymentSheet", package: "stripe-ios-spm")
+            ]
         ),
         .testTarget(
             name: "CurrentNativeFoundationTests",

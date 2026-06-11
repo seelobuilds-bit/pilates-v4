@@ -5,8 +5,10 @@
   <key>BaseURL</key>
   <string>https://staging.thecurrent.app</string>
   <key>StudioSubdomain</key>
-  <string>current-demo-admin</string>
+  <string>reformed-review</string>
   <key>AppDisplayName</key>
-  <string>Current</string>
+  <string>Reformed Pilates</string>
+  <key>PrimaryColor</key>
+  <string>#111111</string>
 </dict>
 </plist>

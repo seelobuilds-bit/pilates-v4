@@ -1,5 +1,11 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+#if canImport(StripePaymentSheet)
+import StripePaymentSheet
+#endif
 
 public struct NativeAuthenticatedContext: Sendable {
     public let baseURL: URL
@@ -10,6 +16,53 @@ public struct NativeAuthenticatedContext: Sendable {
         self.token = token
     }
 }
+
+#if os(iOS) && canImport(StripePaymentSheet)
+struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
+    let payload: MobileBookingPaymentSheet
+    let onCompletion: (PaymentSheetResult) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(payload: payload, onCompletion: onCompletion)
+    }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let viewController = UIViewController()
+        DispatchQueue.main.async {
+            context.coordinator.present(from: viewController)
+        }
+        return viewController
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    final class Coordinator {
+        private var didPresent = false
+        private let paymentSheet: PaymentSheet
+        private let onCompletion: (PaymentSheetResult) -> Void
+
+        init(payload: MobileBookingPaymentSheet, onCompletion: @escaping (PaymentSheetResult) -> Void) {
+            STPAPIClient.shared.publishableKey = payload.publishableKey
+            var configuration = PaymentSheet.Configuration()
+            configuration.merchantDisplayName = payload.merchantDisplayName
+            configuration.customer = .init(id: payload.customerId, ephemeralKeySecret: payload.customerEphemeralKeySecret)
+            configuration.allowsDelayedPaymentMethods = false
+            configuration.returnURL = "reformedpilates://stripe-redirect"
+            paymentSheet = PaymentSheet(
+                paymentIntentClientSecret: payload.paymentIntentClientSecret,
+                configuration: configuration
+            )
+            self.onCompletion = onCompletion
+        }
+
+        func present(from viewController: UIViewController) {
+            guard !didPresent else { return }
+            didPresent = true
+            paymentSheet.present(from: viewController, completion: onCompletion)
+        }
+    }
+}
+#endif
 
 struct OwnerScheduleLiveScreen: View {
     let context: NativeAuthenticatedContext
@@ -397,6 +450,7 @@ struct ClientBookingsLiveScreen: View {
     let typography: StudioTypography
     @StateObject private var store: ClientBookingsStore
     @State private var selectedDate = Date()
+    @State private var paymentSheetPayload: MobileBookingPaymentSheet?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -425,6 +479,9 @@ struct ClientBookingsLiveScreen: View {
                             switch card.actionKind {
                             case .book:
                                 _ = await store.book(classSessionId: card.id)
+                                if let pendingPaymentSheet = store.pendingPaymentSheet {
+                                    paymentSheetPayload = pendingPaymentSheet
+                                }
                                 await store.load(availableDate: selectedDate)
                             case .cancel:
                                 _ = await store.cancel(bookingId: card.id)
@@ -437,6 +494,32 @@ struct ClientBookingsLiveScreen: View {
                 )
             }
         }
+#if os(iOS) && canImport(StripePaymentSheet)
+        .sheet(item: $paymentSheetPayload, onDismiss: {
+            store.clearPendingPaymentSheet()
+            Task { await store.load(availableDate: selectedDate) }
+        }) { payload in
+            NativeStripePaymentSheetView(payload: payload) { result in
+                Task { @MainActor in
+                    switch result {
+                    case .completed:
+                        _ = await store.confirmPaymentSheet(
+                            paymentIntentId: payload.paymentIntentId,
+                            paymentId: payload.paymentId,
+                            availableDate: selectedDate
+                        )
+                    case .canceled:
+                        store.clearPendingPaymentSheet()
+                    case .failed(let error):
+                        store.clearPendingPaymentSheet()
+                        store.setPaymentError(error.localizedDescription)
+                    }
+                    paymentSheetPayload = nil
+                }
+            }
+            .ignoresSafeArea()
+        }
+#endif
         .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
     }
 }
