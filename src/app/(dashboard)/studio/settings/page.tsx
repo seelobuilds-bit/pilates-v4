@@ -1114,6 +1114,7 @@ export default function SettingsPage() {
 
   const brandingPreviewHeight = Math.round(32 + (((studio?.logoScale ?? 100) - 50) / 150) * 64)
   const activeStripeAccounts = multiStripe?.accounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt) || []
+  const disabledStripeAccounts = multiStripe?.accounts.filter((account) => account.status === "DISABLED" || account.disabledAt) || []
   const activeLocations = locations.filter((location) => location.isActive !== false)
   const multiStripeAllowed =
     multiStripe?.multiStripeAccountsAllowed === true ||
@@ -1148,13 +1149,22 @@ export default function SettingsPage() {
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <CreditCard className="h-5 w-5 text-gray-400" />
-              Payments
+              {multiStripeAllowed ? "Default Stripe Account" : "Payments"}
+              {multiStripeAllowed && <Badge variant="outline">Fallback only</Badge>}
             </CardTitle>
             <CardDescription>
-              Connect your Stripe account to accept payments from clients
+              {multiStripeAllowed
+                ? "Optional legacy fallback account. Location-specific Stripe accounts below control live booking payments."
+                : "Connect your Stripe account to accept payments from clients"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {multiStripeAllowed && (
+              <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+                For multi-location studios, create and manage payment routing in Location Stripe Accounts. Disconnecting
+                this fallback account does not remove Donegal, Enniskillen, or other location-specific accounts.
+              </div>
+            )}
             {stripeLoading ? (
               <div className="flex items-center gap-2 text-gray-500">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1262,8 +1272,14 @@ export default function SettingsPage() {
                     disabled={isDemoSession}
                     className="text-sm text-red-600 hover:text-red-700"
                   >
-                    Disconnect Stripe Account
+                    {multiStripeAllowed ? "Disconnect Default Account" : "Disconnect Stripe Account"}
                   </button>
+                  {multiStripeAllowed && (
+                    <p className="mt-2 text-xs text-gray-500">
+                      This only clears the optional fallback connection. Use Disable on a location account below to stop
+                      routing payments to that connected account.
+                    </p>
+                  )}
                 </div>
               </div>
             ) : stripeStatus?.configured === false ? (
@@ -1288,33 +1304,43 @@ export default function SettingsPage() {
             ) : (
               <div className="space-y-4">
                 {/* Not connected */}
-                <div className="p-6 bg-gray-50 rounded-lg text-center">
-                  <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <CreditCard className="h-8 w-8 text-gray-400" />
+                {multiStripeAllowed ? (
+                  <div className="p-6 bg-gray-50 rounded-lg">
+                    <h3 className="font-medium text-gray-900 mb-2">No default fallback connected</h3>
+                    <p className="text-sm text-gray-500">
+                      This is fine for multi-location studios. Add connected accounts in Location Stripe Accounts below,
+                      then assign each one to the correct location and currency.
+                    </p>
                   </div>
-                  <h3 className="font-medium text-gray-900 mb-2">Accept Payments Online</h3>
-                  <p className="text-sm text-gray-500 mb-4 max-w-md mx-auto">
-                    Connect your Stripe account to start accepting credit card payments from your clients. 
-                    Payments go directly to your bank account.
-                  </p>
-                  <Button 
-                    onClick={handleConnectStripe}
-                    disabled={connectingStripe || isDemoSession}
-                    className="bg-violet-600 hover:bg-violet-700"
-                  >
-                    {connectingStripe ? (
-                      <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Connecting...
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard className="h-4 w-4 mr-2" />
-                        Connect with Stripe
-                      </>
-                    )}
-                  </Button>
-                </div>
+                ) : (
+                  <div className="p-6 bg-gray-50 rounded-lg text-center">
+                    <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                      <CreditCard className="h-8 w-8 text-gray-400" />
+                    </div>
+                    <h3 className="font-medium text-gray-900 mb-2">Accept Payments Online</h3>
+                    <p className="text-sm text-gray-500 mb-4 max-w-md mx-auto">
+                      Connect your Stripe account to start accepting credit card payments from your clients.
+                      Payments go directly to your bank account.
+                    </p>
+                    <Button
+                      onClick={handleConnectStripe}
+                      disabled={connectingStripe || isDemoSession}
+                      className="bg-violet-600 hover:bg-violet-700"
+                    >
+                      {connectingStripe ? (
+                        <>
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Connecting...
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="h-4 w-4 mr-2" />
+                          Connect with Stripe
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                )}
 
                 {/* Info */}
                 <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
@@ -1336,9 +1362,10 @@ export default function SettingsPage() {
                   <CardTitle className="text-lg flex items-center gap-2">
                     <CreditCard className="h-5 w-5 text-gray-400" />
                     Location Stripe Accounts
+                    <Badge className="bg-emerald-100 text-emerald-700">Active routing</Badge>
                   </CardTitle>
                   <CardDescription>
-                    Assign connected Stripe accounts by location, currency, and default fallback.
+                    Use this for multi-location and multi-currency payments. Class bookings route by selected location first.
                   </CardDescription>
                 </div>
                 <Button variant="outline" onClick={fetchMultiStripeAccounts} disabled={multiStripeLoading}>
@@ -1354,7 +1381,7 @@ export default function SettingsPage() {
             <CardContent className="space-y-5">
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-lg border border-gray-200 bg-white p-3">
-                  <p className="text-xs font-medium uppercase text-gray-500">Configured</p>
+                  <p className="text-xs font-medium uppercase text-gray-500">Active accounts</p>
                   <p className="mt-1 text-xl font-semibold text-gray-900">{activeStripeAccounts.length}</p>
                 </div>
                 <div className="rounded-lg border border-gray-200 bg-white p-3">
@@ -1364,11 +1391,16 @@ export default function SettingsPage() {
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-200 bg-white p-3">
-                  <p className="text-xs font-medium uppercase text-gray-500">Primary fallback</p>
-                  <p className="mt-1 text-sm font-medium uppercase text-gray-900">
-                    {multiStripe?.legacyCurrency || studio?.currency || "usd"}
+                  <p className="text-xs font-medium uppercase text-gray-500">Disabled hidden</p>
+                  <p className="mt-1 text-xl font-semibold text-gray-900">
+                    {disabledStripeAccounts.length}
                   </p>
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800">
+                For Reformed-style setups, create one account per payout entity: Donegal Town as IE/EUR and
+                Enniskillen as GB/GBP. The Default fallback switch is only used when no location or currency match exists.
               </div>
 
               <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
@@ -1512,7 +1544,8 @@ export default function SettingsPage() {
                   </div>
                 ) : activeStripeAccounts.length === 0 ? (
                   <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
-                    No location-specific accounts are configured yet. Add the first account above, then complete Stripe setup.
+                    No active location-specific accounts are configured yet. Add the first account above, then complete
+                    Stripe setup. Disabled or disconnected accounts are hidden from this list.
                   </div>
                 ) : (
                   activeStripeAccounts.map((account) => {
