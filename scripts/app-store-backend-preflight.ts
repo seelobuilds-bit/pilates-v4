@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client"
-import { loadEnvConfig } from "@next/env"
 import bcrypt from "bcryptjs"
+import { loadLocalEnv } from "./lib/load-local-env"
 
 type CheckStatus = "pass" | "fail" | "warn"
 
@@ -10,7 +10,7 @@ type CheckResult = {
   detail?: string
 }
 
-loadEnvConfig(process.cwd())
+loadLocalEnv()
 
 const db = new PrismaClient()
 const studioSubdomain = (process.env.APP_STORE_PREFLIGHT_STUDIO_SUBDOMAIN || "current-demo-admin").trim().toLowerCase()
