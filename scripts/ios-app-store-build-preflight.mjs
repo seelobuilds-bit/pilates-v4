@@ -252,6 +252,12 @@ if (hasFlag("skip-build")) {
         add("fail", "Built app declares no non-exempt encryption")
       }
 
+      if (typeof info.NSCameraUsageDescription === "string" && info.NSCameraUsageDescription.trim().length >= 20) {
+        add("pass", "Built app includes camera usage purpose string", info.NSCameraUsageDescription)
+      } else {
+        add("fail", "Built app includes camera usage purpose string", "Required because Stripe's card scanning APIs reference camera access.")
+      }
+
       for (const bundledFile of ["Assets.car", "PrivacyInfo.xcprivacy", "StudioNativeConfig.plist"]) {
         const bundledPath = path.join(appPath, bundledFile)
         if (fs.existsSync(bundledPath) && fs.statSync(bundledPath).size > 0) {
