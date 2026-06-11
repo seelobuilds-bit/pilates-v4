@@ -23,8 +23,13 @@ export function isStripeConfigured(): boolean {
   return !!process.env.STRIPE_SECRET_KEY
 }
 
-// Platform fee percentage (e.g., 2.5%)
-export const PLATFORM_FEE_PERCENT = 2.5
+function resolvePlatformFeePercent(): number {
+  const configuredPercent = Number.parseFloat(process.env.PLATFORM_FEE_PERCENT || "")
+  return Number.isFinite(configuredPercent) && configuredPercent >= 0 ? configuredPercent : 0.7
+}
+
+// Platform fee percentage collected through Stripe Connect application fees.
+export const PLATFORM_FEE_PERCENT = resolvePlatformFeePercent()
 
 // Calculate platform fee from amount
 export function calculatePlatformFee(amount: number): number {
