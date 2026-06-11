@@ -1,13 +1,16 @@
 import { calculateAverageFillRate, countAttendedBookings } from "./attendance"
 import { ratioPercentage, roundTo } from "./metrics"
+import { formatTimeInTimeZone, getDatePartsInTimeZone, resolveClassSessionTimeZone } from "../timezone"
 
 type ClassSessionLike = {
   classTypeId: string
   capacity: number
   startTime: Date
+  timezone?: string | null
   bookings: Array<{ status: string; clientId?: string }>
   location: {
     name: string
+    timezone?: string | null
   }
   teacher: {
     user: {
@@ -58,6 +61,12 @@ export function buildClassesSummary(classSessions: ClassSessionLike[]): ClassesS
   }
 
   for (const session of classSessions) {
+    const sessionTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: session.timezone,
+      locationTimeZone: session.location.timezone,
+      studioTimeZone: null,
+      country: null,
+    })
     classesByLocation[session.location.name] = (classesByLocation[session.location.name] || 0) + 1
     const teacherName = `${session.teacher.user.firstName} ${session.teacher.user.lastName}`
     classesByTeacher[teacherName] = (classesByTeacher[teacherName] || 0) + 1
@@ -65,7 +74,7 @@ export function buildClassesSummary(classSessions: ClassSessionLike[]): ClassesS
     const attendedCount = countAttendedBookings(session.bookings)
     const fill = ratioPercentage(attendedCount, session.capacity, 0)
 
-    const slotLabel = new Date(session.startTime).toLocaleTimeString("en-US", {
+    const slotLabel = formatTimeInTimeZone(session.startTime, sessionTimeZone, {
       hour: "numeric",
       minute: "2-digit",
     })
@@ -74,7 +83,7 @@ export function buildClassesSummary(classSessions: ClassSessionLike[]): ClassesS
     slotEntry.classes += 1
     byTimeSlotMap.set(slotLabel, slotEntry)
 
-    const dayLabel = new Date(session.startTime).toLocaleDateString("en-US", { weekday: "short" })
+    const dayLabel = getDatePartsInTimeZone(session.startTime, sessionTimeZone).weekdayShort
     const dayEntry = byDayMap.get(dayLabel) || { day: dayLabel, fillTotal: 0, classes: 0 }
     dayEntry.fillTotal += fill
     dayEntry.classes += 1
