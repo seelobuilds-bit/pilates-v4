@@ -14,4 +14,13 @@ assert.equal(bucketIndexForDate(new Date("2026-03-02T12:00:00.000Z"), buckets), 
 assert.equal(bucketIndexForDate(new Date("2026-03-04T23:59:59.000Z"), buckets), 3)
 assert.equal(bucketIndexForDate(new Date("2026-03-05T00:00:00.000Z"), buckets), -1)
 
+const summerBuckets = buildTrendBuckets(
+  new Date("2026-06-05T00:00:00.000Z"),
+  new Date("2026-06-12T00:00:00.000Z"),
+  7
+)
+assert.equal(summerBuckets[0].start.toISOString(), "2026-06-05T00:00:00.000Z")
+assert.equal(bucketIndexForDate(new Date("2026-06-11T23:30:00.000Z"), summerBuckets), 6)
+assert.equal(bucketIndexForDate(new Date("2026-06-12T00:00:00.000Z"), summerBuckets), -1)
+
 console.log("Reporting trend series logic passed")

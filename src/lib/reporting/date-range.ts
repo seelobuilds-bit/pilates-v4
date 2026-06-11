@@ -113,7 +113,7 @@ export function resolveReportRange(input: ReportRangeInput, options: ResolveOpti
 
 export function resolveEntityReportDateRange(
   searchParams: URLSearchParams,
-  options: { defaultDays: number; allowedDays: number[] }
+  options: { defaultDays: number; allowedDays: number[]; now?: Date }
 ): EntityReportDateRange {
   const requestedStartDate = parseDateInput(searchParams.get("startDate"))
   const requestedEndDate = parseDateInput(searchParams.get("endDate"))
@@ -136,10 +136,13 @@ export function resolveEntityReportDateRange(
     allowedDays: options.allowedDays,
   })
 
-  const endDate = new Date()
+  const responseEndDate = options.now ? new Date(options.now) : new Date()
+  responseEndDate.setUTCHours(0, 0, 0, 0)
+  const endDate = new Date(responseEndDate)
+  endDate.setUTCHours(23, 59, 59, 999)
   const startDate = new Date(endDate)
-  startDate.setHours(0, 0, 0, 0)
-  startDate.setDate(startDate.getDate() - (days - 1))
+  startDate.setUTCHours(0, 0, 0, 0)
+  startDate.setUTCDate(startDate.getUTCDate() - (days - 1))
 
   return { days, startDate, endDate }
 }

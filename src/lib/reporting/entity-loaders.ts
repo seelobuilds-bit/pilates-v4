@@ -502,7 +502,7 @@ export async function loadClassTypeEntityReport(args: {
           },
         },
         location: {
-          select: { name: true },
+          select: { name: true, timezone: true },
         },
         _count: {
           select: { bookings: true },
@@ -691,6 +691,7 @@ export async function loadLocationEntityReport(args: {
     standalonePayments,
     endDate: args.endDate,
     displayCurrency,
+    locationTimeZone: location.timezone,
   })
 
   return {

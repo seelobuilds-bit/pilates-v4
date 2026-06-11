@@ -105,8 +105,19 @@ function run() {
     { defaultDays: 30, allowedDays: [7, 30, 90] }
   )
   assert.equal(entityPreset.days, 7)
-  assert.equal(entityPreset.startDate.getHours(), 0)
-  assert.equal(entityPreset.startDate.getMinutes(), 0)
+  assert.equal(entityPreset.startDate.getUTCHours(), 0)
+  assert.equal(entityPreset.startDate.getUTCMinutes(), 0)
+
+  const entitySummerPreset = resolveEntityReportDateRange(
+    new URLSearchParams({ days: '7' }),
+    { defaultDays: 30, allowedDays: [7, 30, 90], now: summerNow }
+  )
+  const entitySummerCustom = resolveEntityReportDateRange(
+    new URLSearchParams({ startDate: '2026-06-05', endDate: '2026-06-11' }),
+    { defaultDays: 30, allowedDays: [7, 30, 90], now: summerNow }
+  )
+  assert.equal(entitySummerPreset.startDate.toISOString(), entitySummerCustom.startDate.toISOString())
+  assert.equal(entitySummerPreset.endDate.toISOString(), entitySummerCustom.endDate.toISOString())
 
   const entityDefaultPreset = resolveDefaultEntityReportDateRange(new URLSearchParams())
   assert.equal(entityDefaultPreset.days, DEFAULT_ENTITY_REPORT_PERIOD_DAYS)

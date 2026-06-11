@@ -78,7 +78,7 @@ export type StudioReportSeriesPoint = {
 
 function startOfDay(value: Date) {
   const next = new Date(value)
-  next.setHours(0, 0, 0, 0)
+  next.setUTCHours(0, 0, 0, 0)
   return next
 }
 
@@ -130,7 +130,7 @@ export function buildStudioReportSeries(args: {
   while (cursor < end) {
     const key = toKey(cursor)
     map.set(key, createSeriesPoint(key))
-    cursor.setDate(cursor.getDate() + 1)
+    cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
 
   const ensurePoint = (date: Date) => {

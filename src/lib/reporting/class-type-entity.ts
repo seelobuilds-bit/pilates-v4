@@ -6,9 +6,11 @@ import {
 import { roundTo } from "./metrics"
 import { resolveBookingRevenue } from "./revenue"
 import { buildNonCancelledBookingAggregate } from "./booking-aggregates"
+import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "../timezone"
 
 export type ClassTypeEntitySessionLike = {
   startTime: Date
+  timezone?: string | null
   capacity: number
   locationId: string
   teacherId: string
@@ -20,6 +22,7 @@ export type ClassTypeEntitySessionLike = {
   }
   location: {
     name: string
+    timezone?: string | null
   }
   _count: {
     bookings: number
@@ -64,7 +67,13 @@ export function buildClassTypeEntityStats(params: {
     const teacherName = `${session.teacher.user.firstName} ${session.teacher.user.lastName}`.trim()
     teacherCounts.set(teacherName, (teacherCounts.get(teacherName) || 0) + 1)
 
-    const slot = new Date(session.startTime).toLocaleTimeString([], {
+    const sessionTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: session.timezone,
+      locationTimeZone: session.location.timezone,
+      studioTimeZone: null,
+      country: null,
+    })
+    const slot = formatTimeInTimeZone(session.startTime, sessionTimeZone, {
       hour: "numeric",
       minute: "2-digit",
     })
@@ -82,18 +91,27 @@ export function buildClassTypeEntityStats(params: {
     addCountToMonthlyBuckets(monthlyLookup, new Date(booking.classSession.startTime))
   }
 
-  const recentClasses = classSessions.slice(0, 10).map((session) => ({
-    date: new Date(session.startTime).toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }),
-    teacher: `${session.teacher.user.firstName} ${session.teacher.user.lastName}`.trim(),
-    location: session.location.name,
-    attendance: session._count.bookings,
-    capacity: session.capacity,
-  }))
+  const recentClasses = classSessions.slice(0, 10).map((session) => {
+    const sessionTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: session.timezone,
+      locationTimeZone: session.location.timezone,
+      studioTimeZone: null,
+      country: null,
+    })
+    return {
+      date: `${formatDateInTimeZone(session.startTime, sessionTimeZone, {
+        month: "short",
+        day: "numeric",
+      })} ${formatTimeInTimeZone(session.startTime, sessionTimeZone, {
+        hour: "numeric",
+        minute: "2-digit",
+      })}`,
+      teacher: `${session.teacher.user.firstName} ${session.teacher.user.lastName}`.trim(),
+      location: session.location.name,
+      attendance: session._count.bookings,
+      capacity: session.capacity,
+    }
+  })
 
   return {
     totalBookings: bookings.length,
