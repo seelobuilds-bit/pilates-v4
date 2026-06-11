@@ -140,7 +140,9 @@ export default function V6PreviewPage({ className, styles, mainContent }: V6Prev
       if (!data || data.type !== "sf-booking-embed-resize") return
       const iframe = root.querySelector<HTMLIFrameElement>("#v6-booking-embed")
       if (!iframe) return
-      const height = Math.max(400, Number(data.height) || 0)
+      const frame = iframe.closest<HTMLElement>(".compare-embed-booking")
+      const maxFrameHeight = frame?.clientHeight || 760
+      const height = Math.min(maxFrameHeight, Math.max(400, Number(data.height) || 0))
       iframe.style.setProperty("height", height + "px", "important")
     }
     window.addEventListener("message", onMessage)
