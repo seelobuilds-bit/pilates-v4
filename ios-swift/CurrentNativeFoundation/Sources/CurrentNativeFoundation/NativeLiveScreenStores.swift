@@ -379,6 +379,7 @@ public final class ClientBookingsStore: ObservableObject {
     @Published public private(set) var isLoading = false
     @Published public private(set) var mutatingCardId: String?
     @Published public private(set) var errorMessage: String?
+    @Published public private(set) var pendingPaymentSheet: MobileBookingPaymentSheet?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -414,7 +415,12 @@ public final class ClientBookingsStore: ObservableObject {
         mutatingCardId = classSessionId
         defer { mutatingCardId = nil }
         do {
-            _ = try await client.bookClass(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId)
+            let response = try await client.bookClass(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId)
+            if response.requiresPaymentSheet == true, let paymentSheet = response.paymentSheet {
+                pendingPaymentSheet = paymentSheet
+                errorMessage = nil
+                return false
+            }
             errorMessage = nil
             await load()
             return true
@@ -422,6 +428,32 @@ public final class ClientBookingsStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return false
         }
+    }
+
+    public func confirmPaymentSheet(paymentIntentId: String, paymentId: String, availableDate: Date = Date()) async -> Bool {
+        do {
+            _ = try await client.confirmPaymentSheetBooking(
+                baseURL: baseURL,
+                bearerToken: token,
+                paymentIntentId: paymentIntentId,
+                paymentId: paymentId
+            )
+            pendingPaymentSheet = nil
+            errorMessage = nil
+            await load(availableDate: availableDate)
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    public func clearPendingPaymentSheet() {
+        pendingPaymentSheet = nil
+    }
+
+    public func setPaymentError(_ message: String) {
+        errorMessage = message
     }
 
     public func cancel(bookingId: String) async -> Bool {
