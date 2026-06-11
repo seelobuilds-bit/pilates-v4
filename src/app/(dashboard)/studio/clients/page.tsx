@@ -25,7 +25,8 @@ import {
   Loader2,
   ChevronDown,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  MapPin
 } from "lucide-react"
 
 interface Client {
@@ -42,6 +43,10 @@ interface Client {
     locationName: string
     credits: number
   }>
+  locations?: Array<{
+    id: string
+    name: string
+  }>
   isActive: boolean
   createdAt: string
   lastBookingAt?: string | null
@@ -54,6 +59,12 @@ interface Segment {
   id: string
   name: string
   description: string
+}
+
+interface LocationOption {
+  id: string
+  name: string
+  isActive?: boolean
 }
 
 // Default segments to add clients to and filter by
@@ -131,11 +142,49 @@ function ClientCredits({ client, compact = false }: { client: Client; compact?: 
   )
 }
 
+function ClientLocations({ client, compact = false }: { client: Client; compact?: boolean }) {
+  const locations = client.locations || []
+
+  if (locations.length === 0) {
+    return <span className="text-gray-400">No location</span>
+  }
+
+  if (compact) {
+    const [firstLocation, ...otherLocations] = locations
+    return (
+      <span className="min-w-0 truncate">
+        {firstLocation.name}
+        {otherLocations.length > 0 ? (
+          <span className="ml-1 text-xs text-gray-400">+{otherLocations.length}</span>
+        ) : null}
+      </span>
+    )
+  }
+
+  const visibleLocations = locations.slice(0, 2)
+
+  return (
+    <div className="flex max-w-48 flex-wrap items-center gap-1">
+      {visibleLocations.map((location) => (
+        <Badge key={location.id} variant="secondary" className="bg-gray-100 text-gray-700">
+          {location.name}
+        </Badge>
+      ))}
+      {locations.length > visibleLocations.length ? (
+        <Badge variant="secondary" className="bg-gray-100 text-gray-500">
+          +{locations.length - visibleLocations.length}
+        </Badge>
+      ) : null}
+    </div>
+  )
+}
+
 export default function ClientsPage() {
   const searchParams = useSearchParams()
   const initialFilter = searchParams.get('filter')
   
   const [clients, setClients] = useState<Client[]>([])
+  const [locations, setLocations] = useState<LocationOption[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   
@@ -145,6 +194,7 @@ export default function ClientsPage() {
     initialFilter === "inactive" ? "inactive" : "all"
   )
   const [bookingsFilter, setBookingsFilter] = useState<"all" | "0" | "1-5" | "5-10" | "10+">("all")
+  const [locationFilter, setLocationFilter] = useState<string>("all")
   const [segmentFilter, setSegmentFilter] = useState<string>(
     initialFilter === "at-risk" ? "at-risk" :
     initialFilter === "new" ? "new" : "all"
@@ -168,10 +218,17 @@ export default function ClientsPage() {
   useEffect(() => {
     async function fetchClients() {
       try {
-        const res = await fetch('/api/studio/clients')
-        if (res.ok) {
-          const data = await res.json()
-          setClients(data)
+        const [clientsRes, locationsRes] = await Promise.all([
+          fetch('/api/studio/clients'),
+          fetch('/api/studio/locations'),
+        ])
+        if (clientsRes.ok) {
+          const data = await clientsRes.json()
+          setClients(Array.isArray(data) ? data : [])
+        }
+        if (locationsRes.ok) {
+          const data = await locationsRes.json()
+          setLocations(Array.isArray(data) ? data.filter((location: LocationOption) => location.isActive !== false) : [])
         }
       } catch (error) {
         console.error("Failed to fetch clients:", error)
@@ -231,9 +288,13 @@ export default function ClientsPage() {
         bookingsFilter === "5-10" ? bookings > 5 && bookings <= 10 :
         bookings > 10
 
+      const matchesLocation =
+        locationFilter === "all" ? true :
+        client.locations?.some((location) => location.id === locationFilter) === true
+
       const matchesSegment = segmentFilter === "all" ? true : clientInSegment(client, segmentFilter)
 
-      return matchesSearch && matchesStatus && matchesBookings && matchesSegment
+      return matchesSearch && matchesStatus && matchesBookings && matchesLocation && matchesSegment
     })
 
     return next.sort((a, b) => {
@@ -250,7 +311,7 @@ export default function ClientsPage() {
           return 0
       }
     })
-  }, [bookingsFilter, clientInSegment, clients, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
+  }, [bookingsFilter, clientInSegment, clients, locationFilter, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
 
   const totalPages = Math.max(1, Math.ceil(filteredClients.length / CLIENTS_PAGE_SIZE))
   const safeCurrentPage = Math.min(currentPage, totalPages)
@@ -263,7 +324,7 @@ export default function ClientsPage() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [bookingsFilter, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
+  }, [bookingsFilter, locationFilter, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
 
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages)
@@ -279,6 +340,13 @@ export default function ClientsPage() {
   const updateBookingsFilter = (value: typeof bookingsFilter) => {
     startFilterTransition(() => {
       setBookingsFilter(value)
+      setCurrentPage(1)
+    })
+  }
+
+  const updateLocationFilter = (value: string) => {
+    startFilterTransition(() => {
+      setLocationFilter(value)
       setCurrentPage(1)
     })
   }
@@ -345,12 +413,13 @@ export default function ClientsPage() {
     startFilterTransition(() => {
       setStatusFilter("all")
       setBookingsFilter("all")
+      setLocationFilter("all")
       setSegmentFilter("all")
       setSortBy("newest")
     })
   }
 
-  const hasActiveFilters = statusFilter !== "all" || bookingsFilter !== "all" || segmentFilter !== "all"
+  const hasActiveFilters = statusFilter !== "all" || bookingsFilter !== "all" || locationFilter !== "all" || segmentFilter !== "all"
 
   const selectedVisibleCount = visibleClients.filter((client) => selectedClients.has(client.id)).length
   const isAllSelected = visibleClients.length > 0 && selectedVisibleCount === visibleClients.length
@@ -431,7 +500,7 @@ export default function ClientsPage() {
           {/* Filter Panel */}
           {showFilters && (
             <div className="mt-4 pt-4 border-t border-gray-100">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-4 md:items-end">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-5 md:items-end">
                 <div>
                   <Label className="text-sm text-gray-500 mb-1.5 block">Status</Label>
                   <Select value={statusFilter} onValueChange={(v) => updateStatusFilter(v as typeof statusFilter)}>
@@ -458,6 +527,23 @@ export default function ClientsPage() {
                       <SelectItem value="1-5">1-5 Bookings</SelectItem>
                       <SelectItem value="5-10">5-10 Bookings</SelectItem>
                       <SelectItem value="10+">10+ Bookings</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <Label className="text-sm text-gray-500 mb-1.5 block">Location</Label>
+                  <Select value={locationFilter} onValueChange={updateLocationFilter}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Locations</SelectItem>
+                      {locations.map((location) => (
+                        <SelectItem key={location.id} value={location.id}>
+                          {location.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -631,6 +717,10 @@ export default function ClientsPage() {
                       <Calendar className="h-4 w-4 text-gray-400" />
                       {client._count.bookings} bookings
                     </div>
+                    <div className="flex min-w-0 items-center gap-1 text-gray-600">
+                      <MapPin className="h-4 w-4 shrink-0 text-gray-400" />
+                      <ClientLocations client={client} compact />
+                    </div>
                     <div className="flex items-center gap-1 text-gray-600">
                       <CreditCard className="h-4 w-4 text-gray-400" />
                       <ClientCredits client={client} compact />
@@ -650,7 +740,7 @@ export default function ClientsPage() {
             </div>
 
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[760px]">
+              <table className="w-full min-w-[900px]">
                 <thead className="bg-gray-50 border-b border-gray-100">
                   <tr>
                     <th className="text-left text-sm font-medium text-gray-500 px-6 py-4 w-12">
@@ -672,6 +762,7 @@ export default function ClientsPage() {
                     </th>
                     <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Client</th>
                     <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Email</th>
+                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Location</th>
                     <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Bookings</th>
                     <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Credits</th>
                     <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Status</th>
@@ -716,6 +807,9 @@ export default function ClientsPage() {
                           <Mail className="h-4 w-4 text-gray-400" />
                           {client.email}
                         </span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <ClientLocations client={client} />
                       </td>
                       <td className="px-6 py-4">
                         <span className="text-gray-600 flex items-center gap-1">

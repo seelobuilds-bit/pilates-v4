@@ -12,7 +12,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const [studio, clients, lastBookingRows] = await Promise.all([
+  const [studio, clients, lastBookingRows, clientLocationRows] = await Promise.all([
     db.studio.findUnique({
       where: { id: session.user.studioId },
       select: { locationScopedCreditsEnabled: true },
@@ -54,6 +54,15 @@ export async function GET() {
         AND b.status::text <> 'CANCELLED'
       GROUP BY b."clientId"
     `),
+    db.$queryRaw<Array<{ clientId: string; locationId: string; locationName: string }>>(Prisma.sql`
+      SELECT DISTINCT b."clientId", l.id AS "locationId", l.name AS "locationName"
+      FROM "Booking" b
+      INNER JOIN "ClassSession" cs ON cs.id = b."classSessionId"
+      INNER JOIN "Location" l ON l.id = cs."locationId"
+      WHERE b."studioId" = ${session.user.studioId}
+        AND b.status::text <> 'CANCELLED'
+      ORDER BY l.name ASC
+    `),
   ])
 
   const lastBookingByClientId = new Map(
@@ -64,6 +73,15 @@ export async function GET() {
   )
 
   const locationScopedCreditsEnabled = studio?.locationScopedCreditsEnabled === true
+  const locationsByClientId = new Map<string, Array<{ id: string; name: string }>>()
+
+  for (const row of clientLocationRows) {
+    const locations = locationsByClientId.get(row.clientId) || []
+    if (!locations.some((location) => location.id === row.locationId)) {
+      locations.push({ id: row.locationId, name: row.locationName })
+      locationsByClientId.set(row.clientId, locations)
+    }
+  }
 
   return NextResponse.json(
     clients.map((client) => {
@@ -75,12 +93,17 @@ export async function GET() {
       }))
       const totalLocationCredits = creditBalances.reduce((sum, balance) => sum + balance.credits, 0)
       const { locationCreditBalances: _locationCreditBalances, ...clientFields } = client
+      const locationMap = new Map((locationsByClientId.get(client.id) || []).map((location) => [location.id, location]))
+      for (const balance of creditBalances) {
+        locationMap.set(balance.locationId, { id: balance.locationId, name: balance.locationName })
+      }
 
       return {
         ...clientFields,
         credits: locationScopedCreditsEnabled ? totalLocationCredits : client.credits,
         locationScopedCreditsEnabled,
         creditBalances,
+        locations: Array.from(locationMap.values()).sort((a, b) => a.name.localeCompare(b.name)),
         lastBookingAt: lastBookingByClientId.get(client.id) || null,
       }
     })

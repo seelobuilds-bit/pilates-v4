@@ -175,6 +175,31 @@ function formatSessionTimeRange(cls: { startTime: string; endTime: string; timez
   return formatTimeRangeInTimeZone(cls.startTime, cls.endTime, timeZone)
 }
 
+function getClassFillRate(cls: Pick<ClassSession, "capacity" | "_count">) {
+  if (cls.capacity <= 0) return 0
+  return Math.min(100, Math.round((cls._count.bookings / cls.capacity) * 100))
+}
+
+function getClassFillTone(cls: Pick<ClassSession, "capacity" | "_count">) {
+  const fillRate = getClassFillRate(cls)
+  if (fillRate >= 100) return "text-red-600 bg-red-50 border-red-100"
+  if (fillRate >= 80) return "text-amber-700 bg-amber-50 border-amber-100"
+  return "text-teal-700 bg-teal-50 border-teal-100"
+}
+
+function ClassFillRate({ cls, compact = false }: { cls: ClassSession; compact?: boolean }) {
+  const fillRate = getClassFillRate(cls)
+  const tone = getClassFillTone(cls)
+
+  return (
+    <div className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-medium ${tone} ${compact ? "text-[11px]" : "text-xs"}`}>
+      <span>{cls._count.bookings}/{cls.capacity}</span>
+      <span className="text-current/70">·</span>
+      <span>{fillRate}%</span>
+    </div>
+  )
+}
+
 export default function SchedulePage() {
   const searchParams = useSearchParams()
   const initialTeacher = searchParams.get("teacher") || ""
@@ -1084,9 +1109,7 @@ export default function SchedulePage() {
                                     </p>
                                     <div className="mt-1 flex items-center justify-between gap-2">
                                       <p className="text-xs text-gray-500">{cls.location.name}</p>
-                                      <p className={`text-xs font-medium ${cls._count.bookings >= cls.capacity ? "text-red-500" : "text-teal-500"}`}>
-                                        {cls._count.bookings}/{cls.capacity}
-                                      </p>
+                                      <ClassFillRate cls={cls} compact />
                                     </div>
                                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
@@ -1223,11 +1246,9 @@ export default function SchedulePage() {
                                         {cls.location.name}
                                       </Badge>
                                     )}
-                                    <p className={`mt-1 text-xs ${
-                                      cls._count.bookings >= cls.capacity ? "text-red-500" : "text-teal-500"
-                                    }`}>
-                                      {cls._count.bookings}/{cls.capacity}
-                                    </p>
+                                    <div className="mt-1">
+                                      <ClassFillRate cls={cls} compact />
+                                    </div>
                                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                                     )}
@@ -1257,11 +1278,9 @@ export default function SchedulePage() {
                                         {cls.location.name}
                                       </Badge>
                                     )}
-                                    <p className={`mt-1 text-xs ${
-                                      cls._count.bookings >= cls.capacity ? "text-red-500" : "text-teal-500"
-                                    }`}>
-                                      {cls._count.bookings}/{cls.capacity}
-                                    </p>
+                                    <div className="mt-1">
+                                      <ClassFillRate cls={cls} compact />
+                                    </div>
                                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                                     )}
@@ -1300,9 +1319,7 @@ export default function SchedulePage() {
                                   {formatSessionDateLabel(cls)}
                                 </p>
                               </div>
-                              <Badge className={cls._count.bookings >= cls.capacity ? "bg-red-100 text-red-700" : "bg-teal-100 text-teal-700"}>
-                                {cls._count.bookings}/{cls.capacity}
-                              </Badge>
+                              <ClassFillRate cls={cls} />
                             </div>
                             {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                               <div className="mt-3 flex flex-wrap items-center gap-1">{renderAlertBadges(cls)}</div>
@@ -1340,7 +1357,7 @@ export default function SchedulePage() {
                         <div className="col-span-3">Class</div>
                         <div className="col-span-2">Instructor</div>
                         <div className="col-span-2">Location</div>
-                        <div className="col-span-1">Signups</div>
+                        <div className="col-span-1">Fill</div>
                         <div className="col-span-1 text-right">Actions</div>
                       </div>
 
@@ -1371,7 +1388,7 @@ export default function SchedulePage() {
                                 <div className="col-span-2 text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>
                                 <div className="col-span-1 flex items-center gap-2">
-                                  <span className={`text-sm font-medium ${cls._count.bookings >= cls.capacity ? 'text-red-600' : 'text-teal-600'}`}>{cls._count.bookings}/{cls.capacity}</span>
+                                  <ClassFillRate cls={cls} compact />
                                   {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                     <AlertTriangle className="h-4 w-4 text-amber-500" />
                                   )}
@@ -1395,8 +1412,8 @@ export default function SchedulePage() {
                                 </div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>
-                                <div className={`col-span-1 flex items-center gap-2 text-sm font-medium ${cls._count.bookings >= cls.capacity ? 'text-red-600' : 'text-teal-600'}`}>
-                                  {cls._count.bookings}/{cls.capacity}
+                                <div className="col-span-1 flex items-center gap-2">
+                                  <ClassFillRate cls={cls} compact />
                                   {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                     <AlertTriangle className="h-4 w-4 text-amber-500" />
                                   )}
