@@ -179,6 +179,7 @@ assert.equal(
 )
 
 const studioStripeAccountsRouteSource = fs.readFileSync("src/app/api/studio/stripe/accounts/route.ts", "utf8")
+const studioStripeAccountRecordRouteSource = fs.readFileSync("src/app/api/studio/stripe/accounts/[accountRecordId]/route.ts", "utf8")
 assert.match(
   studioStripeAccountsRouteSource,
   /accounts: accounts\.map\(serializeAccount\)/,
@@ -193,6 +194,16 @@ assert.match(
   studioStripeAccountsRouteSource,
   /"Cache-Control": "no-store"/,
   "studio Stripe account list should bypass stale cached responses"
+)
+assert.match(
+  studioStripeAccountRecordRouteSource,
+  /studio\?\.stripeAccountId === account\.stripeAccountId/,
+  "disabling a location Stripe account should detect when it is also the studio fallback account"
+)
+assert.match(
+  studioStripeAccountRecordRouteSource,
+  /stripeAccountId: null/,
+  "disabling the fallback location Stripe account should clear the legacy fallback pointer"
 )
 
 const embedPaymentIntentRouteSource = fs.readFileSync("src/app/api/booking/[subdomain]/create-payment-intent/route.ts", "utf8")

@@ -240,16 +240,36 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
     return NextResponse.json({ success: true, deleted: true })
   }
 
-  await db.studioStripeAccount.update({
-    where: { id: account.id },
-    data: {
-      status: "DISABLED",
-      disabledAt: new Date(),
-      isDefault: false,
-      chargesEnabled: false,
-      payoutsEnabled: false,
-      onboardingComplete: false,
-    },
+  await db.$transaction(async (tx) => {
+    await tx.studioStripeAccount.update({
+      where: { id: account.id },
+      data: {
+        status: "DISABLED",
+        disabledAt: new Date(),
+        isDefault: false,
+        chargesEnabled: false,
+        payoutsEnabled: false,
+        onboardingComplete: false,
+      },
+    })
+
+    const studio = await tx.studio.findUnique({
+      where: { id: auth.studioId },
+      select: { stripeAccountId: true },
+    })
+
+    if (studio?.stripeAccountId === account.stripeAccountId) {
+      await tx.studio.update({
+        where: { id: auth.studioId },
+        data: {
+          stripeAccountId: null,
+          stripeOnboardingComplete: false,
+          stripeChargesEnabled: false,
+          stripePayoutsEnabled: false,
+          stripeDetailsSubmitted: false,
+        },
+      })
+    }
   })
 
   return NextResponse.json({ success: true })
