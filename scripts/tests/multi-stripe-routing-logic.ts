@@ -195,4 +195,69 @@ assert.match(
   "studio Stripe account list should bypass stale cached responses"
 )
 
+const embedPaymentIntentRouteSource = fs.readFileSync("src/app/api/booking/[subdomain]/create-payment-intent/route.ts", "utf8")
+assert.match(
+  embedPaymentIntentRouteSource,
+  /resolveStripeAccountFromStudio\(studio, \{\s+locationId: classSession\.location\.id,\s+currency: studio\.stripeCurrency,\s+\}\)/,
+  "booking embed payment intents should route Stripe by the selected class location"
+)
+assert.match(
+  embedPaymentIntentRouteSource,
+  /stripeAccount: paymentAccount\.accountId!/,
+  "booking embed payment intents should be created on the resolved connected account"
+)
+assert.match(
+  embedPaymentIntentRouteSource,
+  /stripeConnectedAccountId: paymentAccount\.accountId/,
+  "booking embed payments should store the connected account used for the charge"
+)
+
+const legacyCheckoutRouteSource = fs.readFileSync("src/app/api/booking/[subdomain]/checkout/route.ts", "utf8")
+assert.match(
+  legacyCheckoutRouteSource,
+  /resolveStripeAccountFromStudio\(studio, \{\s+locationId: classSession\.location\.id,\s+currency: studio\.stripeCurrency,\s+\}\)/,
+  "legacy booking checkout should route Stripe by the selected class location"
+)
+
+const embedConfirmPaymentRouteSource = fs.readFileSync("src/app/api/booking/[subdomain]/confirm-payment/route.ts", "utf8")
+assert.match(
+  embedConfirmPaymentRouteSource,
+  /const connectedAccountId = payment\.stripeConnectedAccountId \|\| studio\.stripeAccountId/,
+  "booking embed payment confirmation should use the connected account stored on the payment"
+)
+assert.match(
+  embedConfirmPaymentRouteSource,
+  /stripeAccount: connectedAccountId/,
+  "booking embed payment confirmation should verify the payment intent on the stored connected account"
+)
+
+const mobileScheduleBookRouteSource = fs.readFileSync("src/app/api/mobile/schedule/book/route.ts", "utf8")
+assert.match(
+  mobileScheduleBookRouteSource,
+  /resolveStripeAccountFromStudio\(studio, \{\s+locationId: classSession\.locationId,\s+currency: studio\.stripeCurrency,\s+\}\)/,
+  "mobile class bookings should route Stripe by the selected class location"
+)
+assert.match(
+  mobileScheduleBookRouteSource,
+  /connectedAccountId: paymentAccountId/,
+  "mobile payment sheet responses should return the resolved connected account"
+)
+assert.match(
+  mobileScheduleBookRouteSource,
+  /stripeConnectedAccountId: paymentAccount\.accountId/,
+  "mobile class booking payments should store the connected account used for the charge"
+)
+
+const mobileConfirmPaymentRouteSource = fs.readFileSync("src/app/api/mobile/schedule/confirm-payment/route.ts", "utf8")
+assert.match(
+  mobileConfirmPaymentRouteSource,
+  /const connectedAccountId = payment\.stripeConnectedAccountId \|\| studio\.stripeAccountId/,
+  "mobile payment confirmation should use the connected account stored on the payment"
+)
+assert.match(
+  mobileConfirmPaymentRouteSource,
+  /stripeAccount: connectedAccountId/,
+  "mobile payment confirmation should verify the payment intent on the stored connected account"
+)
+
 console.log("Multi-Stripe routing logic passed")
