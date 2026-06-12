@@ -180,11 +180,26 @@ function getClassFillRate(cls: Pick<ClassSession, "capacity" | "_count">) {
   return Math.min(100, Math.round((cls._count.bookings / cls.capacity) * 100))
 }
 
+function getFillToneFromRate(fillRate: number) {
+  if (fillRate >= 85) return "text-emerald-700 bg-emerald-50 border-emerald-100"
+  if (fillRate >= 40) return "text-amber-700 bg-amber-50 border-amber-100"
+  return "text-red-700 bg-red-50 border-red-100"
+}
+
 function getClassFillTone(cls: Pick<ClassSession, "capacity" | "_count">) {
-  const fillRate = getClassFillRate(cls)
-  if (fillRate >= 100) return "text-red-600 bg-red-50 border-red-100"
-  if (fillRate >= 80) return "text-amber-700 bg-amber-50 border-amber-100"
-  return "text-teal-700 bg-teal-50 border-teal-100"
+  return getFillToneFromRate(getClassFillRate(cls))
+}
+
+function getFillSummary(classes: Array<Pick<ClassSession, "capacity" | "_count">>) {
+  const totals = classes.reduce(
+    (summary, cls) => ({
+      booked: summary.booked + cls._count.bookings,
+      capacity: summary.capacity + Math.max(0, cls.capacity),
+    }),
+    { booked: 0, capacity: 0 }
+  )
+  const fillRate = totals.capacity > 0 ? Math.min(100, Math.round((totals.booked / totals.capacity) * 100)) : 0
+  return { ...totals, fillRate }
 }
 
 function ClassFillRate({ cls, compact = false }: { cls: ClassSession; compact?: boolean }) {
@@ -492,6 +507,8 @@ export default function SchedulePage() {
 
   const hasMultipleLocations = locations.length > 1
   const hasActiveFilters = filterLocation !== "all" || filterTeacher !== "all" || filterClassType !== "all"
+  const weeklyFillSummary = getFillSummary(filteredClasses)
+  const weeklyFillTone = getFillToneFromRate(weeklyFillSummary.fillRate)
 
   const clearFilters = () => {
     setFilterLocation("all")
@@ -953,6 +970,12 @@ export default function SchedulePage() {
               <p className="text-sm text-gray-500">
                 {weekOffset === 0 ? "This Week" : weekOffset > 0 ? `${weekOffset} week${weekOffset > 1 ? 's' : ''} ahead` : `${Math.abs(weekOffset)} week${Math.abs(weekOffset) > 1 ? 's' : ''} ago`}
               </p>
+              <div className={`mx-auto mt-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-medium ${weeklyFillTone}`}>
+                <Users className="h-4 w-4" />
+                <span>Weekly fill rate</span>
+                <span>{weeklyFillSummary.fillRate}%</span>
+                <span className="text-current/60">({weeklyFillSummary.booked}/{weeklyFillSummary.capacity})</span>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               {weekOffset !== 0 && (
