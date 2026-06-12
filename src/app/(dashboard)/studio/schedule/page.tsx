@@ -94,16 +94,6 @@ interface ClassSwapRequest {
 
 const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
 
-const classColors: Record<string, string> = {
-  "Reformer": "border-l-violet-500",
-  "Mat": "border-l-teal-500",
-  "Tower": "border-l-pink-500",
-  "Beginner": "border-l-blue-500",
-  "Advanced": "border-l-orange-500",
-  "Power": "border-l-red-500",
-  "default": "border-l-gray-400"
-}
-
 const locationColors: Record<number, string> = {
   0: "bg-violet-100 text-violet-700",
   1: "bg-blue-100 text-blue-700",
@@ -126,15 +116,6 @@ function getWeekDates(offset: number = 0) {
     dates.push(date)
   }
   return dates
-}
-
-function getClassColor(className: string): string {
-  for (const [key, color] of Object.entries(classColors)) {
-    if (className.toLowerCase().includes(key.toLowerCase())) {
-      return color
-    }
-  }
-  return classColors.default
 }
 
 const WEEKDAY_TO_INDEX: Record<string, number> = {
@@ -186,8 +167,18 @@ function getFillToneFromRate(fillRate: number) {
   return "text-red-700 bg-red-50 border-red-100"
 }
 
+function getFillBorderFromRate(fillRate: number) {
+  if (fillRate >= 85) return "border-l-emerald-500"
+  if (fillRate >= 40) return "border-l-amber-500"
+  return "border-l-red-500"
+}
+
 function getClassFillTone(cls: Pick<ClassSession, "capacity" | "_count">) {
   return getFillToneFromRate(getClassFillRate(cls))
+}
+
+function getClassFillBorder(cls: Pick<ClassSession, "capacity" | "_count">) {
+  return getFillBorderFromRate(getClassFillRate(cls))
 }
 
 function getFillSummary(classes: Array<Pick<ClassSession, "capacity" | "_count">>) {
@@ -1104,7 +1095,7 @@ export default function SchedulePage() {
                                 const isSelected = selectedClasses.has(cls.id)
                                 const classCard = (
                                   <div
-                                    className={`rounded-lg border-l-4 p-3 shadow-sm transition-all ${getClassColor(cls.classType.name)} ${
+                                    className={`rounded-lg border-l-4 p-3 shadow-sm transition-all ${getClassFillBorder(cls)} ${
                                       selectMode
                                         ? isSelected
                                           ? "bg-violet-100 ring-2 ring-violet-500"
@@ -1239,7 +1230,7 @@ export default function SchedulePage() {
                                   <div
                                     key={cls.id}
                                     onClick={(e) => toggleSelectClass(cls.id, e)}
-                                    className={`cursor-pointer rounded-lg border-l-4 p-3 shadow-sm transition-all ${getClassColor(cls.classType.name)} ${
+                                    className={`cursor-pointer rounded-lg border-l-4 p-3 shadow-sm transition-all ${getClassFillBorder(cls)} ${
                                       isSelected 
                                         ? "bg-violet-100 ring-2 ring-violet-500" 
                                         : "bg-white hover:bg-violet-50"
@@ -1282,7 +1273,7 @@ export default function SchedulePage() {
                               return (
                                 <Link key={cls.id} href={`/studio/schedule/${cls.id}`}>
                                   <div
-                                    className={`cursor-pointer rounded-lg border-l-4 bg-white p-3 shadow-sm transition-all hover:bg-violet-50 hover:shadow-md ${getClassColor(cls.classType.name)}`}
+                                    className={`cursor-pointer rounded-lg border-l-4 bg-white p-3 shadow-sm transition-all hover:bg-violet-50 hover:shadow-md ${getClassFillBorder(cls)}`}
                                   >
                                     <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
                                     <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
