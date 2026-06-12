@@ -533,7 +533,7 @@ export default function BookingPage() {
 
   const [client, setClient] = useState<ClientInfo | null>(null)
   const [embedClientToken, setEmbedClientToken] = useState<string | null>(null)
-  const [authMode, setAuthMode] = useState<"login" | "register">("login")
+  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">("login")
   const [authForm, setAuthForm] = useState({
     email: "",
     password: "",
@@ -547,6 +547,7 @@ export default function BookingPage() {
   })
   const [authError, setAuthError] = useState<string | null>(null)
   const [authLoading, setAuthLoading] = useState(false)
+  const [forgotPasswordSubmitted, setForgotPasswordSubmitted] = useState(false)
   const [bookingLoading, setBookingLoading] = useState(false)
 
   // Stripe embedded payment state
@@ -1020,6 +1021,30 @@ export default function BookingPage() {
       setClient(data)
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Authentication failed")
+    }
+    setAuthLoading(false)
+  }
+
+  async function handleForgotPassword(e: React.FormEvent) {
+    e.preventDefault()
+    setAuthLoading(true)
+    setAuthError(null)
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: authForm.email }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || "Failed to send reset link")
+      }
+
+      setForgotPasswordSubmitted(true)
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Failed to send reset link")
     }
     setAuthLoading(false)
   }
@@ -1674,9 +1699,20 @@ export default function BookingPage() {
             {!client ? (
               <Card className="border-0 shadow-none bg-transparent">
                 <CardContent className="p-6">
-                  <p className="font-medium text-gray-900 mb-4">{authMode === "login" ? "Sign in to complete booking" : "Create an account"}</p>
-                  <form onSubmit={handleAuth} className="space-y-4">
+                  <p className="font-medium text-gray-900 mb-4">
+                    {authMode === "login"
+                      ? "Sign in to complete booking"
+                      : authMode === "register"
+                        ? "Create an account"
+                        : "Reset your password"}
+                  </p>
+                  <form onSubmit={authMode === "forgot" ? handleForgotPassword : handleAuth} className="space-y-4">
                     {authError && <div className="p-3 text-sm text-red-600 bg-red-50 rounded-lg">{authError}</div>}
+                    {forgotPasswordSubmitted && authMode === "forgot" && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+                        If an account exists for this email, a reset link will arrive shortly.
+                      </div>
+                    )}
                     {authMode === "register" && (
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1742,23 +1778,56 @@ export default function BookingPage() {
                       <Label>Email</Label>
                       <Input type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} required />
                     </div>
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <Label>Password</Label>
-                        {authMode === "login" && (
-                          <a href={`/${subdomain}/forgot-password`} className="text-xs hover:underline" style={accentTextStyle}>Forgot password?</a>
-                        )}
+                    {authMode !== "forgot" ? (
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <Label>Password</Label>
+                          {authMode === "login" && (
+                            <button
+                              type="button"
+                              className="text-xs hover:underline"
+                              style={accentTextStyle}
+                              onClick={() => {
+                                setAuthMode("forgot")
+                                setAuthError(null)
+                                setForgotPasswordSubmitted(false)
+                              }}
+                            >
+                              Forgot password?
+                            </button>
+                          )}
+                        </div>
+                        <Input type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
                       </div>
-                      <Input type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
-                    </div>
+                    ) : null}
                     <Button type="submit" className="w-full" style={primaryButtonStyle} disabled={authLoading}>
-                      {authLoading ? "Loading..." : authMode === "login" ? "Sign In" : "Create Account"}
+                      {authLoading
+                        ? "Loading..."
+                        : authMode === "login"
+                          ? "Sign In"
+                          : authMode === "register"
+                            ? "Create Account"
+                            : "Send Reset Link"}
                     </Button>
                     <p className="text-center text-sm text-gray-500">
                       {authMode === "login" ? (
-                        <>Don&apos;t have an account? <button type="button" className="hover:underline" style={accentTextStyle} onClick={() => setAuthMode("register")}>Sign up</button></>
+                        <>Don&apos;t have an account? <button type="button" className="hover:underline" style={accentTextStyle} onClick={() => {
+                          setAuthMode("register")
+                          setAuthError(null)
+                          setForgotPasswordSubmitted(false)
+                        }}>Sign up</button></>
+                      ) : authMode === "register" ? (
+                        <>Already have an account? <button type="button" className="hover:underline" style={accentTextStyle} onClick={() => {
+                          setAuthMode("login")
+                          setAuthError(null)
+                          setForgotPasswordSubmitted(false)
+                        }}>Sign in</button></>
                       ) : (
-                        <>Already have an account? <button type="button" className="hover:underline" style={accentTextStyle} onClick={() => setAuthMode("login")}>Sign in</button></>
+                        <>Remembered your password? <button type="button" className="hover:underline" style={accentTextStyle} onClick={() => {
+                          setAuthMode("login")
+                          setAuthError(null)
+                          setForgotPasswordSubmitted(false)
+                        }}>Sign in</button></>
                       )}
                     </p>
                   </form>
