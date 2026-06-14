@@ -8,15 +8,18 @@ const EMBED_RESIZE_BOTTOM_PADDING = 48
 function getDocumentHeight() {
   if (typeof document === "undefined") return 0
   const body = document.body
-  const html = document.documentElement
-  const height = Math.max(
-    body?.scrollHeight || 0,
-    body?.offsetHeight || 0,
-    html?.clientHeight || 0,
-    html?.scrollHeight || 0,
-    html?.offsetHeight || 0
-  )
-  return height + EMBED_RESIZE_BOTTOM_PADDING
+  if (!body) return 0
+
+  const bodyTop = body.getBoundingClientRect().top
+  const contentBottom = Array.from(body.children).reduce((bottom, child) => {
+    if (child instanceof HTMLScriptElement || child instanceof HTMLStyleElement || child instanceof HTMLLinkElement) {
+      return bottom
+    }
+    const rect = child.getBoundingClientRect()
+    return Math.max(bottom, rect.bottom - bodyTop)
+  }, 0)
+
+  return Math.ceil(contentBottom) + EMBED_RESIZE_BOTTOM_PADDING
 }
 
 export function startEmbedAutoResize() {
