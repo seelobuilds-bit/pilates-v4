@@ -1,7 +1,9 @@
 import { db } from "@/lib/db"
 
 const DEFAULT_LOCKED_STUDIO_SUBDOMAINS = ["reformed", "reformed-ukauseed1"] as const
+const DEFAULT_LOCKED_STUDIO_EMAIL_ALLOWLIST = ["seelobuilds@gmail.com"] as const
 const LOCKED_STUDIO_SUBDOMAINS_ENV = "OUTBOUND_COMMUNICATIONS_LOCKED_STUDIO_SUBDOMAINS"
+const LOCKED_STUDIO_EMAIL_ALLOWLIST_ENV = "OUTBOUND_COMMUNICATIONS_LOCKED_STUDIO_EMAIL_ALLOWLIST"
 
 type OutboundCommunicationLock = {
   locked: boolean
@@ -14,6 +16,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeSubdomain(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+function normalizeEmail(value: string): string {
   return value.trim().toLowerCase()
 }
 
@@ -45,8 +51,27 @@ function parseSubdomainList(value: string | undefined): {
   }
 }
 
+function parseEmailAllowlist(value: string | undefined): Set<string> {
+  const rawValues =
+    typeof value === "string"
+      ? value.split(",")
+      : Array.from(DEFAULT_LOCKED_STUDIO_EMAIL_ALLOWLIST)
+
+  return new Set(rawValues.map(normalizeEmail).filter(Boolean))
+}
+
 export function createBlockedOutboundMessageId(channel: "email" | "sms"): string {
   return `blocked_${channel}_${Date.now()}`
+}
+
+export function isLockedStudioEmailRecipientAllowed(to: string | string[]): boolean {
+  const recipients = Array.isArray(to) ? to : [to]
+  if (!recipients.length) return false
+
+  const allowedEmails = parseEmailAllowlist(process.env[LOCKED_STUDIO_EMAIL_ALLOWLIST_ENV])
+  if (!allowedEmails.size) return false
+
+  return recipients.every((recipient) => allowedEmails.has(normalizeEmail(recipient)))
 }
 
 export async function getStudioOutboundCommunicationLock(
@@ -103,4 +128,3 @@ export async function getStudioOutboundCommunicationLock(
     subdomain: studio.subdomain,
   }
 }
-

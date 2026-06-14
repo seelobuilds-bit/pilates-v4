@@ -9,6 +9,7 @@ import {
 import {
   createBlockedOutboundMessageId,
   getStudioOutboundCommunicationLock,
+  isLockedStudioEmailRecipientAllowed,
 } from "@/lib/studio-outbound-communications"
 
 /**
@@ -167,7 +168,7 @@ export async function sendEmail(
   if (studioId) {
     const communicationLock = await getStudioOutboundCommunicationLock(studioId)
 
-    if (communicationLock.locked) {
+    if (communicationLock.locked && !isLockedStudioEmailRecipientAllowed(emailParams.to)) {
       console.warn("[EMAIL BLOCKED BY STUDIO OUTBOUND COMMUNICATION LOCK]", {
         studioId,
         subdomain: communicationLock.subdomain,
