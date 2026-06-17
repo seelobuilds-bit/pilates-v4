@@ -4637,6 +4637,26 @@ model DemoBooking {
   @@index([scheduledDate])
 }
 
+// Studio website copy intake submissions (public/internal onboarding form)
+model WebsiteCopySubmission {
+  id String @id @default(cuid())
+
+  studioName    String
+  contactEmail  String
+  contactName   String?
+  bookingSystem String?
+
+  payload Json
+  status  String @default("submitted")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([contactEmail])
+  @@index([studioName])
+  @@index([createdAt])
+}
+
 // Sales agent calendar events
 model SalesCalendarEvent {
   id String @id @default(cuid())
