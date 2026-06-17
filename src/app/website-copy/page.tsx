@@ -266,6 +266,41 @@ function hasText(value: unknown): boolean {
   return false
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+function mergeDraftValue<T>(fallback: T, saved: unknown): T {
+  if (typeof fallback === "string") return (typeof saved === "string" ? saved : fallback) as T
+  if (typeof fallback === "boolean") return (typeof saved === "boolean" ? saved : fallback) as T
+
+  if (Array.isArray(fallback)) {
+    if (!Array.isArray(saved)) return fallback
+    if (fallback.length === 0) return saved as T
+    return saved.map((item) => mergeDraftValue(fallback[0], item)) as T
+  }
+
+  if (isRecord(fallback)) {
+    const savedRecord = isRecord(saved) ? saved : {}
+    return Object.fromEntries(
+      Object.entries(fallback).map(([key, fallbackValue]) => [
+        key,
+        mergeDraftValue(fallbackValue, savedRecord[key]),
+      ])
+    ) as T
+  }
+
+  return fallback
+}
+
+function restoreSavedDraft(saved: string) {
+  try {
+    return mergeDraftValue(emptyPayload(), JSON.parse(saved))
+  } catch {
+    return null
+  }
+}
+
 function Field({
   label,
   value,
@@ -358,9 +393,10 @@ export default function WebsiteCopyPage() {
   useEffect(() => {
     const saved = window.localStorage.getItem("current-website-copy")
     if (saved) {
-      try {
-        setForm({ ...emptyPayload(), ...JSON.parse(saved) })
-      } catch {
+      const restored = restoreSavedDraft(saved)
+      if (restored) {
+        setForm(restored)
+      } else {
         window.localStorage.removeItem("current-website-copy")
       }
     }
