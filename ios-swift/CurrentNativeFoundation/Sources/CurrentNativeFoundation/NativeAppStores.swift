@@ -213,6 +213,7 @@ public struct NativeAppHostView: View {
     @State private var authErrorMessage: String?
     private let authClient: NativeBootstrapClientProtocol
     private let lockedStudioAppDisplayName: String?
+    private let lockedStudioSubdomain: String?
 
     public init(
         baseURL: URL,
@@ -223,11 +224,16 @@ public struct NativeAppHostView: View {
         lockedStudioAppDisplayName: String? = nil,
         lockedStudioTheme: StudioTheme? = nil
     ) {
+        let normalizedSubdomain = studioSubdomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedLockedDisplayName = lockedStudioAppDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lockedDisplayName = normalizedLockedDisplayName?.isEmpty == false ? normalizedLockedDisplayName : nil
+        let lockedSubdomain = lockedDisplayName != nil ? normalizedSubdomain : nil
         _configStore = StateObject(wrappedValue: StudioAppConfigStore(baseURL: baseURL, client: client, fallbackTheme: lockedStudioTheme ?? .currentDefault))
-        _sessionStore = StateObject(wrappedValue: SessionStore(role: sessionRole, token: token))
-        _studioSubdomain = State(initialValue: studioSubdomain)
+        _sessionStore = StateObject(wrappedValue: SessionStore(role: sessionRole, token: token, studioSubdomain: lockedSubdomain))
+        _studioSubdomain = State(initialValue: lockedSubdomain ?? normalizedSubdomain)
         self.authClient = client
-        self.lockedStudioAppDisplayName = lockedStudioAppDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? lockedStudioAppDisplayName : nil
+        self.lockedStudioAppDisplayName = lockedDisplayName
+        self.lockedStudioSubdomain = lockedSubdomain
     }
 
     public var body: some View {
@@ -280,7 +286,7 @@ public struct NativeAppHostView: View {
                         isLoading: configStore.isLoading,
                         errorMessage: configStore.errorMessage,
                         onRetry: {
-                            await configStore.loadPublicConfig(subdomain: studioSubdomain)
+                            await configStore.loadPublicConfig(subdomain: lockedStudioSubdomain ?? studioSubdomain)
                         }
                     )
                 } else {
@@ -312,13 +318,20 @@ public struct NativeAppHostView: View {
 #endif
         }
         .task {
+            if let lockedStudioSubdomain {
+                studioSubdomain = lockedStudioSubdomain
+                if sessionStore.studioSubdomain != lockedStudioSubdomain {
+                    sessionStore.setStudioSubdomain(lockedStudioSubdomain)
+                }
+            }
+
             if sessionStore.token != nil {
-                if let storedSubdomain = sessionStore.studioSubdomain, !storedSubdomain.isEmpty {
+                if lockedStudioSubdomain == nil, let storedSubdomain = sessionStore.studioSubdomain, !storedSubdomain.isEmpty {
                     studioSubdomain = storedSubdomain
                 }
                 await restoreSessionIfPossible()
             } else if configStore.publicBootstrap == nil {
-                let candidate = (sessionStore.studioSubdomain?.isEmpty == false ? sessionStore.studioSubdomain : studioSubdomain)?
+                let candidate = (lockedStudioSubdomain ?? (sessionStore.studioSubdomain?.isEmpty == false ? sessionStore.studioSubdomain : studioSubdomain))?
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if let candidate, !candidate.isEmpty {
                     studioSubdomain = candidate
@@ -332,11 +345,21 @@ public struct NativeAppHostView: View {
         guard let token = sessionStore.token else { return }
         do {
             let user = try await authClient.fetchCurrentSession(baseURL: configStore.baseURL, bearerToken: token)
+            if let lockedStudioSubdomain, user.studio.subdomain != lockedStudioSubdomain {
+                sessionStore.endSession()
+                sessionStore.setStudioSubdomain(lockedStudioSubdomain)
+                await configStore.loadPublicConfig(subdomain: lockedStudioSubdomain)
+                return
+            }
             sessionStore.updateUser(user)
             await configStore.loadAuthenticatedConfig(token: token)
         } catch {
             sessionStore.endSession()
             authErrorMessage = nil
+            if let lockedStudioSubdomain {
+                sessionStore.setStudioSubdomain(lockedStudioSubdomain)
+                await configStore.loadPublicConfig(subdomain: lockedStudioSubdomain)
+            }
         }
     }
 
@@ -348,7 +371,7 @@ public struct NativeAppHostView: View {
                 baseURL: configStore.baseURL,
                 email: email,
                 password: password,
-                studioSubdomain: studioSubdomain
+                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain
             )
             sessionStore.startSession(user: response.user, token: response.token)
             await configStore.loadAuthenticatedConfig(token: response.token)
