@@ -96,6 +96,7 @@ const hqLinks: NavLink[] = [
   { href: "/hq/studios", label: "Studios", icon: Building2 },
   { href: "/hq/inbox", label: "Studio Comms", icon: Inbox },
   { href: "/hq/sales", label: "Sales CRM", icon: Target },
+  { href: "/hq/website-copy", label: "Website Copy", icon: FileText },
   { href: "/hq/training", label: "Training Hub", icon: Video },
   { href: "/hq/support", label: "Support Inbox", icon: Headphones },
   { href: "/hq/leaderboards", label: "Leaderboards", icon: Trophy },

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   FileText,
   Image as ImageIcon,
+  ExternalLink,
   Loader2,
   Mail,
   MapPin,
@@ -14,6 +15,7 @@ import {
   Send,
   Sparkles,
   Trash2,
+  Upload,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -74,6 +76,27 @@ type Testimonial = {
   quote: string
   name: string
   source: string
+}
+
+type BrandAssetCategory =
+  | "logos"
+  | "brand-colours"
+  | "fonts"
+  | "studio-photos"
+  | "instructor-headshots"
+  | "brand-guidelines"
+  | "other"
+
+type BrandAsset = {
+  id: string
+  category: BrandAssetCategory
+  filename: string
+  url: string
+  path: string
+  bucket: string
+  size: number
+  type: string
+  uploadedAt: string
 }
 
 type WebsiteCopyPayload = {
@@ -137,12 +160,8 @@ type WebsiteCopyPayload = {
     subjects: string
   }
   brand: {
-    logoFiles: boolean
-    brandColours: boolean
-    fonts: boolean
-    studioPhotos: boolean
-    headshots: boolean
-    guidelines: boolean
+    assetDraftId: string
+    assets: BrandAsset[]
     notes: string
   }
   anythingElse: string
@@ -234,16 +253,62 @@ const emptyPayload = (): WebsiteCopyPayload => ({
     subjects: "",
   },
   brand: {
-    logoFiles: false,
-    brandColours: false,
-    fonts: false,
-    studioPhotos: false,
-    headshots: false,
-    guidelines: false,
+    assetDraftId: "",
+    assets: [],
     notes: "",
   },
   anythingElse: "",
 })
+
+const brandAssetBuckets: Array<{
+  category: BrandAssetCategory
+  title: string
+  description: string
+  accept: string
+}> = [
+  {
+    category: "logos",
+    title: "Logo files",
+    description: "SVG, PNG, JPG, or any source logo files.",
+    accept: "image/*,.svg",
+  },
+  {
+    category: "brand-colours",
+    title: "Brand colours",
+    description: "Screenshots, PDFs, palettes, or brand notes.",
+    accept: "image/*,.pdf,.doc,.docx,.ppt,.pptx",
+  },
+  {
+    category: "fonts",
+    title: "Fonts",
+    description: "Font files, font names in a doc, or brand guideline files.",
+    accept: ".zip,.pdf,.doc,.docx,.ppt,.pptx",
+  },
+  {
+    category: "studio-photos",
+    title: "Studio, equipment, and class photos",
+    description: "Photos we can use across the website.",
+    accept: "image/*,.zip",
+  },
+  {
+    category: "instructor-headshots",
+    title: "Instructor headshots",
+    description: "Headshots or a ZIP of team photos.",
+    accept: "image/*,.zip",
+  },
+  {
+    category: "brand-guidelines",
+    title: "Brand guidelines",
+    description: "PDFs, decks, docs, or existing guideline files.",
+    accept: ".pdf,.doc,.docx,.ppt,.pptx,.zip,image/*",
+  },
+  {
+    category: "other",
+    title: "Other helpful files",
+    description: "Anything else we should have for the build.",
+    accept: ".pdf,.doc,.docx,.ppt,.pptx,.zip,image/*",
+  },
+]
 
 const sections = [
   { id: "basics", label: "Basics", icon: ClipboardList },
@@ -276,7 +341,7 @@ function mergeDraftValue<T>(fallback: T, saved: unknown): T {
 
   if (Array.isArray(fallback)) {
     if (!Array.isArray(saved)) return fallback
-    if (fallback.length === 0) return saved as T
+    if (fallback.length === 0) return saved.filter(isRecord) as T
     return saved.map((item) => mergeDraftValue(fallback[0], item)) as T
   }
 
@@ -389,6 +454,8 @@ export default function WebsiteCopyPage() {
   const [submittedId, setSubmittedId] = useState("")
   const [error, setError] = useState("")
   const [hydrated, setHydrated] = useState(false)
+  const [assetError, setAssetError] = useState("")
+  const [uploadingAsset, setUploadingAsset] = useState<BrandAssetCategory | null>(null)
 
   useEffect(() => {
     const saved = window.localStorage.getItem("current-website-copy")
@@ -402,6 +469,21 @@ export default function WebsiteCopyPage() {
     }
     setHydrated(true)
   }, [])
+
+  useEffect(() => {
+    if (!hydrated || form.brand.assetDraftId) return
+    const draftId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    setForm((current) => ({
+      ...current,
+      brand: {
+        ...current.brand,
+        assetDraftId: current.brand.assetDraftId || draftId,
+      },
+    }))
+  }, [form.brand.assetDraftId, hydrated])
 
   useEffect(() => {
     if (!hydrated || submittedId) return
@@ -430,6 +512,60 @@ export default function WebsiteCopyPage() {
 
   const updateHero = (key: keyof WebsiteCopyPayload["hero"], value: string) => {
     setForm((current) => ({ ...current, hero: { ...current.hero, [key]: value } }))
+  }
+
+  const uploadBrandAsset = async (category: BrandAssetCategory, files: FileList | null) => {
+    const file = files?.[0]
+    if (!file) return
+
+    setUploadingAsset(category)
+    setAssetError("")
+
+    try {
+      const draftId =
+        form.brand.assetDraftId ||
+        (typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+      const formData = new FormData()
+      formData.append("file", file)
+      formData.append("category", category)
+      formData.append("draftId", draftId)
+      formData.append("studioName", form.basics.studioName || "unknown-studio")
+
+      const response = await fetch("/api/website-copy/upload", {
+        method: "POST",
+        body: formData,
+      })
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to upload file.")
+      }
+
+      setForm((current) => ({
+        ...current,
+        brand: {
+          ...current.brand,
+          assetDraftId: draftId,
+          assets: [...current.brand.assets, data as BrandAsset],
+        },
+      }))
+    } catch (caught) {
+      setAssetError(caught instanceof Error ? caught.message : "Failed to upload file.")
+    } finally {
+      setUploadingAsset(null)
+    }
+  }
+
+  const removeBrandAsset = (assetId: string) => {
+    setForm((current) => ({
+      ...current,
+      brand: {
+        ...current.brand,
+        assets: current.brand.assets.filter((asset) => asset.id !== assetId),
+      },
+    }))
   }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -972,26 +1108,89 @@ export default function WebsiteCopyPage() {
           </SectionCard>
 
           <SectionCard id="brand" eyebrow="10" title="Images, brand, and anything else">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {([
-                ["logoFiles", "Logo files"],
-                ["brandColours", "Brand colours"],
-                ["fonts", "Fonts"],
-                ["studioPhotos", "Studio, equipment, and class photos"],
-                ["headshots", "Instructor headshots"],
-                ["guidelines", "Brand guidelines"],
-              ] as const).map(([key, label]) => (
-                <label key={key} className="flex min-h-12 items-center gap-3 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
-                  <input
-                    type="checkbox"
-                    checked={form.brand[key]}
-                    onChange={(event) => setForm((current) => ({ ...current, brand: { ...current.brand, [key]: event.target.checked } }))}
-                    className="h-4 w-4 rounded border-zinc-300"
-                  />
-                  {label}
-                </label>
-              ))}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {brandAssetBuckets.map((bucket) => {
+                const assets = form.brand.assets.filter((asset) => asset.category === bucket.category)
+                const inputId = `brand-upload-${bucket.category}`
+                const isUploading = uploadingAsset === bucket.category
+
+                return (
+                  <div key={bucket.category} className="rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-lg">{bucket.title}</h3>
+                        <p className="mt-1 text-sm text-zinc-600">{bucket.description}</p>
+                      </div>
+                      <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-zinc-500">
+                        {assets.length}
+                      </span>
+                    </div>
+
+                    <input
+                      id={inputId}
+                      type="file"
+                      accept={bucket.accept}
+                      className="sr-only"
+                      onChange={(event) => {
+                        void uploadBrandAsset(bucket.category, event.target.files)
+                        event.target.value = ""
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-4 w-full border-dashed bg-white"
+                      disabled={Boolean(uploadingAsset)}
+                      onClick={() => document.getElementById(inputId)?.click()}
+                    >
+                      {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                      {isUploading ? "Uploading..." : "Upload file"}
+                    </Button>
+
+                    {assets.length > 0 ? (
+                      <div className="mt-4 space-y-2">
+                        {assets.map((asset) => (
+                          <div
+                            key={asset.id}
+                            className="flex items-center justify-between gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-zinc-800">{asset.filename}</p>
+                              <p className="text-xs text-zinc-500">{Math.ceil(asset.size / 1024)} KB</p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <a
+                                href={asset.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                                aria-label={`Open ${asset.filename}`}
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove ${asset.filename}`}
+                                onClick={() => removeBrandAsset(asset.id)}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })}
             </div>
+            {assetError ? (
+              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                {assetError}
+              </div>
+            ) : null}
             <Area label="Brand notes" value={form.brand.notes} onChange={(value) => setForm((current) => ({ ...current, brand: { ...current.brand, notes: value } }))} placeholder="Colours, fonts, links to shared folders, image notes..." />
             <Area label="Anything else" value={form.anythingElse} onChange={(value) => setForm((current) => ({ ...current, anythingElse: value }))} placeholder="Voice/tone preferences, sites you like, things to avoid, special offers, partnerships..." />
           </SectionCard>

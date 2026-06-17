@@ -22,6 +22,26 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#039;")
 }
 
+function getAssetLinks(payload: unknown, origin: string) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return []
+  const brand = (payload as Record<string, unknown>).brand
+  if (!brand || typeof brand !== "object" || Array.isArray(brand)) return []
+  const assets = (brand as Record<string, unknown>).assets
+  if (!Array.isArray(assets)) return []
+
+  return assets.flatMap((asset) => {
+    if (!asset || typeof asset !== "object" || Array.isArray(asset)) return []
+    const record = asset as Record<string, unknown>
+    const filename = typeof record.filename === "string" ? record.filename : "Uploaded file"
+    const category = typeof record.category === "string" ? record.category : "other"
+    const rawUrl = typeof record.url === "string" ? record.url : ""
+    if (!rawUrl) return []
+
+    const href = rawUrl.startsWith("http") ? rawUrl : `${origin}${rawUrl}`
+    return [{ filename, category, href }]
+  })
+}
+
 function toJsonPayload(payload: unknown): Prisma.InputJsonValue {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return {}
@@ -50,6 +70,7 @@ export async function POST(request: Request) {
 
     const body = await request.json()
     const payload = body?.payload
+    const origin = new URL(request.url).origin
     const studioName = getNestedString(payload, ["basics", "studioName"])
     const contactEmail = getNestedString(payload, ["basics", "contactEmail"])
     const contactName = getNestedString(payload, ["basics", "legalName"])
@@ -77,6 +98,7 @@ export async function POST(request: Request) {
       const town = getNestedString(payload, ["basics", "town"])
       const bookingLink = getNestedString(payload, ["basics", "bookingLink"])
       const instagram = getNestedString(payload, ["basics", "instagram"])
+      const assetLinks = getAssetLinks(payload, origin)
 
       void sendPlatformEmail({
         to: notifyTo,
@@ -91,6 +113,19 @@ export async function POST(request: Request) {
             <p><strong>Booking link:</strong> ${escapeHtml(bookingLink || "Not provided")}</p>
             <p><strong>Instagram:</strong> ${escapeHtml(instagram || "Not provided")}</p>
             <p><strong>Submission ID:</strong> ${escapeHtml(submission.id)}</p>
+            ${
+              assetLinks.length > 0
+                ? `<h2 style="font-size:16px;margin:20px 0 8px">Uploaded assets</h2>
+                  <ul>
+                    ${assetLinks
+                      .map(
+                        (asset) =>
+                          `<li><strong>${escapeHtml(asset.category)}:</strong> <a href="${escapeHtml(asset.href)}">${escapeHtml(asset.filename)}</a></li>`
+                      )
+                      .join("")}
+                  </ul>`
+                : "<p><strong>Uploaded assets:</strong> none</p>"
+            }
             <p>The full structured payload is saved in <code>WebsiteCopySubmission.payload</code>.</p>
           </div>
         `,
