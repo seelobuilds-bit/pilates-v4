@@ -18,6 +18,7 @@ export type BookingFlowSubscriptionOffer = {
   description: string
   billingInterval: BookingFlowBillingInterval
   intervalCount: number
+  creditsPerInterval: number
   discountPercent: number
   fixedPrice?: number | null
 }
@@ -30,6 +31,7 @@ export type BookingFlowPackOffer = {
   discountPercent: number
   autoRenewEnabled: boolean
   fixedPrice?: number | null
+  expiresAfterDays?: number | null
 }
 
 export type BookingFlowLocationOverride = {
@@ -103,7 +105,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
       offerId: "single-drop-in",
     },
     subscriptionDiscountPercent: 15,
-    subscriptionLabel: "Weekly Subscription",
+    subscriptionLabel: "Weekly Membership",
     subscriptionDescription: "Reserve this class each week at a preferred rate.",
     packSizes: [5, 10, 20],
     packDiscountPercentBySize: {
@@ -125,10 +127,11 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
     subscriptionOffers: [
       {
         id: "subscription-weekly",
-        label: "Weekly Subscription",
+        label: "Weekly Membership",
         description: "Reserve this class each week at a preferred rate.",
         billingInterval: "week",
         intervalCount: 1,
+        creditsPerInterval: 1,
         discountPercent: 15,
         fixedPrice: null,
       },
@@ -142,6 +145,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         discountPercent: 10,
         autoRenewEnabled: true,
         fixedPrice: null,
+        expiresAfterDays: null,
       },
       {
         id: "pack-10",
@@ -151,6 +155,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         discountPercent: 20,
         autoRenewEnabled: true,
         fixedPrice: null,
+        expiresAfterDays: null,
       },
       {
         id: "pack-20",
@@ -160,6 +165,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         discountPercent: 25,
         autoRenewEnabled: true,
         fixedPrice: null,
+        expiresAfterDays: null,
       },
     ],
     locationOverrides: [],
@@ -255,6 +261,13 @@ function normalizeIntervalCount(value: unknown, fallback: number) {
   return Math.max(1, Math.min(12, Math.round(parsed)))
 }
 
+function normalizeOptionalPositiveInt(value: unknown, fallback: number | null = null) {
+  if (value === null || value === undefined || value === "") return fallback
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback
+  return Math.round(parsed)
+}
+
 function normalizeId(value: unknown, fallback: string) {
   const text = normalizeOptionalText(value)
   if (!text) return fallback
@@ -275,17 +288,19 @@ function deriveSingleOffersFromLegacy(): BookingFlowSingleOffer[] {
 }
 
 function deriveSubscriptionOffersFromLegacy(source: Record<string, unknown>): BookingFlowSubscriptionOffer[] {
+  const label =
+    normalizeOptionalText(source.subscriptionLabel) ||
+    DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.subscriptionLabel
   return [
     {
       id: "subscription-weekly",
-      label:
-        normalizeOptionalText(source.subscriptionLabel) ||
-        DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.subscriptionLabel,
+      label,
       description:
         normalizeOptionalText(source.subscriptionDescription) ||
         DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.subscriptionDescription,
       billingInterval: "week",
       intervalCount: 1,
+      creditsPerInterval: inferCreditCountFromText("subscription-weekly", label, 1),
       discountPercent: clampPercent(
         source.subscriptionDiscountPercent,
         DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.subscriptionDiscountPercent
@@ -316,7 +331,21 @@ function derivePackOffersFromLegacy(source: Record<string, unknown>): BookingFlo
     packSize: size,
     discountPercent: discounts[String(size)] ?? 0,
     autoRenewEnabled,
+    expiresAfterDays: normalizeOptionalPositiveInt(source.packExpiresAfterDays, null),
   }))
+}
+
+function inferCreditCountFromText(id: unknown, label: unknown, fallback: number) {
+  const idText = normalizeOptionalText(id)
+  const labelText = normalizeOptionalText(label)
+  const hintedValue =
+    idText?.match(/(?:membership|subscription|pack|credit|class)-(\d+)/i)?.[1] ||
+    labelText?.match(/^(\d+)\s+(?:class|credit)/i)?.[1] ||
+    labelText?.match(/(\d+)\s+(?:class|classes|credits?)/i)?.[1]
+  if (!hintedValue) return fallback
+  const parsed = Number(hintedValue)
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 1000) return fallback
+  return Math.round(parsed)
 }
 
 function normalizeSingleOffers(value: unknown) {
@@ -357,6 +386,10 @@ function normalizeSubscriptionOffers(value: unknown, fallbackSource: Record<stri
         description: normalizeOptionalText(source.description) || "",
         billingInterval: normalizeBillingInterval(source.billingInterval, "week"),
         intervalCount: normalizeIntervalCount(source.intervalCount, 1),
+        creditsPerInterval: normalizeOptionalPositiveInt(
+          source.creditsPerInterval,
+          inferCreditCountFromText(source.id, source.label, 1)
+        ) || 1,
         discountPercent: clampPercent(source.discountPercent, 0),
         fixedPrice: clampMoney(source.fixedPrice, null),
       } satisfies BookingFlowSubscriptionOffer
@@ -399,6 +432,7 @@ function normalizePackOffers(value: unknown, fallbackSource: Record<string, unkn
             ? source.autoRenewEnabled
             : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.autoRenewPackEnabled,
         fixedPrice: clampMoney(source.fixedPrice, null),
+        expiresAfterDays: normalizeOptionalPositiveInt(source.expiresAfterDays, null),
       } satisfies BookingFlowPackOffer
     })
     .filter((offer) => offer.packSize >= 1)

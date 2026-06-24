@@ -33,7 +33,7 @@ function createId(prefix: string) {
 
 function modeLabel(mode: BookingFlowMode) {
   if (mode === "single") return "Single session"
-  if (mode === "recurring") return "Subscription"
+  if (mode === "recurring") return "Membership"
   return "Class pack"
 }
 
@@ -47,6 +47,14 @@ function parseMoneyInput(value: string) {
   const parsed = Number(trimmed)
   if (!Number.isFinite(parsed) || parsed < 0) return undefined
   return Math.round(parsed * 100) / 100
+}
+
+function optionalPositiveIntInput(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const parsed = Number(trimmed)
+  if (!Number.isFinite(parsed) || parsed <= 0) return undefined
+  return Math.round(parsed)
 }
 
 function commitFlow(next: StudioBookingFlowConfig, onChange: (value: StudioBookingFlowConfig) => void) {
@@ -303,10 +311,11 @@ export function StudioBookingFlowEditor(props: {
         ...normal.subscriptionOffers,
         {
           id: createId("subscription"),
-          label: `Subscription ${normal.subscriptionOffers.length + 1}`,
+          label: `Membership ${normal.subscriptionOffers.length + 1}`,
           description: "Recurring access to this class.",
           billingInterval: "week",
           intervalCount: 1,
+          creditsPerInterval: 1,
           discountPercent: 10,
         },
       ],
@@ -326,6 +335,7 @@ export function StudioBookingFlowEditor(props: {
           packSize: 8,
           discountPercent: 15,
           autoRenewEnabled: true,
+          expiresAfterDays: null,
         },
       ],
     }))
@@ -348,7 +358,7 @@ export function StudioBookingFlowEditor(props: {
                     {mode === "single"
                       ? "Drop-ins, intro offers, one-off passes."
                       : mode === "recurring"
-                        ? "Recurring plans tied to the chosen class."
+                        ? "Recurring credit memberships."
                         : "Credit bundles and auto-renew packs."}
                   </p>
                 </div>
@@ -507,8 +517,8 @@ export function StudioBookingFlowEditor(props: {
       <Card className="border-0 shadow-sm">
         <CardHeader className="flex flex-row items-center justify-between gap-4">
           <div>
-            <CardTitle>Subscription Plans</CardTitle>
-            <CardDescription>Add as many class-linked recurring plans as you need.</CardDescription>
+            <CardTitle>Membership Plans</CardTitle>
+            <CardDescription>Add recurring credit allowances. Credits expire at the end of each billing period.</CardDescription>
           </div>
           <Button type="button" variant="outline" onClick={addSubscriptionOffer} disabled={disabled}>
             <Plus className="mr-2 h-4 w-4" />Add Plan
@@ -520,7 +530,7 @@ export function StudioBookingFlowEditor(props: {
               <div className="mb-4 flex items-start justify-between gap-4">
                 <div>
                   <p className="text-sm font-semibold text-gray-900">{offer.label}</p>
-                  <p className="mt-1 text-xs text-gray-500">Recurring plan shown in class checkout.</p>
+                  <p className="mt-1 text-xs text-gray-500">Recurring credit membership shown in class checkout.</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
@@ -557,6 +567,10 @@ export function StudioBookingFlowEditor(props: {
                 <div className="space-y-2">
                   <Label>Every</Label>
                   <Input type="number" min={1} max={12} step="1" value={offer.intervalCount} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { intervalCount: Number(e.target.value || 1) })} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Credits per period</Label>
+                  <Input type="number" min={1} max={1000} step="1" value={offer.creditsPerInterval} disabled={disabled} onChange={(e) => updateSubscriptionOffer(offer.id, { creditsPerInterval: Number(e.target.value || 1) })} />
                 </div>
                 <div className="space-y-2 md:col-span-2 xl:col-span-3">
                   <Label>Description</Label>
@@ -647,6 +661,21 @@ export function StudioBookingFlowEditor(props: {
                     onChange={(e) => {
                       const fixedPrice = parseMoneyInput(e.target.value)
                       if (fixedPrice !== undefined) updatePackOffer(offer.id, { fixedPrice })
+                    }}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Expires after days</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    step="1"
+                    value={offer.expiresAfterDays ? String(offer.expiresAfterDays) : ""}
+                    disabled={disabled}
+                    placeholder="No expiry"
+                    onChange={(e) => {
+                      const expiresAfterDays = optionalPositiveIntInput(e.target.value)
+                      if (expiresAfterDays !== undefined) updatePackOffer(offer.id, { expiresAfterDays })
                     }}
                   />
                 </div>

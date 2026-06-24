@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
@@ -13,7 +14,7 @@ import {
   getValidWaitlistClaim,
 } from "@/lib/waitlist"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
-import { incrementClientCredit } from "@/lib/location-scoped-credits"
+import { decrementClientCredit, grantClientCredits } from "@/lib/location-scoped-credits"
 
 // POST - Confirm payment succeeded and create booking
 export async function POST(
@@ -104,14 +105,25 @@ export async function POST(
       : 1
     const bookingType = paymentIntent.metadata?.bookingType || "single"
     const autoRenewRequested = paymentIntent.metadata?.autoRenew === "true"
-    const stripeSubscriptionId = paymentIntent.metadata?.stripeSubscriptionId || null
-    const offerLabel = paymentIntent.metadata?.offerLabel || "Recurring Subscription"
+    const offerLabel =
+      paymentIntent.metadata?.offerLabel || (bookingType === "recurring" ? "Membership" : "Class pack")
     const recurringInterval = paymentIntent.metadata?.recurringInterval || null
     const recurringIntervalCount = Number.parseInt(paymentIntent.metadata?.recurringIntervalCount || "1", 10)
+    const packExpiresAfterDays = Number.parseInt(paymentIntent.metadata?.packExpiresAfterDays || "", 10)
     const waitlistClaimId = paymentIntent.metadata?.waitlistClaimId || null
     const nextChargeAtRaw = paymentIntent.metadata?.nextChargeAt || null
     const nextChargeAt =
       nextChargeAtRaw && !Number.isNaN(new Date(nextChargeAtRaw).getTime()) ? new Date(nextChargeAtRaw) : null
+    const currentIntervalStartRaw = paymentIntent.metadata?.currentIntervalStart || null
+    const currentIntervalEndRaw = paymentIntent.metadata?.currentIntervalEnd || null
+    const currentIntervalStart =
+      currentIntervalStartRaw && !Number.isNaN(new Date(currentIntervalStartRaw).getTime())
+        ? new Date(currentIntervalStartRaw)
+        : new Date()
+    const currentIntervalEnd =
+      currentIntervalEndRaw && !Number.isNaN(new Date(currentIntervalEndRaw).getTime())
+        ? new Date(currentIntervalEndRaw)
+        : nextChargeAt
     const stripePaymentMethodId =
       typeof paymentIntent.payment_method === "string"
         ? paymentIntent.payment_method
@@ -213,20 +225,50 @@ export async function POST(
         },
       })
 
-      if (creditsPurchased > 1) {
-        await incrementClientCredit(tx, {
+      let creditGrantId: string | null = null
+      if (bookingType === "pack" || bookingType === "recurring") {
+        const packExpiresAt =
+          bookingType === "pack" && Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0
+            ? new Date(Date.now() + packExpiresAfterDays * 24 * 60 * 60 * 1000)
+            : null
+        const grantResult = await grantClientCredits(tx, {
           studio,
           studioId: studio.id,
           clientId,
           locationId: classSession.location.id,
-          amount: creditsPurchased - 1,
+          amount: creditsPurchased,
           ledger: {
-            reason: "pack_purchase",
+            reason: bookingType === "recurring" ? "membership_initial_grant" : "pack_purchase",
+            source: "stripe",
+            bookingId: booking.id,
+            paymentId: payment.id,
+          },
+          grant: {
+            kind: bookingType === "recurring" ? ClientCreditGrantKind.MEMBERSHIP : ClientCreditGrantKind.PACK,
+            title: offerLabel,
+            startsAt: bookingType === "recurring" ? currentIntervalStart : new Date(),
+            expiresAt: bookingType === "recurring" ? currentIntervalEnd : packExpiresAt,
+            amountPaid: paymentAmount,
+            currency: payment.currency,
+          },
+        })
+        creditGrantId = grantResult.grantId
+
+        const creditDebit = await decrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: classSession.location.id,
+          ledger: {
+            reason: bookingType === "recurring" ? "membership_booking" : "pack_booking",
             source: "stripe",
             bookingId: booking.id,
             paymentId: payment.id,
           },
         })
+        if (!creditDebit.ok) {
+          throw new Error("Unable to apply purchased credit to selected class")
+        }
       }
 
       if (validWaitlistClaim) {
@@ -239,7 +281,7 @@ export async function POST(
         })
       }
 
-      return { kind: "BOOKED" as const, booking }
+      return { kind: "BOOKED" as const, booking, creditGrantId }
     })
 
     if (decision.kind === "ALREADY_BOOKED") {
@@ -326,15 +368,24 @@ export async function POST(
           currency: payment.currency,
           stripePaymentMethodId,
           stripeConnectedAccountId: connectedAccountId,
+          stripeCustomerId:
+            typeof paymentIntent.customer === "string"
+              ? paymentIntent.customer
+              : paymentIntent.customer?.id || null,
+          expiresAfterDays:
+            Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0 ? packExpiresAfterDays : null,
         })
       }
 
-      if (bookingType === "recurring" && stripeSubscriptionId) {
+      if (bookingType === "recurring") {
+        const creditsPerInterval = Number.isFinite(metadataCreditsPurchased) && metadataCreditsPurchased > 0
+          ? metadataCreditsPurchased
+          : creditsPurchased
         const recurringDescription =
           recurringInterval === "month"
-            ? `Same ${booking.classSession.classType.name} slot every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} month${recurringIntervalCount > 1 ? "s" : ""}.`
-            : `Same ${booking.classSession.classType.name} slot every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} week${recurringIntervalCount > 1 ? "s" : ""}.`
-        await upsertClientRecurringBookingPlan({
+            ? `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} month${recurringIntervalCount > 1 ? "s" : ""}.`
+            : `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} week${recurringIntervalCount > 1 ? "s" : ""}.`
+        const plan = await upsertClientRecurringBookingPlan({
           studioId: studio.id,
           clientId,
           classTypeName: booking.classSession.classType.name,
@@ -343,12 +394,31 @@ export async function POST(
           locationId: booking.classSession.location.id,
           pricePerCycle: paymentAmount,
           currency: payment.currency,
-          stripeSubscriptionId,
+          stripePaymentMethodId,
           stripeConnectedAccountId: connectedAccountId,
+          stripeCustomerId:
+            typeof paymentIntent.customer === "string"
+              ? paymentIntent.customer
+              : paymentIntent.customer?.id || null,
           nextChargeAt,
           title: offerLabel,
           description: recurringDescription,
+          billingInterval: recurringInterval === "month" ? "month" : "week",
+          billingIntervalCount: Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 0 ? recurringIntervalCount : 1,
+          creditsPerInterval,
+          currentIntervalStart,
+          currentIntervalEnd: currentIntervalEnd || nextChargeAt || currentIntervalStart,
         })
+        if (decision.creditGrantId) {
+          await db.clientCreditGrant.update({
+            where: { id: decision.creditGrantId },
+            data: { clientBookingPlanId: plan.id },
+          })
+          await db.clientCreditLedger.updateMany({
+            where: { clientCreditGrantId: decision.creditGrantId },
+            data: { clientBookingPlanId: plan.id },
+          })
+        }
       }
     } catch (planError) {
       console.error("[BOOKING] Failed to sync client booking plan:", planError)
@@ -415,11 +485,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
-
-
-
-
 
 
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
@@ -13,7 +14,7 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
-import { incrementClientCredit } from "@/lib/location-scoped-credits"
+import { grantClientCredits } from "@/lib/location-scoped-credits"
 
 export async function DELETE(
   request: NextRequest,
@@ -220,15 +221,26 @@ export async function DELETE(
       })
 
       if (shouldRestoreCredit) {
-        await incrementClientCredit(tx, {
+        await grantClientCredits(tx, {
           studio,
           studioId: studio.id,
           clientId: booking.clientId,
           locationId: nextBooking.classSession.location.id,
+          amount: 1,
           ledger: {
             reason: "booking_cancellation_restore",
             source: "client_cancellation",
             bookingId: nextBooking.id,
+          },
+          grant: {
+            kind: ClientCreditGrantKind.REFUND,
+            title: "Cancelled booking credit",
+            startsAt: new Date(),
+            expiresAt: null,
+            metadata: {
+              originalBookingId: nextBooking.id,
+              cancellationType,
+            },
           },
         })
       }

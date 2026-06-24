@@ -4,6 +4,8 @@ import path from "node:path"
 import bcrypt from "bcryptjs"
 import {
   BookingStatus,
+  ClientCreditGrantKind,
+  ClientCreditGrantStatus,
   PaymentStatus,
   Prisma,
   PrismaClient,
@@ -332,7 +334,15 @@ async function main() {
     )
   }
 
-  const activeCreditRows = entitlementRows.filter((row) => row.kind === "packages" && /^active$/i.test(String(row.Status || "")) && Number(row["Remaining Sessions"] || 0) > 0)
+  const activeCreditRows = entitlementRows.filter((row) => {
+    const expiresAt = parseDate(row["Package End"])
+    return (
+      row.kind === "packages" &&
+      /^active$/i.test(String(row.Status || "")) &&
+      Number(row["Remaining Sessions"] || 0) > 0 &&
+      (!expiresAt || expiresAt >= new Date())
+    )
+  })
   const dryRun = {
     apply: APPLY,
     subdomain: SUBDOMAIN,
@@ -354,7 +364,7 @@ async function main() {
     notes: [
       "No customer email/SMS/push notifications are sent; this script writes directly through Prisma.",
       "Historical payment rows do not include Stripe customer IDs, so ClientStripeCustomer mappings are intentionally not created in this import.",
-      "Active package remaining sessions are imported into location-scoped balances. Active membership billing will be finalized during the later Stripe transfer import.",
+      "Active package remaining sessions are imported as expiring location-scoped credit grants. Active membership billing will be finalized during the later Stripe transfer import.",
       "Duplicate booking rows are collapsed to one booking per client/class session because the CURRENT booking model prevents duplicate client bookings for the same class.",
       "Only source-backed LegitFit rows are imported. Upcoming timetable and teacher allocation require additional exports or manual setup.",
     ],
@@ -581,7 +591,7 @@ async function main() {
     await prisma.clientBookingPlan.upsert({
       where: { id: planId },
       update: {
-        kind: row.kind === "packages" ? "package" : "membership",
+        kind: row.kind === "packages" ? "PACK" : "MEMBERSHIP",
         status: /^active$/i.test(String(row.Status || "")) ? "active" : /^pending/i.test(String(row.Status || "")) ? "pending_transfer" : "expired",
         title: productName,
         currency: row.currency,
@@ -594,7 +604,7 @@ async function main() {
         id: planId,
         studioId,
         clientId,
-        kind: row.kind === "packages" ? "package" : "membership",
+        kind: row.kind === "packages" ? "PACK" : "MEMBERSHIP",
         status: /^active$/i.test(String(row.Status || "")) ? "active" : /^pending/i.test(String(row.Status || "")) ? "pending_transfer" : "expired",
         title: productName,
         description: `Imported from LegitFit ${row.kind}. Stripe transfer pending where applicable.`,
@@ -613,7 +623,6 @@ async function main() {
     clientId: string
     locationId: string
     amount: number
-    rows: Array<{ file: string; row: number; productName: string }>
   }>()
   for (const row of activeCreditRows) {
     const email = normalizeEmail(row["Client Email"])
@@ -622,34 +631,90 @@ async function main() {
     const amount = Number(row["Remaining Sessions"] || 0) || 0
     if (amount <= 0) continue
     const locationId = locationIdByCode.get(row.locationCode)!
+    const grantId = idFor("grant", `${SUBDOMAIN}:${row.file}:${row.__rowNumber}:credit:${email}`)
+    const ledgerId = idFor("ledger", `${SUBDOMAIN}:${row.file}:${row.__rowNumber}:credit:${email}`)
+    const productName = String(row["Package Name"] || "Imported class pack")
+    const startsAt = parseDate(row["Package Start"]) || parseDate(row["Assigned At"]) || new Date()
+    const expiresAt = parseDate(row["Package End"])
+    const amountPaid = parseMoney(row["Amount Paid"]) || null
+    await prisma.clientCreditGrant.upsert({
+      where: { id: grantId },
+      update: {
+        status: ClientCreditGrantStatus.ACTIVE,
+        title: productName,
+        totalCredits: amount,
+        remainingCredits: amount,
+        startsAt,
+        expiresAt,
+        amountPaid,
+        currency: row.currency,
+        source: "legitfit",
+        sourceFile: String(row.file),
+        sourceRow: row.__rowNumber,
+        metadata: {
+          status: row.Status || null,
+          assignedBy: row["Assigned By"] || null,
+          packageStart: row["Package Start"] || null,
+          packageEnd: row["Package End"] || null,
+        } as Prisma.InputJsonValue,
+      },
+      create: {
+        id: grantId,
+        studioId,
+        clientId,
+        locationId,
+        kind: ClientCreditGrantKind.PACK,
+        status: ClientCreditGrantStatus.ACTIVE,
+        title: productName,
+        totalCredits: amount,
+        remainingCredits: amount,
+        startsAt,
+        expiresAt,
+        amountPaid,
+        currency: row.currency,
+        source: "legitfit",
+        sourceFile: String(row.file),
+        sourceRow: row.__rowNumber,
+        metadata: {
+          status: row.Status || null,
+          assignedBy: row["Assigned By"] || null,
+          packageStart: row["Package Start"] || null,
+          packageEnd: row["Package End"] || null,
+        } as Prisma.InputJsonValue,
+      },
+    })
     const key = `${clientId}:${locationId}`
-    const current = creditTotals.get(key) || { clientId, locationId, amount: 0, rows: [] }
+    const current = creditTotals.get(key) || { clientId, locationId, amount: 0 }
     current.amount += amount
-    current.rows.push({ file: String(row.file), row: row.__rowNumber, productName: String(row["Package Name"] || "") })
     creditTotals.set(key, current)
+    await prisma.clientCreditLedger.upsert({
+      where: { id: ledgerId },
+      update: {},
+      create: {
+        id: ledgerId,
+        studioId,
+        clientId,
+        locationId,
+        delta: amount,
+        balanceAfter: current.amount,
+        reason: "migration_import",
+        source: "legitfit",
+        clientCreditGrantId: grantId,
+        metadata: {
+          sourceFile: String(row.file),
+          sourceRow: row.__rowNumber,
+          productName,
+          packageEnd: row["Package End"] || null,
+        } as Prisma.InputJsonValue,
+      },
+    })
   }
 
   for (const creditTotal of creditTotals.values()) {
-    const balance = await prisma.clientLocationCreditBalance.upsert({
+    await prisma.clientLocationCreditBalance.upsert({
       where: { clientId_locationId: { clientId: creditTotal.clientId, locationId: creditTotal.locationId } },
       update: { credits: creditTotal.amount },
       create: { studioId, clientId: creditTotal.clientId, locationId: creditTotal.locationId, credits: creditTotal.amount },
-      select: { credits: true },
-    })
-    await prisma.clientCreditLedger.upsert({
-      where: { id: idFor("ledger", `${SUBDOMAIN}:credit:${creditTotal.clientId}:${creditTotal.locationId}`) },
-      update: {},
-      create: {
-        id: idFor("ledger", `${SUBDOMAIN}:credit:${creditTotal.clientId}:${creditTotal.locationId}`),
-        studioId,
-        clientId: creditTotal.clientId,
-        locationId: creditTotal.locationId,
-        delta: creditTotal.amount,
-        balanceAfter: balance.credits,
-        reason: "migration_import",
-        source: "legitfit",
-        metadata: { sourceRows: creditTotal.rows } as Prisma.InputJsonValue,
-      },
     })
   }
 

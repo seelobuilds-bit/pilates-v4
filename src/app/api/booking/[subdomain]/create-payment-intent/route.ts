@@ -5,10 +5,6 @@ import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
-import {
-  resolveSubscriptionInvoicePaymentIntent,
-  subscriptionLatestInvoiceId,
-} from "@/lib/stripe-subscription-invoice"
 import { lockClassSession } from "@/lib/db-locks"
 import {
   expireWaitlistHolds,
@@ -22,7 +18,6 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
-import Stripe from "stripe"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "single" || value === "recurring" || value === "pack") {
@@ -38,7 +33,7 @@ function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) 
 
 // POST - Create payment setup for booking flow.
 // - single/pack: PaymentIntent
-// - recurring: Stripe Subscription (weekly) + first invoice PaymentIntent
+// - recurring: normal PaymentIntent + saved card for internal membership rebilling
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -285,6 +280,9 @@ export async function POST(
     const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
 
     if (bookingType === "recurring") {
+      if (!("billingInterval" in bookingOffer)) {
+        return NextResponse.json({ error: "This class does not have a matching membership offer" }, { status: 400 })
+      }
       const recurringAmountMinor = toMinorCurrencyAmount(
         calculateBookingFlowPrice({
           basePrice: classSession.classType.price,
@@ -294,140 +292,43 @@ export async function POST(
         }),
         currency
       )
-
-      const existingSubscriptions = await stripe.subscriptions.list(
-        {
-          customer: stripeCustomerId,
-          status: "all",
-          limit: 100,
+      const existingMembership = await db.clientBookingPlan.findFirst({
+        where: {
+          studioId: studio.id,
+          clientId: client.id,
+          kind: "MEMBERSHIP",
+          title: bookingOffer.label,
+          locationId: classSession.location.id,
+          status: { in: ["active", "pending_payment", "ending"] },
         },
-        {
-          stripeAccount: paymentAccount.accountId!,
-        }
-      )
-
-      const hasMatchingActiveWeeklySubscription = existingSubscriptions.data.some((subscription) => {
-        if (
-          !["active", "trialing", "past_due", "unpaid", "incomplete"].includes(subscription.status)
-        ) {
-          return false
-        }
-        return (
-          (subscription.metadata?.type === "weekly_class_booking" ||
-            subscription.metadata?.type === "class_booking_subscription") &&
-          subscription.metadata?.classSessionId === classSession.id
-        )
+        select: { id: true },
       })
 
-      if (hasMatchingActiveWeeklySubscription) {
+      if (existingMembership) {
         return NextResponse.json(
-          { error: "You already have an active weekly subscription for this class" },
+          { error: "You already have this membership on your account" },
           { status: 400 }
         )
       }
 
-      const startDate = new Date(classSession.startTime)
-      const recurringInterval =
-        "billingInterval" in bookingOffer ? bookingOffer.billingInterval : "week"
-      const recurringIntervalCount =
-        "intervalCount" in bookingOffer ? bookingOffer.intervalCount : 1
+      const intervalStart = new Date()
+      const intervalEnd = new Date(intervalStart)
+      if (bookingOffer.billingInterval === "month") {
+        intervalEnd.setMonth(intervalEnd.getMonth() + bookingOffer.intervalCount)
+      } else {
+        intervalEnd.setDate(intervalEnd.getDate() + bookingOffer.intervalCount * 7)
+      }
       const recurringLabel = bookingOffer.label
-      const recurringCadenceLabel = `${recurringIntervalCount > 1 ? `${recurringIntervalCount} ` : ""}${recurringInterval}${recurringIntervalCount > 1 ? "s" : ""}`
-      const recurringDescription =
-        bookingOffer.description || `${recurringCadenceLabel} access to this class.`
-      const recurringProduct = await stripe.products.create(
+      const creditsPerInterval = bookingOffer.creditsPerInterval || 1
+      const paymentIntent = await stripe.paymentIntents.create(
         {
-          name: `${classSession.classType.name} - ${recurringLabel}`,
-          description: recurringDescription,
-          metadata: {
-            studioId: studio.id,
-            classTypeId: classSession.classType.id,
-          },
-        },
-        {
-          stripeAccount: paymentAccount.accountId!,
-        }
-      )
-
-      const weeklySubscription = await stripe.subscriptions.create(
-        {
+          amount: recurringAmountMinor,
+          currency,
           customer: stripeCustomerId,
-          collection_method: "charge_automatically",
-          payment_behavior: "default_incomplete",
-          payment_settings: {
-            save_default_payment_method: "on_subscription",
+          automatic_payment_methods: {
+            enabled: true,
           },
-          items: [
-            {
-              price_data: {
-                currency,
-                unit_amount: recurringAmountMinor,
-                recurring: {
-                  interval: recurringInterval,
-                  interval_count: recurringIntervalCount,
-                },
-                product: recurringProduct.id,
-              },
-            },
-          ],
-          metadata: {
-            type: "class_booking_subscription",
-            studioId: studio.id,
-            clientId: client.id,
-            classSessionId: classSession.id,
-            classTypeId: classSession.classType.id,
-            teacherId: classSession.teacher.id,
-            locationId: classSession.location.id,
-            anchorWeekdayUtc: String(startDate.getUTCDay()),
-            anchorMinutesUtc: String(startDate.getUTCHours() * 60 + startDate.getUTCMinutes()),
-            anchorStartTime: startDate.toISOString(),
-            offerId: bookingOffer.id,
-            offerLabel: recurringLabel,
-            recurringInterval,
-            recurringIntervalCount: String(recurringIntervalCount),
-            waitlistClaimId: validWaitlistClaimId || "",
-            ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
-          },
-          expand: ["latest_invoice.payment_intent", "latest_invoice"],
-        },
-        {
-          stripeAccount: paymentAccount.accountId!,
-        }
-      )
-
-      let subscriptionPaymentIntent = resolveSubscriptionInvoicePaymentIntent(weeklySubscription.latest_invoice)
-      if (!subscriptionPaymentIntent) {
-        const latestInvoiceId = subscriptionLatestInvoiceId(weeklySubscription.latest_invoice)
-        const refreshedInvoice = latestInvoiceId
-          ? await stripe.invoices.retrieve(
-              latestInvoiceId,
-              { expand: ["payment_intent", "confirmation_secret"] },
-              { stripeAccount: paymentAccount.accountId! }
-            )
-          : null
-        subscriptionPaymentIntent = resolveSubscriptionInvoicePaymentIntent(refreshedInvoice)
-      }
-
-      if (!subscriptionPaymentIntent) {
-        await stripe.subscriptions.cancel(
-          weeklySubscription.id,
-          {},
-          { stripeAccount: paymentAccount.accountId! }
-        ).catch(() => {
-          // Best effort cleanup for incomplete subscriptions
-        })
-        return NextResponse.json(
-          { error: "Could not initialize weekly subscription payment. Please try again." },
-          { status: 400 }
-        )
-      }
-
-      const weeklySubscriptionPeriodEnd =
-        (weeklySubscription as Stripe.Subscription & { current_period_end?: number }).current_period_end
-
-      await stripe.paymentIntents.update(
-        subscriptionPaymentIntent.id,
-        {
+          setup_future_usage: "off_session",
           metadata: {
             clientId: client.id,
             studioId: studio.id,
@@ -439,19 +340,18 @@ export async function POST(
             bookingType: "recurring",
             offerId: bookingOffer.id,
             offerLabel: recurringLabel,
-            creditsPurchased: "1",
+            creditsPurchased: String(creditsPerInterval),
             packSize: "",
-            autoRenew: "false",
+            autoRenew: "true",
             unitClassPriceCents: String(recurringAmountMinor),
             unitClassPriceMinor: String(recurringAmountMinor),
-            recurringInterval,
-            recurringIntervalCount: String(recurringIntervalCount),
-            stripeSubscriptionId: weeklySubscription.id,
+            recurringInterval: bookingOffer.billingInterval,
+            recurringIntervalCount: String(bookingOffer.intervalCount),
+            creditsPerInterval: String(creditsPerInterval),
+            currentIntervalStart: intervalStart.toISOString(),
+            currentIntervalEnd: intervalEnd.toISOString(),
+            nextChargeAt: intervalEnd.toISOString(),
             waitlistClaimId: validWaitlistClaimId || "",
-            nextChargeAt:
-              typeof weeklySubscriptionPeriodEnd === "number"
-                ? new Date(weeklySubscriptionPeriodEnd * 1000).toISOString()
-                : "",
             ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
           },
         },
@@ -465,7 +365,7 @@ export async function POST(
           amount: recurringAmountMinor,
           currency,
           status: "PENDING",
-          stripePaymentIntentId: subscriptionPaymentIntent.id,
+          stripePaymentIntentId: paymentIntent.id,
           stripeConnectedAccountId: paymentAccount.accountId,
           description: `${classSession.classType.name} - ${recurringLabel}`,
           studioId: studio.id,
@@ -474,17 +374,16 @@ export async function POST(
       })
 
       return NextResponse.json({
-        clientSecret: subscriptionPaymentIntent.clientSecret,
-        paymentIntentId: subscriptionPaymentIntent.id,
+        clientSecret: paymentIntent.client_secret,
+        paymentIntentId: paymentIntent.id,
         paymentId: payment.id,
         connectedAccountId: paymentAccount.accountId,
         amount: recurringAmountMinor,
         currency,
         bookingType: "recurring",
         offerId: bookingOffer.id,
-        creditsPurchased: 1,
-        autoRenew: false,
-        subscriptionId: weeklySubscription.id,
+        creditsPurchased: creditsPerInterval,
+        autoRenew: true,
       })
     }
 
@@ -525,6 +424,10 @@ export async function POST(
           creditsPurchased: String(creditsPurchased),
           packSize: bookingType === "pack" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
+          packExpiresAfterDays:
+            bookingType === "pack" && "expiresAfterDays" in bookingOffer && bookingOffer.expiresAfterDays
+              ? String(bookingOffer.expiresAfterDays)
+              : "",
           unitClassPriceCents: String(unitClassPriceMinor),
           unitClassPriceMinor: String(unitClassPriceMinor),
           waitlistClaimId: validWaitlistClaimId || "",

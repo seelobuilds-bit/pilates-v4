@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
+import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
-import { triggerClientPackAutoRenew } from "@/lib/client-booking-plans"
+import { triggerClientPackAutoRenew, upsertClientPackAutoRenewPlan } from "@/lib/client-booking-plans"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -14,7 +15,15 @@ import {
   decrementClientCredit,
   findAutoRenewPackPlanForCreditBalance,
   getClientCreditBalance,
+  grantClientCredits,
 } from "@/lib/location-scoped-credits"
+import {
+  type BookingFlowMode,
+  calculateBookingFlowPrice,
+  isBookingTypeAllowed,
+  resolveBookingFlowOffer,
+  resolveClassBookingFlowForLocation,
+} from "@/lib/booking-flow-config"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -28,6 +37,7 @@ function formatStartTime(value: Date) {
 type MobilePaidBookingStudio = {
   id: string
   subdomain: string
+  locationScopedCreditsEnabled: boolean
   stripeAccountId: string | null
   stripeChargesEnabled: boolean
   stripePayoutsEnabled: boolean
@@ -48,6 +58,7 @@ type MobilePaidBookingStudio = {
     disabledAt: Date | null
     status: "PENDING" | "ACTIVE" | "RESTRICTED" | "DISABLED"
   }>
+  appConfig?: { bookingFlowConfig: unknown } | null
 }
 
 type MobilePaidBookingClient = {
@@ -64,8 +75,130 @@ type MobilePaidBookingSession = {
   startTime: Date
   capacity: number
   locationId: string
-  classType: { id: string; name: string; price: number }
+  classType: { id: string; name: string; price: number; bookingFlowConfig?: unknown }
   location: { id: string; name: string }
+  teacher: {
+    id: string
+    userId: string
+    user: {
+      firstName: string
+      lastName: string
+    }
+  }
+}
+
+type MobileBookingSelection = {
+  bookingType: BookingFlowMode
+  offerId: string
+  offerLabel: string
+  packSize: number
+  autoRenew: boolean
+  creditsPurchased: number
+  totalPrice: number
+  amountMinor: number
+  currency: string
+  unitClassPriceMinor: number
+  paymentAccountId: string
+  packExpiresAfterDays?: number | null
+}
+
+function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
+  if (value === "single" || value === "recurring" || value === "pack") {
+    return value
+  }
+  return fallback
+}
+
+function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) {
+  const parsed = Number(value)
+  return allowedPackSizes.includes(parsed) ? parsed : allowedPackSizes[0] || 1
+}
+
+function resolveMobileBookingSelection({
+  studio,
+  classSession,
+  rawBookingType,
+  rawOfferId,
+  rawPackSize,
+  rawAutoRenew,
+}: {
+  studio: MobilePaidBookingStudio
+  classSession: MobilePaidBookingSession
+  rawBookingType: unknown
+  rawOfferId: unknown
+  rawPackSize: unknown
+  rawAutoRenew: unknown
+}) {
+  const paymentAccount = resolveStripeAccountFromStudio(studio, {
+    locationId: classSession.locationId,
+    currency: studio.stripeCurrency,
+  })
+  assertStripeAccountCanCharge(paymentAccount)
+
+  const bookingFlow = resolveClassBookingFlowForLocation({
+    studioConfig: studio.appConfig?.bookingFlowConfig,
+    classOverride: classSession.classType.bookingFlowConfig,
+    locationId: classSession.locationId,
+    locationName: classSession.location.name,
+  })
+  const requestedBookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
+  const bookingType = isBookingTypeAllowed(bookingFlow, requestedBookingType)
+    ? requestedBookingType
+    : bookingFlow.defaultSelection.mode
+
+  if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
+    throw new Error("This class does not allow that booking option")
+  }
+
+  const bookingOffer = resolveBookingFlowOffer(
+    bookingFlow,
+    bookingType,
+    typeof rawOfferId === "string" ? rawOfferId : null
+  )
+  if (!bookingOffer) {
+    throw new Error("This class does not have a matching booking offer")
+  }
+
+  const packSize =
+    bookingType === "pack" && "packSize" in bookingOffer
+      ? bookingOffer.packSize
+      : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
+  const autoRenew =
+    bookingType === "pack" && "autoRenewEnabled" in bookingOffer
+      ? bookingOffer.autoRenewEnabled && rawAutoRenew === true
+      : bookingType === "pack"
+        ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
+        : false
+  const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+  const totalPrice = calculateBookingFlowPrice({
+    basePrice: classSession.classType.price,
+    bookingType,
+    flow: bookingFlow,
+    packSize,
+    offerId: bookingOffer.id,
+  })
+
+  return {
+    bookingType,
+    offerId: bookingOffer.id,
+    offerLabel: bookingOffer.label,
+    packSize,
+    autoRenew,
+    creditsPurchased:
+      bookingType === "pack"
+        ? packSize
+        : bookingType === "recurring" && "creditsPerInterval" in bookingOffer
+          ? bookingOffer.creditsPerInterval || 1
+          : 1,
+    totalPrice,
+    amountMinor: toMinorCurrencyAmount(totalPrice, currency),
+    currency,
+    unitClassPriceMinor: toMinorCurrencyAmount(classSession.classType.price, currency),
+    paymentAccountId: paymentAccount.accountId!,
+    packExpiresAfterDays:
+      bookingType === "pack" && "expiresAfterDays" in bookingOffer ? bookingOffer.expiresAfterDays || null : null,
+    bookingOffer,
+  }
 }
 
 async function createMobilePaymentSheet({
@@ -73,19 +206,21 @@ async function createMobilePaymentSheet({
   client,
   classSession,
   stripeCustomerId,
-  paymentAccountId,
-  amount,
-  currency,
+  selection,
 }: {
   studio: MobilePaidBookingStudio
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
   stripeCustomerId: string
-  paymentAccountId: string
-  amount: number
-  currency: string
+  selection: MobileBookingSelection
 }) {
+  const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ""
+  if (!publishableKey) {
+    return { kind: "ERROR" as const, status: 500, message: "Stripe publishable key is not configured" }
+  }
+
   const stripe = getStripe()
+  const paymentAccountId = selection.paymentAccountId
   const ephemeralKey = await stripe.ephemeralKeys.create(
     { customer: stripeCustomerId },
     {
@@ -95,19 +230,37 @@ async function createMobilePaymentSheet({
   )
   const paymentIntent = await stripe.paymentIntents.create(
     {
-      amount,
-      currency,
+      amount: selection.amountMinor,
+      currency: selection.currency,
       customer: stripeCustomerId,
       automatic_payment_methods: {
         enabled: true,
+        allow_redirects: "never",
       },
-      setup_future_usage: "off_session",
+      ...(selection.bookingType === "pack" && selection.autoRenew
+        ? { setup_future_usage: "off_session" as const }
+        : {}),
       metadata: {
         clientId: client.id,
         studioId: studio.id,
         classSessionId: classSession.id,
         classTypeId: classSession.classType.id,
         locationId: classSession.locationId,
+        className: classSession.classType.name,
+        classDate: classSession.startTime.toISOString(),
+        teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
+        locationName: classSession.location.name,
+        bookingType: selection.bookingType,
+        offerId: selection.offerId,
+        offerLabel: selection.offerLabel,
+        creditsPurchased: String(selection.creditsPurchased),
+        packSize: selection.bookingType === "pack" ? String(selection.packSize) : "",
+        autoRenew: selection.bookingType === "pack" ? String(selection.autoRenew) : "false",
+        packExpiresAfterDays:
+          selection.bookingType === "pack" && selection.packExpiresAfterDays
+            ? String(selection.packExpiresAfterDays)
+            : "",
+        unitClassPriceMinor: String(selection.unitClassPriceMinor),
         source: "mobile_payment_sheet_booking",
       },
     },
@@ -118,12 +271,12 @@ async function createMobilePaymentSheet({
 
   const payment = await db.payment.create({
     data: {
-      amount,
-      currency,
+      amount: selection.amountMinor,
+      currency: selection.currency,
       status: "PENDING",
       stripePaymentIntentId: paymentIntent.id,
       stripeConnectedAccountId: paymentAccountId,
-      description: `${classSession.classType.name} - mobile payment sheet`,
+      description: `${classSession.classType.name} - ${selection.offerLabel}`,
       studioId: studio.id,
       clientId: client.id,
       origin: "BOOKING",
@@ -139,11 +292,121 @@ async function createMobilePaymentSheet({
       paymentId: payment.id,
       customerId: stripeCustomerId,
       customerEphemeralKeySecret: ephemeralKey.secret,
-      publishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || "",
+      publishableKey,
       merchantDisplayName: studio.subdomain,
       connectedAccountId: paymentAccountId,
-      amount,
-      currency,
+      amount: selection.amountMinor,
+      currency: selection.currency,
+    },
+  }
+}
+
+async function createMobileSubscriptionPaymentSheet({
+  studio,
+  client,
+  classSession,
+  stripeCustomerId,
+  selection,
+}: {
+  studio: MobilePaidBookingStudio
+  client: MobilePaidBookingClient
+  classSession: MobilePaidBookingSession
+  stripeCustomerId: string
+  selection: ReturnType<typeof resolveMobileBookingSelection>
+}) {
+  if (!selection.bookingOffer || !("billingInterval" in selection.bookingOffer)) {
+    return { kind: "ERROR" as const, status: 400, message: "This class does not have a matching membership offer" }
+  }
+
+  const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ""
+  if (!publishableKey) {
+    return { kind: "ERROR" as const, status: 500, message: "Stripe publishable key is not configured" }
+  }
+
+  const stripe = getStripe()
+  const paymentAccountId = selection.paymentAccountId
+  const ephemeralKey = await stripe.ephemeralKeys.create(
+    { customer: stripeCustomerId },
+    {
+      apiVersion: "2025-12-15.clover",
+      stripeAccount: paymentAccountId,
+    }
+  )
+  const intervalStart = new Date()
+  const intervalEnd = new Date(intervalStart)
+  if (selection.bookingOffer.billingInterval === "month") {
+    intervalEnd.setMonth(intervalEnd.getMonth() + selection.bookingOffer.intervalCount)
+  } else {
+    intervalEnd.setDate(intervalEnd.getDate() + selection.bookingOffer.intervalCount * 7)
+  }
+
+  const paymentIntent = await stripe.paymentIntents.create(
+    {
+      amount: selection.amountMinor,
+      currency: selection.currency,
+      customer: stripeCustomerId,
+      automatic_payment_methods: {
+        enabled: true,
+        allow_redirects: "never",
+      },
+      setup_future_usage: "off_session",
+      metadata: {
+        clientId: client.id,
+        studioId: studio.id,
+        classSessionId: classSession.id,
+        classTypeId: classSession.classType.id,
+        locationId: classSession.locationId,
+        className: classSession.classType.name,
+        classDate: classSession.startTime.toISOString(),
+        teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
+        locationName: classSession.location.name,
+        bookingType: "recurring",
+        offerId: selection.offerId,
+        offerLabel: selection.offerLabel,
+        creditsPurchased: String(selection.bookingOffer.creditsPerInterval || 1),
+        packSize: "",
+        autoRenew: "true",
+        unitClassPriceMinor: String(selection.amountMinor),
+        recurringInterval: selection.bookingOffer.billingInterval,
+        recurringIntervalCount: String(selection.bookingOffer.intervalCount),
+        creditsPerInterval: String(selection.bookingOffer.creditsPerInterval || 1),
+        currentIntervalStart: intervalStart.toISOString(),
+        currentIntervalEnd: intervalEnd.toISOString(),
+        nextChargeAt: intervalEnd.toISOString(),
+        source: "mobile_subscription_booking",
+      },
+    },
+    { stripeAccount: paymentAccountId }
+  )
+
+  const payment = await db.payment.create({
+    data: {
+      amount: selection.amountMinor,
+      currency: selection.currency,
+      status: "PENDING",
+      stripePaymentIntentId: paymentIntent.id,
+      stripeConnectedAccountId: paymentAccountId,
+      description: `${classSession.classType.name} - ${selection.offerLabel}`,
+      studioId: studio.id,
+      clientId: client.id,
+      origin: "BOOKING",
+      collectionMethod: "ONLINE",
+    },
+  })
+
+  return {
+    kind: "PAYMENT_SHEET_REQUIRED" as const,
+    paymentSheet: {
+      paymentIntentClientSecret: paymentIntent.client_secret,
+      paymentIntentId: paymentIntent.id,
+      paymentId: payment.id,
+      customerId: stripeCustomerId,
+      customerEphemeralKeySecret: ephemeralKey.secret,
+      publishableKey,
+      merchantDisplayName: studio.subdomain,
+      connectedAccountId: paymentAccountId,
+      amount: selection.amountMinor,
+      currency: selection.currency,
     },
   }
 }
@@ -153,46 +416,41 @@ async function tryBookPaidClassWithSavedCard({
   studio,
   client,
   classSession,
+  selection,
 }: {
   request: NextRequest
   studio: MobilePaidBookingStudio
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
+  selection: ReturnType<typeof resolveMobileBookingSelection>
 }) {
   if (!isStripeConfigured()) {
     return { kind: "ERROR" as const, status: 500, message: "Stripe is not configured" }
   }
 
-  const paymentAccount = resolveStripeAccountFromStudio(studio, {
-    locationId: classSession.locationId,
-    currency: studio.stripeCurrency,
-  })
-
-  try {
-    assertStripeAccountCanCharge(paymentAccount)
-  } catch (error) {
-    return {
-      kind: "ERROR" as const,
-      status: 400,
-      message: error instanceof Error ? error.message : "This studio has not set up payments for this location yet",
-    }
-  }
-
   const stripe = getStripe()
-  const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
-  const amount = toMinorCurrencyAmount(classSession.classType.price, currency)
   const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
     stripe,
-    stripeAccountId: paymentAccount.accountId!,
+    stripeAccountId: selection.paymentAccountId,
     legacyStudioStripeAccountId: studio.stripeAccountId,
     client,
   })
+
+  if (selection.bookingType === "recurring") {
+    return createMobileSubscriptionPaymentSheet({
+      studio,
+      client,
+      classSession,
+      stripeCustomerId,
+      selection,
+    })
+  }
 
   let paymentMethodId: string | null = null
   try {
     paymentMethodId = await requireCustomerCardOnFilePaymentMethod({
       stripe,
-      stripeAccountId: paymentAccount.accountId!,
+      stripeAccountId: selection.paymentAccountId,
       customerId: stripeCustomerId,
     })
   } catch (error) {
@@ -208,9 +466,7 @@ async function tryBookPaidClassWithSavedCard({
       client,
       classSession,
       stripeCustomerId,
-      paymentAccountId: paymentAccount.accountId!,
-      amount,
-      currency,
+      selection,
     })
   }
 
@@ -246,14 +502,14 @@ async function tryBookPaidClassWithSavedCard({
       data: {
         studioId: studio.id,
         clientId: client.id,
-        amount,
-        currency,
+        amount: selection.amountMinor,
+        currency: selection.currency,
         status: "PROCESSING",
-        description: `${classSession.classType.name} - card on file`,
+        description: `${classSession.classType.name} - ${selection.offerLabel}`,
         origin: "BOOKING",
         collectionMethod: "CARD_ON_FILE",
         cardPresent: false,
-        stripeConnectedAccountId: paymentAccount.accountId,
+        stripeConnectedAccountId: selection.paymentAccountId,
       },
     })
 
@@ -265,7 +521,7 @@ async function tryBookPaidClassWithSavedCard({
             cancelledAt: null,
             cancellationReason: null,
             paymentId: payment.id,
-            paidAmount: classSession.classType.price,
+            paidAmount: selection.totalPrice / selection.creditsPurchased,
           },
           select: { id: true, status: true },
         })
@@ -275,7 +531,7 @@ async function tryBookPaidClassWithSavedCard({
             clientId: client.id,
             classSessionId: classSession.id,
             status: "PENDING",
-            paidAmount: classSession.classType.price,
+            paidAmount: selection.totalPrice / selection.creditsPurchased,
             paymentId: payment.id,
           },
           select: { id: true, status: true },
@@ -295,8 +551,8 @@ async function tryBookPaidClassWithSavedCard({
   try {
     const intent = await stripe.paymentIntents.create(
       {
-        amount,
-        currency,
+        amount: selection.amountMinor,
+        currency: selection.currency,
         customer: stripeCustomerId,
         payment_method: paymentMethodId,
         description: `${classSession.classType.name} - ${client.firstName} ${client.lastName}`.trim(),
@@ -309,12 +565,25 @@ async function tryBookPaidClassWithSavedCard({
           studioId: studio.id,
           clientId: client.id,
           classSessionId: classSession.id,
+          classTypeId: classSession.classType.id,
+          locationId: classSession.locationId,
+          bookingType: selection.bookingType,
+          offerId: selection.offerId,
+          offerLabel: selection.offerLabel,
+          creditsPurchased: String(selection.creditsPurchased),
+          packSize: selection.bookingType === "pack" ? String(selection.packSize) : "",
+          autoRenew: selection.bookingType === "pack" ? String(selection.autoRenew) : "false",
+          packExpiresAfterDays:
+            selection.bookingType === "pack" && selection.packExpiresAfterDays
+              ? String(selection.packExpiresAfterDays)
+              : "",
+          unitClassPriceMinor: String(selection.unitClassPriceMinor),
           source: "mobile_card_on_file_booking",
         },
         expand: ["latest_charge"],
       },
       {
-        stripeAccount: paymentAccount.accountId!,
+        stripeAccount: selection.paymentAccountId,
       }
     )
 
@@ -347,33 +616,110 @@ async function tryBookPaidClassWithSavedCard({
         client,
         classSession,
         stripeCustomerId,
-        paymentAccountId: paymentAccount.accountId!,
-        amount,
-        currency,
+        selection,
       })
     }
 
-    const [payment, booking] = await db.$transaction([
-      db.payment.update({
+    const [payment, booking, creditGrantId] = await db.$transaction(async (tx) => {
+      const updatedPayment = await tx.payment.update({
         where: { id: reservation.payment.id },
         data: {
           status: "SUCCEEDED",
           stripePaymentIntentId: intent.id,
           stripeChargeId: latestCharge?.id || null,
-          stripeConnectedAccountId: paymentAccount.accountId,
+          stripeConnectedAccountId: selection.paymentAccountId,
           receiptUrl: latestCharge?.receipt_url || null,
           failureMessage: null,
         },
         select: { id: true },
-      }),
-      db.booking.update({
+      })
+      const updatedBooking = await tx.booking.update({
         where: { id: reservation.booking.id },
         data: {
           status: "CONFIRMED",
         },
         select: { id: true, status: true },
-      }),
-    ])
+      })
+
+      let createdCreditGrantId: string | null = null
+      if (selection.bookingType === "pack") {
+        const packExpiresAt =
+          selection.packExpiresAfterDays && selection.packExpiresAfterDays > 0
+            ? new Date(Date.now() + selection.packExpiresAfterDays * 24 * 60 * 60 * 1000)
+            : null
+        const creditGrant = await grantClientCredits(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.locationId,
+          amount: selection.creditsPurchased,
+          ledger: {
+            reason: "pack_purchase",
+            source: "stripe",
+            bookingId: updatedBooking.id,
+            paymentId: updatedPayment.id,
+          },
+          grant: {
+            kind: ClientCreditGrantKind.PACK,
+            title: selection.offerLabel,
+            startsAt: new Date(),
+            expiresAt: packExpiresAt,
+            amountPaid: selection.totalPrice,
+            currency: selection.currency,
+          },
+        })
+        createdCreditGrantId = creditGrant.grantId
+
+        const credit = await decrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.locationId,
+          ledger: {
+            reason: "pack_booking",
+            source: "mobile_card_on_file_booking",
+            bookingId: updatedBooking.id,
+            paymentId: updatedPayment.id,
+          },
+        })
+        if (!credit.ok) {
+          throw new Error("Pack credit could not be applied")
+        }
+      }
+
+      return [updatedPayment, updatedBooking, createdCreditGrantId]
+    })
+
+    if (selection.bookingType === "pack" && selection.autoRenew) {
+      const plan = await upsertClientPackAutoRenewPlan({
+        studioId: studio.id,
+        clientId: client.id,
+        classTypeName: classSession.classType.name,
+        teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
+        locationName: classSession.location.name,
+        locationId: classSession.locationId,
+        creditsPerRenewal: selection.creditsPurchased,
+        pricePerCycle: selection.totalPrice,
+        currency: selection.currency,
+        stripePaymentMethodId: paymentMethodId,
+        stripeConnectedAccountId: selection.paymentAccountId,
+        stripeCustomerId,
+        expiresAfterDays: selection.packExpiresAfterDays || undefined,
+      }).catch((planError) => {
+        console.error("Failed to sync mobile pack auto-renew plan:", planError)
+        return null
+      })
+      if (plan && creditGrantId) {
+        await db.clientCreditGrant
+          .update({
+            where: { id: creditGrantId },
+            data: { clientBookingPlanId: plan.id },
+          })
+          .catch((planError) => {
+            console.error("Failed to link mobile pack grant to plan:", planError)
+          })
+      }
+    }
 
     return { kind: "BOOKED" as const, booking, paymentId: payment.id }
   } catch (error) {
@@ -401,9 +747,7 @@ async function tryBookPaidClassWithSavedCard({
       client,
       classSession,
       stripeCustomerId,
-      paymentAccountId: paymentAccount.accountId!,
-      amount,
-      currency,
+      selection,
     })
   }
 }
@@ -458,6 +802,11 @@ export async function POST(request: NextRequest) {
             status: true,
           },
         },
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
       },
     })
 
@@ -501,14 +850,21 @@ export async function POST(request: NextRequest) {
       },
       include: {
         classType: {
-          select: { id: true, name: true, price: true },
+          select: { id: true, name: true, price: true, bookingFlowConfig: true },
         },
         location: {
           select: { id: true, name: true },
         },
         teacher: {
           select: {
+            id: true,
             userId: true,
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+              },
+            },
           },
         },
         _count: {
@@ -533,13 +889,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cannot book a class in the past" }, { status: 400 })
     }
 
+    let bookingSelection: ReturnType<typeof resolveMobileBookingSelection>
+    try {
+      bookingSelection = resolveMobileBookingSelection({
+        studio,
+        classSession,
+        rawBookingType: body?.bookingType,
+        rawOfferId: body?.offerId,
+        rawPackSize: body?.packSize,
+        rawAutoRenew: body?.autoRenew,
+      })
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "This booking option is not available" },
+        { status: 400 }
+      )
+    }
+
     const availableCredits = await getClientCreditBalance(db, {
       studio,
       studioId: studio.id,
       clientId: client.id,
       locationId: classSession.locationId,
     })
-    const canUseCredit = availableCredits > 0
+    const canUseCredit = bookingSelection.bookingType === "single" && body?.useCredit === true && availableCredits > 0
 
     if (classSession._count.bookings >= classSession.capacity) {
       return NextResponse.json({ error: "Class is full" }, { status: 409 })
@@ -571,8 +944,8 @@ export async function POST(request: NextRequest) {
           cancellationReason: null,
         }
 
-        if (classSession.classType.price > 0 && canUseCredit) {
-          reactivationData.paidAmount = classSession.classType.price
+        if (bookingSelection.amountMinor > 0 && canUseCredit) {
+          reactivationData.paidAmount = bookingSelection.totalPrice
         }
 
         const reactivationDecision = await db.$transaction(async (tx) => {
@@ -590,7 +963,7 @@ export async function POST(request: NextRequest) {
           }
 
           let autoRenewPackPlanId: string | null = null
-          if (classSession.classType.price > 0) {
+          if (bookingSelection.amountMinor > 0) {
             const currentCredits = await getClientCreditBalance(tx, {
               studio,
               studioId: studio.id,
@@ -618,7 +991,7 @@ export async function POST(request: NextRequest) {
             data: reactivationData,
           })
 
-          if (classSession.classType.price > 0) {
+          if (bookingSelection.amountMinor > 0) {
             const creditUpdate = await decrementClientCredit(tx, {
               studio,
               studioId: studio.id,
@@ -688,12 +1061,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "You are already booked in this class" }, { status: 409 })
     }
 
-    if (classSession.classType.price > 0 && !canUseCredit) {
+    if (bookingSelection.amountMinor > 0 && !canUseCredit) {
       const paidBooking = await tryBookPaidClassWithSavedCard({
         request,
         studio,
         client,
         classSession,
+        selection: bookingSelection,
       })
 
       if (paidBooking.kind === "PAYMENT_SHEET_REQUIRED") {
@@ -758,7 +1132,7 @@ export async function POST(request: NextRequest) {
       }
 
       let autoRenewPackPlanId: string | null = null
-      if (classSession.classType.price > 0) {
+      if (bookingSelection.amountMinor > 0) {
         const currentCredits = await getClientCreditBalance(tx, {
           studio,
           studioId: studio.id,
@@ -787,7 +1161,7 @@ export async function POST(request: NextRequest) {
           clientId,
           classSessionId: classSession.id,
           status: "CONFIRMED",
-          paidAmount: classSession.classType.price > 0 && canUseCredit ? classSession.classType.price : 0,
+          paidAmount: bookingSelection.amountMinor > 0 && canUseCredit ? bookingSelection.totalPrice : 0,
         },
         select: {
           id: true,
@@ -795,7 +1169,7 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      if (classSession.classType.price > 0) {
+      if (bookingSelection.amountMinor > 0) {
         const creditUpdate = await decrementClientCredit(tx, {
           studio,
           studioId: studio.id,
@@ -863,7 +1237,7 @@ export async function POST(request: NextRequest) {
       success: true,
       bookingId: booking.id,
       status: booking.status,
-      usedCredit: classSession.classType.price > 0 && canUseCredit,
+      usedCredit: bookingSelection.amountMinor > 0 && canUseCredit,
     })
   } catch (error) {
     console.error("Mobile schedule book error:", error)

@@ -4,6 +4,8 @@ import path from "node:path"
 
 const repoRoot = process.cwd()
 const inventory = readFileSync(path.join(repoRoot, "docs/operational-cron-inventory.md"), "utf8")
+const rebillingSource = readFileSync(path.join(repoRoot, "src/lib/client-booking-plans.ts"), "utf8")
+const envExample = readFileSync(path.join(repoRoot, ".env.example"), "utf8")
 const vercel = JSON.parse(readFileSync(path.join(repoRoot, "vercel.json"), "utf8")) as {
   crons?: Array<{ path: string; schedule: string }>
 }
@@ -28,13 +30,19 @@ assert.equal(scheduledRoutes.get("/api/cron/social-trending-ingest"), "5 0 * * *
 assert.equal(scheduledRoutes.get("/api/cron/social-hooks"), "15 0 * * *")
 assert.equal(scheduledRoutes.get("/api/cron/review-requests"), "30 0 * * *")
 assert.equal(
-  scheduledRoutes.has("/api/cron/automations"),
-  false,
-  "automation cron should remain explicitly documented as externally scheduled/manual unless vercel.json changes"
+  scheduledRoutes.get("/api/cron/automations"),
+  "*/5 * * * *",
+  "automation cron should run frequently enough for exact-time membership rebilling"
 )
 
 assert.match(inventory, /CRON_SECRET/, "cron inventory should document CRON_SECRET")
 assert.match(inventory, /AUTOMATION_WORKER_SECRET/, "cron inventory should document automation worker secret")
+assert.match(inventory, /INTERNAL_REBILLING_ENABLED/, "cron inventory should document the internal rebilling enable switch")
+assert.match(inventory, /INTERNAL_REBILLING_DISABLED_STUDIOS/, "cron inventory should document studio-level rebilling exclusions")
+assert.match(envExample, /INTERNAL_REBILLING_ENABLED="false"/, ".env.example should default internal rebilling to disabled")
+assert.match(envExample, /INTERNAL_REBILLING_DISABLED_STUDIOS="reformed"/, ".env.example should keep Reformed excluded by default")
+assert.match(rebillingSource, /process\.env\.INTERNAL_REBILLING_ENABLED !== "true"/, "membership rebilling should be opt-in")
+assert.match(rebillingSource, /configured === undefined \? "reformed"/, "Reformed should be excluded by default when disabled-studios env is unset")
 assert.match(inventory, /non-2xx cron response/, "cron inventory should include launch monitoring expectations")
 
 console.log("Cron inventory logic passed")

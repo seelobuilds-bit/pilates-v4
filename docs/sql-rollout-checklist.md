@@ -27,14 +27,21 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_module_toggles.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_waitlist_notification_channels.sql`
 - 2026-05-27 production catch-up: applied the previously pending production SQL needed by current `main`: `add_form_request_submission_versioning.sql`, `add_form_signed_evidence.sql`, `add_client_form_audit_events.sql`, `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, `add_multi_stripe_accounts.sql`, and `add_multi_stripe_accounts_allowed.sql`. No data was deleted; existing counts for `Studio`, `Client`, and `Payment` were unchanged. The multi-Stripe rollout backfilled 1 `StudioStripeAccount` and 64 `ClientStripeCustomer` rows from existing production Stripe/client records, then RLS and anon/authenticated grant revokes were applied to the new multi-Stripe tables.
+- 2026-06-24 production/main catch-up: applied `add_entitlement_credit_grants.sql`, `add_reporting_performance_indexes.sql`, `add_studio_report_snapshots.sql`, `add_studio_report_freshness.sql`, `enable_rls_flagged_tables.sql`, and `revoke_public_table_grants_flagged_tables.sql`. Verification passed afterward with 31 standalone SQL files checked, 125 public tables checked, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants. Internal rebilling remains disabled by application env unless `INTERNAL_REBILLING_ENABLED=true`.
 
 ## Applied to staging on 2026-05-14
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - applied to staging before PR #185 preview/staging QA so app code can record sent/opened/signed/signed-copy/evidence-export events.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - applied to staging to add `PlatformSetting.demoFeatureVisibilityConfig` for demo-specific feature visibility controls.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - applied to staging for default-off email/SMS marketing consent columns and indexes.
 
+## Applied to staging on 2026-06-24
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_entitlement_credit_grants.sql` - applied for expiring class-pack/membership credit grants and internal booking-plan rebilling fields.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_reporting_performance_indexes.sql` - applied reporting/store revenue indexes.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_snapshots.sql` - applied studio report snapshot cache table with RLS/revokes.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_freshness.sql` - applied report freshness/versioning table and indexes with RLS/revokes.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/enable_rls_flagged_tables.sql` and `/Users/charlie/Development/pilates-v4/prisma/sql/revoke_public_table_grants_flagged_tables.sql` - rerun after adding `WebsiteCopySubmission` to the lock-down list. Verification passed afterward with 31 standalone SQL files checked, 125 public tables checked, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
+
 ## Pending production rollout
-- `/Users/charlie/Development/pilates-v4/prisma/sql/add_location_scoped_credits.sql` - required before enabling Reformed-style per-location client credit balances.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - do not apply to production until final production rollout approval.
@@ -45,6 +52,10 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `pnpm db:verify:sql-rls` was rerun again on 2026-05-13 after the studio email routing guard. The result is unchanged: demo feature visibility SQL, marketing consent SQL, and additive form audit-event SQL are still pending in the currently configured database; public-table RLS/grant checks still report 118 public tables checked, 0 public tables missing RLS, and 0 flagged anon/authenticated grants.
 - `SQL_RLS_DATABASE_URL="$SQL_RLS_DATABASE_URL" pnpm db:verify:sql-rls` on 2026-05-14 passed against staging after applying `add_demo_feature_visibility_config.sql`, `add_client_marketing_consent.sql`, and `add_client_form_audit_events.sql`. The run checked 25 standalone SQL files, 119 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_location_scoped_credits.sql` - adds the HQ-controlled location-scoped credit feature, per-location balances, and an append-only credit ledger. Apply before any dry-run import that needs NI and IE credits to remain separate.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_entitlement_credit_grants.sql` - adds expiring grant lots for class packs, memberships, imports, manual adjustments, and refunds, plus internal membership billing fields on booking plans.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_reporting_performance_indexes.sql` - adds concurrent indexes used by reporting and store revenue queries.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_snapshots.sql` - adds the studio report snapshot cache table.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_freshness.sql` - adds the studio report freshness table and snapshot version indexing.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts_allowed.sql` - adds the HQ-controlled `Studio.multiStripeAccountsAllowed` entitlement and backfills it for studios that already had multi-Stripe active.
 - Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`.

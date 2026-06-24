@@ -269,6 +269,44 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_entitlement_credit_grants.sql",
+    probes: [
+      { kind: "enum", name: "ClientCreditGrantKind" },
+      { kind: "enum", name: "ClientCreditGrantStatus" },
+      { kind: "table", table: "ClientCreditGrant" },
+      { kind: "column", table: "ClientCreditLedger", column: "clientCreditGrantId" },
+      { kind: "column", table: "ClientBookingPlan", column: "creditsPerInterval" },
+      { kind: "column", table: "ClientBookingPlan", column: "currentIntervalEnd" },
+      { kind: "column", table: "ClientBookingPlan", column: "stripeCustomerId" },
+      { kind: "index", name: "ClientCreditGrant_studioId_clientId_status_idx" },
+      { kind: "index", name: "ClientCreditLedger_clientCreditGrantId_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_reporting_performance_indexes.sql",
+    probes: [
+      { kind: "index", name: "Payment_studioId_currency_createdAt_idx" },
+      { kind: "index", name: "Payment_studioId_status_createdAt_idx" },
+      { kind: "index", name: "MerchOrder_storeId_paymentStatus_paidAt_idx" },
+      { kind: "index", name: "MerchOrder_storeId_paymentStatus_createdAt_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_studio_report_snapshots.sql",
+    probes: [
+      { kind: "table", table: "StudioReportSnapshot" },
+      { kind: "index", name: "StudioReportSnapshot_studioId_expiresAt_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_studio_report_freshness.sql",
+    probes: [
+      { kind: "table", table: "StudioReportFreshness" },
+      { kind: "column", table: "StudioReportSnapshot", column: "version" },
+      { kind: "index", name: "StudioReportSnapshot_studioId_version_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_teacher_module_toggles.sql",
     probes: [
       { kind: "column", table: "Studio", column: "teacherInboxEnabled" },

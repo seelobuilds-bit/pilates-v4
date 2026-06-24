@@ -182,7 +182,7 @@ export function ClassBookingFlowOverrideEditor(props: {
           <div className="grid gap-3 md:grid-cols-3">
             {([
               ["single", "Single session", "One-off drop-ins"],
-              ["recurring", "Subscription", "Recurring weekly bookings"],
+              ["recurring", "Membership", "Recurring credit allowance"],
               ["pack", "Class packs", "Buy credits in bulk"],
             ] as const).map(([mode, title, subtitle]) => (
               <div key={mode} className="rounded-lg border border-gray-200 bg-white p-3">
@@ -215,7 +215,7 @@ export function ClassBookingFlowOverrideEditor(props: {
                 <SelectContent>
                   {enabledModes.map((mode) => (
                     <SelectItem key={mode} value={mode}>
-                      {mode === "single" ? "Single session" : mode === "recurring" ? "Subscription" : "Class pack"}
+                      {mode === "single" ? "Single session" : mode === "recurring" ? "Membership" : "Class pack"}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -234,7 +234,7 @@ export function ClassBookingFlowOverrideEditor(props: {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Subscription label</Label>
+              <Label>Membership label</Label>
               <Input
                 value={current.subscriptionLabel ?? studioFlow.normal.subscriptionLabel}
                 onChange={(e) => update({ subscriptionLabel: e.target.value })}
@@ -242,7 +242,7 @@ export function ClassBookingFlowOverrideEditor(props: {
               />
             </div>
             <div className="space-y-2">
-              <Label>Subscription discount (%)</Label>
+              <Label>Membership discount (%)</Label>
               <Input
                 type="number"
                 min={0}
@@ -256,7 +256,7 @@ export function ClassBookingFlowOverrideEditor(props: {
           </div>
 
           <div className="space-y-2">
-            <Label>Subscription description</Label>
+            <Label>Membership description</Label>
             <Input
               value={current.subscriptionDescription ?? studioFlow.normal.subscriptionDescription}
               onChange={(e) => update({ subscriptionDescription: e.target.value })}

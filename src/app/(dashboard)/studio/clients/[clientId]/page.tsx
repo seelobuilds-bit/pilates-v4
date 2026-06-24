@@ -264,7 +264,7 @@ const emptyClientStats: ClientStats = {
   completedClasses: 0,
   cancelRate: 0,
   avgBookingsPerMonth: 0,
-  membershipType: "No active package",
+  membershipType: "No active credits",
   favoriteClass: "No data yet",
   favoriteTeacher: "No data yet",
   favoriteLocation: "No data yet",
@@ -434,8 +434,8 @@ export default function ClientDetailPage({
               ...prev,
               membershipType:
                 updatedClient.credits > 0
-                  ? `${updatedClient.credits} credit${updatedClient.credits === 1 ? "" : "s"} available`
-                  : "No active package",
+                  ? `${updatedClient.credits} active credit${updatedClient.credits === 1 ? "" : "s"}`
+                  : "No active credits",
             }
           : prev
       )
@@ -1240,7 +1240,7 @@ export default function ClientDetailPage({
               <Card className="border-0 shadow-sm">
                 <CardContent className="p-6">
                   <div className="mb-4 flex items-center justify-between gap-3">
-                    <h3 className="font-semibold text-gray-900">Subscriptions & Rebilling</h3>
+                    <h3 className="font-semibold text-gray-900">Memberships, Packs & Rebilling</h3>
                     {subscriptionItems.length > 4 ? (
                       <Button
                         type="button"
@@ -1262,7 +1262,7 @@ export default function ClientDetailPage({
                             <div>
                               <p className="font-medium text-gray-900">{plan.title}</p>
                               <p className="text-sm text-gray-500">
-                                {plan.kind.replaceAll("_", " ")} • {plan.autoRenew ? "Auto-renews" : "Manual"}
+                                {plan.kind === "MEMBERSHIP" ? "Membership" : plan.kind === "PACK" ? "Class pack" : plan.kind.replaceAll("_", " ")} • {plan.autoRenew ? "Auto-renews" : "Manual"}
                               </p>
                               {(plan.classTypeName || plan.teacherName || plan.locationName) && (
                                 <p className="mt-1 text-sm text-gray-500">
@@ -1282,7 +1282,9 @@ export default function ClientDetailPage({
                               </p>
                             </div>
                             <div>
-                              <p className="text-xs uppercase tracking-wide text-gray-400">Next charge</p>
+                              <p className="text-xs uppercase tracking-wide text-gray-400">
+                                {plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}
+                              </p>
                               <p className="font-medium text-gray-900">
                                 {plan.nextChargeAt ? new Date(plan.nextChargeAt).toLocaleString() : "Not scheduled"}
                               </p>
@@ -1368,7 +1370,7 @@ export default function ClientDetailPage({
 
                   {subscriptionItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500">
-                      No active or historical subscriptions yet.
+                      No active or historical memberships, packs, or subscriptions yet.
                     </div>
                   ) : null}
                 </div>
