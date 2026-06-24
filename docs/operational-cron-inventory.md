@@ -13,19 +13,22 @@ This inventory lists the scheduled and manually callable background jobs that ne
 | `/api/cron/social-trending-ingest` | `5 0 * * *` | Ingests social trending content from configured sources. | `CRON_SECRET`; provider/source env for live ingest; optional `SOCIAL_TRENDING_APIFY_LIMIT` | Daily 2xx response, received/normalized/upserted counts, provider errors reviewed. |
 | `/api/cron/social-hooks` | `15 0 * * *` | Generates transcript-derived social hook inspiration from recent trending content. | `CRON_SECRET`; optional `SOCIAL_HOOKS_INGEST_FIRST=1`; optional `SOCIAL_TRANSCRIBE_API_URL` and `SOCIAL_TRANSCRIBE_API_TOKEN` | Daily 2xx response, hook count, `transcriptProviderConfigured` state, no ingest-before or transcript provider errors. |
 | `/api/cron/review-requests` | `30 0 * * *` | Resyncs review-request automation jobs for completed-class milestones. | `CRON_SECRET` | Daily 2xx response, created/skipped counts, no duplicate-spam anomalies for clients attending multiple classes. |
+| `/api/cron/automations` | `*/5 * * * *` | Processes due automation jobs and due internal membership rebilling when explicitly enabled. | `CRON_SECRET`, `AUTOMATION_WORKER_SECRET`, `INTERNAL_REBILLING_ENABLED=true` only after cutover, `INTERNAL_REBILLING_DISABLED_STUDIOS` for excluded studios | 5-minute 2xx response, due memberships picked up within one run window after enablement, no stuck `billing` plans older than 30 minutes, no unexpected `pending_payment` spike. |
 
 ## Callable Worker Entrypoint
 
 | Route | Trigger | Purpose | Required configuration | Monitor |
 | --- | --- | --- | --- | --- |
-| `/api/cron/automations` | External scheduler or HQ admin run; not currently listed in `vercel.json`. | Calls `/api/internal/automations/run` to process due automation jobs. | `CRON_SECRET`, `AUTOMATION_WORKER_SECRET` | Scheduler exists in the target environment, 2xx response, processed/skipped/failed counts, no stuck due jobs. |
+| `/api/cron/automations` | Vercel cron every 5 minutes or HQ admin run. | Calls `/api/internal/automations/run` to process due automation jobs and due internal membership rebilling only when `INTERNAL_REBILLING_ENABLED=true`. | `CRON_SECRET`, `AUTOMATION_WORKER_SECRET`, `INTERNAL_REBILLING_ENABLED`, `INTERNAL_REBILLING_DISABLED_STUDIOS` | Scheduler exists in the target environment, 2xx response, processed/skipped/failed/disabled counts, no stuck due jobs or stale `billing` plans. |
 
 ## Launch Monitor Checklist
 
 - Confirm `CRON_SECRET` exists in staging and production and matches the scheduler configuration.
 - Confirm `AUTOMATION_WORKER_SECRET` exists anywhere `/api/cron/automations` is enabled.
+- Keep `INTERNAL_REBILLING_ENABLED` unset or `false` until class-pack/membership billing cutover is approved.
+- Keep `INTERNAL_REBILLING_DISABLED_STUDIOS` containing `reformed` until Reformed is fully off the old billing software.
 - Confirm Vercel scheduled jobs match `vercel.json` after each deployment.
 - Confirm social ingest provider variables are present before treating social inspiration as complete.
-- Confirm automation workers run often enough for campaign, review, waitlist, and follow-up expectations.
+- Confirm automation workers run often enough for campaign, review, waitlist, follow-up, and membership rebilling expectations.
 - Alert on any non-2xx cron response, provider error spike, or zero-output run where real data is expected.
 - After provider QA starts, record the last successful staging and production run time for each route in the release packet.

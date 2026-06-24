@@ -147,6 +147,7 @@ model Studio {
   clientStripeCustomers        ClientStripeCustomer[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
   clientCreditLedger           ClientCreditLedger[]
+  clientCreditGrants           ClientCreditGrant[]
   waitlists                    Waitlist[]
   clientBookingPlans           ClientBookingPlan[]
 
@@ -879,6 +880,7 @@ model Location {
   stripeAccounts               StudioStripeAccount[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
   clientCreditLedger           ClientCreditLedger[]
+  clientCreditGrants           ClientCreditGrant[]
   clientBookingPlans           ClientBookingPlan[]
 }
 
@@ -1117,6 +1119,7 @@ model Client {
   stripeCustomers        ClientStripeCustomer[]
   locationCreditBalances ClientLocationCreditBalance[]
   creditLedger           ClientCreditLedger[]
+  creditGrants           ClientCreditGrant[]
   automationJobs         AutomationJob[]
 
   // The Vault - Course Platform
@@ -1210,11 +1213,75 @@ model ClientCreditLedger {
   clientBookingPlanId String?
   clientBookingPlan   ClientBookingPlan? @relation(fields: [clientBookingPlanId], references: [id], onDelete: SetNull)
 
+  clientCreditGrantId String?
+  clientCreditGrant   ClientCreditGrant? @relation(fields: [clientCreditGrantId], references: [id], onDelete: SetNull)
+
   @@index([studioId, clientId, createdAt])
   @@index([studioId, locationId, createdAt])
   @@index([bookingId])
   @@index([paymentId])
   @@index([clientBookingPlanId])
+  @@index([clientCreditGrantId])
+}
+
+enum ClientCreditGrantKind {
+  PACK
+  MEMBERSHIP
+  IMPORT
+  MANUAL
+  REFUND
+  LEGACY
+}
+
+enum ClientCreditGrantStatus {
+  ACTIVE
+  USED
+  EXPIRED
+  REFUNDED
+  VOID
+}
+
+model ClientCreditGrant {
+  id               String                  @id @default(cuid())
+  kind             ClientCreditGrantKind
+  status           ClientCreditGrantStatus @default(ACTIVE)
+  title            String
+  totalCredits     Int
+  remainingCredits Int
+  startsAt         DateTime                @default(now())
+  expiresAt        DateTime?
+  grantedAt        DateTime                @default(now())
+  amountPaid       Float?
+  currency         String?
+  source           String?
+  sourceFile       String?
+  sourceRow        Int?
+  metadata         Json?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  locationId String?
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  paymentId String?
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  clientBookingPlanId String?
+  clientBookingPlan   ClientBookingPlan? @relation(fields: [clientBookingPlanId], references: [id], onDelete: SetNull)
+
+  ledger ClientCreditLedger[]
+
+  @@index([studioId, clientId, status])
+  @@index([studioId, locationId, status])
+  @@index([studioId, expiresAt])
+  @@index([clientBookingPlanId])
+  @@index([paymentId])
 }
 
 model ClientNote {
@@ -1247,16 +1314,32 @@ model ClientBookingPlan {
   description              String?
   autoRenew                Boolean   @default(false)
   creditsPerRenewal        Int?
+  creditsPerInterval       Int?
+  creditsUsedInInterval    Int       @default(0)
   pricePerCycle            Float?
   currency                 String    @default("usd")
+  billingInterval          String?
+  billingIntervalCount     Int?
+  startDate                DateTime?
+  endDate                  DateTime?
+  currentIntervalStart     DateTime?
+  currentIntervalEnd       DateTime?
   nextChargeAt             DateTime?
+  lastBillingAttemptAt     DateTime?
+  failedBillingAt          DateTime?
+  billingFailureMessage    String?
   stripeSubscriptionId     String?   @unique
   stripePaymentMethodId    String?
   stripeConnectedAccountId String?
+  stripeCustomerId         String?
   locationId               String?
   classTypeName            String?
   teacherName              String?
   locationName             String?
+  source                   String?
+  sourceFile               String?
+  sourceRow                Int?
+  metadata                 Json?
   lastRenewedAt            DateTime?
   cancelledAt              DateTime?
   createdAt                DateTime  @default(now())
@@ -1270,11 +1353,13 @@ model ClientBookingPlan {
 
   location     Location?            @relation(fields: [locationId], references: [id], onDelete: SetNull)
   creditLedger ClientCreditLedger[]
+  creditGrants ClientCreditGrant[]
 
   @@index([studioId, status])
   @@index([clientId, status])
   @@index([clientId, kind])
   @@index([studioId, locationId])
+  @@index([studioId, nextChargeAt])
   @@index([stripeConnectedAccountId])
 }
 
@@ -1491,6 +1576,7 @@ model Payment {
   bookings     Booking[]
   merchOrder   MerchOrder?
   creditLedger ClientCreditLedger[]
+  creditGrants ClientCreditGrant[]
 
   @@index([studioId, createdAt])
   @@index([studioId, currency, createdAt])

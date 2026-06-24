@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
-import { upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 
@@ -125,27 +124,65 @@ export async function GET(
 
             const interval = firstItem?.price?.recurring?.interval || subscription.metadata?.recurringInterval || "week"
             const intervalCount = firstItem?.price?.recurring?.interval_count || Number.parseInt(subscription.metadata?.recurringIntervalCount || "1", 10) || 1
-            const title = subscription.metadata?.offerLabel || "Recurring Subscription"
-            const description = `Same ${classSession?.classType.name || "class"} slot every ${intervalCount} ${interval}${intervalCount > 1 ? "s" : ""}.`
+            const title = subscription.metadata?.offerLabel || "Membership"
+            const creditsPerInterval = Number.parseInt(subscription.metadata?.creditsPerInterval || "1", 10) || 1
+            const billingInterval = interval === "month" ? "month" : "week"
+            const currentIntervalStart = new Date(subscription.created * 1000)
+            const currentIntervalEnd =
+              typeof currentPeriodEnd === "number"
+                ? new Date(currentPeriodEnd * 1000)
+                : new Date(Date.now() + (billingInterval === "month" ? 30 : 7) * intervalCount * 24 * 60 * 60 * 1000)
+            const description = `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${intervalCount} ${billingInterval}${intervalCount > 1 ? "s" : ""}.`
 
-            await upsertClientRecurringBookingPlan({
-              studioId: studio.id,
-              clientId: client.id,
-              classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
-              teacherName: classSession
-                ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
-                : "Assigned Teacher",
-              locationName: classSession?.location.name || "Studio",
-              pricePerCycle: toMajorCurrencyAmount(unitAmount, currency),
-              currency,
-              stripeSubscriptionId: subscription.id,
-              stripeConnectedAccountId: syncTarget.stripeAccountId,
-              nextChargeAt:
-                typeof currentPeriodEnd === "number"
-                  ? new Date(currentPeriodEnd * 1000)
-                  : null,
-              title,
-              description,
+            await db.clientBookingPlan.upsert({
+              where: { stripeSubscriptionId: subscription.id },
+              update: {
+                status: "active",
+                title,
+                description,
+                classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
+                teacherName: classSession
+                  ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
+                  : "Assigned Teacher",
+                locationName: classSession?.location.name || "Studio",
+                locationId: classSession?.location.id || null,
+                pricePerCycle: toMajorCurrencyAmount(unitAmount, currency),
+                currency,
+                billingInterval,
+                billingIntervalCount: intervalCount,
+                creditsPerInterval,
+                currentIntervalStart,
+                currentIntervalEnd,
+                nextChargeAt: currentIntervalEnd,
+                stripeConnectedAccountId: syncTarget.stripeAccountId,
+              },
+              create: {
+                studioId: studio.id,
+                clientId: client.id,
+                kind: "MEMBERSHIP",
+                status: "active",
+                title,
+                description,
+                autoRenew: true,
+                classTypeName: classSession?.classType.name || subscription.metadata?.classTypeId || title,
+                teacherName: classSession
+                  ? `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`
+                  : "Assigned Teacher",
+                locationName: classSession?.location.name || "Studio",
+                locationId: classSession?.location.id || null,
+                pricePerCycle: toMajorCurrencyAmount(unitAmount, currency),
+                currency,
+                billingInterval,
+                billingIntervalCount: intervalCount,
+                creditsPerInterval,
+                creditsUsedInInterval: 0,
+                currentIntervalStart,
+                currentIntervalEnd,
+                nextChargeAt: currentIntervalEnd,
+                stripeSubscriptionId: subscription.id,
+                stripeConnectedAccountId: syncTarget.stripeAccountId,
+                source: "legacy_stripe_subscription_sync",
+              },
             })
           }
         }
@@ -204,8 +241,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-
-
 
 
 

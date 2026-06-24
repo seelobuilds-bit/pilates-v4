@@ -9,3 +9,8 @@ ALTER TABLE "StudioReportSnapshot"
 
 CREATE INDEX IF NOT EXISTS "StudioReportSnapshot_studioId_version_idx"
   ON "StudioReportSnapshot" ("studioId", "version");
+
+ALTER TABLE public."StudioReportFreshness" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."StudioReportSnapshot" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioReportFreshness" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioReportSnapshot" FROM anon, authenticated;

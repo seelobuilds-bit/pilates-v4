@@ -255,7 +255,7 @@ assert.match(
 )
 assert.match(
   mobileScheduleBookRouteSource,
-  /stripeConnectedAccountId: paymentAccount\.accountId/,
+  /stripeConnectedAccountId: (paymentAccount\.accountId|selection\.paymentAccountId)/,
   "mobile class booking payments should store the connected account used for the charge"
 )
 

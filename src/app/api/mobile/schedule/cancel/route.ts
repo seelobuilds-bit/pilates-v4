@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
@@ -14,7 +15,7 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
-import { incrementClientCredit } from "@/lib/location-scoped-credits"
+import { grantClientCredits } from "@/lib/location-scoped-credits"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -266,15 +267,26 @@ export async function POST(request: NextRequest) {
       })
 
       if (shouldRestoreCredit) {
-        await incrementClientCredit(tx, {
+        await grantClientCredits(tx, {
           studio,
           studioId: studio.id,
           clientId,
           locationId: booking.classSession.location.id,
+          amount: 1,
           ledger: {
             reason: "booking_cancellation_restore",
             source: "mobile_client_cancellation",
             bookingId: booking.id,
+          },
+          grant: {
+            kind: ClientCreditGrantKind.REFUND,
+            title: "Cancelled booking credit",
+            startsAt: new Date(),
+            expiresAt: null,
+            metadata: {
+              originalBookingId: booking.id,
+              cancellationType,
+            },
           },
         })
       }

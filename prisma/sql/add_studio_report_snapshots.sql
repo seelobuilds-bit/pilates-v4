@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS "StudioReportSnapshot" (
 
 CREATE INDEX IF NOT EXISTS "StudioReportSnapshot_studioId_expiresAt_idx"
   ON "StudioReportSnapshot" ("studioId", "expiresAt");
+
+ALTER TABLE public."StudioReportSnapshot" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioReportSnapshot" FROM anon, authenticated;

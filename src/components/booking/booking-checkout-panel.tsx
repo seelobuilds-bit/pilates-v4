@@ -93,6 +93,9 @@ export function BookingCheckoutPanel({
         singlePrice: selectedSinglePrice,
       })
     : 0
+  const selectedMembershipCreditLabel = selectedSubscriptionOffer
+    ? `${selectedSubscriptionOffer.creditsPerInterval} class credit${selectedSubscriptionOffer.creditsPerInterval === 1 ? "" : "s"} per billing period`
+    : recurringClassSummary
 
   return (
     <Card className="border-0 shadow-none bg-transparent">
@@ -122,11 +125,15 @@ export function BookingCheckoutPanel({
             <div className="space-y-2 text-sm text-gray-600">
               <p className="flex items-center gap-2">
                 <Check className="h-4 w-4" style={accentTextStyle} />
-                {recurringClassSummary}
+                {selectedMembershipCreditLabel}
               </p>
               <p className="flex items-center gap-2">
                 <Check className="h-4 w-4" style={accentTextStyle} />
-                {describeSubscriptionCadence(selectedSubscriptionOffer)} billing - cancel anytime
+                Billed {describeSubscriptionCadence(selectedSubscriptionOffer).toLowerCase()} - cancel anytime
+              </p>
+              <p className="flex items-center gap-2">
+                <Check className="h-4 w-4" style={accentTextStyle} />
+                Unused membership credits expire at the end of the billing period
               </p>
               <p className="flex items-center gap-2">
                 <Check className="h-4 w-4" style={accentTextStyle} />
@@ -176,6 +183,9 @@ export function BookingCheckoutPanel({
             </div>
             <p className="mt-3 text-xs text-gray-500">
               Your selected class will be booked now, and the remaining {Math.max(selectedPackOffer.packSize - 1, 0)} credit{selectedPackOffer.packSize - 1 === 1 ? "" : "s"} will be added to your account for future bookings.
+              {selectedPackOffer.expiresAfterDays
+                ? ` Pack credits expire after ${selectedPackOffer.expiresAfterDays} day${selectedPackOffer.expiresAfterDays === 1 ? "" : "s"}.`
+                : ""}
               Book as normal after this and your credits will apply automatically when you choose to use one.
             </p>
           </div>

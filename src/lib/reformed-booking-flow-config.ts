@@ -9,6 +9,7 @@ function membershipOffer(id: string, classes: number, fixedPrice: number | null)
     description: `${classes} classes every four weeks.`,
     billingInterval: "week" as const,
     intervalCount: 4,
+    creditsPerInterval: classes,
     discountPercent: 0,
     fixedPrice,
   }
@@ -23,6 +24,7 @@ function packOffer(classes: number, fixedPrice: number | null) {
     discountPercent: 0,
     autoRenewEnabled: true,
     fixedPrice,
+    expiresAfterDays: null,
   }
 }
 

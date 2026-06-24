@@ -138,7 +138,7 @@ export function buildClientEntityStats(params: {
     completedClasses,
     cancelRate,
     avgBookingsPerMonth,
-    membershipType: credits > 0 ? `${credits} credit${credits === 1 ? "" : "s"} available` : "No active package",
+    membershipType: credits > 0 ? `${credits} active credit${credits === 1 ? "" : "s"}` : "No active credits",
     favoriteClass: classBreakdown[0]?.name || "No data yet",
     favoriteTeacher: teacherBreakdown[0]?.name || "No data yet",
     favoriteLocation: locationBreakdown[0]?.name || "No data yet",

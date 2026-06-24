@@ -15,3 +15,4 @@ ALTER TABLE public."StudioStripeAccount" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."ClientStripeCustomer" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."ClientLocationCreditBalance" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."ClientCreditLedger" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."WebsiteCopySubmission" ENABLE ROW LEVEL SECURITY;

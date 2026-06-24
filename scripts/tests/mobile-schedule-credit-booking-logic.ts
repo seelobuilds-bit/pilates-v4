@@ -17,6 +17,7 @@ function run() {
   assert.match(scheduleRoute, /No class credits available\. Continue to payment to book/)
   assert.match(scheduleRoute, /getClientCreditSummary/)
   assert.match(scheduleRoute, /creditByLocation/)
+  assert.match(scheduleRoute, /status: \{ in: \["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"\] \}/)
 
   const scheduleBookRoute = read("src/app/api/mobile/schedule/book/route.ts")
   assert.match(scheduleBookRoute, /tryBookPaidClassWithSavedCard/)
@@ -61,15 +62,33 @@ function run() {
   assert.match(nativeClient, /requiresPaymentSheet: Bool\?/)
   assert.match(nativeClient, /MobileBookingPaymentSheet/)
   assert.match(nativeClient, /confirmPaymentSheetBooking/)
+  assert.match(nativeClient, /bookingActionLabel: String\?/)
+  assert.match(nativeClient, /bookingActionDescription: String\?/)
+  assert.match(nativeClient, /updateBookingAttendance/)
 
   const nativeBookingsStore = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveScreenStores.swift")
   assert.match(nativeBookingsStore, /pendingPaymentSheet/)
   assert.match(nativeBookingsStore, /confirmPaymentSheet/)
+  assert.match(nativeBookingsStore, /bookingActionLabel \?\? "Book"/)
+  assert.match(nativeBookingsStore, /bookingActionDescription/)
 
   const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
   assert.match(nativeBookingsScreen, /StripePaymentSheet/)
   assert.match(nativeBookingsScreen, /PaymentSheet\([\s\S]*paymentIntentClientSecret/)
   assert.match(nativeBookingsScreen, /\.sheet\(item: \$paymentSheetPayload/)
+  assert.match(nativeBookingsScreen, /ClientBookingsGuidedFlowScreen/)
+  assert.match(nativeBookingsScreen, /NativeClientBookingStep/)
+  assert.match(nativeBookingsScreen, /Select location/)
+  assert.match(nativeBookingsScreen, /Select package/)
+  assert.match(nativeBookingsScreen, /NativeAttendanceButton/)
+  assert.match(nativeBookingsScreen, /Check in/)
+  assert.match(nativeBookingsScreen, /No show/)
+
+  const mobileAttendanceRoute = read("src/app/api/mobile/schedule/[sessionId]/bookings/[bookingId]/route.ts")
+  assert.match(mobileAttendanceRoute, /decoded\.role !== "OWNER" && decoded\.role !== "TEACHER"/)
+  assert.match(mobileAttendanceRoute, /ATTENDANCE_STATUSES/)
+  assert.match(mobileAttendanceRoute, /classSession: \{ teacherId: decoded\.teacherId \}/)
+  assert.match(mobileAttendanceRoute, /data: \{ status \}/)
 
   console.log("Mobile schedule credit booking logic passed")
 }
