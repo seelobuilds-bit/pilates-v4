@@ -204,21 +204,21 @@ export default function StudioBookingFlowPage() {
   const bookingEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
     const iframeId = `sf-booking-embed-${studio.subdomain}`
-    return `<iframe id="${iframeId}" src="${bookingEmbedUrl}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>
+    return `<iframe id="${iframeId}" src="${bookingEmbedUrl}" width="100%" style="display:block;width:100%;height:1200px;min-height:1200px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allow="payment" allowtransparency="true"></iframe>
 ${buildEmbedResizeScript(iframeId, 1200)}`
   }, [bookingEmbedUrl, studio?.subdomain])
 
   const accountEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
     const iframeId = `sf-account-embed-${studio.subdomain}`
-    return `<iframe id="${iframeId}" src="${accountEmbedUrl}" width="100%" style="display:block;width:100%;height:960px;min-height:960px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>
+    return `<iframe id="${iframeId}" src="${accountEmbedUrl}" width="100%" style="display:block;width:100%;height:960px;min-height:960px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allow="payment" allowtransparency="true"></iframe>
 ${buildEmbedResizeScript(iframeId, 960)}`
   }, [accountEmbedUrl, studio?.subdomain])
 
   const vaultEmbedCode = useMemo(() => {
     if (!studio?.subdomain) return ""
     const iframeId = `sf-vault-embed-${studio.subdomain}`
-    return `<iframe id="${iframeId}" src="${vaultEmbedUrl}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allowtransparency="true"></iframe>
+    return `<iframe id="${iframeId}" src="${vaultEmbedUrl}" width="100%" style="display:block;width:100%;height:1100px;min-height:1100px;border:0 !important;outline:0 !important;box-shadow:none !important;border-radius:0 !important;background:transparent !important;overflow:hidden;" frameborder="0" scrolling="no" loading="eager" fetchpriority="high" allow="payment" allowtransparency="true"></iframe>
 ${buildEmbedResizeScript(iframeId, 1100)}`
   }, [studio?.subdomain, vaultEmbedUrl])
 
