@@ -1470,6 +1470,7 @@ export default function AccountPage() {
   const pastBookings = bookings.filter(b => 
     b.status === "COMPLETED" || b.status === "CANCELLED" || new Date(b.classSession.startTime) <= new Date()
   )
+  const hasBookingHistory = bookings.some((booking) => booking.status !== "CANCELLED")
 
   const hasSubscriptionAccess = (subscription: Subscription) => {
     const periodEnd = new Date(subscription.currentPeriodEnd)
@@ -1733,7 +1734,9 @@ export default function AccountPage() {
                     <Calendar className="h-12 w-12 mx-auto text-gray-300 mb-3" />
                     <p className="text-gray-500 mb-4">No upcoming classes</p>
                     <Link href={`/${subdomain}/book`}>
-                      <Button style={{ backgroundColor: primaryColor }}>Book Your First Class</Button>
+                      <Button style={{ backgroundColor: primaryColor }}>
+                        {hasBookingHistory ? "Book Your Next Class" : "Book Your First Class"}
+                      </Button>
                     </Link>
                   </div>
                 )}
