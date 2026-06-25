@@ -152,7 +152,12 @@ assert.deepEqual(studioFlow.vault, {
 })
 
 const presentation = resolveBookingFlowPresentationConfig(studioFlow)
-assert.deepEqual(presentation, { hideClassTypeNames: true, hideTeacherNames: true })
+assert.deepEqual(presentation, {
+  hideClassTypeNames: true,
+  hideTeacherNames: true,
+  hiddenClassTypeIds: [],
+  hiddenTeacherIds: [],
+})
 assert.deepEqual(
   presentClassTypeName({ id: "ct_1", name: "Reformer" }, presentation),
   { id: "ct_1", name: "Class" }

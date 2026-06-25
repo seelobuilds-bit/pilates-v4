@@ -6,20 +6,30 @@ export const HIDDEN_TEACHER_LAST_NAME = ""
 
 export function resolveBookingFlowPresentationConfig(value: unknown): Pick<
   StudioNormalBookingFlow,
-  "hideClassTypeNames" | "hideTeacherNames"
+  "hideClassTypeNames" | "hideTeacherNames" | "hiddenClassTypeIds" | "hiddenTeacherIds"
 > {
   const flow = parseStudioBookingFlowConfig(value)
   return {
     hideClassTypeNames: flow.normal.hideClassTypeNames,
     hideTeacherNames: flow.normal.hideTeacherNames,
+    hiddenClassTypeIds: flow.normal.hiddenClassTypeIds,
+    hiddenTeacherIds: flow.normal.hiddenTeacherIds,
   }
 }
 
-export function presentClassTypeName<T extends { name: string }>(
+export function isClassTypeHidden(classTypeId: string | null | undefined, presentation: Pick<StudioNormalBookingFlow, "hiddenClassTypeIds">) {
+  return Boolean(classTypeId && presentation.hiddenClassTypeIds.includes(classTypeId))
+}
+
+export function isTeacherHidden(teacherId: string | null | undefined, presentation: Pick<StudioNormalBookingFlow, "hiddenTeacherIds">) {
+  return Boolean(teacherId && presentation.hiddenTeacherIds.includes(teacherId))
+}
+
+export function presentClassTypeName<T extends { id?: string | null; name: string }>(
   classType: T,
-  presentation: Pick<StudioNormalBookingFlow, "hideClassTypeNames">
+  presentation: Pick<StudioNormalBookingFlow, "hideClassTypeNames" | "hiddenClassTypeIds">
 ): T {
-  if (!presentation.hideClassTypeNames) return classType
+  if (!presentation.hideClassTypeNames && !isClassTypeHidden(classType.id, presentation)) return classType
   return {
     ...classType,
     name: HIDDEN_CLASS_TYPE_NAME,
@@ -38,11 +48,11 @@ export function presentTeacherUser<T extends { firstName: string; lastName: stri
   }
 }
 
-export function presentTeacher<T extends { user: { firstName: string; lastName: string } }>(
+export function presentTeacher<T extends { id?: string | null; user: { firstName: string; lastName: string } }>(
   teacher: T,
-  presentation: Pick<StudioNormalBookingFlow, "hideTeacherNames">
+  presentation: Pick<StudioNormalBookingFlow, "hideTeacherNames" | "hiddenTeacherIds">
 ): T {
-  if (!presentation.hideTeacherNames) return teacher
+  if (!presentation.hideTeacherNames && !isTeacherHidden(teacher.id, presentation)) return teacher
   return {
     ...teacher,
     user: presentTeacherUser(teacher.user, presentation),

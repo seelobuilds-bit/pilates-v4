@@ -28,8 +28,9 @@ assert.doesNotMatch(apiRoute, /action === "test-run"/, "launch API should not by
 
 const adminPage = readSource("src/app/(dashboard)/hq/reformed-launch/page.tsx")
 assert.match(adminPage, /Provider send env disabled/, "admin page should surface the provider-send guard")
-assert.match(adminPage, /Build Dry Run/, "admin page should expose dry-run")
-assert.match(adminPage, /Record Test Send/, "admin page should require a test-send step")
+assert.match(adminPage, /Build Preview Run/, "admin page should expose a preview run")
+assert.match(adminPage, /Send Test Email/, "admin page should require a test-send step")
+assert.match(adminPage, /Current preview/, "admin page should show an email preview before sending")
 assert.match(adminPage, /Final Confirm/, "admin page should expose final confirmation")
 assert.match(adminPage, /RESEND REFORMED CLIENT/, "admin page should guard customer resends")
 assert.match(adminPage, /RESEND REFORMED TEACHER/, "admin page should guard teacher resends")

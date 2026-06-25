@@ -48,8 +48,9 @@ export async function POST(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    // Get payment record
-    const payment = await db.payment.findUnique({
+    // Get payment record. If the browser submits a stale paymentId after Stripe succeeds,
+    // recover by trusting the succeeded PaymentIntent's own payment record instead.
+    let payment = await db.payment.findUnique({
       where: { id: paymentId },
     })
 
@@ -62,7 +63,15 @@ export async function POST(
     }
 
     if (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== paymentIntentId) {
-      return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
+      const intentPayment = await db.payment.findUnique({
+        where: { stripePaymentIntentId: paymentIntentId },
+      })
+
+      if (!intentPayment || intentPayment.studioId !== studio.id) {
+        return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
+      }
+
+      payment = intentPayment
     }
 
     const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId
@@ -485,7 +494,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 

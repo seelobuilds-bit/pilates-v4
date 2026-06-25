@@ -241,6 +241,11 @@ assert.match(
   /stripeAccount: connectedAccountId/,
   "booking embed payment confirmation should verify the payment intent on the stored connected account"
 )
+assert.match(
+  embedConfirmPaymentRouteSource,
+  /where: \{ stripePaymentIntentId: paymentIntentId \}/,
+  "booking embed payment confirmation should recover from stale payment IDs by looking up the PaymentIntent payment row"
+)
 
 const mobileScheduleBookRouteSource = fs.readFileSync("src/app/api/mobile/schedule/book/route.ts", "utf8")
 assert.match(
@@ -269,6 +274,11 @@ assert.match(
   mobileConfirmPaymentRouteSource,
   /stripeAccount: connectedAccountId/,
   "mobile payment confirmation should verify the payment intent on the stored connected account"
+)
+assert.match(
+  mobileConfirmPaymentRouteSource,
+  /stripePaymentIntentId: paymentIntentId,/,
+  "mobile payment confirmation should recover from stale payment IDs by looking up the PaymentIntent payment row"
 )
 
 console.log("Multi-Stripe routing logic passed")

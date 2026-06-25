@@ -133,6 +133,8 @@ export async function GET(
 
     const bookingFlowConfig = parseStudioBookingFlowConfig(studio.appConfig?.bookingFlowConfig)
     const presentation = resolveBookingFlowPresentationConfig(bookingFlowConfig)
+    const hiddenClassTypeIds = new Set(presentation.hiddenClassTypeIds)
+    const hiddenTeacherIds = new Set(presentation.hiddenTeacherIds)
 
     return NextResponse.json({
       id: studio.id,
@@ -149,8 +151,12 @@ export async function GET(
       brandingFoundation,
       bookingFlowConfig,
       locations: studio.locations,
-      classTypes: studio.classTypes.map((classType) => presentClassTypeName(classType, presentation)),
-      teachers: studio.teachers.map((teacher) => presentTeacher(teacher, presentation)),
+      classTypes: studio.classTypes
+        .filter((classType) => !hiddenClassTypeIds.has(classType.id))
+        .map((classType) => presentClassTypeName(classType, presentation)),
+      teachers: studio.teachers
+        .filter((teacher) => !hiddenTeacherIds.has(teacher.id))
+        .map((teacher) => presentTeacher(teacher, presentation)),
       stripeEnabled:
         (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
         activePaymentAccounts.length > 0,

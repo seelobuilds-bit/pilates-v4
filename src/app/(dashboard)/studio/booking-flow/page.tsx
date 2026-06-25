@@ -33,11 +33,25 @@ type LocationPriceOption = {
   isActive?: boolean
 }
 
+type ClassTypeVisibilityOption = {
+  id: string
+  name: string
+  isActive?: boolean
+}
+
+type TeacherVisibilityOption = {
+  id: string
+  name: string
+  isActive?: boolean
+}
+
 export default function StudioBookingFlowPage() {
   const { data: session } = useSession()
   const isDemoSession = session?.user?.isDemoSession === true
   const [studio, setStudio] = useState<BookingFlowStudioState | null>(null)
   const [locations, setLocations] = useState<LocationPriceOption[]>([])
+  const [classTypes, setClassTypes] = useState<ClassTypeVisibilityOption[]>([])
+  const [teachers, setTeachers] = useState<TeacherVisibilityOption[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [baseUrl, setBaseUrl] = useState("")
@@ -69,7 +83,10 @@ export default function StudioBookingFlowPage() {
           ? data.brandingFoundation.typography.bodyFontKey
           : "inter",
       })
-      await fetchLocationPricingOptions(String(data.stripeCurrency || "usd").toLowerCase())
+      await Promise.all([
+        fetchLocationPricingOptions(String(data.stripeCurrency || "usd").toLowerCase()),
+        fetchCustomerVisibilityOptions(),
+      ])
     } catch (error) {
       console.error("Failed to load booking flow settings", error)
       setMessage({ type: "error", text: "Failed to load booking flow settings." })
@@ -112,6 +129,43 @@ export default function StudioBookingFlowPage() {
       }
     } catch (error) {
       console.error("Failed to load location pricing options", error)
+    }
+  }
+
+  async function fetchCustomerVisibilityOptions() {
+    try {
+      const [classTypesRes, teachersRes] = await Promise.all([
+        fetch("/api/studio/class-types?includeInactive=true", { cache: "no-store" }),
+        fetch("/api/studio/teachers", { cache: "no-store" }),
+      ])
+
+      if (classTypesRes.ok) {
+        const classTypesData = await classTypesRes.json()
+        if (Array.isArray(classTypesData)) {
+          setClassTypes(
+            classTypesData.map((classType) => ({
+              id: String(classType.id),
+              name: String(classType.name || "Class type"),
+              isActive: classType.isActive !== false,
+            }))
+          )
+        }
+      }
+
+      if (teachersRes.ok) {
+        const teachersData = await teachersRes.json()
+        if (Array.isArray(teachersData)) {
+          setTeachers(
+            teachersData.map((teacher) => ({
+              id: String(teacher.id),
+              name: `${teacher.user?.firstName || ""} ${teacher.user?.lastName || ""}`.trim() || teacher.user?.email || "Teacher",
+              isActive: teacher.isActive !== false,
+            }))
+          )
+        }
+      }
+    } catch (error) {
+      console.error("Failed to load customer visibility options", error)
     }
   }
 
@@ -288,6 +342,8 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
         value={studio.bookingFlow}
         accentColor={studio.primaryColor}
         locations={locations.filter((location) => location.isActive !== false)}
+        classTypes={classTypes}
+        teachers={teachers}
         defaultCurrency={studio.currency}
         disabled={saving || isDemoSession}
         onChange={(bookingFlow) => setStudio((current) => (current ? { ...current, bookingFlow } : current))}

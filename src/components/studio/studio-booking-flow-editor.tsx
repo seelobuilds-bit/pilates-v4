@@ -24,6 +24,12 @@ type LocationPriceOption = {
   currency?: string | null
 }
 
+type VisibilityOption = {
+  id: string
+  name: string
+  isActive?: boolean
+}
+
 function createId(prefix: string) {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}-${crypto.randomUUID().slice(0, 8)}`
@@ -66,10 +72,21 @@ export function StudioBookingFlowEditor(props: {
   disabled?: boolean
   accentColor?: string
   locations?: LocationPriceOption[]
+  classTypes?: VisibilityOption[]
+  teachers?: VisibilityOption[]
   defaultCurrency?: string
   onChange: (value: StudioBookingFlowConfig) => void
 }) {
-  const { value, disabled, accentColor = "#e3120b", locations = [], defaultCurrency = "usd", onChange } = props
+  const {
+    value,
+    disabled,
+    accentColor = "#e3120b",
+    locations = [],
+    classTypes = [],
+    teachers = [],
+    defaultCurrency = "usd",
+    onChange,
+  } = props
 
   const setNormal = (updater: (normal: StudioBookingFlowConfig["normal"]) => StudioBookingFlowConfig["normal"]) => {
     commitFlow(
@@ -341,6 +358,24 @@ export function StudioBookingFlowEditor(props: {
     }))
   }
 
+  const toggleHiddenClassType = (classTypeId: string, hidden: boolean) => {
+    setNormal((normal) => ({
+      ...normal,
+      hiddenClassTypeIds: hidden
+        ? Array.from(new Set([...(normal.hiddenClassTypeIds || []), classTypeId]))
+        : (normal.hiddenClassTypeIds || []).filter((id) => id !== classTypeId),
+    }))
+  }
+
+  const toggleHiddenTeacher = (teacherId: string, hidden: boolean) => {
+    setNormal((normal) => ({
+      ...normal,
+      hiddenTeacherIds: hidden
+        ? Array.from(new Set([...(normal.hiddenTeacherIds || []), teacherId]))
+        : (normal.hiddenTeacherIds || []).filter((id) => id !== teacherId),
+    }))
+  }
+
   return (
     <div className="space-y-6">
       <Card className="border-0 shadow-sm">
@@ -378,7 +413,8 @@ export function StudioBookingFlowEditor(props: {
           <CardTitle>Customer Display</CardTitle>
           <CardDescription>Hide operational names in public booking while keeping reports and internal schedules unchanged.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2">
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-2">
           <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4">
             <div>
               <p className="text-sm font-semibold text-gray-900">Hide class type names</p>
@@ -400,6 +436,63 @@ export function StudioBookingFlowEditor(props: {
               disabled={disabled}
               onCheckedChange={(checked) => setNormal((normal) => ({ ...normal, hideTeacherNames: checked }))}
             />
+          </div>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Visible class types</p>
+                <p className="mt-1 text-xs text-gray-500">Switch off class types that should not appear in the public booking flow.</p>
+              </div>
+              <div className="mt-4 space-y-3">
+                {classTypes.length > 0 ? classTypes.map((classType) => {
+                  const hidden = value.normal.hiddenClassTypeIds.includes(classType.id)
+                  return (
+                    <label key={classType.id} className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
+                      <span>
+                        <span className="block text-sm font-medium text-gray-900">{classType.name}</span>
+                        {classType.isActive === false ? <span className="text-xs text-gray-400">Inactive internally</span> : null}
+                      </span>
+                      <Switch
+                        checked={!hidden}
+                        disabled={disabled}
+                        onCheckedChange={(checked) => toggleHiddenClassType(classType.id, !checked)}
+                      />
+                    </label>
+                  )
+                }) : (
+                  <p className="rounded-lg border border-dashed border-gray-200 p-3 text-sm text-gray-500">No class types found.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Visible teachers</p>
+                <p className="mt-1 text-xs text-gray-500">Switch off teachers to hide them from public selection and show their slots as Instructor.</p>
+              </div>
+              <div className="mt-4 space-y-3">
+                {teachers.length > 0 ? teachers.map((teacher) => {
+                  const hidden = value.normal.hiddenTeacherIds.includes(teacher.id)
+                  return (
+                    <label key={teacher.id} className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
+                      <span>
+                        <span className="block text-sm font-medium text-gray-900">{teacher.name}</span>
+                        {teacher.isActive === false ? <span className="text-xs text-gray-400">Inactive internally</span> : null}
+                      </span>
+                      <Switch
+                        checked={!hidden}
+                        disabled={disabled}
+                        onCheckedChange={(checked) => toggleHiddenTeacher(teacher.id, !checked)}
+                      />
+                    </label>
+                  )
+                }) : (
+                  <p className="rounded-lg border border-dashed border-gray-200 p-3 text-sm text-gray-500">No teachers found.</p>
+                )}
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>

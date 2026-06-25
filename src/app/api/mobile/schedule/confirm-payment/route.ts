@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clientId = decoded.clientId || decoded.sub
-    const payment = await db.payment.findFirst({
+    let payment = await db.payment.findFirst({
       where: {
         id: paymentId,
         studioId: studio.id,
@@ -82,7 +82,27 @@ export async function POST(request: NextRequest) {
     }
 
     if (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== paymentIntentId) {
-      return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
+      const intentPayment = await db.payment.findFirst({
+        where: {
+          stripePaymentIntentId: paymentIntentId,
+          studioId: studio.id,
+          clientId,
+        },
+        select: {
+          id: true,
+          amount: true,
+          currency: true,
+          status: true,
+          stripePaymentIntentId: true,
+          stripeConnectedAccountId: true,
+        },
+      })
+
+      if (!intentPayment) {
+        return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
+      }
+
+      payment = intentPayment
     }
 
     const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId

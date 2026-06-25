@@ -109,6 +109,33 @@ export default function ReformedLaunchPage() {
   )
   const recipientCount =
     audience === "CLIENT" ? report?.studio?.clients.length || 0 : report?.studio?.teachers.length || 0
+  const preview = useMemo(() => {
+    const setupUrl =
+      audience === "CLIENT"
+        ? "https://www.thecurrent.app/reformed/reset-password?token=preview"
+        : "https://www.thecurrent.app/reset-password?token=preview&mode=setup&launch=reformed"
+    const dashboardUrl =
+      audience === "CLIENT"
+        ? "https://www.thecurrent.app/reformed/account"
+        : "https://www.thecurrent.app/teacher"
+    const values: Record<string, string> = {
+      firstName: audience === "CLIENT" ? "Sarah" : "Ultan",
+      fullName: audience === "CLIENT" ? "Sarah Example" : "Ultan Kelm",
+      email: audience === "CLIENT" ? "seelobuilds@gmail.com" : "seelocurrent@gmail.com",
+      setupUrl,
+      dashboardUrl,
+      studioName: "Reformed",
+    }
+    const replaceTokens = (value: string) =>
+      Object.entries(values).reduce(
+        (next, [key, replacement]) => next.replace(new RegExp(`{{${key}}}`, "g"), replacement),
+        value
+      )
+    return {
+      subject: replaceTokens(subject),
+      body: replaceTokens(body),
+    }
+  }, [audience, body, subject])
 
   useEffect(() => {
     void loadReport()
@@ -261,11 +288,11 @@ export default function ReformedLaunchPage() {
               <div className="grid gap-2">
                 <Button onClick={createDryRun} variant="outline" disabled={Boolean(busy)}>
                   <Mail className="mr-2 h-4 w-4" />
-                  Build Dry Run
+                  Build Preview Run
                 </Button>
                 <Button onClick={testSend} disabled={Boolean(busy) || !testRecipientEmail.trim()}>
                   <Send className="mr-2 h-4 w-4" />
-                  Record Test Send
+                  Send Test Email
                 </Button>
               </div>
             </CardContent>
@@ -299,6 +326,14 @@ export default function ReformedLaunchPage() {
                         {" "}
                         <code>{activeRun.confirmationPhrase}</code>
                       </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-md border border-gray-200 bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Current preview</p>
+                    <p className="mt-2 text-sm font-semibold text-gray-900">{preview.subject}</p>
+                    <div className="mt-3 whitespace-pre-wrap rounded-md bg-gray-50 p-3 text-sm leading-6 text-gray-700">
+                      {preview.body}
                     </div>
                   </div>
 

@@ -56,6 +56,8 @@ export type StudioNormalBookingFlow = {
   defaultSelection: BookingFlowDefaultSelection
   hideClassTypeNames: boolean
   hideTeacherNames: boolean
+  hiddenClassTypeIds: string[]
+  hiddenTeacherIds: string[]
   subscriptionDiscountPercent: number
   subscriptionLabel: string
   subscriptionDescription: string
@@ -108,6 +110,8 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
     },
     hideClassTypeNames: false,
     hideTeacherNames: false,
+    hiddenClassTypeIds: [],
+    hiddenTeacherIds: [],
     subscriptionDiscountPercent: 15,
     subscriptionLabel: "Weekly Membership",
     subscriptionDescription: "Reserve this class each week at a preferred rate.",
@@ -253,6 +257,17 @@ function normalizeOptionalText(value: unknown) {
   if (value === undefined || value === null) return null
   const text = String(value).trim()
   return text.length > 0 ? text : null
+}
+
+function normalizeStringList(value: unknown) {
+  if (!Array.isArray(value)) return []
+  return Array.from(
+    new Set(
+      value
+        .map((entry) => normalizeOptionalText(entry))
+        .filter((entry): entry is string => Boolean(entry))
+    )
+  )
 }
 
 function normalizeBillingInterval(value: unknown, fallback: BookingFlowBillingInterval): BookingFlowBillingInterval {
@@ -623,6 +638,8 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
         typeof normalSource.hideTeacherNames === "boolean"
           ? normalSource.hideTeacherNames
           : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.hideTeacherNames,
+      hiddenClassTypeIds: normalizeStringList(normalSource.hiddenClassTypeIds),
+      hiddenTeacherIds: normalizeStringList(normalSource.hiddenTeacherIds),
       subscriptionDiscountPercent: legacy.subscriptionDiscountPercent,
       subscriptionLabel: legacy.subscriptionLabel,
       subscriptionDescription: legacy.subscriptionDescription,
@@ -709,6 +726,8 @@ function mergeLocationOverride(
     defaultSelection,
     hideClassTypeNames: base.hideClassTypeNames,
     hideTeacherNames: base.hideTeacherNames,
+    hiddenClassTypeIds: base.hiddenClassTypeIds,
+    hiddenTeacherIds: base.hiddenTeacherIds,
     subscriptionDiscountPercent: legacy.subscriptionDiscountPercent,
     subscriptionLabel: legacy.subscriptionLabel,
     subscriptionDescription: legacy.subscriptionDescription,
@@ -828,6 +847,8 @@ export function resolveClassBookingFlow(args: {
     defaultSelection,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
     hideTeacherNames: studioConfig.normal.hideTeacherNames,
+    hiddenClassTypeIds: studioConfig.normal.hiddenClassTypeIds,
+    hiddenTeacherIds: studioConfig.normal.hiddenTeacherIds,
     subscriptionDiscountPercent:
       classOverride.subscriptionDiscountPercent ?? legacy.subscriptionDiscountPercent,
     subscriptionLabel: classOverride.subscriptionLabel || legacy.subscriptionLabel,

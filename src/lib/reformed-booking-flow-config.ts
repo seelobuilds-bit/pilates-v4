@@ -54,6 +54,8 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       defaultSelection: { mode: "single", offerId: "single-drop-in" },
       hideClassTypeNames: false,
       hideTeacherNames: false,
+      hiddenClassTypeIds: [],
+      hiddenTeacherIds: [],
       subscriptionDiscountPercent: 0,
       subscriptionLabel: "Class Membership",
       subscriptionDescription: "Choose a recurring class membership.",

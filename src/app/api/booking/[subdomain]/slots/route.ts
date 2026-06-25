@@ -46,6 +46,14 @@ export async function GET(
     const date = searchParams.get("date")
     const classSessionId = searchParams.get("classSessionId")
     const presentation = resolveBookingFlowPresentationConfig(studio.appConfig?.bookingFlowConfig)
+    const hiddenClassTypeIds = new Set(presentation.hiddenClassTypeIds)
+    const hiddenTeacherIds = new Set(presentation.hiddenTeacherIds)
+
+    if ((classTypeId && hiddenClassTypeIds.has(classTypeId)) || (teacherId && hiddenTeacherIds.has(teacherId))) {
+      return NextResponse.json([], {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      })
+    }
 
     if (date && !isDateOnly(date)) {
       return NextResponse.json({ error: "Invalid date. Use YYYY-MM-DD." }, { status: 400 })
@@ -74,6 +82,7 @@ export async function GET(
             id: classSessionId,
             studioId: studio.id,
             startTime: { gte: new Date() },
+            ...(hiddenClassTypeIds.size > 0 ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } } : {}),
           },
           include: {
             teacher: {
@@ -115,6 +124,9 @@ export async function GET(
             ...(locationId ? { locationId } : {}),
             ...(classTypeId ? { classTypeId } : {}),
             ...(teacherId ? { teacherId } : {}),
+            ...(hiddenClassTypeIds.size > 0 && !classTypeId
+              ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } }
+              : {}),
           },
           include: {
             teacher: {
