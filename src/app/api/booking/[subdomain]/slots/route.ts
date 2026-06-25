@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { sendWaitlistNotificationEmail } from "@/lib/email"
-import { lockClassSession } from "@/lib/db-locks"
-import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import {
   getZonedDayRangeUtc,
   isDateOnly,
@@ -10,7 +7,6 @@ import {
   resolveStudioTimeZone,
   zonedDateTimeToUtc,
 } from "@/lib/timezone"
-import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
 import {
   presentClassTypeName,
   presentTeacher,
@@ -201,70 +197,10 @@ export async function GET(
       }
     }
 
-    const sessionRows = await Promise.all(
-      sessions.map(async (session) => {
-        const result = await db.$transaction(async (tx) => {
-          await lockClassSession(tx, session.id)
-          const { notified } = await processWaitlistQueue(tx, {
-            classSessionId: session.id,
-            studioId: studio.id,
-          })
-          const availability = await getClassAvailabilityWithWaitlist(tx, session.id)
-          const waitlistCount = await tx.waitlist.count({
-            where: {
-              classSessionId: session.id,
-              status: "WAITING",
-            },
-          })
-
-          return {
-            notified,
-            availability,
-            waitlistCount,
-          }
-        })
-
-        if (result.notified.length > 0) {
-          void Promise.all(
-            result.notified.map((entry) =>
-              sendWaitlistNotificationEmail({
-            studioId: studio.id,
-            studioName: studio.name,
-            clientId: entry.client.id,
-            clientEmail: entry.client.email,
-            clientPhone: entry.client.phone,
-            clientName: entry.client.firstName,
-            className: entry.classSession.classType.name,
-            teacherName: `${entry.classSession.teacher.user.firstName} ${entry.classSession.teacher.user.lastName}`,
-            locationName: entry.classSession.location.name,
-            startTime: entry.classSession.startTime,
-            timeZone: entry.classSession.timezone || entry.classSession.location.timezone || undefined,
-            position: entry.position,
-            claimUrl: buildWaitlistClaimUrl({
-              subdomain,
-              waitlistId: entry.id,
-              requestOrigin: request.nextUrl.origin,
-            }),
-            expiresAt: entry.expiresAt,
-              })
-            )
-          ).catch((emailError) => {
-            console.error("Failed to send waitlist notification from slots route:", emailError)
-          })
-        }
-
-        return {
-          session,
-          availability: result.availability,
-          waitlistCount: result.waitlistCount,
-        }
-      })
-    )
-
     return NextResponse.json(
-      sessionRows.map(({ session, availability, waitlistCount }) => {
-        const spotsLeft = availability?.spotsLeft ?? Math.max(0, session.capacity - session._count.bookings)
-        const isFull = availability?.isFull ?? spotsLeft <= 0
+      sessions.map((session) => {
+        const spotsLeft = Math.max(0, session.capacity - session._count.bookings)
+        const isFull = spotsLeft <= 0
         return {
           id: session.id,
           startTime: session.startTime,
@@ -276,7 +212,7 @@ export async function GET(
           capacity: session.capacity,
           spotsLeft: Math.max(0, spotsLeft),
           isFull,
-          waitlistCount,
+          waitlistCount: session._count.waitlists,
           canJoinWaitlist: isFull
         }
       }),
