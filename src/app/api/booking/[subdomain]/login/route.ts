@@ -5,6 +5,30 @@ import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
+async function getActiveMemberships(studioId: string, clientId: string) {
+  return db.clientBookingPlan.findMany({
+    where: {
+      studioId,
+      clientId,
+      kind: "MEMBERSHIP",
+      status: { in: ["active", "ending"] },
+    },
+    orderBy: [{ locationName: "asc" }, { title: "asc" }],
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      locationId: true,
+      locationName: true,
+      creditsPerInterval: true,
+      creditsPerRenewal: true,
+      creditsUsedInInterval: true,
+      currentIntervalEnd: true,
+      nextChargeAt: true,
+    },
+  })
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -79,6 +103,7 @@ export async function POST(
       studioId: studio.id,
       clientId: client.id,
     })
+    const activeMemberships = await getActiveMemberships(studio.id, client.id)
 
     return NextResponse.json({
       id: client.id,
@@ -91,6 +116,7 @@ export async function POST(
       credits: creditSummary.total,
       locationScopedCreditsEnabled: creditSummary.locationScoped,
       creditBalances: creditSummary.balances,
+      activeMemberships,
       token,
     })
   } catch (error) {

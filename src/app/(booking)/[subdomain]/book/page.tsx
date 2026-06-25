@@ -494,6 +494,18 @@ interface ClientInfo {
     locationName: string
     credits: number
   }>
+  activeMemberships?: Array<{
+    id: string
+    title: string
+    status: string
+    locationId: string | null
+    locationName: string | null
+    creditsPerInterval: number | null
+    creditsPerRenewal: number | null
+    creditsUsedInInterval: number
+    currentIntervalEnd: string | null
+    nextChargeAt: string | null
+  }>
 }
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
@@ -575,6 +587,16 @@ export default function BookingPage() {
     client?.locationScopedCreditsEnabled && selectedCreditLocationId
       ? client.creditBalances?.find((balance) => balance.locationId === selectedCreditLocationId)?.credits || 0
       : client?.credits || 0
+  const activeLocationMembership = client?.activeMemberships?.find((membership) => {
+    if (!selectedCreditLocationId) return true
+    return !membership.locationId || membership.locationId === selectedCreditLocationId
+  }) || null
+  const activeMembershipCredits = activeLocationMembership
+    ? activeLocationMembership.creditsPerInterval ?? activeLocationMembership.creditsPerRenewal ?? 0
+    : 0
+  const activeMembershipRemainingCredits = activeLocationMembership
+    ? Math.max(0, activeMembershipCredits - activeLocationMembership.creditsUsedInInterval)
+    : 0
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
   const [authForm, setAuthForm] = useState({
     email: "",
@@ -1634,6 +1656,20 @@ export default function BookingPage() {
     paymentAmountMinor !== null
       ? toMajorCurrencyAmount(paymentAmountMinor, paymentFormCurrency)
       : totalPrice
+  const activeMembershipRenewalDate =
+    activeLocationMembership?.nextChargeAt || activeLocationMembership?.currentIntervalEnd || null
+  const activeMembershipRenewalLabel = activeMembershipRenewalDate
+    ? formatDateInTimeZone(activeMembershipRenewalDate, studioTimeZone, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : null
+  const selectedRecurringDuplicatesActiveMembership =
+    bookingType === "recurring" &&
+    selectedSubscriptionOffer &&
+    activeLocationMembership &&
+    activeLocationMembership.title === selectedSubscriptionOffer.label
 
   return (
     <div
@@ -1842,6 +1878,15 @@ export default function BookingPage() {
                           {selectedLocationCredits} credit{selectedLocationCredits === 1 ? "" : "s"} available
                         </p>
                       )}
+                      {activeLocationMembership && (
+                        <div className="mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                          <p className="font-medium">{activeLocationMembership.title} is active</p>
+                          <p>
+                            {activeMembershipRemainingCredits} of {activeMembershipCredits} membership credit{activeMembershipCredits === 1 ? "" : "s"} remaining
+                            {activeMembershipRenewalLabel ? ` until ${activeMembershipRenewalLabel}` : ""}.
+                          </p>
+                        </div>
+                      )}
                     </div>
                     <button onClick={handleLogout} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
                       <LogOut className="w-4 h-4" />
@@ -1876,6 +1921,11 @@ export default function BookingPage() {
                       <CreditCard className="w-5 h-5" style={accentTextStyle} />
                       <p className="font-medium text-gray-900">Payment Details</p>
                     </div>
+                    {selectedRecurringDuplicatesActiveMembership && (
+                      <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                        You already have this membership active. Choose Single Class to use any available credits, or wait until your next membership renewal if your credits are used.
+                      </div>
+                    )}
                     {studioData?.stripeEnabled && !(bookingType === "single" && useCredit) ? (
                       creatingPaymentIntent ? (
                         <div className="text-center py-8">

@@ -3,6 +3,30 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
+async function getActiveMemberships(studioId: string, clientId: string) {
+  return db.clientBookingPlan.findMany({
+    where: {
+      studioId,
+      clientId,
+      kind: "MEMBERSHIP",
+      status: { in: ["active", "ending"] },
+    },
+    orderBy: [{ locationName: "asc" }, { title: "asc" }],
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      locationId: true,
+      locationName: true,
+      creditsPerInterval: true,
+      creditsPerRenewal: true,
+      creditsUsedInInterval: true,
+      currentIntervalEnd: true,
+      nextChargeAt: true,
+    },
+  })
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -41,6 +65,7 @@ export async function GET(
       studioId: studio.id,
       clientId: client.id,
     })
+    const activeMemberships = await getActiveMemberships(studio.id, client.id)
 
     return NextResponse.json({
       id: client.id,
@@ -53,6 +78,7 @@ export async function GET(
       credits: creditSummary.total,
       locationScopedCreditsEnabled: creditSummary.locationScoped,
       creditBalances: creditSummary.balances,
+      activeMemberships,
     })
   } catch {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
