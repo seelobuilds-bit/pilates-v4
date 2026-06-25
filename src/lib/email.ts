@@ -41,6 +41,11 @@ export function generateAutomationJobReplyAddress(jobId: string, customDomain?: 
   return `reply+j_${jobId}@${domain}`
 }
 
+export function generateMessageReplyAddress(messageId: string, customDomain?: string): string {
+  const domain = customDomain || REPLY_EMAIL_DOMAIN
+  return `reply+m_${messageId}@${domain}`
+}
+
 export interface SendEmailParams {
   to: string | string[]
   subject: string
@@ -177,15 +182,27 @@ export async function sendStudioEmailToClient(params: {
 }): Promise<SendEmailResult & { messageId?: string; dbMessageId?: string }> {
   const { studioId, clientId, clientEmail, clientName, subject, body, htmlBody } = params
 
-  // Generate unique message ID for thread tracking
-  const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(7)}`
-  const threadId = `s_${studioId}_c_${clientId}_${messageId}`
-  
   // Get studio config for from address
   const studioFrom = await getStudioFromAddress(studioId)
-  
-  // Create trackable reply-to address using studio's domain if verified
-  const replyTo = generateReplyAddress(threadId, studioFrom.replyDomain)
+
+  const dbMessage = await db.message.create({
+    data: {
+      channel: "EMAIL",
+      direction: "OUTBOUND",
+      status: "QUEUED",
+      subject,
+      body,
+      htmlBody: htmlBody || null,
+      fromAddress: studioFrom.from,
+      toAddress: clientEmail,
+      toName: clientName || null,
+      threadId: `s_${studioId}_c_${clientId}`,
+      studioId,
+      clientId
+    }
+  })
+
+  const replyTo = generateMessageReplyAddress(dbMessage.id, studioFrom.replyDomain)
 
   // Send the email
   const result = await sendEmail({
@@ -198,34 +215,33 @@ export async function sendStudioEmailToClient(params: {
   })
 
   if (!result.success) {
+    await db.message.update({
+      where: { id: dbMessage.id },
+      data: {
+        status: "FAILED",
+        failedReason: result.error || "Email provider send failed",
+      },
+    }).catch((error) => {
+      console.error("Failed to mark message as failed:", error)
+    })
+
     return result
   }
 
-  // Store in database
   try {
-    const dbMessage = await db.message.create({
+    const sentMessage = await db.message.update({
+      where: { id: dbMessage.id },
       data: {
-        channel: "EMAIL",
-        direction: "OUTBOUND",
         status: "SENT",
-        subject,
-        body,
-        htmlBody: htmlBody || null,
-        fromAddress: studioFrom.from,
-        toAddress: clientEmail,
-        toName: clientName || null,
-        threadId: `s_${studioId}_c_${clientId}`,
         externalId: result.messageId,
         sentAt: new Date(),
-        studioId,
-        clientId
       }
     })
 
-    return { ...result, dbMessageId: dbMessage.id }
+    return { ...result, dbMessageId: sentMessage.id }
   } catch (error) {
-    console.error("Failed to store message in database:", error)
-    return result
+    console.error("Failed to update sent message in database:", error)
+    return { ...result, dbMessageId: dbMessage.id }
   }
 }
 

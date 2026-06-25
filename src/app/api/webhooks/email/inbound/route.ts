@@ -104,7 +104,7 @@ function extractName(address: string): string | null {
 
 // Parse the thread ID from reply address
 function parseThreadId(toAddress: string): {
-  type: "studio" | "automationJob" | "hq" | "lead" | null
+  type: "studio" | "automationJob" | "message" | "hq" | "lead" | null
   studioId?: string
   clientId?: string
   leadId?: string
@@ -125,6 +125,15 @@ function parseThreadId(toAddress: string): {
     return {
       type: "automationJob",
       automationJobId: automationJobMatch[1],
+    }
+  }
+
+  // Client/studio messages use a short message id alias to stay within email local-part limits.
+  const messageMatch = threadId.match(/^m_(.+)$/)
+  if (messageMatch) {
+    return {
+      type: "message",
+      messageId: messageMatch[1],
     }
   }
   
@@ -443,6 +452,70 @@ export async function POST(request: NextRequest) {
       }
 
       console.log("[Inbound Email] Created studio message from automation reply:", job.client.email)
+
+    } else if (parsed.type === "message" && parsed.messageId) {
+      const originalMessage = await db.message.findUnique({
+        where: { id: parsed.messageId },
+        select: {
+          id: true,
+          studioId: true,
+          clientId: true,
+          threadId: true,
+        },
+      })
+
+      if (!originalMessage?.clientId) {
+        console.log("[Inbound Email] Original client message not found")
+        return NextResponse.json({ message: "Original message not found" }, { status: 200 })
+      }
+
+      const client = await db.client.findFirst({
+        where: {
+          id: originalMessage.clientId,
+          studioId: originalMessage.studioId,
+          email: fromEmail,
+        },
+      })
+
+      if (!client) {
+        console.log("[Inbound Email] Client not found or email mismatch")
+        return NextResponse.json({ message: "Client not found" }, { status: 200 })
+      }
+
+      await db.message.create({
+        data: {
+          channel: "EMAIL",
+          direction: "INBOUND",
+          status: "DELIVERED",
+          subject: body.subject,
+          body: cleanBody,
+          htmlBody: body.html || null,
+          fromAddress: fromEmail,
+          toAddress: toAddress,
+          fromName: fromName || `${client.firstName} ${client.lastName}`,
+          threadId: originalMessage.threadId || `s_${originalMessage.studioId}_c_${client.id}`,
+          replyToId: originalMessage.id,
+          sentAt: new Date(),
+          deliveredAt: new Date(),
+          studioId: originalMessage.studioId,
+          clientId: client.id
+        }
+      })
+
+      try {
+        const cancelledJobs = await cancelPendingAutomationJobsForReply({
+          studioId: originalMessage.studioId,
+          clientId: client.id,
+          replyToJobId: originalMessage.id,
+        })
+        if (cancelledJobs > 0) {
+          console.log("[Inbound Email] Cancelled pending automation jobs after client reply:", cancelledJobs)
+        }
+      } catch (automationError) {
+        console.error("[Inbound Email] Failed to cancel pending automation jobs after reply:", automationError)
+      }
+
+      console.log("[Inbound Email] Created studio message from client:", client.email)
 
     } else if (parsed.type === "studio" && parsed.studioId && parsed.clientId) {
       // This is a client replying to a studio email

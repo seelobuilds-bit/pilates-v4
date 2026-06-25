@@ -65,6 +65,18 @@ assert.ok(
   "automation job reply-to addresses should use a short job id alias that stays within email local-part limits",
 )
 
+assert.ok(
+  emailSource.includes("export function generateMessageReplyAddress(messageId: string, customDomain?: string): string") &&
+    emailSource.includes("return `reply+m_${messageId}@${domain}`"),
+  "client message reply-to addresses should use a short message id alias that stays within email local-part limits",
+)
+
+assert.match(
+  emailSource,
+  /status: "QUEUED"[\s\S]*generateMessageReplyAddress\(dbMessage\.id, studioFrom\.replyDomain\)[\s\S]*status: "SENT"/,
+  "client tracked email sends should create the message first, then use its short id in the reply alias",
+)
+
 assert.match(
   automationJobsSource,
   /replyTo: generateAutomationJobReplyAddress\(job\.id, studioEmailConfig\?\.replyDomain\)/,
@@ -75,6 +87,18 @@ assert.match(
   inboundEmailWebhookSource,
   /const automationJobMatch = threadId\.match\(\/\^j_\(\.\+\)\$\/\)/,
   "inbound email webhook should parse short automation job reply aliases",
+)
+
+assert.match(
+  inboundEmailWebhookSource,
+  /const messageMatch = threadId\.match\(\/\^m_\(\.\+\)\$\/\)/,
+  "inbound email webhook should parse short client message reply aliases",
+)
+
+assert.match(
+  inboundEmailWebhookSource,
+  /where: \{ id: parsed\.messageId \}[\s\S]*replyToId: originalMessage\.id/,
+  "inbound short message replies should resolve the original outbound message",
 )
 
 assert.match(
