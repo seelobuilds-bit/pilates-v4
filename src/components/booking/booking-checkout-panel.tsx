@@ -142,6 +142,9 @@ export function BookingCheckoutPanel({
                   : "Fixed membership price"}
               </p>
             </div>
+            <p className="mt-3 text-xs text-gray-500">
+              Your selected class will be booked now, and the remaining {Math.max(selectedSubscriptionOffer.creditsPerInterval - 1, 0)} credit{selectedSubscriptionOffer.creditsPerInterval - 1 === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.
+            </p>
           </div>
         ) : null}
 

@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { formatDateInTimeZone, formatTimeInTimeZone, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import {
   type BookingFlowMode,
   type StudioBookingFlowConfig,
@@ -521,8 +522,12 @@ export default function BookingPage() {
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
   const [paymentCurrency, setPaymentCurrency] = useState<string | null>(null)
+  const [paymentAmountMinor, setPaymentAmountMinor] = useState<number | null>(null)
+  const [paymentIntentSignature, setPaymentIntentSignature] = useState<string | null>(null)
+  const [paymentIntentRetryNonce, setPaymentIntentRetryNonce] = useState(0)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
+  const paymentIntentRequestIdRef = useRef(0)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
@@ -680,6 +685,47 @@ export default function BookingPage() {
     bookingType === "pack" && selectedBookingOffer && "packSize" in selectedBookingOffer
       ? selectedBookingOffer
       : null
+  const selectedCheckoutPrice = useMemo(() => {
+    if (!selectedClass) return 0
+    return calculateBookingFlowPrice({
+      basePrice: selectedClass.price,
+      bookingType,
+      flow: resolvedBookingFlow,
+      packSize,
+      offerId: selectedBookingOffer?.id,
+    })
+  }, [bookingType, packSize, resolvedBookingFlow, selectedBookingOffer?.id, selectedClass])
+  const paymentIntentSignatureInput = useMemo(() => {
+    if (step !== "checkout" || !client || !selectedSlot || !studioData?.stripeEnabled) return null
+    if (waitlistIntent) return null
+    if (bookingType === "single" && useCredit) return null
+
+    return JSON.stringify({
+      clientId: client.id,
+      classSessionId: selectedSlot.id,
+      bookingType,
+      offerId: selectedBookingOffer?.id ?? null,
+      packSize: bookingType === "pack" ? packSize : null,
+      autoRenew: bookingType === "pack" ? autoRenew : null,
+      waitlistClaimId: waitlistClaim?.id ?? null,
+      amount: selectedCheckoutPrice,
+      currency: selectedDisplayCurrency,
+    })
+  }, [
+    autoRenew,
+    bookingType,
+    client?.id,
+    packSize,
+    selectedBookingOffer?.id,
+    selectedCheckoutPrice,
+    selectedDisplayCurrency,
+    selectedSlot?.id,
+    step,
+    studioData?.stripeEnabled,
+    useCredit,
+    waitlistClaim?.id,
+    waitlistIntent,
+  ])
 
   function getClassSelectionPrice(classType: ClassType) {
     const flow = resolveClassBookingFlowForLocation({
@@ -982,13 +1028,25 @@ export default function BookingPage() {
     setClient(null)
   }
 
-  // Create PaymentIntent when user is logged in and on checkout step with Stripe enabled
+  useEffect(() => {
+    paymentIntentRequestIdRef.current += 1
+    setClientSecret(null)
+    setPaymentId(null)
+    setConnectedAccountId(null)
+    setPaymentCurrency(null)
+    setPaymentAmountMinor(null)
+    setPaymentIntentSignature(null)
+    setPaymentError(null)
+    setCreatingPaymentIntent(false)
+  }, [paymentIntentSignatureInput])
+
+  // Create PaymentIntent when the current checkout selection requires a card payment.
   useEffect(() => {
     async function createPaymentIntent() {
-      if (step !== "checkout" || !client || !selectedSlot || !studioData?.stripeEnabled || clientSecret) return
-      if (waitlistIntent) return
-      if (bookingType === "single" && useCredit) return
+      if (!paymentIntentSignatureInput || !client || !selectedSlot || !studioData?.stripeEnabled) return
+      if (clientSecret && paymentIntentSignature === paymentIntentSignatureInput) return
       
+      const requestId = ++paymentIntentRequestIdRef.current
       setCreatingPaymentIntent(true)
       setPaymentError(null)
 
@@ -1016,24 +1074,33 @@ export default function BookingPage() {
         }
 
         const data = await res.json()
+        if (paymentIntentRequestIdRef.current !== requestId) return
         setClientSecret(data.clientSecret)
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
         setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
+        setPaymentAmountMinor(typeof data.amount === "number" ? data.amount : null)
+        setPaymentIntentSignature(paymentIntentSignatureInput)
       } catch (err) {
+        if (paymentIntentRequestIdRef.current !== requestId) return
         setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
+      } finally {
+        if (paymentIntentRequestIdRef.current === requestId) {
+          setCreatingPaymentIntent(false)
+        }
       }
-      setCreatingPaymentIntent(false)
     }
 
     createPaymentIntent()
   }, [
-    step,
+    paymentIntentSignatureInput,
     client,
     selectedSlot,
     studioData?.stripeEnabled,
     subdomain,
     clientSecret,
+    paymentIntentSignature,
+    paymentIntentRetryNonce,
     activeTrackingCode,
     bookingType,
     selectedBookingOffer?.id,
@@ -1044,15 +1111,6 @@ export default function BookingPage() {
     waitlistIntent,
     waitlistClaim?.id,
   ])
-
-  useEffect(() => {
-    if (step !== "checkout") return
-    setClientSecret(null)
-    setPaymentId(null)
-    setConnectedAccountId(null)
-    setPaymentCurrency(null)
-    setPaymentError(null)
-  }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -1120,17 +1178,6 @@ export default function BookingPage() {
     } finally {
       setJoiningWaitlist(false)
     }
-  }
-
-  function calculatePrice() {
-    if (!selectedClass) return 0
-    return calculateBookingFlowPrice({
-      basePrice: selectedClass.price,
-      bookingType,
-      flow: resolvedBookingFlow,
-      packSize,
-      offerId: selectedBookingOffer?.id,
-    })
   }
 
   if (loading || !studioData) {
@@ -1497,7 +1544,15 @@ export default function BookingPage() {
     backgroundColor: `${primaryColor}14`,
     borderColor: `${primaryColor}55`,
   } satisfies React.CSSProperties
-  const totalPrice = bookingType === "single" && useCredit ? 0 : calculatePrice()
+  const totalPrice = bookingType === "single" && useCredit ? 0 : selectedCheckoutPrice
+  const paymentFormReady =
+    Boolean(clientSecret && connectedAccountId && paymentId) &&
+    paymentIntentSignature !== null &&
+    paymentIntentSignature === paymentIntentSignatureInput
+  const paymentFormAmount =
+    paymentAmountMinor !== null
+      ? toMajorCurrencyAmount(paymentAmountMinor, paymentFormCurrency)
+      : totalPrice
 
   return (
     <div
@@ -1751,22 +1806,29 @@ export default function BookingPage() {
                           <Button 
                             variant="outline" 
                             onClick={() => {
+                              paymentIntentRequestIdRef.current += 1
                               setClientSecret(null)
+                              setPaymentId(null)
+                              setConnectedAccountId(null)
                               setPaymentError(null)
                               setPaymentCurrency(null)
+                              setPaymentAmountMinor(null)
+                              setPaymentIntentSignature(null)
+                              setPaymentIntentRetryNonce((value) => value + 1)
                             }}
                           >
                             Try Again
                           </Button>
                         </div>
-                      ) : clientSecret && connectedAccountId ? (
+                      ) : paymentFormReady ? (
                         <StripePaymentWrapper
-                          clientSecret={clientSecret}
-                          connectedAccountId={connectedAccountId}
+                          key={`${paymentId}:${clientSecret}`}
+                          clientSecret={clientSecret!}
+                          connectedAccountId={connectedAccountId!}
                           subdomain={subdomain}
                           paymentId={paymentId!}
                           trackingCode={activeTrackingCode}
-                          amount={calculatePrice()}
+                          amount={paymentFormAmount}
                           onSuccess={handlePaymentSuccess}
                           selectedSlot={selectedSlot}
                           selectedClass={selectedClass}
