@@ -18,6 +18,11 @@ import {
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
+import {
+  DEFAULT_STUDIO_FEATURE_VISIBILITY,
+  resolveStudioFeatureVisibilityConfig,
+  type StudioFeatureVisibilityConfig,
+} from "@/lib/studio-feature-visibility"
 import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
 import {
   Building2, 
@@ -220,6 +225,7 @@ type StudioSettings = {
   timeOffEnabled: boolean
   teacherInboxEnabled: boolean
   teacherReportsEnabled: boolean
+  featureVisibility: StudioFeatureVisibilityConfig
   nonRefundableCancellationHours: number
   country: CountryCode
   timezone: string
@@ -388,6 +394,7 @@ export default function SettingsPage() {
           timeOffEnabled: data.timeOffEnabled !== false,
           teacherInboxEnabled: data.teacherInboxEnabled !== false,
           teacherReportsEnabled: data.teacherReportsEnabled !== false,
+          featureVisibility: resolveStudioFeatureVisibilityConfig(data.appConfig?.featureVisibilityConfig),
           nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           timezone: String(data.timezone || "Europe/Dublin"),
@@ -860,6 +867,7 @@ export default function SettingsPage() {
           typography: studio.typography,
           appConfig: {
             ...studio.app,
+            featureVisibilityConfig: studio.featureVisibility,
             bookingFlowConfig: studio.bookingFlow,
           },
           timeOffPolicy: studio.timeOffPolicy,
@@ -888,6 +896,9 @@ export default function SettingsPage() {
         timeOffEnabled: data.timeOffEnabled !== false,
         teacherInboxEnabled: data.teacherInboxEnabled !== false,
         teacherReportsEnabled: data.teacherReportsEnabled !== false,
+        featureVisibility: resolveStudioFeatureVisibilityConfig(
+          data.appConfig?.featureVisibilityConfig ?? prev.featureVisibility ?? DEFAULT_STUDIO_FEATURE_VISIBILITY
+        ),
         nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? prev.nonRefundableCancellationHours),
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
@@ -1780,6 +1791,34 @@ export default function SettingsPage() {
                   checked={studio?.teacherReportsEnabled ?? true}
                   onCheckedChange={(checked) =>
                     setStudio((prev) => (prev ? { ...prev, teacherReportsEnabled: checked } : prev))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="teacher-leaderboards-enabled">Enable Teacher Leaderboards</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Show leaderboard navigation and leaderboard pages for teachers in their portal.
+                  </p>
+                </div>
+                <Switch
+                  id="teacher-leaderboards-enabled"
+                  checked={studio?.featureVisibility.leaderboardsEnabled ?? true}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            featureVisibility: {
+                              ...prev.featureVisibility,
+                              leaderboardsEnabled: checked,
+                            },
+                          }
+                        : prev
+                    )
                   }
                 />
               </div>

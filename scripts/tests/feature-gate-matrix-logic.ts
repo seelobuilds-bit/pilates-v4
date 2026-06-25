@@ -149,7 +149,6 @@ const apiGates: ApiGateExpectation[] = [
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/website-analytics/route.ts", feature: "reportsEnabled", label: "Reports" },
   { mode: "moduleAccess", file: "src/app/api/mobile/reports/route.ts", feature: "reportsEnabled", status: 403 },
   { mode: "moduleAccess", file: "src/app/api/mobile/reports/route.ts", feature: "teacherReportsEnabled", status: 403 },
-  { mode: "moduleAccess", file: "src/app/api/teacher/stats/route.ts", feature: "teacherReportsEnabled", status: 403 },
 
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/messages/route.ts", feature: "inboxEnabled", label: "Inbox" },
   { mode: "requireStudioFeatureGate", file: "src/app/api/studio/messages/bulk/route.ts", feature: "inboxEnabled", label: "Inbox" },
@@ -354,6 +353,16 @@ function assertTeacherInboxSocialGate() {
   assertIncludes(file, "inboxTab === \"social\" && socialEnabled", "teacher inbox avoids fetching social conversations when social is disabled")
 }
 
+function assertTeacherStatsDashboardFallback() {
+  const file = "src/app/api/teacher/stats/route.ts"
+  const source = readSource(file)
+  assertIncludes(file, "moduleAccess.teacherReportsEnabled", "teacher stats keeps report calculations behind teacherReportsEnabled")
+  assert.ok(
+    !source.includes("Reports are not available") && !source.includes("status: 403"),
+    "teacher stats must keep dashboard schedule/basic data available when teacher reports are hidden"
+  )
+}
+
 console.log("\n=== Feature Gate Matrix Coverage ===")
 assertKeyRegistryCoverage()
 console.log(`PASS feature key registries cover ${featureKeys.length} launch-safety keys`)
@@ -369,3 +378,6 @@ console.log(`PASS API gate metadata covers ${apiGates.length} local route/helper
 
 assertTeacherInboxSocialGate()
 console.log("PASS teacher inbox hides social surfaces when social is disabled")
+
+assertTeacherStatsDashboardFallback()
+console.log("PASS teacher stats keeps dashboard schedule data available when reports are disabled")

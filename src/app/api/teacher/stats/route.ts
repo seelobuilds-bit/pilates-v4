@@ -9,6 +9,7 @@ import {
 } from "@/lib/reporting/monthly"
 import { getSession } from "@/lib/session"
 import { formatTeacherReview } from "@/lib/teacher-reviews"
+import { getDatePartsInTimeZone, getZonedDayRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import type { BookingStatus } from "@prisma/client"
 
@@ -25,33 +26,39 @@ export async function GET() {
     const teacherId = session.user.teacherId
     const studioId = session.user.studioId
     const moduleAccess = await getStudioModuleAccess(studioId)
-    if (!moduleAccess.teacherReportsEnabled) {
-      return NextResponse.json({ error: "Reports are not available" }, { status: 403 })
-    }
-
     const now = new Date()
-    const today = new Date(now)
-    today.setHours(0, 0, 0, 0)
-    const tomorrow = new Date(today)
-    tomorrow.setDate(tomorrow.getDate() + 1)
+    const studio = await db.studio.findUnique({
+      where: { id: studioId },
+      select: {
+        stripeCurrency: true,
+        timezone: true,
+        country: true,
+      },
+    })
+    const studioTimeZone = resolveStudioTimeZone({
+      studioTimeZone: studio?.timezone,
+      country: studio?.country,
+    })
+    const todayDate = getDatePartsInTimeZone(now, studioTimeZone).date
+    const todayRange = getZonedDayRangeUtc(todayDate, studioTimeZone)
+    const monthStartDate = `${todayDate.slice(0, 7)}-01`
+    const startOfMonth = getZonedDayRangeUtc(monthStartDate, studioTimeZone).start
+    const currentMonthNumber = Number(todayDate.slice(5, 7))
+    const currentYear = Number(todayDate.slice(0, 4))
+    const sixMonthStartMonth = currentMonthNumber - 5
+    const sixMonthStartYear = sixMonthStartMonth <= 0 ? currentYear - 1 : currentYear
+    const normalizedSixMonthStartMonth = ((sixMonthStartMonth + 11) % 12) + 1
+    const sixMonthStartDate = `${sixMonthStartYear}-${String(normalizedSixMonthStartMonth).padStart(2, "0")}-01`
+    const sixMonthWindowStart = getZonedDayRangeUtc(sixMonthStartDate, studioTimeZone).start
 
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-    const sixMonthWindowStart = new Date(now.getFullYear(), now.getMonth() - 5, 1)
-
-    const [studio, upcomingClassesRaw, recentClasses, monthPerformance, sixMonthClasses, approvedReviews] = await Promise.all([
-      db.studio.findUnique({
-        where: { id: studioId },
-        select: {
-          stripeCurrency: true,
-        },
-      }),
+    const [upcomingClassesRaw, recentClasses, monthPerformance, sixMonthClasses, approvedReviews] = await Promise.all([
       db.classSession.findMany({
         where: {
           teacherId,
           studioId,
           startTime: {
-            gte: now,
-            lt: tomorrow
+            gte: todayRange.start,
+            lte: todayRange.end
           }
         },
         include: {
@@ -103,44 +110,50 @@ export async function GET() {
         orderBy: { startTime: "desc" },
         take: 5
       }),
-      fetchTeacherPerformanceWindow({
-        studioId,
-        teacherId,
-        startDate: startOfMonth,
-        endDate: now,
-      }),
-      db.classSession.findMany({
-        where: {
-          teacherId,
-          studioId,
-          startTime: {
-            gte: sixMonthWindowStart,
-            lt: now
-          }
-        },
-        select: {
-          startTime: true
-        }
-      }),
-      db.teacherReview.findMany({
-        where: {
-          studioId,
-          teacherId,
-          status: "APPROVED",
-          rating: { not: null },
-          publishedAt: { not: null },
-        },
-        include: {
-          client: {
-            select: {
-              firstName: true,
-              lastName: true,
+      moduleAccess.teacherReportsEnabled
+        ? fetchTeacherPerformanceWindow({
+            studioId,
+            teacherId,
+            startDate: startOfMonth,
+            endDate: now,
+          })
+        : Promise.resolve({ sessions: [], bookings: [] }),
+      moduleAccess.teacherReportsEnabled
+        ? db.classSession.findMany({
+            where: {
+              teacherId,
+              studioId,
+              startTime: {
+                gte: sixMonthWindowStart,
+                lt: now
+              }
             },
-          },
-        },
-        orderBy: [{ publishedAt: "desc" }, { submittedAt: "desc" }],
-        take: 6,
-      }),
+            select: {
+              startTime: true
+            }
+          })
+        : Promise.resolve([]),
+      moduleAccess.teacherReportsEnabled
+        ? db.teacherReview.findMany({
+            where: {
+              studioId,
+              teacherId,
+              status: "APPROVED",
+              rating: { not: null },
+              publishedAt: { not: null },
+            },
+            include: {
+              client: {
+                select: {
+                  firstName: true,
+                  lastName: true,
+                },
+              },
+            },
+            orderBy: [{ publishedAt: "desc" }, { submittedAt: "desc" }],
+            take: 6,
+          })
+        : Promise.resolve([]),
     ])
 
     const upcomingClasses = upcomingClassesRaw.map((classSession) => {
@@ -156,7 +169,18 @@ export async function GET() {
       }
     })
 
-    const performance = buildTeacherPerformanceSummary(monthPerformance.sessions, monthPerformance.bookings, 0)
+    const performance = moduleAccess.teacherReportsEnabled
+      ? buildTeacherPerformanceSummary(monthPerformance.sessions, monthPerformance.bookings, 0)
+      : {
+          totalClasses: recentClasses.length,
+          totalStudents: recentClasses.reduce((sum, classSession) => sum + classSession._count.bookings, 0),
+          revenue: 0,
+          retentionRate: 0,
+          avgFillRate: 0,
+          avgClassSize: 0,
+          completionRate: 0,
+          topClasses: [],
+        }
     const approvedRatings = approvedReviews
       .map((review) => review.rating)
       .filter((rating): rating is number => typeof rating === "number" && rating > 0)
@@ -165,7 +189,7 @@ export async function GET() {
         ? Number((approvedRatings.reduce((sum, rating) => sum + rating, 0) / approvedRatings.length).toFixed(1))
         : null
 
-    const monthlyClasses = buildMonthlyCountBuckets(now, 6)
+    const monthlyClasses = buildMonthlyCountBuckets(todayRange.start, 6)
     const monthlyClassesLookup = buildMonthlyBucketLookup(monthlyClasses)
     for (const classSession of sixMonthClasses) {
       addCountToMonthlyBuckets(monthlyClassesLookup, new Date(classSession.startTime))
@@ -202,9 +226,6 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to fetch stats" }, { status: 500 })
   }
 }
-
-
-
 
 
 

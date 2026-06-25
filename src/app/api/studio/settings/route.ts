@@ -8,6 +8,11 @@ import { isEmbedFontKey } from "@/lib/embed-fonts"
 import { isDemoStudioId } from "@/lib/demo-studio"
 import { revalidatePath } from "next/cache"
 import { sanitizeStudioBookingFlowConfigInput } from "@/lib/booking-flow-config"
+import {
+  DEFAULT_STUDIO_FEATURE_VISIBILITY,
+  resolveStudioFeatureVisibilityConfig,
+  sanitizeStudioFeatureVisibilityInput,
+} from "@/lib/studio-feature-visibility"
 import { normalizeTimeZone } from "@/lib/timezone"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
@@ -125,6 +130,7 @@ export async function GET() {
               reviewAutoPublishMinRating: true,
               teacherClassFlowContributionEnabled: true,
               bookingFlowConfig: true,
+              featureVisibilityConfig: true,
             },
           },
         },
@@ -339,6 +345,10 @@ export async function PATCH(request: NextRequest) {
       appConfig?.teacherClassFlowContributionEnabled === undefined
         ? undefined
         : Boolean(appConfig.teacherClassFlowContributionEnabled)
+    const nextFeatureVisibilityConfig =
+      appConfig?.featureVisibilityConfig === undefined
+        ? undefined
+        : sanitizeStudioFeatureVisibilityInput(appConfig.featureVisibilityConfig)
     const nextBookingFlowConfig =
       appConfig?.bookingFlowConfig === undefined
         ? undefined
@@ -436,6 +446,7 @@ export async function PATCH(request: NextRequest) {
             reviewAutoPublishMinRating: true,
             teacherClassFlowContributionEnabled: true,
             bookingFlowConfig: true,
+            featureVisibilityConfig: true,
           },
         },
       }
@@ -499,6 +510,7 @@ export async function PATCH(request: NextRequest) {
       nextWaitlistChatEnabled !== undefined ||
       nextReviewAutoPublishMinRating !== undefined ||
       nextTeacherClassFlowContributionEnabled !== undefined ||
+      nextFeatureVisibilityConfig !== undefined ||
       nextBookingFlowConfig !== undefined
     ) {
       await db.studioAppConfig.upsert({
@@ -524,6 +536,7 @@ export async function PATCH(request: NextRequest) {
           ...(nextTeacherClassFlowContributionEnabled !== undefined && {
             teacherClassFlowContributionEnabled: nextTeacherClassFlowContributionEnabled,
           }),
+          ...(nextFeatureVisibilityConfig !== undefined && { featureVisibilityConfig: nextFeatureVisibilityConfig }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },
         update: {
@@ -546,6 +559,7 @@ export async function PATCH(request: NextRequest) {
           ...(nextTeacherClassFlowContributionEnabled !== undefined && {
             teacherClassFlowContributionEnabled: nextTeacherClassFlowContributionEnabled,
           }),
+          ...(nextFeatureVisibilityConfig !== undefined && { featureVisibilityConfig: nextFeatureVisibilityConfig }),
           ...(nextBookingFlowConfig !== undefined && { bookingFlowConfig: nextBookingFlowConfig }),
         },
       })
@@ -596,6 +610,9 @@ export async function PATCH(request: NextRequest) {
       ...studio.appConfig,
       teacherClassFlowContributionEnabled:
         nextTeacherClassFlowContributionEnabled ?? studio.appConfig?.teacherClassFlowContributionEnabled ?? false,
+      featureVisibilityConfig:
+        nextFeatureVisibilityConfig ??
+        resolveStudioFeatureVisibilityConfig(studio.appConfig?.featureVisibilityConfig ?? DEFAULT_STUDIO_FEATURE_VISIBILITY),
       bookingFlowConfig: nextBookingFlowConfig ?? studio.appConfig?.bookingFlowConfig ?? null,
     }
 

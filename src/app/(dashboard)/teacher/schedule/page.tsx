@@ -127,6 +127,20 @@ export default function TeacherSchedulePage() {
   // Delete confirmation
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const mediaQuery = window.matchMedia("(max-width: 767px)")
+    const syncMobileView = () => {
+      if (mediaQuery.matches) {
+        setViewMode("list")
+      }
+    }
+
+    syncMobileView()
+    mediaQuery.addEventListener("change", syncMobileView)
+    return () => mediaQuery.removeEventListener("change", syncMobileView)
+  }, [])
+
   const formatInputDate = (date: Date) => {
     const year = date.getFullYear()
     const month = String(date.getMonth() + 1).padStart(2, "0")
@@ -511,37 +525,37 @@ export default function TeacherSchedulePage() {
       </Card>
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
         <Card className="border-0 shadow-sm">
-          <CardContent className="p-4 text-center">
-            <p className="text-2xl font-bold text-gray-900">{classes.length}</p>
-            <p className="text-sm text-gray-500">Classes This Week</p>
+          <CardContent className="p-3 sm:p-4 sm:text-center">
+            <p className="text-xl font-bold text-gray-900 sm:text-2xl">{classes.length}</p>
+            <p className="text-xs text-gray-500 sm:text-sm">Classes</p>
           </CardContent>
         </Card>
         <Card className="border-0 shadow-sm">
-          <CardContent className="p-4 text-center">
-            <p className="text-2xl font-bold text-emerald-600">
+          <CardContent className="p-3 sm:p-4 sm:text-center">
+            <p className="text-xl font-bold text-emerald-600 sm:text-2xl">
               {classes.reduce((sum, c) => sum + c._count.bookings, 0)}
             </p>
-            <p className="text-sm text-gray-500">Total Bookings</p>
+            <p className="text-xs text-gray-500 sm:text-sm">Bookings</p>
           </CardContent>
         </Card>
         <Card className="border-0 shadow-sm">
-          <CardContent className="p-4 text-center">
-            <p className="text-2xl font-bold text-violet-600">
+          <CardContent className="p-3 sm:p-4 sm:text-center">
+            <p className="text-xl font-bold text-violet-600 sm:text-2xl">
               {classes.length > 0
                 ? Math.round(classes.reduce((sum, c) => sum + (c._count.bookings / c.capacity) * 100, 0) / classes.length)
                 : 0}%
             </p>
-            <p className="text-sm text-gray-500">Avg. Fill Rate</p>
+            <p className="text-xs text-gray-500 sm:text-sm">Avg. Fill</p>
           </CardContent>
         </Card>
         <Card className="border-0 shadow-sm">
-          <CardContent className="p-4 text-center">
-            <p className="text-2xl font-bold text-red-600">
+          <CardContent className="p-3 sm:p-4 sm:text-center">
+            <p className="text-xl font-bold text-red-600 sm:text-2xl">
               {blockedTimes.length}
             </p>
-            <p className="text-sm text-gray-500">Blocked Times</p>
+            <p className="text-xs text-gray-500 sm:text-sm">Blocked</p>
           </CardContent>
         </Card>
       </div>
@@ -564,13 +578,13 @@ export default function TeacherSchedulePage() {
                   ) : (
                     listFilteredClasses.map((cls) => (
                       <Link key={cls.id} href={`/teacher/schedule/${cls.id}`}>
-                        <div className="grid gap-2 rounded-lg border bg-white p-4 hover:bg-gray-50 sm:grid-cols-[1.8fr_1.2fr_auto] sm:items-center">
+                        <div className="grid gap-3 rounded-xl border bg-white p-4 shadow-sm hover:bg-gray-50 sm:grid-cols-[1.8fr_1.2fr_auto] sm:items-center sm:shadow-none">
                           <div>
                             <p className="font-medium text-gray-900">{cls.classType.name}</p>
-                            <p className="text-sm text-gray-500">
-                              {formatSessionDateLabel(cls)}{" "}
-                              •{" "}
-                              {formatSessionTimeRange(cls)}
+                            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-500">
+                              <span>{formatSessionDateLabel(cls)}</span>
+                              <span className="text-gray-300">•</span>
+                              <span>{formatSessionTimeRange(cls)}</span>
                             </p>
                           </div>
                           <p className="text-sm text-gray-600 flex items-center gap-2">
@@ -961,7 +975,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
 
 
 
