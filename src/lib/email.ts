@@ -2,7 +2,7 @@ import { Resend } from "resend"
 import { db } from "@/lib/db"
 import { SystemEmailType } from "@prisma/client"
 import { sendSMS } from "@/lib/communications"
-import { resolveStudioPrimaryColor } from "@/lib/brand-color"
+import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily } from "@/lib/embed-fonts"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
 import {
@@ -480,6 +480,30 @@ interface TemplateVariables {
   [key: string]: string | number | undefined
 }
 
+function buildStudioEmailBranding(primaryColor: string | null | undefined) {
+  const resolvedPrimary = resolveStudioPrimaryColor(primaryColor)
+  const shades = buildShades(resolvedPrimary)
+  return {
+    primaryColor: resolvedPrimary,
+    primaryColorStrong: shades[800],
+  }
+}
+
+async function getStudioEmailBranding(studioId: string) {
+  const studio = await db.studio.findUnique({
+    where: { id: studioId },
+    select: { primaryColor: true },
+  })
+
+  return buildStudioEmailBranding(studio?.primaryColor)
+}
+
+function applyStudioEmailBranding(html: string, branding: ReturnType<typeof buildStudioEmailBranding>) {
+  return html
+    .replace(/#e3120b/gi, branding.primaryColor)
+    .replace(/#b10e08/gi, branding.primaryColorStrong)
+}
+
 /**
  * Replace template variables in a string
  */
@@ -501,7 +525,8 @@ export async function sendClientPasswordResetEmail(
   clientName: string,
   studioName: string
 ): Promise<SendEmailResult> {
-  const html = `
+  const branding = await getStudioEmailBranding(studioId)
+  const html = applyStudioEmailBranding(`
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -523,7 +548,7 @@ export async function sendClientPasswordResetEmail(
   </div>
 </body>
 </html>
-`
+`, branding)
 
   return sendStudioEmail(studioId, {
     to: clientEmail,
@@ -581,7 +606,8 @@ export async function sendClientWelcomeEmail(
   studioName: string,
   bookingUrl: string
 ): Promise<SendEmailResult> {
-  const html = `
+  const branding = await getStudioEmailBranding(studioId)
+  const html = applyStudioEmailBranding(`
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -606,7 +632,7 @@ export async function sendClientWelcomeEmail(
   </div>
 </body>
 </html>
-`
+`, branding)
 
   return sendStudioEmail(studioId, {
     to: clientEmail,
@@ -732,7 +758,8 @@ export async function sendBookingConfirmationEmail(params: {
 
   // Fall back to hardcoded HTML if template not available
   console.log("[EMAIL] Falling back to hardcoded booking confirmation email")
-  const html = `
+  const branding = await getStudioEmailBranding(studioId)
+  const html = applyStudioEmailBranding(`
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -789,7 +816,7 @@ export async function sendBookingConfirmationEmail(params: {
   </div>
 </body>
 </html>
-`
+`, branding)
 
   return sendStudioEmail(studioId, {
     to: clientEmail,
@@ -826,7 +853,8 @@ export async function sendClassReminderEmail(params: {
 
   const emoji = reminderType === '24hr' ? '📅' : '⏰'
 
-  const html = `
+  const branding = await getStudioEmailBranding(studioId)
+  const html = applyStudioEmailBranding(`
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -866,7 +894,7 @@ export async function sendClassReminderEmail(params: {
   </div>
 </body>
 </html>
-`
+`, branding)
 
   const subjectPrefix = reminderType === '24hr' ? 'Tomorrow' : 'Starting Soon'
 
@@ -945,7 +973,7 @@ export async function sendWaitlistNotificationEmail(params: {
   const shouldSendEmail = waitlistEmailEnabled && normalizedClientEmail.length > 0
   const shouldSendSms = waitlistSmsEnabled && Boolean(normalizedClientPhone)
   const shouldSendChat = waitlistChatEnabled && Boolean(clientId)
-  const studioPrimaryColor = resolveStudioPrimaryColor(studio?.primaryColor)
+  const { primaryColor: studioPrimaryColor } = buildStudioEmailBranding(studio?.primaryColor)
   const bodyFontFamily = resolveEmbedFontFamily(studio?.typographyConfig?.bodyFontKey)
   const effectiveStudioName = studio?.name || studioName
 
@@ -1305,8 +1333,17 @@ export async function sendSystemTemplateEmail(params: {
     let subject = template.subject
     let htmlBody = template.htmlBody
     let textBody = template.body
+    const branding = await getStudioEmailBranding(studioId)
 
-    for (const [key, value] of Object.entries(variables)) {
+    htmlBody = applyStudioEmailBranding(htmlBody, branding)
+
+    const brandedVariables: Record<string, string> = {
+      primaryColor: branding.primaryColor,
+      primaryColorStrong: branding.primaryColorStrong,
+      ...variables,
+    }
+
+    for (const [key, value] of Object.entries(brandedVariables)) {
       const placeholder = new RegExp(`\\{\\{${key}\\}\\}`, 'g')
       subject = subject.replace(placeholder, value)
       htmlBody = htmlBody.replace(placeholder, value)
