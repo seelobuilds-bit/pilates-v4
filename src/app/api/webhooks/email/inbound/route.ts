@@ -138,7 +138,7 @@ function parseThreadId(toAddress: string): {
   }
   
   // Studio to Client: s_{studioId}_c_{clientId}_{messageId}
-  const studioMatch = threadId.match(/^s_([^_]+)_c_([^_]+)_(.+)$/)
+  const studioMatch = threadId.match(/^s_(studio_[^_]+)_c_(client_[^_]+)_(.+)$/)
   if (studioMatch) {
     return {
       type: "studio",

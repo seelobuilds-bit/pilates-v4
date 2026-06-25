@@ -193,17 +193,17 @@ export async function sendEmail(
     let fromAddress: string
     let replyDomain = FALLBACK_EMAIL_DOMAIN
     let replyTo: string
+    let trackingMessageId: string | null = null
 
     if (studioId) {
       const routing = await getStudioEmailRouting(studioId)
       fromAddress = routing.from
       replyDomain = routing.replyDomain || FALLBACK_EMAIL_DOMAIN
 
-      // Generate thread ID for tracking replies
-      const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(7)}`
-      const threadId = emailParams.clientId 
-        ? `s_${studioId}_c_${emailParams.clientId}_${messageId}`
-        : `s_${studioId}_${messageId}`
+      trackingMessageId = `msg_${Date.now()}_${Math.random().toString(36).substring(7)}`
+      const threadId = emailParams.clientId
+        ? `m_${trackingMessageId}`
+        : `s_${studioId}_${trackingMessageId}`
 
       // Create trackable reply-to address
       replyTo = emailParams.replyTo || `reply+${threadId}@${replyDomain}`
@@ -233,6 +233,7 @@ export async function sendEmail(
     if (studioId && emailParams.clientId) {
       await db.message.create({
         data: {
+          ...(trackingMessageId ? { id: trackingMessageId } : {}),
           channel: "EMAIL",
           direction: "OUTBOUND",
           status: "SENT",

@@ -112,7 +112,10 @@ export async function loadTeacherEntityReport(args: {
           select: { firstName: true, lastName: true },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [
+        { classSession: { startTime: "desc" } },
+        { createdAt: "desc" },
+      ],
     }),
     db.classSession.findMany({
       where: {
@@ -219,7 +222,10 @@ export async function loadClientEntityReport(args: {
           },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [
+        { classSession: { startTime: "desc" } },
+        { createdAt: "desc" },
+      ],
       take: 20,
     }),
     db.booking.findMany({
@@ -247,7 +253,10 @@ export async function loadClientEntityReport(args: {
           },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [
+        { classSession: { startTime: "desc" } },
+        { createdAt: "desc" },
+      ],
     }),
     db.payment.findMany({
       where: {

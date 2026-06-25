@@ -63,7 +63,10 @@ export async function GET(
           }
         }
       },
-      orderBy: { createdAt: "desc" }
+      orderBy: [
+        { classSession: { startTime: "asc" } },
+        { createdAt: "desc" },
+      ]
     })
 
     // Add cancellation policy info to each booking
