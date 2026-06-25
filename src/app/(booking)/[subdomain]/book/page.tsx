@@ -1091,7 +1091,11 @@ export default function BookingPage() {
       }
     }
 
-    createPaymentIntent()
+    const paymentIntentTimer = window.setTimeout(() => {
+      void createPaymentIntent()
+    }, 350)
+
+    return () => window.clearTimeout(paymentIntentTimer)
   }, [
     paymentIntentSignatureInput,
     client,
