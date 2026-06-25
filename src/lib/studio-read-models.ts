@@ -4,6 +4,7 @@ import { getZonedDateFilterRangeUtc } from "@/lib/timezone"
 import type { BookingStatus, StudioCountry } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
+const CANCELLED_CLASS_AUDIT_MARKER = "Class cancelled by studio"
 
 export type StudioBrandingSummary = {
   id: string
@@ -44,7 +45,13 @@ export function buildStudioScheduleWhere(options: ScheduleFilterOptions) {
     studioId: string
     startTime?: { gte?: Date; lte?: Date }
     recurringGroupId?: string
+    OR?: Array<{ notes: null } | { NOT: { notes: { contains: string } } }>
   } = { studioId }
+
+  whereClause.OR = [
+    { notes: null },
+    { NOT: { notes: { contains: CANCELLED_CLASS_AUDIT_MARKER } } },
+  ]
 
   if (recurringGroupId) {
     whereClause.recurringGroupId = recurringGroupId
@@ -70,6 +77,7 @@ export async function fetchStudioScheduleClasses(whereClause: {
   studioId: string
   startTime?: { gte?: Date; lte?: Date }
   recurringGroupId?: string
+  OR?: Array<{ notes: null } | { NOT: { notes: { contains: string } } }>
 }) {
   const classes = await db.classSession.findMany({
     where: whereClause,

@@ -80,6 +80,14 @@ export async function cancelClassSessionsForStudio(
           client: { select: { id: true, email: true, firstName: true, lastName: true } },
         },
       },
+      _count: {
+        select: {
+          bookings: true,
+          reviews: true,
+          automationJobs: true,
+          swapRequests: true,
+        },
+      },
     },
   })
 
@@ -216,7 +224,13 @@ export async function cancelClassSessionsForStudio(
         },
       })
 
-      if (session.bookings.length === 0) {
+      const canHardDeleteSession =
+        session._count.bookings === 0 &&
+        session._count.reviews === 0 &&
+        session._count.automationJobs === 0 &&
+        session._count.swapRequests === 0
+
+      if (canHardDeleteSession) {
         await tx.waitlist.deleteMany({ where: { classSessionId: session.id } })
         await tx.classSession.delete({ where: { id: session.id } })
         deletedEmptyClasses += 1

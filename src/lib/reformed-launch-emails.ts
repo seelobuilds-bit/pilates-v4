@@ -5,7 +5,7 @@ import {
   Prisma,
 } from "@prisma/client"
 import { db } from "@/lib/db"
-import { sendStudioEmail } from "@/lib/email"
+import { sendStudioEmail, sendStudioEmailToClient } from "@/lib/email"
 
 export const REFORMED_LAUNCH_SUBDOMAIN = "reformed"
 export const LAUNCH_LINK_TTL_HOURS = 72
@@ -443,6 +443,8 @@ async function issueSetupLinkAndMaybeSend(args: {
 
   const sendResult = await maybeSendStudioEmail({
     studioId: args.run.studioId,
+    clientId: args.audience === "CLIENT" ? args.recipient.targetId : undefined,
+    clientName: args.audience === "CLIENT" ? args.recipient.name : undefined,
     to: args.recipient.email,
     subject: rendered.subject,
     html: rendered.html,
@@ -469,6 +471,8 @@ async function issueSetupLinkAndMaybeSend(args: {
 
 async function maybeSendStudioEmail(args: {
   studioId: string
+  clientId?: string
+  clientName?: string
   to: string
   subject: string
   html: string
@@ -479,6 +483,18 @@ async function maybeSendStudioEmail(args: {
       success: true,
       messageId: `dry_run_provider_disabled_${Date.now()}`,
     }
+  }
+
+  if (args.clientId) {
+    return sendStudioEmailToClient({
+      studioId: args.studioId,
+      clientId: args.clientId,
+      clientEmail: args.to,
+      clientName: args.clientName,
+      subject: args.subject,
+      body: args.text,
+      htmlBody: args.html,
+    })
   }
 
   return sendStudioEmail(args.studioId, {

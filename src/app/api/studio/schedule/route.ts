@@ -13,6 +13,7 @@ import {
 } from "@/lib/timezone"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
+const CANCELLED_CLASS_AUDIT_MARKER = "Class cancelled by studio"
 
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -62,24 +63,34 @@ async function checkTimeSlotConflicts(
     where: {
       studioId,
       id: excludeClassId ? { not: excludeClassId } : undefined,
-      OR: [
-        // Same teacher at overlapping time
+      AND: [
         {
-          teacherId,
-          AND: [
-            { startTime: { lt: endTime } },
-            { endTime: { gt: startTime } }
+          OR: [
+            { notes: null },
+            { NOT: { notes: { contains: CANCELLED_CLASS_AUDIT_MARKER } } },
+          ],
+        },
+        {
+          OR: [
+            // Same teacher at overlapping time
+            {
+              teacherId,
+              AND: [
+                { startTime: { lt: endTime } },
+                { endTime: { gt: startTime } }
+              ]
+            },
+            // Same location at overlapping time
+            {
+              locationId,
+              AND: [
+                { startTime: { lt: endTime } },
+                { endTime: { gt: startTime } }
+              ]
+            }
           ]
         },
-        // Same location at overlapping time
-        {
-          locationId,
-          AND: [
-            { startTime: { lt: endTime } },
-            { endTime: { gt: startTime } }
-          ]
-        }
-      ]
+      ],
     },
     include: {
       classType: { select: { name: true } },

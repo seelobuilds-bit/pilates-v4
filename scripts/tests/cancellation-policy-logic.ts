@@ -119,7 +119,18 @@ function run() {
   const ownerScheduleRoute = readFileSync(join(repoRoot, "src/app/api/studio/schedule/route.ts"), "utf8")
   assert.match(ownerScheduleRoute, /preview/)
   assert.match(ownerScheduleRoute, /cancelClassSessionsForStudio/)
+  assert.match(ownerScheduleRoute, /CANCELLED_CLASS_AUDIT_MARKER/)
   assert.doesNotMatch(ownerScheduleRoute, /classes have active bookings\. Cancel bookings first/)
+
+  const cancellationHelper = readFileSync(join(repoRoot, "src/lib/class-session-cancellation.ts"), "utf8")
+  assert.match(cancellationHelper, /session\._count\.bookings === 0/)
+  assert.match(cancellationHelper, /session\._count\.reviews === 0/)
+  assert.match(cancellationHelper, /session\._count\.automationJobs === 0/)
+  assert.match(cancellationHelper, /session\._count\.swapRequests === 0/)
+
+  const scheduleReadModel = readFileSync(join(repoRoot, "src/lib/studio-read-models.ts"), "utf8")
+  assert.match(scheduleReadModel, /CANCELLED_CLASS_AUDIT_MARKER/)
+  assert.match(scheduleReadModel, /notes: null/)
 
   const emailSource = readFileSync(join(repoRoot, "src/lib/email.ts"), "utf8")
   assert.match(emailSource, /refundCurrency/)
