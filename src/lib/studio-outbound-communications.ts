@@ -1,6 +1,6 @@
 import { db } from "@/lib/db"
 
-const DEFAULT_LOCKED_STUDIO_SUBDOMAINS = ["reformed", "reformed-ukauseed1"] as const
+const DEFAULT_LOCKED_STUDIO_SUBDOMAINS = ["reformed-ukauseed1"] as const
 const DEFAULT_LOCKED_STUDIO_EMAIL_ALLOWLIST = ["seelobuilds@gmail.com", "seelocurrent@gmail.com"] as const
 const LOCKED_STUDIO_SUBDOMAINS_ENV = "OUTBOUND_COMMUNICATIONS_LOCKED_STUDIO_SUBDOMAINS"
 const LOCKED_STUDIO_EMAIL_ALLOWLIST_ENV = "OUTBOUND_COMMUNICATIONS_LOCKED_STUDIO_EMAIL_ALLOWLIST"
