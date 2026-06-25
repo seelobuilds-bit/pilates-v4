@@ -165,12 +165,28 @@ export function renderLaunchMessage(message: LaunchMessage, variables: Record<st
 
   const subject = replace(message.subject)
   const text = replace(message.body)
-  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;color:#111827;max-width:640px;margin:0 auto;padding:24px;">${text
+  const setupUrl = variables.setupUrl || ""
+  const htmlLines = text
     .split("\n")
-    .map((line) => (line.trim() ? `<p>${escapeHtml(line)}</p>` : "<br>"))
-    .join("")}</div>`
+    .map((line) => {
+      const trimmed = line.trim()
+      if (!trimmed) return "<div style=\"height:12px;line-height:12px;\">&nbsp;</div>"
+      if (setupUrl && (trimmed === setupUrl || trimmed === "[ Set My Password ]")) {
+        return renderSetupButton(setupUrl)
+      }
+      if (setupUrl && trimmed.toLowerCase().includes("[password link]")) {
+        return `<p style="margin:0 0 14px;font-size:13px;line-height:1.6;color:#4b5563;">or copy this link into your browser:<br><a href="${escapeAttribute(setupUrl)}" style="color:#111827;text-decoration:underline;word-break:break-all;">${escapeHtml(setupUrl)}</a></p>`
+      }
+      return `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#111827;">${escapeHtml(trimmed)}</p>`
+    })
+    .join("")
+  const html = `<div style="margin:0;background:#ffffff;padding:0;"><div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827;max-width:640px;margin:0 auto;padding:32px 24px;">${htmlLines}</div></div>`
 
   return { subject, text, html }
+}
+
+function renderSetupButton(setupUrl: string) {
+  return `<div style="margin:22px 0 10px;"><a href="${escapeAttribute(setupUrl)}" style="display:inline-block;background:#111111;color:#ffffff;text-decoration:none;border-radius:8px;padding:13px 22px;font-size:15px;font-weight:700;line-height:1.2;">Set My Password</a></div>`
 }
 
 function escapeHtml(value: string) {
@@ -180,6 +196,10 @@ function escapeHtml(value: string) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;")
+}
+
+function escapeAttribute(value: string) {
+  return escapeHtml(value).replace(/`/g, "&#96;")
 }
 
 export async function createLaunchRun(args: {

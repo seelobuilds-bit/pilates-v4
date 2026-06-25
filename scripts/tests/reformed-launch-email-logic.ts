@@ -13,6 +13,8 @@ assert.match(launchHelper, /REFORMED_LAUNCH_SUBDOMAIN = "reformed"/, "launch too
 assert.match(launchHelper, /REFORMED_LAUNCH_EMAILS_PROVIDER_SEND_ENABLED/, "provider sending should be behind an explicit env guard")
 assert.match(launchHelper, /LAUNCH_LINK_TTL_HOURS = 72/, "setup links should expire after 72 hours")
 assert.match(launchHelper, /sendStudioEmail\(args\.studioId/, "launch sends should pass studioId through the studio email lock")
+assert.match(launchHelper, /background:#111111/, "launch setup button should render black")
+assert.match(launchHelper, /Set My Password/, "launch setup email should render a password button")
 assert.match(launchHelper, /startsWith\("blocked_"\)/, "blocked Reformed sends should not be counted as sent")
 assert.match(launchHelper, /startsWith\("dry_run_"\)/, "provider-disabled dry runs should not be counted as sent")
 assert.match(launchHelper, /markLaunchSetupCompleted/, "setup completion should be auditable")

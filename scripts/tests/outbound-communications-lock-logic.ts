@@ -11,7 +11,7 @@ function readSource(file: string) {
 const lockHelper = readSource("src/lib/studio-outbound-communications.ts")
 assert.match(lockHelper, /DEFAULT_LOCKED_STUDIO_SUBDOMAINS = \["reformed", "reformed-ukauseed1"\]/, "Reformed should be locked by default while live-data testing")
 assert.match(lockHelper, /OUTBOUND_COMMUNICATIONS_LOCKED_STUDIO_SUBDOMAINS/, "lock helper should support an env override")
-assert.match(lockHelper, /DEFAULT_LOCKED_STUDIO_EMAIL_ALLOWLIST = \["seelobuilds@gmail.com"\]/, "locked studios should allow only the explicit Reformed test email by default")
+assert.match(lockHelper, /DEFAULT_LOCKED_STUDIO_EMAIL_ALLOWLIST = \["seelobuilds@gmail.com", "seelocurrent@gmail.com"\]/, "locked studios should allow only the explicit Reformed test emails by default")
 assert.match(lockHelper, /OUTBOUND_COMMUNICATIONS_LOCKED_STUDIO_EMAIL_ALLOWLIST/, "lock helper should support an email allowlist override")
 assert.match(lockHelper, /outboundCommunicationsLocked/, "lock helper should support a studio config flag")
 assert.match(lockHelper, /normalized === "none"/, "lock helper should support an env unlock escape hatch")
