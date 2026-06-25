@@ -246,6 +246,11 @@ assert.match(
   /where: \{ stripePaymentIntentId: paymentIntentId \}/,
   "booking embed payment confirmation should recover from stale payment IDs by looking up the PaymentIntent payment row"
 )
+assert.match(
+  embedConfirmPaymentRouteSource,
+  /await db\.payment\.update\(\{\s+where: \{ id: payment\.id \}/,
+  "booking embed payment confirmation should update the recovered payment row, not a stale submitted paymentId"
+)
 
 const mobileScheduleBookRouteSource = fs.readFileSync("src/app/api/mobile/schedule/book/route.ts", "utf8")
 assert.match(

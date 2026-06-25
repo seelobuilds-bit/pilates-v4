@@ -97,7 +97,7 @@ export async function POST(
 
     // Update payment status
     await db.payment.update({
-      where: { id: paymentId },
+      where: { id: payment.id },
       data: {
         status: "SUCCEEDED",
         stripeChargeId: paymentIntent.latest_charge as string,
@@ -506,7 +506,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 
 
 
