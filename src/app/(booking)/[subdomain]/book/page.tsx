@@ -31,6 +31,7 @@ import {
 } from "lucide-react"
 
 const TRACKING_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{5,127}$/
+const BOOKING_DATE_WINDOW_DAYS = 15
 
 function normalizeTrackingCode(value: string | null) {
   if (!value) return null
@@ -990,7 +991,7 @@ export default function BookingPage() {
       selectedLocation?.timezone ||
       studioData?.timezone ||
       "UTC"
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < BOOKING_DATE_WINDOW_DAYS; i++) {
       const date = new Date(today)
       date.setDate(today.getDate() + i)
       const dateStr = getDatePartsInTimeZone(date, calendarTimeZone).date
