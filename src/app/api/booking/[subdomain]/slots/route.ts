@@ -77,7 +77,8 @@ export async function GET(
           },
           include: {
             teacher: {
-              include: {
+              select: {
+                id: true,
                 user: { select: { firstName: true, lastName: true } },
               },
             },
@@ -117,7 +118,8 @@ export async function GET(
           },
           include: {
             teacher: {
-              include: {
+              select: {
+                id: true,
                 user: { select: { firstName: true, lastName: true } },
               },
             },
@@ -151,8 +153,8 @@ export async function GET(
     if (sessions.length === 0 && subdomain === DEMO_SUBDOMAIN && !classSessionId && date) {
       const [teacher, classType, location] = await Promise.all([
         teacherId
-          ? db.teacher.findUnique({ where: { id: teacherId }, include: { user: { select: { firstName: true, lastName: true } } } })
-          : db.teacher.findFirst({ where: { studioId: studio.id }, include: { user: { select: { firstName: true, lastName: true } } } }),
+          ? db.teacher.findUnique({ where: { id: teacherId }, select: { id: true, user: { select: { firstName: true, lastName: true } } } })
+          : db.teacher.findFirst({ where: { studioId: studio.id }, select: { id: true, user: { select: { firstName: true, lastName: true } } } }),
         classTypeId
           ? db.classType.findUnique({ where: { id: classTypeId }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true } })
           : db.classType.findFirst({ where: { studioId: studio.id }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true } }),

@@ -80,10 +80,11 @@ export async function GET(
         },
         teachers: {
           where: { isActive: true },
-          include: {
+          select: {
+            id: true,
             user: {
               select: { firstName: true, lastName: true }
-            }
+            },
           }
         },
         merchStore: {
