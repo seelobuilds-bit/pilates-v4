@@ -505,6 +505,7 @@ interface ClientInfo {
     creditsUsedInInterval: number
     currentIntervalEnd: string | null
     nextChargeAt: string | null
+    creditRefreshAt?: string | null
   }>
 }
 
@@ -1656,15 +1657,21 @@ export default function BookingPage() {
     paymentAmountMinor !== null
       ? toMajorCurrencyAmount(paymentAmountMinor, paymentFormCurrency)
       : totalPrice
-  const activeMembershipRenewalDate =
-    activeLocationMembership?.nextChargeAt || activeLocationMembership?.currentIntervalEnd || null
-  const activeMembershipRenewalLabel = activeMembershipRenewalDate
-    ? formatDateInTimeZone(activeMembershipRenewalDate, studioTimeZone, {
+  const activeMembershipNextDate =
+    activeLocationMembership?.creditRefreshAt ||
+    activeLocationMembership?.nextChargeAt ||
+    activeLocationMembership?.currentIntervalEnd ||
+    null
+  const activeMembershipNextLabel = activeMembershipNextDate
+    ? formatDateInTimeZone(activeMembershipNextDate, studioTimeZone, {
         day: "numeric",
         month: "short",
         year: "numeric",
       })
     : null
+  const activeMembershipNextLabelPrefix = activeLocationMembership?.creditRefreshAt
+    ? "Next credit refresh"
+    : "Next renewal"
   const selectedRecurringDuplicatesActiveMembership =
     bookingType === "recurring" &&
     selectedSubscriptionOffer &&
@@ -1882,8 +1889,8 @@ export default function BookingPage() {
                         <div className="mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
                           <p className="font-medium">{activeLocationMembership.title} is active</p>
                           <p>
-                            {activeMembershipRemainingCredits} of {activeMembershipCredits} membership credit{activeMembershipCredits === 1 ? "" : "s"} remaining
-                            {activeMembershipRenewalLabel ? ` until ${activeMembershipRenewalLabel}` : ""}.
+                            {activeMembershipRemainingCredits} of {activeMembershipCredits} membership credit{activeMembershipCredits === 1 ? "" : "s"} remaining.
+                            {activeMembershipNextLabel ? ` ${activeMembershipNextLabelPrefix}: ${activeMembershipNextLabel}.` : ""}
                           </p>
                         </div>
                       )}

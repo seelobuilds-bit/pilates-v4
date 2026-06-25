@@ -5,8 +5,14 @@ import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
+function getCreditRefreshAt(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null
+  const value = (metadata as { sessionsRefresh?: unknown }).sessionsRefresh
+  return typeof value === "string" ? value : null
+}
+
 async function getActiveMemberships(studioId: string, clientId: string) {
-  return db.clientBookingPlan.findMany({
+  const memberships = await db.clientBookingPlan.findMany({
     where: {
       studioId,
       clientId,
@@ -25,8 +31,15 @@ async function getActiveMemberships(studioId: string, clientId: string) {
       creditsUsedInInterval: true,
       currentIntervalEnd: true,
       nextChargeAt: true,
+      metadata: true,
     },
   })
+
+  return memberships.map((membership) => ({
+    ...membership,
+    creditRefreshAt: getCreditRefreshAt(membership.metadata),
+    metadata: undefined,
+  }))
 }
 
 export async function POST(
