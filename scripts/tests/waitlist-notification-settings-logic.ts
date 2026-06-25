@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { canReachWaitlistClient } from "../../src/lib/waitlist"
+import { canReachWaitlistClient, countActiveWaitlistHolds } from "../../src/lib/waitlist"
 
-function run() {
+async function run() {
   assert.equal(
     canReachWaitlistClient(null, { email: "client@example.com", phone: null }),
     true,
@@ -50,7 +50,13 @@ function run() {
     "disabled SMS is ignored even when a phone number exists",
   )
 
+  assert.equal(
+    await countActiveWaitlistHolds({} as never, "class_123"),
+    0,
+    "waitlist notifications no longer reserve exclusive claim holds",
+  )
+
   console.log("waitlist notification setting checks passed")
 }
 
-run()
+void run()

@@ -60,27 +60,31 @@ export async function GET(
       })
     })
 
-    if (queueResult.promoted?.expiresAt) {
-      void sendWaitlistNotificationEmail({
+    if (queueResult.notified.length > 0) {
+      void Promise.all(
+        queueResult.notified.map((entry) =>
+          sendWaitlistNotificationEmail({
         studioId: studio.id,
         studioName: studio.name,
-        clientId: queueResult.promoted.client.id,
-        clientEmail: queueResult.promoted.client.email,
-        clientPhone: queueResult.promoted.client.phone,
-        clientName: queueResult.promoted.client.firstName,
-        className: queueResult.promoted.classSession.classType.name,
-        teacherName: `${queueResult.promoted.classSession.teacher.user.firstName} ${queueResult.promoted.classSession.teacher.user.lastName}`,
-        locationName: queueResult.promoted.classSession.location.name,
-        startTime: queueResult.promoted.classSession.startTime,
-        timeZone: queueResult.promoted.classSession.timezone || queueResult.promoted.classSession.location.timezone || undefined,
-        position: queueResult.promoted.position,
+        clientId: entry.client.id,
+        clientEmail: entry.client.email,
+        clientPhone: entry.client.phone,
+        clientName: entry.client.firstName,
+        className: entry.classSession.classType.name,
+        teacherName: `${entry.classSession.teacher.user.firstName} ${entry.classSession.teacher.user.lastName}`,
+        locationName: entry.classSession.location.name,
+        startTime: entry.classSession.startTime,
+        timeZone: entry.classSession.timezone || entry.classSession.location.timezone || undefined,
+        position: entry.position,
         claimUrl: buildWaitlistClaimUrl({
           subdomain,
-          waitlistId: queueResult.promoted.id,
+          waitlistId: entry.id,
           requestOrigin: request.nextUrl.origin,
         }),
-        expiresAt: queueResult.promoted.expiresAt,
-      }).catch((emailError) => {
+        expiresAt: entry.expiresAt,
+          })
+        )
+      ).catch((emailError) => {
         console.error("Failed to send waitlist notification while fetching waitlist claim:", emailError)
       })
     }

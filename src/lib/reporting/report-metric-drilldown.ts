@@ -169,7 +169,7 @@ function liveBookings(data: StudioReportMetricDrilldownData) {
 }
 
 function resolveReportedBookingRevenue(booking: DrilldownBooking, refundMode: RevenueRefundMode) {
-  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
   if (refundMode === "gross") return gross
   if (booking.payment?.status === "REFUNDED" || booking.payment?.status === "FAILED") return 0
   return Math.max(0, gross - (booking.payment?.refundedAmount ?? 0))

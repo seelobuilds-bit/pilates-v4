@@ -19,6 +19,7 @@ const response = runMobileTeacherReport({
         status: "COMPLETED",
         clientId: "client_1",
         paidAmount: 30,
+        payment: { status: "SUCCEEDED" },
         classSession: {
           startTime: new Date("2026-03-01T10:00:00.000Z"),
           classType: { price: 30 },

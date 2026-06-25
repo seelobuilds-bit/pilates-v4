@@ -44,6 +44,13 @@ export async function loadMobileOwnerReportData(args: {
           select: {
             status: true,
             paidAmount: true,
+            payment: {
+              select: {
+                status: true,
+                refundedAmount: true,
+                currency: true,
+              },
+            },
             classSession: {
               select: {
                 startTime: true,
@@ -70,6 +77,13 @@ export async function loadMobileOwnerReportData(args: {
           select: {
             status: true,
             paidAmount: true,
+            payment: {
+              select: {
+                status: true,
+                refundedAmount: true,
+                currency: true,
+              },
+            },
             classSession: {
               select: {
                 startTime: true,

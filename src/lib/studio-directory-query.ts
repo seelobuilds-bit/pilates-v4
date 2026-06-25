@@ -1,8 +1,11 @@
 import { db } from "@/lib/db"
 
-export function fetchStudioClassTypes(studioId: string) {
+export function fetchStudioClassTypes(studioId: string, options: { includeInactive?: boolean } = {}) {
   return db.classType.findMany({
-    where: { studioId },
+    where: {
+      studioId,
+      ...(options.includeInactive ? {} : { isActive: true }),
+    },
     orderBy: { name: "asc" },
   })
 }

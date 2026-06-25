@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import bcrypt from "bcryptjs"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
+import { markLaunchSetupCompleted } from "@/lib/reformed-launch-emails"
 
 const RATE_LIMIT_MESSAGE = "Too many reset attempts. Please try again later."
 
@@ -25,7 +26,7 @@ export async function POST(request: NextRequest) {
     if (!rateLimit.allowed) return rateLimitResponse(rateLimit.retryAfterSeconds)
 
     const body = await request.json()
-    const { token, password } = body
+    const { token, password, mode } = body
 
     if (!token || !password) {
       return NextResponse.json({ error: "Token and password are required" }, { status: 400 })
@@ -40,7 +41,15 @@ export async function POST(request: NextRequest) {
       where: {
         resetToken: token,
         resetTokenExpiry: { gt: new Date() }
-      }
+      },
+      include: {
+        teacher: {
+          select: {
+            id: true,
+            studio: { select: { subdomain: true } },
+          },
+        },
+      },
     })
 
     if (!user) {
@@ -60,10 +69,18 @@ export async function POST(request: NextRequest) {
       }
     })
 
-    return NextResponse.json({ message: "Password reset successfully" })
+    if (mode === "setup" && user.role === "TEACHER" && user.teacher?.studio.subdomain === "reformed") {
+      await markLaunchSetupCompleted({ audience: "TEACHER", targetId: user.id })
+      return NextResponse.json({
+        message: "Password set successfully",
+        email: user.email,
+        redirectTo: "/teacher",
+      })
+    }
+
+    return NextResponse.json({ message: "Password reset successfully", email: user.email, redirectTo: "/login" })
   } catch (error) {
     console.error("Reset password error:", error)
     return NextResponse.json({ error: "Failed to reset password" }, { status: 500 })
   }
 }
-

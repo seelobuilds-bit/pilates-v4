@@ -493,7 +493,7 @@ export default function NewAutomationPage() {
                     className="w-full max-w-[220px] bg-white"
                   />
                   <p className="text-xs text-amber-700">
-                    Example: setting this to 5 sends after a client's 5th, 10th, 15th class and so on.
+                    Example: setting this to 5 sends after a client&apos;s 5th, 10th, 15th class and so on.
                   </p>
                 </div>
               </div>

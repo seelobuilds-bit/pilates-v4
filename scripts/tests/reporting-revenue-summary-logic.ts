@@ -6,6 +6,7 @@ const revenueInput = {
     {
       status: "CONFIRMED",
       paidAmount: 20,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         classType: { name: "Reformer", price: 25 },
         location: { name: "Central" },
@@ -14,6 +15,7 @@ const revenueInput = {
     {
       status: "COMPLETED",
       paidAmount: null,
+      payment: null,
       classSession: {
         classType: { name: "Reformer", price: 25 },
         location: { name: "Central" },
@@ -22,6 +24,7 @@ const revenueInput = {
     {
       status: "NO_SHOW",
       paidAmount: 30,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         classType: { name: "Tower", price: 30 },
         location: { name: "North" },
@@ -30,6 +33,7 @@ const revenueInput = {
     {
       status: "CANCELLED",
       paidAmount: 999,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         classType: { name: "Ignored", price: 999 },
         location: { name: "Ignored" },
@@ -61,6 +65,7 @@ const revenueInput = {
     {
       status: "CONFIRMED",
       paidAmount: null,
+      payment: null,
       classSession: {
         classType: { price: 40 },
       },
@@ -68,6 +73,7 @@ const revenueInput = {
     {
       status: "CANCELLED",
       paidAmount: 100,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         classType: { price: 100 },
       },
@@ -88,6 +94,7 @@ const revenueInput = {
     {
       status: "COMPLETED",
       paidAmount: 15,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         startTime: new Date("2026-03-02T09:00:00.000Z"),
         classType: { price: 25 },
@@ -96,6 +103,7 @@ const revenueInput = {
     {
       status: "COMPLETED",
       paidAmount: null,
+      payment: null,
       classSession: {
         startTime: new Date("2026-02-10T09:00:00.000Z"),
         classType: { price: 35 },
@@ -104,6 +112,7 @@ const revenueInput = {
     {
       status: "CANCELLED",
       paidAmount: 999,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         startTime: new Date("2026-03-03T09:00:00.000Z"),
         classType: { price: 999 },
@@ -126,37 +135,37 @@ const revenueInput = {
 
 const summary = buildRevenueSummary(revenueInput)
 
-assert.equal(summary.total, 110)
-assert.equal(summary.previousTotal, 52)
+assert.equal(summary.total, 85)
+assert.equal(summary.previousTotal, 12)
 
 assert.deepEqual(summary.byLocation, [
-  { name: "Central", amount: 45 },
+  { name: "Central", amount: 20 },
   { name: "North", amount: 30 },
   { name: "Online store", amount: 35 },
 ])
 assert.deepEqual(summary.byClassType, [
-  { name: "Reformer", amount: 45 },
+  { name: "Reformer", amount: 20 },
   { name: "Tower", amount: 30 },
   { name: "Studio Store", amount: 35 },
 ])
 
 assert.equal(summary.monthly.length, 6)
 assert.deepEqual(summary.monthly.map((bucket) => bucket.month), ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar"])
-assert.equal(summary.monthly[4].amount, 35)
+assert.equal(summary.monthly[4].amount, 0)
 assert.equal(summary.monthly[5].amount, 50)
-assert.equal(summary.monthly[4].target, 35)
+assert.equal(summary.monthly[4].target, 0)
 assert.equal(summary.monthly[5].target, 50)
 
 const grossSummary = buildRevenueSummary({ ...revenueInput, refundMode: "gross" })
-assert.equal(grossSummary.total, 215)
-assert.equal(grossSummary.previousTotal, 52)
+assert.equal(grossSummary.total, 190)
+assert.equal(grossSummary.previousTotal, 12)
 assert.deepEqual(grossSummary.byLocation, [
-  { name: "Central", amount: 45 },
+  { name: "Central", amount: 20 },
   { name: "North", amount: 30 },
   { name: "Online store", amount: 140 },
 ])
 assert.deepEqual(grossSummary.byClassType, [
-  { name: "Reformer", amount: 45 },
+  { name: "Reformer", amount: 20 },
   { name: "Tower", amount: 30 },
   { name: "Studio Store", amount: 40 },
   { name: "Store", amount: 100 },

@@ -13,6 +13,8 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
   const searchParams = useSearchParams()
   const router = useRouter()
   const token = searchParams.get("token")
+  const mode = searchParams.get("mode")
+  const isSetup = mode === "setup"
   
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
@@ -40,7 +42,7 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
       const res = await fetch(`/api/booking/${subdomain}/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password })
+        body: JSON.stringify({ token, password, mode })
       })
 
       const data = await res.json()
@@ -48,7 +50,7 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
       if (res.ok) {
         setSuccess(true)
         setTimeout(() => {
-          router.push(`/${subdomain}/account`)
+          router.push(data.redirectTo || `/${subdomain}/account`)
         }, 3000)
       } else {
         setError(data.error || "Failed to reset password")
@@ -88,9 +90,11 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
           <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="h-8 w-8 text-green-600" />
           </div>
-          <CardTitle className="text-2xl font-bold">Password Reset!</CardTitle>
+          <CardTitle className="text-2xl font-bold">{isSetup ? "Password Set!" : "Password Reset!"}</CardTitle>
           <CardDescription>
-            Your password has been reset successfully. Redirecting to login...
+            {isSetup
+              ? "Your password has been set successfully. Taking you to your account..."
+              : "Your password has been reset successfully. Taking you to your account..."}
           </CardDescription>
         </CardHeader>
         <CardFooter className="justify-center">
@@ -106,10 +110,10 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
     <Card className="w-full max-w-md border-0 shadow-xl">
       <CardHeader className="space-y-1">
         <CardTitle className="text-2xl font-bold text-center">
-          Reset Your Password
+          {isSetup ? "Set Your Password" : "Reset Your Password"}
         </CardTitle>
         <CardDescription className="text-center">
-          Enter your new password below
+          {isSetup ? "Create a password for your Reformed account" : "Enter your new password below"}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -150,7 +154,7 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
             ) : (
               <>
                 <Lock className="h-4 w-4 mr-2" />
-                Reset Password
+                {isSetup ? "Set Password" : "Reset Password"}
               </>
             )}
           </Button>
@@ -184,4 +188,3 @@ export default function ClientResetPasswordPage({
     </div>
   )
 }
-

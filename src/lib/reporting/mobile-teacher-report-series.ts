@@ -10,6 +10,9 @@ type TeacherBooking = {
   status: BookingStatus
   clientId: string
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+  } | null
   classSession: {
     startTime: Date
     classType: {
@@ -56,7 +59,7 @@ export function buildMobileTeacherSeries(args: {
     if (index < 0) continue
     nonCancelledByBucket[index] += 1
     series[index].metrics.revenue = roundCurrency(
-      series[index].metrics.revenue + resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+      series[index].metrics.revenue + resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
     )
     studentsByBucket[index].add(booking.clientId)
     if (booking.status === "COMPLETED") {

@@ -104,9 +104,22 @@ function run() {
   )
   assert.match(myBookingsRoute, /resolveBookingCancellationOutcome/)
   assert.match(myBookingsRoute, /cancellationPolicy/)
-  assert.match(myBookingsRoute, /const \{ payment, \.\.\.bookingResponse \} = booking/)
+  assert.match(myBookingsRoute, /creditLedger/)
+  assert.match(myBookingsRoute, /const \{ payment, creditLedger, \.\.\.bookingResponse \} = booking/)
   assert.match(myBookingsRoute, /creditRestored: outcome\.shouldRestoreCredit/)
   assert.match(myBookingsRoute, /refundStatus: outcome\.refundStatus/)
+
+  const ownerClassRoute = readFileSync(
+    join(repoRoot, "src/app/api/studio/schedule/[classId]/route.ts"),
+    "utf8"
+  )
+  assert.match(ownerClassRoute, /cancelClassSessionsForStudio/)
+  assert.doesNotMatch(ownerClassRoute, /getStripe/)
+
+  const ownerScheduleRoute = readFileSync(join(repoRoot, "src/app/api/studio/schedule/route.ts"), "utf8")
+  assert.match(ownerScheduleRoute, /preview/)
+  assert.match(ownerScheduleRoute, /cancelClassSessionsForStudio/)
+  assert.doesNotMatch(ownerScheduleRoute, /classes have active bookings\. Cancel bookings first/)
 
   const emailSource = readFileSync(join(repoRoot, "src/lib/email.ts"), "utf8")
   assert.match(emailSource, /refundCurrency/)

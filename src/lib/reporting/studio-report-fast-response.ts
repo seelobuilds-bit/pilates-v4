@@ -9,7 +9,6 @@ import { ratioPercentage } from "./metrics"
 import type { RevenueRefundMode } from "./store-revenue"
 
 type CountRow = { count: bigint | number | null }
-type SumRow = { sum: number | null }
 type RevenueRow = { amount: number | null; currency: string | null }
 type NamedAmountRow = { name: string | null; amount: number | null; currency: string | null }
 type BookingStatusRow = { status: string; count: bigint | number | null }
@@ -168,6 +167,14 @@ export async function buildFastStudioReportResponse(args: {
   const refundSql = refundMode === "gross"
     ? Prisma.sql`0`
     : Prisma.sql`COALESCE(p."refundedAmount", 0)`
+  const paidBookingAmountSql = Prisma.sql`
+    CASE
+      WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+      THEN COALESCE(b."paidAmount", 0)
+      ELSE 0
+    END
+  `
+  const bookingRevenueSql = Prisma.sql`GREATEST(0, ${paidBookingAmountSql} - ${refundSql})`
 
   const [studio, locations, paymentCurrencyRows, stripeAccountCurrencyRows] = await Promise.all([
     db.studio.findUnique({
@@ -223,7 +230,7 @@ export async function buildFastStudioReportResponse(args: {
     db.$queryRaw<RevenueRow[]>`
       SELECT
         COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
-        SUM(GREATEST(0, COALESCE(b."paidAmount", ct."price", 0) - ${refundSql}))::float AS amount
+        SUM(${bookingRevenueSql})::float AS amount
       FROM "Booking" b
       JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
       JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
@@ -238,7 +245,7 @@ export async function buildFastStudioReportResponse(args: {
     db.$queryRaw<RevenueRow[]>`
       SELECT
         COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
-        SUM(GREATEST(0, COALESCE(b."paidAmount", ct."price", 0) - ${refundSql}))::float AS amount
+        SUM(${bookingRevenueSql})::float AS amount
       FROM "Booking" b
       JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
       JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
@@ -254,7 +261,7 @@ export async function buildFastStudioReportResponse(args: {
       SELECT
         l."name",
         COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
-        SUM(GREATEST(0, COALESCE(b."paidAmount", ct."price", 0) - ${refundSql}))::float AS amount
+        SUM(${bookingRevenueSql})::float AS amount
       FROM "Booking" b
       JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
       JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
@@ -271,7 +278,7 @@ export async function buildFastStudioReportResponse(args: {
       SELECT
         ct."name",
         COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
-        SUM(GREATEST(0, COALESCE(b."paidAmount", ct."price", 0) - ${refundSql}))::float AS amount
+        SUM(${bookingRevenueSql})::float AS amount
       FROM "Booking" b
       JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
       JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
@@ -510,7 +517,7 @@ export async function buildFastStudioReportResponse(args: {
         COUNT(DISTINCT b."clientId") FILTER (WHERE b."status" <> 'CANCELLED') AS students,
         COUNT(b."id") FILTER (WHERE b."status" IN ('CONFIRMED', 'COMPLETED', 'NO_SHOW')) AS attendance,
         COALESCE(SUM(DISTINCT cs."capacity"), 0)::float AS capacity,
-        SUM(GREATEST(0, COALESCE(b."paidAmount", ct."price", 0) - ${refundSql}))::float AS revenue
+        SUM(${bookingRevenueSql})::float AS revenue
       FROM "Teacher" t
       JOIN "User" u ON u."id" = t."userId"
       LEFT JOIN "ClassSession" cs ON cs."teacherId" = t."id"
@@ -530,7 +537,7 @@ export async function buildFastStudioReportResponse(args: {
       WITH booking_days AS (
         SELECT
           DATE_TRUNC('day', cs."startTime") AS date,
-          SUM(GREATEST(0, COALESCE(b."paidAmount", ct."price", 0) - ${refundSql}))::float AS revenue,
+          SUM(${bookingRevenueSql})::float AS revenue,
           COUNT(b."id") FILTER (WHERE b."status" <> 'CANCELLED') AS bookings,
           COUNT(DISTINCT b."clientId") FILTER (WHERE b."status" <> 'CANCELLED') AS "uniqueClients"
         FROM "Booking" b
@@ -593,10 +600,6 @@ export async function buildFastStudioReportResponse(args: {
   const previousRevenue = convertRevenueRows(previousBookingRevenueRows, reportDisplayCurrency)
   const totalRevenue = currentRevenue.total
   const previousTotalRevenue = previousRevenue.total
-  const revenuePercentChange =
-    previousTotalRevenue > 0
-      ? Math.round((((totalRevenue - previousTotalRevenue) / previousTotalRevenue) * 100) * 10) / 10
-      : 0
 
   const classSummary = classSummaryRows[0]
   const totalClasses = toNumber(classSummary?.total)

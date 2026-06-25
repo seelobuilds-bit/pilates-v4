@@ -2,7 +2,7 @@ import { db } from "@/lib/db"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Building2, Users, Calendar, Plus, ArrowRight, Target } from "lucide-react"
+import { Building2, Users, Calendar, Plus, ArrowRight, Target, ShieldCheck } from "lucide-react"
 
 export default async function HQDashboardPage() {
   const [studioCount, clientCount, leadCount, classCount, recentStudios] = await Promise.all([
@@ -46,7 +46,27 @@ export default async function HQDashboardPage() {
           </Button>
         </Link>
       </div>
-      
+
+      <Card className="mb-8 border-0 shadow-sm">
+        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50">
+              <ShieldCheck className="h-5 w-5 text-emerald-600" />
+            </div>
+            <div>
+              <h2 className="font-semibold text-gray-900">Reformed launch readiness</h2>
+              <p className="text-sm text-gray-500">Guarded customer and teacher password setup blasts.</p>
+            </div>
+          </div>
+          <Link href="/hq/reformed-launch" className="w-full sm:w-auto">
+            <Button variant="outline" className="w-full sm:w-auto">
+              Open launch tool
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+          </Link>
+        </CardContent>
+      </Card>
+
       {/* Stats Grid */}
       <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="border-0 shadow-sm">

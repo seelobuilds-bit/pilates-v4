@@ -26,6 +26,7 @@ const bookings = [
   {
     status: "COMPLETED",
     paidAmount: null,
+    payment: null,
     classSession: {
       startTime: new Date("2026-03-01T09:00:00.000Z"),
       location: { name: "City Studio" },
@@ -34,6 +35,7 @@ const bookings = [
   {
     status: "CONFIRMED",
     paidAmount: 0,
+    payment: { status: "SUCCEEDED" },
     classSession: {
       startTime: new Date("2026-03-01T09:00:00.000Z"),
       location: { name: "City Studio" },
@@ -42,6 +44,7 @@ const bookings = [
   {
     status: "CANCELLED",
     paidAmount: null,
+    payment: null,
     classSession: {
       startTime: new Date("2026-03-02T09:00:00.000Z"),
       location: { name: "Harbor Studio" },
@@ -57,7 +60,7 @@ const stats = buildClassTypeEntityStats({
 })
 
 assert.equal(stats.totalBookings, 3)
-assert.equal(stats.totalRevenue, 100)
+assert.equal(stats.totalRevenue, 0)
 assert.equal(stats.avgAttendance, 1)
 assert.equal(stats.topTeachers[0]?.name, "Ada Bell")
 assert.equal(stats.topLocations[0]?.name, "City Studio")

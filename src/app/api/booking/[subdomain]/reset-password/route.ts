@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import bcrypt from "bcryptjs"
+import { cookies } from "next/headers"
+import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
+import { markLaunchSetupCompleted } from "@/lib/reformed-launch-emails"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
 
 const RATE_LIMIT_MESSAGE = "Too many reset attempts. Please try again later."
@@ -29,7 +32,7 @@ export async function POST(
     if (!rateLimit.allowed) return rateLimitResponse(rateLimit.retryAfterSeconds)
 
     const body = await request.json()
-    const { token, password } = body
+    const { token, password, mode } = body
 
     if (!token || !password) {
       return NextResponse.json({ error: "Token and password are required" }, { status: 400 })
@@ -41,7 +44,8 @@ export async function POST(
 
     // Find studio
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      select: { id: true, subdomain: true }
     })
 
     if (!studio) {
@@ -74,10 +78,40 @@ export async function POST(
       }
     })
 
-    return NextResponse.json({ message: "Password reset successfully" })
+    if (mode === "setup") {
+      await markLaunchSetupCompleted({ audience: "CLIENT", targetId: client.id })
+
+      if (!isJWTConfigured()) {
+        return NextResponse.json({ error: "Password set, but client auto-login is not configured" }, { status: 500 })
+      }
+
+      const sessionToken = createClientToken({
+        clientId: client.id,
+        studioId: studio.id,
+        email: client.email,
+      })
+
+      if (!sessionToken) {
+        return NextResponse.json({ error: "Password set, but failed to create session" }, { status: 500 })
+      }
+
+      const cookieStore = await cookies()
+      cookieStore.set(`client_token_${studio.subdomain}`, sessionToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 7,
+      })
+
+      return NextResponse.json({
+        message: "Password set successfully",
+        redirectTo: `/${studio.subdomain}/account`,
+      })
+    }
+
+    return NextResponse.json({ message: "Password reset successfully", redirectTo: `/${studio.subdomain}/account` })
   } catch (error) {
     console.error("Reset password error:", error)
     return NextResponse.json({ error: "Failed to reset password" }, { status: 500 })
   }
 }
-

@@ -4,6 +4,9 @@ type TeacherBookingLike = {
   status: string
   clientId: string
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+  } | null
   classSession: {
     classType: {
       price: number

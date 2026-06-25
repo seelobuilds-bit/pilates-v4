@@ -4,6 +4,7 @@ import { getSession } from "@/lib/session"
 import crypto from "crypto"
 import { buildStudioScheduleWhere, fetchStudioScheduleClasses } from "@/lib/studio-read-models"
 import type { BookingStatus } from "@prisma/client"
+import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import {
   getDatePartsInTimeZone,
   resolveLocationTimeZone,
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
     // Verify the class type, teacher, and location belong to this studio
     const [classType, teacher, location, studio] = await Promise.all([
       db.classType.findFirst({
-        where: { id: classTypeId, studioId: session.user.studioId }
+        where: { id: classTypeId, studioId: session.user.studioId, isActive: true }
       }),
       db.teacher.findFirst({
         where: { id: teacherId, studioId: session.user.studioId }
@@ -372,7 +373,7 @@ export async function DELETE(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { classIds, recurringGroupId, futureOnly } = body
+    const { classIds, recurringGroupId, futureOnly, preview } = body
 
     // If deleting by recurring group
     if (recurringGroupId) {
@@ -390,39 +391,54 @@ export async function DELETE(request: NextRequest) {
         whereClause.startTime = { gte: new Date() }
       }
 
-      // First check for bookings
       const classesWithBookings = await db.classSession.findMany({
         where: whereClause,
-        include: {
+        select: {
+          id: true,
+          startTime: true,
+          classType: { select: { name: true } },
           _count: {
             select: {
               bookings: {
                 where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
               },
+              waitlists: {
+                where: { status: { in: ["WAITING", "NOTIFIED"] } },
+              },
             },
-          }
-        }
+          },
+        },
       })
 
-      const classesWithActiveBookings = classesWithBookings.filter(c => c._count.bookings > 0)
-      
-      if (classesWithActiveBookings.length > 0) {
-        return NextResponse.json({ 
-          error: "Some classes have bookings",
-          classesWithBookings: classesWithActiveBookings.length,
-          totalBookings: classesWithActiveBookings.reduce((sum, c) => sum + c._count.bookings, 0),
-          message: `${classesWithActiveBookings.length} classes have active bookings. Cancel bookings first or use force delete.`
-        }, { status: 400 })
+      if (preview) {
+        return NextResponse.json({
+          success: true,
+          preview: true,
+          classes: classesWithBookings.length,
+          classesWithBookings: classesWithBookings.filter((classSession) => classSession._count.bookings > 0).length,
+          totalBookings: classesWithBookings.reduce((sum, classSession) => sum + classSession._count.bookings, 0),
+          totalWaitlist: classesWithBookings.reduce((sum, classSession) => sum + classSession._count.waitlists, 0),
+          impactedClasses: classesWithBookings.map((classSession) => ({
+            id: classSession.id,
+            startTime: classSession.startTime,
+            className: classSession.classType.name,
+            bookings: classSession._count.bookings,
+            waitlist: classSession._count.waitlists,
+          })),
+        })
       }
 
-      const result = await db.classSession.deleteMany({
-        where: whereClause
+      const result = await cancelClassSessionsForStudio(db, {
+        studioId: session.user.studioId,
+        classSessionIds: classesWithBookings.map((classSession) => classSession.id),
+        actorUserId: session.user.id,
       })
 
       return NextResponse.json({ 
         success: true, 
-        deleted: result.count,
-        message: `Deleted ${result.count} classes from recurring series`
+        deleted: result.deletedEmptyClasses,
+        message: `Cancelled ${result.cancelledClasses} classes from recurring series`,
+        ...result,
       })
     }
 
@@ -434,43 +450,56 @@ export async function DELETE(request: NextRequest) {
           id: { in: classIds },
           studioId: session.user.studioId
         },
-        include: {
+        select: {
+          id: true,
+          startTime: true,
+          classType: { select: { name: true } },
           _count: {
             select: {
               bookings: {
                 where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
               },
+              waitlists: {
+                where: { status: { in: ["WAITING", "NOTIFIED"] } },
+              },
             },
-          }
-        }
+          },
+        },
       })
 
       if (classes.length !== classIds.length) {
         return NextResponse.json({ error: "Some classes not found or unauthorized" }, { status: 400 })
       }
 
-      const classesWithActiveBookings = classes.filter(c => c._count.bookings > 0)
-      
-      if (classesWithActiveBookings.length > 0) {
-        return NextResponse.json({ 
-          error: "Some classes have bookings",
-          classesWithBookings: classesWithActiveBookings.length,
-          totalBookings: classesWithActiveBookings.reduce((sum, c) => sum + c._count.bookings, 0),
-          message: `${classesWithActiveBookings.length} classes have active bookings. Cancel bookings first.`
-        }, { status: 400 })
+      if (preview) {
+        return NextResponse.json({
+          success: true,
+          preview: true,
+          classes: classes.length,
+          classesWithBookings: classes.filter((classSession) => classSession._count.bookings > 0).length,
+          totalBookings: classes.reduce((sum, classSession) => sum + classSession._count.bookings, 0),
+          totalWaitlist: classes.reduce((sum, classSession) => sum + classSession._count.waitlists, 0),
+          impactedClasses: classes.map((classSession) => ({
+            id: classSession.id,
+            startTime: classSession.startTime,
+            className: classSession.classType.name,
+            bookings: classSession._count.bookings,
+            waitlist: classSession._count.waitlists,
+          })),
+        })
       }
 
-      const result = await db.classSession.deleteMany({
-        where: {
-          id: { in: classIds },
-          studioId: session.user.studioId
-        }
+      const result = await cancelClassSessionsForStudio(db, {
+        studioId: session.user.studioId,
+        classSessionIds: classes.map((classSession) => classSession.id),
+        actorUserId: session.user.id,
       })
 
       return NextResponse.json({ 
         success: true, 
-        deleted: result.count,
-        message: `Deleted ${result.count} classes`
+        deleted: result.deletedEmptyClasses,
+        message: `Cancelled ${result.cancelledClasses} classes`,
+        ...result,
       })
     }
 

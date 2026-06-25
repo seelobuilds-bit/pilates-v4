@@ -9,6 +9,11 @@ const NON_CANCELLED_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "
 type BookingLike = {
   status: BookingStatus
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+    refundedAmount?: number | null
+    currency?: string | null
+  } | null
   classSession: {
     classType: {
       price: number

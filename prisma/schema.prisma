@@ -502,6 +502,78 @@ enum CampaignStatus {
   CANCELLED
 }
 
+enum LaunchEmailAudience {
+  CLIENT
+  TEACHER
+}
+
+enum LaunchEmailRunStatus {
+  DRY_RUN
+  TEST_SENT
+  CONFIRMED
+}
+
+enum LaunchEmailRecipientStatus {
+  PENDING
+  DRY_RUN
+  SENT
+  BLOCKED
+  FAILED
+}
+
+model LaunchEmailAuditRun {
+  id                  String               @id @default(cuid())
+  studioId            String
+  studioSubdomain     String
+  audience            LaunchEmailAudience
+  status              LaunchEmailRunStatus @default(DRY_RUN)
+  subject             String
+  body                String               @db.Text
+  testRecipientEmail  String?
+  confirmationPhrase  String
+  providerSend        Boolean              @default(false)
+  totalRecipients     Int                  @default(0)
+  sentCount           Int                  @default(0)
+  blockedCount        Int                  @default(0)
+  failedCount         Int                  @default(0)
+  setupCompletedCount Int                  @default(0)
+  createdByUserId     String?
+  confirmedByUserId   String?
+  confirmedAt         DateTime?
+  metadata            Json?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  recipients LaunchEmailAuditRecipient[]
+
+  @@index([studioId, audience, createdAt])
+  @@index([studioSubdomain, audience, createdAt])
+}
+
+model LaunchEmailAuditRecipient {
+  id               String                     @id @default(cuid())
+  runId            String
+  run              LaunchEmailAuditRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
+  audience         LaunchEmailAudience
+  targetId         String
+  email            String
+  name             String
+  status           LaunchEmailRecipientStatus @default(PENDING)
+  messageId        String?
+  error            String?
+  sentAt           DateTime?
+  setupTokenExpiry DateTime?
+  setupCompletedAt DateTime?
+  resendCount      Int                        @default(0)
+  metadata         Json?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  @@index([runId, status])
+  @@index([audience, targetId, createdAt])
+  @@index([email])
+}
+
 model Campaign {
   id      String         @id @default(cuid())
   name    String

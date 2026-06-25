@@ -19,18 +19,18 @@ const sessions = [
 ]
 
 const bookings = [
-  { status: "COMPLETED", clientId: "a", paidAmount: 20, classSession: { classType: { price: 17 } } },
-  { status: "CONFIRMED", clientId: "b", paidAmount: null, classSession: { classType: { price: 17 } } },
-  { status: "CANCELLED", clientId: "c", paidAmount: 0, classSession: { classType: { price: 17 } } },
-  { status: "NO_SHOW", clientId: "a", paidAmount: 17, classSession: { classType: { price: 17 } } },
-  { status: "COMPLETED", clientId: "d", paidAmount: 18, classSession: { classType: { price: 17 } } },
+  { status: "COMPLETED", clientId: "a", paidAmount: 20, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 17 } } },
+  { status: "CONFIRMED", clientId: "b", paidAmount: null, payment: null, classSession: { classType: { price: 17 } } },
+  { status: "CANCELLED", clientId: "c", paidAmount: 0, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 17 } } },
+  { status: "NO_SHOW", clientId: "a", paidAmount: 17, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 17 } } },
+  { status: "COMPLETED", clientId: "d", paidAmount: 18, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 17 } } },
 ]
 
 const summary = buildTeacherPerformanceSummary(sessions, bookings, 1)
 
 if (summary.totalClasses !== 3) throw new Error("Expected 3 classes")
 if (summary.totalStudents !== 3) throw new Error(`Expected 3 unique students, got ${summary.totalStudents}`)
-if (summary.revenue !== 72) throw new Error(`Expected revenue 72, got ${summary.revenue}`)
+if (summary.revenue !== 55) throw new Error(`Expected revenue 55, got ${summary.revenue}`)
 if (summary.avgClassSize !== 1.3) throw new Error(`Expected avg class size 1.3, got ${summary.avgClassSize}`)
 if (summary.avgFillRate !== 15) throw new Error(`Expected avg fill 15, got ${summary.avgFillRate}`)
 if (summary.completionRate !== 50) throw new Error(`Expected completion 50, got ${summary.completionRate}`)

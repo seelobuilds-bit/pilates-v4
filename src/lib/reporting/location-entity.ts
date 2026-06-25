@@ -44,6 +44,7 @@ export type LocationEntityBookingLike = {
     }
   }
   payment?: {
+    status?: string | null
     currency: string
   } | null
 }
@@ -60,11 +61,11 @@ export function buildLocationEntityStats(params: {
   const { nonCancelledBookings } = buildNonCancelledBookingAggregate({
     bookings,
     getStatus: (booking) => booking.status,
-    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price),
+    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment),
   })
 
   const bookingRevenue = nonCancelledBookings.reduce((sum, booking) => {
-    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
     return sum + convertReportCurrency(amount, booking.payment?.currency || displayCurrency, displayCurrency)
   }, 0)
 
@@ -112,7 +113,7 @@ export function buildLocationEntityStats(params: {
   const monthlyLookup = buildMonthlyBucketLookup(monthlyBuckets)
   for (const booking of nonCancelledBookings) {
     const date = new Date(booking.classSession.startTime)
-    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+    const amount = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
     addRevenueToMonthlyBuckets(
       monthlyLookup,
       date,

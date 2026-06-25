@@ -49,6 +49,7 @@ const data = {
       status: "CONFIRMED",
       clientId: "client-1",
       paidAmount: 30,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         startTime: classSessions[0].startTime,
         teacherId: "teacher-1",
@@ -60,6 +61,7 @@ const data = {
       status: "ATTENDED",
       clientId: "client-2",
       paidAmount: 25,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: {
         startTime: classSessions[0].startTime,
         teacherId: "teacher-1",
@@ -71,6 +73,7 @@ const data = {
       status: "ATTENDED",
       clientId: "client-1",
       paidAmount: null,
+      payment: null,
       classSession: {
         startTime: classSessions[1].startTime,
         teacherId: "teacher-2",
@@ -140,12 +143,12 @@ const revenue = buildStudioReportMetricDrilldown({
 })
 
 assert.equal(revenue.metric.format, "currency")
-assert.equal(revenue.summary.value, 108)
+assert.equal(revenue.summary.value, 90)
 assert.equal(revenue.summary.rowCount, 4)
 assert.equal(revenue.selectedLocationId, "loc-1")
 assert.equal(revenue.locations.length, 2)
 assert.equal(revenue.series.find((point) => point.date === "2026-03-01")?.value, 55)
-assert.equal(revenue.series.find((point) => point.date === "2026-03-02")?.value, 53)
+assert.equal(revenue.series.find((point) => point.date === "2026-03-02")?.value, 35)
 assert.equal(revenue.rows.find((row) => row.metadata?.source === "STORE")?.label, "Store order SO-1001")
 
 const grossRevenue = buildStudioReportMetricDrilldown({
@@ -157,9 +160,9 @@ const grossRevenue = buildStudioReportMetricDrilldown({
   refundMode: "gross",
 })
 
-assert.equal(grossRevenue.summary.value, 212)
+assert.equal(grossRevenue.summary.value, 194)
 assert.equal(grossRevenue.summary.rowCount, 5)
-assert.equal(grossRevenue.series.find((point) => point.date === "2026-03-02")?.value, 58)
+assert.equal(grossRevenue.series.find((point) => point.date === "2026-03-02")?.value, 40)
 assert.equal(grossRevenue.series.find((point) => point.date === "2026-03-03")?.value, 99)
 assert.equal(grossRevenue.rows.find((row) => row.id.includes("order-refunded"))?.value, 99)
 

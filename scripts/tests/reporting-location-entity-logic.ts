@@ -17,6 +17,7 @@ const bookings = [
     clientId: "c1",
     status: "COMPLETED",
     paidAmount: null,
+    payment: null,
     createdAt: new Date("2026-03-01T12:00:00.000Z"),
     client: { firstName: "Mia", lastName: "Lopez", isActive: true },
     classSession: {
@@ -34,12 +35,13 @@ const bookings = [
       startTime: new Date("2026-03-02T09:00:00.000Z"),
       classType: { name: "Mat", price: 30 },
     },
-    payment: { currency: "gbp" },
+    payment: { status: "SUCCEEDED", currency: "gbp" },
   },
   {
     clientId: "c3",
     status: "CANCELLED",
     paidAmount: null,
+    payment: null,
     createdAt: new Date("2026-03-03T12:00:00.000Z"),
     client: { firstName: "Ola", lastName: "Price", isActive: true },
     classSession: {
@@ -69,7 +71,7 @@ const stats = buildLocationEntityStats({
 
 assert.equal(stats.totalBookings, 2)
 assert.equal(stats.currency, "gbp")
-assert.equal(stats.totalRevenue, 195)
+assert.equal(stats.totalRevenue, 155)
 assert.equal(stats.activeClients, 1)
 assert.equal(stats.avgClassSize, 1)
 assert.equal(stats.topClasses[0]?.name, "Reformer")

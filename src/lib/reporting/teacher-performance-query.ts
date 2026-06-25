@@ -15,6 +15,9 @@ export type TeacherPerformanceBookingRow = {
   status: string
   clientId: string
   paidAmount: number | null
+  payment: {
+    status: string
+  } | null
   classSession: {
     startTime: Date
     classType: {
@@ -72,6 +75,11 @@ export async function fetchTeacherPerformanceWindow(args: {
         status: true,
         clientId: true,
         paidAmount: true,
+        payment: {
+          select: {
+            status: true,
+          },
+        },
         classSession: {
           select: {
             startTime: true,

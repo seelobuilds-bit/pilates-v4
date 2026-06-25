@@ -5,8 +5,19 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
+import {
+  presentClassTypeName,
+  presentTeacherUser,
+  resolveBookingFlowPresentationConfig,
+} from "@/lib/booking-flow-presentation"
 
 const ACTIVE_BOOKING_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
+
+function getBookingFlowConfig(appConfig: unknown) {
+  return appConfig && typeof appConfig === "object" && "bookingFlowConfig" in appConfig
+    ? (appConfig as { bookingFlowConfig?: unknown }).bookingFlowConfig
+    : undefined
+}
 
 type BookingCounter = {
   pending: number
@@ -220,6 +231,9 @@ export async function GET(
     }
 
     if (decoded.role === "CLIENT") {
+      const presentation = resolveBookingFlowPresentationConfig(getBookingFlowConfig(studio.appConfig))
+      const presentedClassType = presentClassTypeName(basePayload.session.classType, presentation)
+      const presentedTeacherUser = presentTeacherUser(basePayload.session.teacher, presentation)
       const clientId = decoded.clientId || decoded.sub
       const clientCredits = await getClientCreditBalance(db, {
         studio,
@@ -241,6 +255,15 @@ export async function GET(
 
       return NextResponse.json({
         ...basePayload,
+        session: {
+          ...basePayload.session,
+          classType: presentedClassType,
+          teacher: {
+            ...basePayload.session.teacher,
+            firstName: presentedTeacherUser.firstName,
+            lastName: presentedTeacherUser.lastName,
+          },
+        },
         clientBooking: clientBooking
           ? {
               id: clientBooking.id,

@@ -11,6 +11,9 @@ type TeacherBookingLike = {
   status: string
   clientId: string
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+  } | null
   classSession: {
     classType: {
       price: number
@@ -38,7 +41,7 @@ export function buildTeacherPerformanceSummary(
     decimals,
     getStatus: (booking) => booking.status,
     getClientId: (booking) => booking.clientId,
-    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price),
+    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment),
   })
 
   const totalAttendance = sessions.reduce((sum, session) => sum + countAttendedBookings(session.bookings), 0)

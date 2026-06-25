@@ -5,8 +5,19 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import {
+  presentClassTypeName,
+  presentTeacherUser,
+  resolveBookingFlowPresentationConfig,
+} from "@/lib/booking-flow-presentation"
 
 const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+function getBookingFlowConfig(appConfig: unknown) {
+  return appConfig && typeof appConfig === "object" && "bookingFlowConfig" in appConfig
+    ? (appConfig as { bookingFlowConfig?: unknown }).bookingFlowConfig
+    : undefined
+}
 
 function parseDateOrFallback(value: string | null, fallback: Date, timeZone: string) {
   if (!value) return fallback
@@ -36,7 +47,10 @@ function mapSession(session: {
   teacher: { user: { firstName: string; lastName: string } }
   location: { id: string; name: string }
   _count: { bookings: number }
-}) {
+}, presentation?: ReturnType<typeof resolveBookingFlowPresentationConfig>) {
+  const classType = presentation ? presentClassTypeName(session.classType, presentation) : session.classType
+  const teacherUser = presentation ? presentTeacherUser(session.teacher.user, presentation) : session.teacher.user
+
   return {
     id: session.id,
     startTime: session.startTime.toISOString(),
@@ -45,13 +59,13 @@ function mapSession(session: {
     bookedCount: session._count.bookings,
     classType: {
       id: session.classType.id,
-      name: session.classType.name,
+      name: classType.name,
       price: session.classType.price,
     },
     teacher: {
       id: session.teacherId,
-      firstName: session.teacher.user.firstName,
-      lastName: session.teacher.user.lastName,
+      firstName: teacherUser.firstName,
+      lastName: teacherUser.lastName,
     },
     location: {
       id: session.location.id,
@@ -108,6 +122,7 @@ export async function GET(request: NextRequest) {
     const decoded = auth.decoded
     const studio = auth.studio
     const studioSummary = toMobileStudioSummary(studio)
+    const presentation = resolveBookingFlowPresentationConfig(getBookingFlowConfig(studio.appConfig))
     const studioTimeZone = resolveStudioTimeZone({
       studioTimeZone: studio.timezone,
       country: studio.country,
@@ -164,7 +179,7 @@ export async function GET(request: NextRequest) {
         from: from.toISOString(),
         to: to.toISOString(),
         mode,
-        items: sessions.map(mapSession),
+        items: sessions.map((session) => mapSession(session)),
       })
     }
 
@@ -243,7 +258,7 @@ export async function GET(request: NextRequest) {
             ? creditByLocation.get(session.location.id) || 0
             : client.total
           return {
-            ...mapSession(session),
+            ...mapSession(session, presentation),
             bookingId: booking?.id,
             bookingStatus: booking?.status,
             ...resolveClientBookingAction({
@@ -310,7 +325,7 @@ export async function GET(request: NextRequest) {
       to: to.toISOString(),
       mode,
       items: bookings.map((booking) => ({
-        ...mapSession(booking.classSession),
+        ...mapSession(booking.classSession, presentation),
         bookingId: booking.id,
         bookingStatus: booking.status,
       })),

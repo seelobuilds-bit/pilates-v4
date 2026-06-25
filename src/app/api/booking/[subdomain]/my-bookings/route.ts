@@ -47,6 +47,14 @@ export async function GET(
             currency: true,
           },
         },
+        creditLedger: {
+          where: {
+            delta: { lt: 0 },
+            reason: { in: ["booking", "mobile_booking"] },
+          },
+          select: { id: true },
+          take: 1,
+        },
         classSession: {
           include: {
             classType: true,
@@ -60,7 +68,7 @@ export async function GET(
 
     // Add cancellation policy info to each booking
     const bookingsWithPolicy = bookings.map(booking => {
-      const { payment, ...bookingResponse } = booking
+      const { payment, creditLedger, ...bookingResponse } = booking
       const classStartTime = new Date(booking.classSession.startTime)
       const now = new Date()
       const hoursUntilClass = (classStartTime.getTime() - now.getTime()) / (1000 * 60 * 60)
@@ -81,7 +89,8 @@ export async function GET(
         cancellationInfo = "Class has passed"
       } else {
         const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
-        const isCreditBooking = !booking.paymentId && !payment && (booking.paidAmount || 0) > 0
+        const isCreditBooking =
+          !booking.paymentId && !payment && ((booking.paidAmount || 0) > 0 || creditLedger.length > 0)
         const previewRefundAmount = (booking.paidAmount || 0) * 0.5
         const outcome = resolveBookingCancellationOutcome({
           hoursUntilClass,

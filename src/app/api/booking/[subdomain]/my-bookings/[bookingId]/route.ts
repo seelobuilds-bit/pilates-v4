@@ -56,6 +56,14 @@ export async function DELETE(
       },
       include: {
         payment: true,
+        creditLedger: {
+          where: {
+            delta: { lt: 0 },
+            reason: { in: ["booking", "mobile_booking"] },
+          },
+          select: { id: true },
+          take: 1,
+        },
         classSession: {
           include: {
             classType: true
@@ -92,7 +100,8 @@ export async function DELETE(
     )
 
     let refundReference: string | null = null
-    const isCreditBooking = !booking.paymentId && !booking.payment && (booking.paidAmount || 0) > 0
+    const isCreditBooking =
+      !booking.paymentId && !booking.payment && ((booking.paidAmount || 0) > 0 || booking.creditLedger.length > 0)
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
@@ -269,32 +278,36 @@ export async function DELETE(
       cancellationType
     }).catch(err => console.error('Failed to send cancellation email:', err))
 
-    const { promoted } = await processWaitlistQueue(db, {
+    const { notified } = await processWaitlistQueue(db, {
       classSessionId: booking.classSessionId,
       studioId: studio.id,
     })
 
-    if (promoted) {
-      sendWaitlistNotificationEmail({
+    if (notified.length > 0) {
+      void Promise.all(
+        notified.map((entry) =>
+          sendWaitlistNotificationEmail({
         studioId: studio.id,
         studioName: studio.name,
-        clientId: promoted.client.id,
-        clientEmail: promoted.client.email,
-        clientPhone: promoted.client.phone,
-        clientName: promoted.client.firstName,
-        className: promoted.classSession.classType.name,
-        teacherName: `${promoted.classSession.teacher.user.firstName} ${promoted.classSession.teacher.user.lastName}`,
-        locationName: promoted.classSession.location.name,
-        startTime: promoted.classSession.startTime,
-        timeZone: promoted.classSession.timezone || promoted.classSession.location.timezone || undefined,
-        position: promoted.position,
+        clientId: entry.client.id,
+        clientEmail: entry.client.email,
+        clientPhone: entry.client.phone,
+        clientName: entry.client.firstName,
+        className: entry.classSession.classType.name,
+        teacherName: `${entry.classSession.teacher.user.firstName} ${entry.classSession.teacher.user.lastName}`,
+        locationName: entry.classSession.location.name,
+        startTime: entry.classSession.startTime,
+        timeZone: entry.classSession.timezone || entry.classSession.location.timezone || undefined,
+        position: entry.position,
         claimUrl: buildWaitlistClaimUrl({
           subdomain,
-          waitlistId: promoted.id,
+          waitlistId: entry.id,
           requestOrigin: request.nextUrl.origin,
         }),
-        expiresAt: promoted.expiresAt!,
-      }).catch(err => console.error('Failed to send waitlist notification:', err))
+        expiresAt: entry.expiresAt,
+          })
+        )
+      ).catch(err => console.error('Failed to send waitlist notification:', err))
     }
 
     void scheduleAutomationJobsForBookingCancelled(updatedBooking.id).catch((automationError) => {
@@ -311,7 +324,8 @@ export async function DELETE(
       refundReference,
       lateFeePercent,
       message,
-      waitlistNotified: !!promoted
+      waitlistNotified: notified.length > 0,
+      waitlistNotifiedCount: notified.length,
     })
   } catch (error) {
     console.error("Cancellation error:", error)

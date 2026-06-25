@@ -375,6 +375,37 @@ export function StudioBookingFlowEditor(props: {
 
       <Card className="border-0 shadow-sm">
         <CardHeader>
+          <CardTitle>Customer Display</CardTitle>
+          <CardDescription>Hide operational names in public booking while keeping reports and internal schedules unchanged.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 md:grid-cols-2">
+          <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">Hide class type names</p>
+              <p className="mt-1 text-xs text-gray-500">Clients see a generic class label in booking screens and public slot data.</p>
+            </div>
+            <Switch
+              checked={value.normal.hideClassTypeNames}
+              disabled={disabled}
+              onCheckedChange={(checked) => setNormal((normal) => ({ ...normal, hideClassTypeNames: checked }))}
+            />
+          </div>
+          <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">Hide teacher names</p>
+              <p className="mt-1 text-xs text-gray-500">Clients see Instructor instead of individual teacher names.</p>
+            </div>
+            <Switch
+              checked={value.normal.hideTeacherNames}
+              disabled={disabled}
+              onCheckedChange={(checked) => setNormal((normal) => ({ ...normal, hideTeacherNames: checked }))}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-0 shadow-sm">
+        <CardHeader>
           <CardTitle>Default Checkout Selection</CardTitle>
           <CardDescription>Pick which offer is preselected when clients reach checkout.</CardDescription>
         </CardHeader>

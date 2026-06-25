@@ -11,6 +11,11 @@ import {
   zonedDateTimeToUtc,
 } from "@/lib/timezone"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
+import {
+  presentClassTypeName,
+  presentTeacher,
+  resolveBookingFlowPresentationConfig,
+} from "@/lib/booking-flow-presentation"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
@@ -24,7 +29,14 @@ export async function GET(
     const { subdomain } = await params
     
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      include: {
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
+      },
     })
 
     if (!studio) {
@@ -37,6 +49,7 @@ export async function GET(
     const teacherId = searchParams.get("teacherId")
     const date = searchParams.get("date")
     const classSessionId = searchParams.get("classSessionId")
+    const presentation = resolveBookingFlowPresentationConfig(studio.appConfig?.bookingFlowConfig)
 
     if (date && !isDateOnly(date)) {
       return NextResponse.json({ error: "Invalid date. Use YYYY-MM-DD." }, { status: 400 })
@@ -172,8 +185,8 @@ export async function GET(
             startTime: start,
             endTime: end,
             timezone: null,
-            teacher,
-            classType,
+            teacher: presentTeacher(teacher, presentation),
+            classType: presentClassTypeName(classType, presentation),
             location,
             capacity: 12,
             spotsLeft: 4 + (i % 5),
@@ -192,7 +205,7 @@ export async function GET(
       sessions.map(async (session) => {
         const result = await db.$transaction(async (tx) => {
           await lockClassSession(tx, session.id)
-          const { promoted } = await processWaitlistQueue(tx, {
+          const { notified } = await processWaitlistQueue(tx, {
             classSessionId: session.id,
             studioId: studio.id,
           })
@@ -205,33 +218,37 @@ export async function GET(
           })
 
           return {
-            promoted,
+            notified,
             availability,
             waitlistCount,
           }
         })
 
-        if (result.promoted) {
-          void sendWaitlistNotificationEmail({
+        if (result.notified.length > 0) {
+          void Promise.all(
+            result.notified.map((entry) =>
+              sendWaitlistNotificationEmail({
             studioId: studio.id,
             studioName: studio.name,
-            clientId: result.promoted.client.id,
-            clientEmail: result.promoted.client.email,
-            clientPhone: result.promoted.client.phone,
-            clientName: result.promoted.client.firstName,
-            className: result.promoted.classSession.classType.name,
-            teacherName: `${result.promoted.classSession.teacher.user.firstName} ${result.promoted.classSession.teacher.user.lastName}`,
-            locationName: result.promoted.classSession.location.name,
-            startTime: result.promoted.classSession.startTime,
-            timeZone: result.promoted.classSession.timezone || result.promoted.classSession.location.timezone || undefined,
-            position: result.promoted.position,
+            clientId: entry.client.id,
+            clientEmail: entry.client.email,
+            clientPhone: entry.client.phone,
+            clientName: entry.client.firstName,
+            className: entry.classSession.classType.name,
+            teacherName: `${entry.classSession.teacher.user.firstName} ${entry.classSession.teacher.user.lastName}`,
+            locationName: entry.classSession.location.name,
+            startTime: entry.classSession.startTime,
+            timeZone: entry.classSession.timezone || entry.classSession.location.timezone || undefined,
+            position: entry.position,
             claimUrl: buildWaitlistClaimUrl({
               subdomain,
-              waitlistId: result.promoted.id,
+              waitlistId: entry.id,
               requestOrigin: request.nextUrl.origin,
             }),
-            expiresAt: result.promoted.expiresAt!,
-          }).catch((emailError) => {
+            expiresAt: entry.expiresAt,
+              })
+            )
+          ).catch((emailError) => {
             console.error("Failed to send waitlist notification from slots route:", emailError)
           })
         }
@@ -253,8 +270,8 @@ export async function GET(
           startTime: session.startTime,
           endTime: session.endTime,
           timezone: session.timezone,
-          teacher: session.teacher,
-          classType: session.classType,
+          teacher: presentTeacher(session.teacher, presentation),
+          classType: presentClassTypeName(session.classType, presentation),
           location: session.location,
           capacity: session.capacity,
           spotsLeft: Math.max(0, spotsLeft),

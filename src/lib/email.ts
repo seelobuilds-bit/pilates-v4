@@ -878,7 +878,7 @@ export async function sendWaitlistNotificationEmail(params: {
   timeZone?: string
   position: number
   claimUrl: string
-  expiresAt: Date
+  expiresAt?: Date | null
 }): Promise<SendEmailResult> {
   const {
     studioId,
@@ -893,7 +893,6 @@ export async function sendWaitlistNotificationEmail(params: {
     startTime,
     position,
     claimUrl,
-    expiresAt,
   } = params
 
   const studio = await db.studio.findUnique({
@@ -941,8 +940,7 @@ export async function sendWaitlistNotificationEmail(params: {
     day: 'numeric'
   })
   const timeStr = formatTimeInTimeZone(startTime, timeZone, { hour12: true })
-  const expiresStr = formatTimeInTimeZone(expiresAt, timeZone, { hour12: true })
-  const claimMessage = `A spot opened for ${className} on ${dateStr} at ${timeStr} with ${teacherName} in ${locationName}. Claim it before ${expiresStr}: ${claimUrl}`
+  const claimMessage = `A spot opened for ${className} on ${dateStr} at ${timeStr} with ${teacherName} in ${locationName}. Spots are first come, first served: ${claimUrl}`
 
   const html = `
 <!DOCTYPE html>
@@ -967,7 +965,7 @@ export async function sendWaitlistNotificationEmail(params: {
 
     <div style="background: #f2f2f2; border-radius: 12px; padding: 15px; margin: 20px 0;">
       <p style="color: #92400e; font-size: 14px; margin: 0;">
-        <strong>⏰ Act Fast!</strong> You were #${position} on the waitlist. Claim your spot before <strong>${expiresStr}</strong> or it will go to the next person.
+        <strong>Act fast.</strong> You were #${position} on the waitlist. Everyone on the waitlist has been notified, and the open spot is first come, first served.
       </p>
     </div>
 
@@ -975,7 +973,7 @@ export async function sendWaitlistNotificationEmail(params: {
       <a href="${claimUrl}" style="background: ${studioPrimaryColor}; color: white; padding: 16px 40px; border-radius: 999px; text-decoration: none; font-weight: 600; display: inline-block; font-size: 18px;">Claim My Spot</a>
     </div>
 
-    <p style="color: #6b7280; font-size: 14px;">If you no longer want this spot, no action is needed. It will automatically be offered to the next person on the waitlist.</p>
+    <p style="color: #6b7280; font-size: 14px;">If the class is full by the time you open this link, you will stay on the waitlist for the next opening.</p>
 
     <p style="color: #374151; font-size: 16px; margin-top: 30px;">Hope to see you there! 🧘</p>
     <p style="color: #374151; font-size: 16px;">${effectiveStudioName}</p>

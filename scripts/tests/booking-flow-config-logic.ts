@@ -8,6 +8,12 @@ import {
   resolveClassBookingFlowForLocation,
   sanitizeClassBookingFlowOverrideInput,
 } from "../../src/lib/booking-flow-config"
+import {
+  presentClassTypeName,
+  presentTeacher,
+  presentTeacherName,
+  resolveBookingFlowPresentationConfig,
+} from "../../src/lib/booking-flow-presentation"
 
 function assertApprox(actual: number, expected: number) {
   assert.ok(Math.abs(actual - expected) < 0.000001, `expected ${actual} to be approximately ${expected}`)
@@ -21,6 +27,8 @@ const studioFlow = parseStudioBookingFlowConfig({
       mode: "recurring",
       offerId: "monthly-unlimited",
     },
+    hideClassTypeNames: true,
+    hideTeacherNames: true,
     singleOffers: [
       {
         id: "drop-in",
@@ -127,6 +135,8 @@ assert.deepEqual(studioFlow.normal.defaultSelection, {
   mode: "recurring",
   offerId: "monthly-unlimited",
 })
+assert.equal(studioFlow.normal.hideClassTypeNames, true)
+assert.equal(studioFlow.normal.hideTeacherNames, true)
 assert.equal(studioFlow.normal.singleOffers[1].fixedPrice, 12.35)
 assert.equal(studioFlow.normal.subscriptionOffers[1].discountPercent, 30.3)
 assert.deepEqual(studioFlow.normal.packSizes, [3, 8])
@@ -140,6 +150,18 @@ assert.deepEqual(studioFlow.vault, {
   showBundles: true,
   showCourses: false,
 })
+
+const presentation = resolveBookingFlowPresentationConfig(studioFlow)
+assert.deepEqual(presentation, { hideClassTypeNames: true, hideTeacherNames: true })
+assert.deepEqual(
+  presentClassTypeName({ id: "ct_1", name: "Reformer" }, presentation),
+  { id: "ct_1", name: "Class" }
+)
+assert.deepEqual(
+  presentTeacher({ id: "t_1", user: { firstName: "Ada", lastName: "Lovelace" } }, presentation),
+  { id: "t_1", user: { firstName: "Instructor", lastName: "" } }
+)
+assert.equal(presentTeacherName("Ada", "Lovelace", presentation), "Instructor")
 
 assert.equal(resolveBookingFlowOffer(studioFlow.normal, "single", "intro-fixed")?.id, "intro-fixed")
 assert.equal(calculateBookingFlowPrice({

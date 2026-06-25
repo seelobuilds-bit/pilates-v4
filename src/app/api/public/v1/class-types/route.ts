@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveClassBookingFlow } from "@/lib/booking-flow-config"
+import { presentClassTypeName, resolveBookingFlowPresentationConfig } from "@/lib/booking-flow-presentation"
 import { parsePublicApiLimit, requirePublicApiAuth, withPublicApiHeaders } from "@/lib/public-api"
 
 export async function GET(request: NextRequest) {
@@ -43,15 +44,20 @@ export async function GET(request: NextRequest) {
     }),
   ])
 
+  const presentation = resolveBookingFlowPresentationConfig(studio?.appConfig?.bookingFlowConfig)
+
   return withPublicApiHeaders(
     NextResponse.json({
-      data: classTypes.map((classType) => ({
-        ...classType,
-        bookingFlowConfig: resolveClassBookingFlow({
-          studioConfig: studio?.appConfig?.bookingFlowConfig,
-          classOverride: classType.bookingFlowConfig,
-        }),
-      })),
+      data: classTypes.map((classType) => {
+        const presentedClassType = presentClassTypeName(classType, presentation)
+        return {
+          ...presentedClassType,
+          bookingFlowConfig: resolveClassBookingFlow({
+            studioConfig: studio?.appConfig?.bookingFlowConfig,
+            classOverride: classType.bookingFlowConfig,
+          }),
+        }
+      }),
       meta: { limit },
     })
   )

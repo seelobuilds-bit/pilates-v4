@@ -14,6 +14,9 @@ const NON_CANCELLED_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "
 type OwnerBooking = {
   status: BookingStatus
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+  } | null
   classSession: {
     startTime: Date
     classType: {
@@ -63,7 +66,7 @@ export function buildMobileOwnerSeries(args: {
     if (index < 0) continue
     series[index].metrics.bookings += 1
     series[index].metrics.revenue = roundCurrency(
-      series[index].metrics.revenue + resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
+      series[index].metrics.revenue + resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
     )
   }
 

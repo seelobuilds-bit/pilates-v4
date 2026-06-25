@@ -1,7 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client"
 
-const WAITLIST_HOLD_HOURS = 2
-
 type DbLike = PrismaClient | Prisma.TransactionClient
 
 export function canReachWaitlistClient(
@@ -72,22 +70,10 @@ export async function countActiveWaitlistHolds(
   classSessionId: string,
   options?: { ignoreWaitlistId?: string | null; now?: Date }
 ) {
-  const now = options?.now ?? new Date()
-
-  return dbClient.waitlist.count({
-    where: {
-      classSessionId,
-      status: "NOTIFIED",
-      expiresAt: { gt: now },
-      ...(options?.ignoreWaitlistId
-        ? {
-            id: {
-              not: options.ignoreWaitlistId,
-            },
-          }
-        : {}),
-    },
-  })
+  void dbClient
+  void classSessionId
+  void options
+  return 0
 }
 
 export async function getClassAvailabilityWithWaitlist(
@@ -133,28 +119,10 @@ export async function promoteNextWaitlistEntry(
 
   await normalizeWaitingPositions(dbClient, args.classSessionId)
 
-  const activeHoldCount = await countActiveWaitlistHolds(dbClient, args.classSessionId, { now })
-  if (activeHoldCount > 0) {
-    return null
-  }
-
   const availability = await getClassAvailabilityWithWaitlist(dbClient, args.classSessionId, { now })
   if (!availability || availability.spotsLeft <= 0) {
     return null
   }
-
-  const studio = await dbClient.studio.findUnique({
-    where: { id: args.studioId },
-    select: {
-      appConfig: {
-        select: {
-          waitlistEmailEnabled: true,
-          waitlistSmsEnabled: true,
-          waitlistChatEnabled: true,
-        },
-      },
-    },
-  })
 
   const waitingEntries = await dbClient.waitlist.findMany({
     where: {
@@ -163,7 +131,6 @@ export async function promoteNextWaitlistEntry(
       status: "WAITING",
     },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    take: 10,
     include: {
       client: true,
       classSession: {
@@ -176,35 +143,26 @@ export async function promoteNextWaitlistEntry(
     },
   })
 
-  let nextEntry = null as (typeof waitingEntries)[number] | null
-  for (const entry of waitingEntries) {
-    if (canReachWaitlistClient(studio?.appConfig, entry.client)) {
-      nextEntry = entry
-      break
-    }
-
-    await dbClient.waitlist.update({
-      where: { id: entry.id },
-      data: {
-        status: "EXPIRED",
-        notifiedAt: now,
-        expiresAt: now,
-      },
-    })
-  }
-
-  if (!nextEntry) {
+  if (waitingEntries.length === 0) {
     return null
   }
 
-  const expiresAt = new Date(now.getTime() + WAITLIST_HOLD_HOURS * 60 * 60 * 1000)
-  return dbClient.waitlist.update({
-    where: { id: nextEntry.id },
+  await dbClient.waitlist.updateMany({
+    where: {
+      id: { in: waitingEntries.map((entry) => entry.id) },
+    },
     data: {
       status: "NOTIFIED",
       notifiedAt: now,
-      expiresAt,
+      expiresAt: null,
     },
+  })
+
+  return dbClient.waitlist.findMany({
+    where: {
+      id: { in: waitingEntries.map((entry) => entry.id) },
+    },
+    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     include: {
       client: true,
       classSession: {
@@ -224,8 +182,8 @@ export async function processWaitlistQueue(
 ) {
   const now = args.now ?? new Date()
   await expireWaitlistHolds(dbClient, args.classSessionId, now)
-  const promoted = await promoteNextWaitlistEntry(dbClient, args)
-  return { promoted }
+  const notified = (await promoteNextWaitlistEntry(dbClient, args)) || []
+  return { promoted: notified[0] || null, notified }
 }
 
 export async function getValidWaitlistClaim(
@@ -238,14 +196,12 @@ export async function getValidWaitlistClaim(
     now?: Date
   }
 ) {
-  const now = args.now ?? new Date()
   return dbClient.waitlist.findFirst({
     where: {
       id: args.waitlistId,
       clientId: args.clientId,
       studioId: args.studioId,
-      status: "NOTIFIED",
-      expiresAt: { gt: now },
+      status: { in: ["WAITING", "NOTIFIED"] },
       ...(args.classSessionId ? { classSessionId: args.classSessionId } : {}),
     },
     include: {

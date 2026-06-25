@@ -13,6 +13,9 @@ export type ClientEntityBookingLike = {
   status: string
   paidAmount: number | null
   createdAt: Date
+  payment?: {
+    status?: string | null
+  } | null
   classSession: {
     startTime: Date
     classType: {
@@ -60,7 +63,7 @@ export function buildClientEntityStats(params: {
   const { nonCancelledBookings, totalRevenue: rawTotalSpent } = buildNonCancelledBookingAggregate({
     bookings: reportBookings,
     getStatus: (booking) => booking.status,
-    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price),
+    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment),
   })
   const completedClasses = reportBookings.filter((booking) => booking.status === "COMPLETED").length
   const cancelledClasses = reportBookings.filter((booking) => booking.status === "CANCELLED").length

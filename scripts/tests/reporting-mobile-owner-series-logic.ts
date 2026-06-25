@@ -8,6 +8,7 @@ const series = buildMobileOwnerSeries({
     {
       status: "CONFIRMED",
       paidAmount: 20,
+      payment: { status: "SUCCEEDED" },
       classSession: {
         startTime: new Date("2026-03-01T12:00:00.000Z"),
         classType: { price: 25 },
@@ -16,9 +17,19 @@ const series = buildMobileOwnerSeries({
     {
       status: "CANCELLED",
       paidAmount: 50,
+      payment: { status: "SUCCEEDED" },
       classSession: {
         startTime: new Date("2026-03-02T12:00:00.000Z"),
         classType: { price: 50 },
+      },
+    },
+    {
+      status: "CONFIRMED",
+      paidAmount: 25,
+      payment: null,
+      classSession: {
+        startTime: new Date("2026-03-02T12:00:00.000Z"),
+        classType: { price: 25 },
       },
     },
   ],
@@ -53,7 +64,7 @@ assert.deepEqual(series[0].metrics, {
 })
 assert.deepEqual(series[1].metrics, {
   revenue: 0,
-  bookings: 0,
+  bookings: 1,
   classes: 0,
   "fill-rate": 0,
   "new-clients": 0,

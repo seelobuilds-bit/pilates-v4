@@ -10,6 +10,9 @@ type InstructorSessionLike = {
     status: string
     clientId: string
     paidAmount: number | null
+    payment?: {
+      status?: string | null
+    } | null
   }>
   classType: {
     price: number | null
@@ -182,7 +185,7 @@ export function buildInstructorRows({
 
     for (const booking of session.bookings) {
       if (booking.status !== "CANCELLED") {
-        bucket.revenue += resolveBookingRevenue(booking.paidAmount, session.classType.price)
+        bucket.revenue += resolveBookingRevenue(booking.paidAmount, session.classType.price, booking.payment)
       }
       if (!isAttendedBookingStatus(booking.status)) continue
       bucket.attended += 1

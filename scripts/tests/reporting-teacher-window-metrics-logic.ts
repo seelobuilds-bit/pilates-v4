@@ -22,19 +22,19 @@ const summary = buildTeacherWindowMetrics({
     },
   ],
   currentBookings: [
-    { status: "COMPLETED", clientId: "a", paidAmount: 20, classSession: { classType: { price: 17 } } },
-    { status: "CONFIRMED", clientId: "b", paidAmount: null, classSession: { classType: { price: 17 } } },
-    { status: "CANCELLED", clientId: "c", paidAmount: 0, classSession: { classType: { price: 17 } } },
-    { status: "NO_SHOW", clientId: "a", paidAmount: 17, classSession: { classType: { price: 17 } } },
+    { status: "COMPLETED", clientId: "a", paidAmount: 20, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 17 } } },
+    { status: "CONFIRMED", clientId: "b", paidAmount: null, payment: null, classSession: { classType: { price: 17 } } },
+    { status: "CANCELLED", clientId: "c", paidAmount: 0, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 17 } } },
+    { status: "NO_SHOW", clientId: "a", paidAmount: 17, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 17 } } },
   ],
   previousBookings: [
-    { status: "COMPLETED", clientId: "x", paidAmount: 15, classSession: { classType: { price: 15 } } },
-    { status: "CANCELLED", clientId: "y", paidAmount: 0, classSession: { classType: { price: 15 } } },
+    { status: "COMPLETED", clientId: "x", paidAmount: 15, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 15 } } },
+    { status: "CANCELLED", clientId: "y", paidAmount: 0, payment: { status: "SUCCEEDED" }, classSession: { classType: { price: 15 } } },
   ],
   decimals: 1,
 })
 
-assert.equal(summary.currentRevenue, 54)
+assert.equal(summary.currentRevenue, 37)
 assert.equal(summary.previousRevenue, 15)
 assert.equal(summary.currentClasses, 2)
 assert.equal(summary.previousClasses, 1)

@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildStudioBrandingFoundation } from "@/lib/studio-branding-foundation"
 import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import {
+  presentClassTypeName,
+  presentTeacher,
+  resolveBookingFlowPresentationConfig,
+} from "@/lib/booking-flow-presentation"
 import { inferLocationCurrency } from "@/lib/location-currency"
 
 export const dynamic = "force-dynamic"
@@ -125,6 +130,9 @@ export async function GET(
       typographyConfig: studio.typographyConfig,
     })
 
+    const bookingFlowConfig = parseStudioBookingFlowConfig(studio.appConfig?.bookingFlowConfig)
+    const presentation = resolveBookingFlowPresentationConfig(bookingFlowConfig)
+
     return NextResponse.json({
       id: studio.id,
       name: studio.name,
@@ -138,10 +146,10 @@ export async function GET(
       locationCurrencies,
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
       brandingFoundation,
-      bookingFlowConfig: parseStudioBookingFlowConfig(studio.appConfig?.bookingFlowConfig),
+      bookingFlowConfig,
       locations: studio.locations,
-      classTypes: studio.classTypes,
-      teachers: studio.teachers,
+      classTypes: studio.classTypes.map((classType) => presentClassTypeName(classType, presentation)),
+      teachers: studio.teachers.map((teacher) => presentTeacher(teacher, presentation)),
       stripeEnabled:
         (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
         activePaymentAccounts.length > 0,

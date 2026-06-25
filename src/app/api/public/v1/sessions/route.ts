@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { BookingStatus } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveClassBookingFlow } from "@/lib/booking-flow-config"
+import {
+  presentClassTypeName,
+  presentTeacherUser,
+  resolveBookingFlowPresentationConfig,
+} from "@/lib/booking-flow-presentation"
 import { parsePublicApiLimit, requirePublicApiAuth, withPublicApiHeaders } from "@/lib/public-api"
 
 const NON_CANCELLED_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
@@ -92,31 +97,37 @@ export async function GET(request: NextRequest) {
     }),
   ])
 
+  const presentation = resolveBookingFlowPresentationConfig(studio?.appConfig?.bookingFlowConfig)
+
   return withPublicApiHeaders(
     NextResponse.json({
-      data: sessions.map((session) => ({
-        id: session.id,
-        startTime: session.startTime,
-        endTime: session.endTime,
-        capacity: session.capacity,
-        bookedCount: session.bookings.length,
-        remainingSpots: Math.max(0, session.capacity - session.bookings.length),
-        notes: session.notes,
-        classType: {
-          ...session.classType,
-          bookingFlowConfig: resolveClassBookingFlow({
-            studioConfig: studio?.appConfig?.bookingFlowConfig,
-            classOverride: session.classType.bookingFlowConfig,
-          }),
-        },
-        teacher: {
-          id: session.teacher.id,
-          firstName: session.teacher.user.firstName,
-          lastName: session.teacher.user.lastName,
-          email: session.teacher.user.email,
-        },
-        location: session.location,
-      })),
+      data: sessions.map((session) => {
+        const classType = presentClassTypeName(session.classType, presentation)
+        const teacherUser = presentTeacherUser(session.teacher.user, presentation)
+        return {
+          id: session.id,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          capacity: session.capacity,
+          bookedCount: session.bookings.length,
+          remainingSpots: Math.max(0, session.capacity - session.bookings.length),
+          notes: session.notes,
+          classType: {
+            ...classType,
+            bookingFlowConfig: resolveClassBookingFlow({
+              studioConfig: studio?.appConfig?.bookingFlowConfig,
+              classOverride: session.classType.bookingFlowConfig,
+            }),
+          },
+          teacher: {
+            id: session.teacher.id,
+            firstName: teacherUser.firstName,
+            lastName: teacherUser.lastName,
+            email: session.teacher.user.email,
+          },
+          location: session.location,
+        }
+      }),
       meta: { limit, from: from.toISOString(), to: to?.toISOString() || null },
     })
   )

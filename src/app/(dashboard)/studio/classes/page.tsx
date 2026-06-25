@@ -18,7 +18,14 @@ export default async function ClassesPage() {
   const [classTypes, studio] = await Promise.all([
     db.classType.findMany({
       where: { studioId: session.user.studioId },
-      orderBy: { name: "asc" }
+      orderBy: [{ isActive: "desc" }, { name: "asc" }],
+      include: {
+        _count: {
+          select: {
+            classSessions: true,
+          },
+        },
+      },
     }),
     db.studio.findUnique({
       where: { id: session.user.studioId },
@@ -57,9 +64,14 @@ export default async function ClassesPage() {
                     <p className="text-sm text-gray-500 mt-1">{classType.description || "No description"}</p>
                   </div>
                   <Badge variant={classType.isActive ? "success" : "secondary"}>
-                    {classType.isActive ? "Active" : "Inactive"}
+                    {classType.isActive ? "Active" : "Archived"}
                   </Badge>
                 </div>
+                {!classType.isActive ? (
+                  <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                    Hidden from new schedule creation. Existing sessions remain available.
+                  </p>
+                ) : null}
                 
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -75,6 +87,9 @@ export default async function ClassesPage() {
                       {currencySymbol}
                     </span>
                     <span>{formatCurrency(classType.price, studioCurrency)} per class</span>
+                  </div>
+                  <div className="text-sm text-gray-500">
+                    {classType._count.classSessions} scheduled session{classType._count.classSessions === 1 ? "" : "s"}
                   </div>
                 </div>
 

@@ -678,6 +678,15 @@ interface Booking {
   id: string
   status: string
   createdAt: string
+  canCancel?: boolean
+  cancellationInfo?: string
+  cancellationPolicy?: {
+    type: "FREE" | "LATE" | "NO_REFUND"
+    lateFeePercent: number
+    refundAmount: number
+    refundStatus: string
+    creditRestored: boolean
+  } | null
   classSession: {
     id: string
     startTime: string
@@ -849,6 +858,7 @@ export default function AccountPage() {
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [subscriptionToCancel, setSubscriptionToCancel] = useState<Subscription | null>(null)
   const [bookingPlanToCancel, setBookingPlanToCancel] = useState<BookingPlan | null>(null)
+  const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [renewingSubscriptionId, setRenewingSubscriptionId] = useState<string | null>(null)
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
@@ -1043,7 +1053,7 @@ export default function AccountPage() {
   }
 
   async function handleCancelBooking(bookingId: string) {
-    if (!confirm("Are you sure you want to cancel this booking?")) return
+    setCancelling(true)
 
     try {
       const res = await fetch(`/api/booking/${subdomain}/my-bookings/${bookingId}`, {
@@ -1051,12 +1061,23 @@ export default function AccountPage() {
       })
 
       if (res.ok) {
+        const data = await res.json().catch(() => ({}))
         setBookings(bookings.map(b => 
-          b.id === bookingId ? { ...b, status: "CANCELLED" } : b
+          b.id === bookingId
+            ? {
+                ...b,
+                status: "CANCELLED",
+                canCancel: false,
+                cancellationInfo: data?.message || "Booking cancelled",
+              }
+            : b
         ))
+        setBookingToCancel(null)
       }
-    } catch {
-      alert("Failed to cancel booking")
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to cancel booking")
+    } finally {
+      setCancelling(false)
     }
   }
 
@@ -1699,7 +1720,7 @@ export default function AccountPage() {
                             variant="ghost" 
                             size="sm"
                             className="text-gray-400 hover:text-red-600"
-                            onClick={() => handleCancelBooking(booking.id)}
+                            onClick={() => setBookingToCancel(booking)}
                           >
                             <X className="h-4 w-4" />
                           </Button>
@@ -2500,7 +2521,7 @@ export default function AccountPage() {
                     variant="outline"
                     className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
                     onClick={async () => {
-                      await handleCancelBooking(selectedBooking.id)
+                      setBookingToCancel(selectedBooking)
                       setSelectedBooking(null)
                     }}
                   >
@@ -2512,6 +2533,65 @@ export default function AccountPage() {
                     Book Similar Class
                   </Button>
                 </Link>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(bookingToCancel)} onOpenChange={(open) => { if (!open) setBookingToCancel(null) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-600">
+              <AlertCircle className="h-5 w-5" />
+              Cancel Booking
+            </DialogTitle>
+          </DialogHeader>
+
+          {bookingToCancel && (
+            <div className="space-y-4 py-2">
+              <div>
+                <p className="font-semibold text-gray-900">{bookingToCancel.classSession.classType.name}</p>
+                <p className="text-sm text-gray-500">
+                  {new Date(bookingToCancel.classSession.startTime).toLocaleDateString()} at{" "}
+                  {new Date(bookingToCancel.classSession.startTime).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <p className="text-sm text-amber-900">
+                  {bookingToCancel.cancellationInfo || "This booking will be cancelled according to the studio cancellation policy."}
+                </p>
+              </div>
+              {bookingToCancel.cancellationPolicy ? (
+                <div className="rounded-lg border border-gray-200 p-3 text-sm text-gray-600">
+                  {bookingToCancel.cancellationPolicy.creditRestored ? "Your class credit/session will be returned." : null}
+                  {bookingToCancel.cancellationPolicy.refundStatus === "CREDIT_FORFEITED" ? "Your class credit/session will not be returned." : null}
+                  {bookingToCancel.cancellationPolicy.refundAmount > 0 ? (
+                    <> Refund due: {formatCurrency(bookingToCancel.cancellationPolicy.refundAmount, "usd")}.</>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => setBookingToCancel(null)}
+                  disabled={cancelling}
+                >
+                  Keep Booking
+                </Button>
+                <Button
+                  variant="destructive"
+                  className="flex-1"
+                  onClick={() => handleCancelBooking(bookingToCancel.id)}
+                  disabled={cancelling}
+                >
+                  {cancelling ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Cancel Booking
+                </Button>
               </div>
             </div>
           )}

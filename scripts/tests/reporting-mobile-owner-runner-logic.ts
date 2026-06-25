@@ -19,6 +19,7 @@ const response = runMobileOwnerReport({
       {
         status: "CONFIRMED",
         paidAmount: 20,
+        payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "eur" },
         classSession: {
           startTime: new Date("2026-03-01T12:00:00.000Z"),
           classType: { price: 25 },

@@ -19,7 +19,7 @@ async function notifyPromotedWaitlistClient(args: {
   promoted: {
     id: string
     position: number
-    expiresAt: Date | null
+    expiresAt?: Date | null
     client: {
       id: string
       email: string
@@ -45,8 +45,6 @@ async function notifyPromotedWaitlistClient(args: {
     }
   }
 }) {
-  if (!args.promoted.expiresAt) return
-
   await sendWaitlistNotificationEmail({
     studioId: args.studioId,
     studioName: args.studioName,
@@ -67,6 +65,26 @@ async function notifyPromotedWaitlistClient(args: {
     }),
     expiresAt: args.promoted.expiresAt,
   })
+}
+
+async function notifyWaitlistClients(args: {
+  subdomain: string
+  requestOrigin?: string | null
+  studioId: string
+  studioName: string
+  notified: Parameters<typeof notifyPromotedWaitlistClient>[0]["promoted"][]
+}) {
+  await Promise.all(
+    args.notified.map((promoted) =>
+      notifyPromotedWaitlistClient({
+        subdomain: args.subdomain,
+        requestOrigin: args.requestOrigin,
+        studioId: args.studioId,
+        studioName: args.studioName,
+        promoted,
+      })
+    )
+  )
 }
 
 // POST - Join waitlist for a class
@@ -128,7 +146,7 @@ export async function POST(
 
       if (existingBooking) return { kind: "ALREADY_BOOKED" as const }
 
-      const { promoted } = await processWaitlistQueue(tx, {
+      const { notified } = await processWaitlistQueue(tx, {
         classSessionId: classSession.id,
         studioId: studio.id,
       })
@@ -216,7 +234,7 @@ export async function POST(
         entry,
         position: nextPosition,
         totalOnWaitlist: nextPosition,
-        promoted,
+        notified,
       }
     })
 
@@ -259,13 +277,13 @@ export async function POST(
       )
     }
 
-    if (result.promoted) {
-      void notifyPromotedWaitlistClient({
+    if (result.notified.length > 0) {
+      void notifyWaitlistClients({
         subdomain,
         requestOrigin: request.nextUrl.origin,
         studioId: studio.id,
         studioName: studio.name,
-        promoted: result.promoted,
+        notified: result.notified,
       }).catch((emailError) => {
         console.error("Failed to send waitlist notification after waitlist join:", emailError)
       })
@@ -330,20 +348,19 @@ export async function GET(
         return processWaitlistQueue(tx, { classSessionId, studioId: studio.id })
       })
 
-      if (result.promoted) {
-        void notifyPromotedWaitlistClient({
+      if (result.notified.length > 0) {
+        void notifyWaitlistClients({
           subdomain,
           requestOrigin: request.nextUrl.origin,
           studioId: studio.id,
           studioName: studio.name,
-          promoted: result.promoted,
+          notified: result.notified,
         }).catch((emailError) => {
           console.error("Failed to send waitlist notification while fetching waitlist:", emailError)
         })
       }
     }
 
-    const now = new Date()
     const waitlistEntries = await db.waitlist.findMany({
       where: {
         clientId: decoded.clientId,
@@ -369,7 +386,7 @@ export async function GET(
         status: entry.status,
         notifiedAt: entry.notifiedAt,
         expiresAt: entry.expiresAt,
-        canClaim: entry.status === "NOTIFIED" && !!entry.expiresAt && new Date(entry.expiresAt) > now,
+        canClaim: entry.status === "NOTIFIED",
         createdAt: entry.createdAt,
         classSession: {
           id: entry.classSession.id,
@@ -448,13 +465,13 @@ export async function DELETE(
       })
     })
 
-    if (result.promoted) {
-      void notifyPromotedWaitlistClient({
+    if (result.notified.length > 0) {
+      void notifyWaitlistClients({
         subdomain,
         requestOrigin: request.nextUrl.origin,
         studioId: studio.id,
         studioName: studio.name,
-        promoted: result.promoted,
+        notified: result.notified,
       }).catch((emailError) => {
         console.error("Failed to send waitlist notification after waitlist cancellation:", emailError)
       })

@@ -54,6 +54,8 @@ export type StudioNormalBookingFlow = {
   enabledModes: BookingFlowMode[]
   defaultMode: BookingFlowMode
   defaultSelection: BookingFlowDefaultSelection
+  hideClassTypeNames: boolean
+  hideTeacherNames: boolean
   subscriptionDiscountPercent: number
   subscriptionLabel: string
   subscriptionDescription: string
@@ -104,6 +106,8 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
       mode: "single",
       offerId: "single-drop-in",
     },
+    hideClassTypeNames: false,
+    hideTeacherNames: false,
     subscriptionDiscountPercent: 15,
     subscriptionLabel: "Weekly Membership",
     subscriptionDescription: "Reserve this class each week at a preferred rate.",
@@ -611,6 +615,14 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
       enabledModes,
       defaultMode: legacy.defaultMode,
       defaultSelection,
+      hideClassTypeNames:
+        typeof normalSource.hideClassTypeNames === "boolean"
+          ? normalSource.hideClassTypeNames
+          : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.hideClassTypeNames,
+      hideTeacherNames:
+        typeof normalSource.hideTeacherNames === "boolean"
+          ? normalSource.hideTeacherNames
+          : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.hideTeacherNames,
       subscriptionDiscountPercent: legacy.subscriptionDiscountPercent,
       subscriptionLabel: legacy.subscriptionLabel,
       subscriptionDescription: legacy.subscriptionDescription,
@@ -695,6 +707,8 @@ function mergeLocationOverride(
     enabledModes,
     defaultMode: legacy.defaultMode,
     defaultSelection,
+    hideClassTypeNames: base.hideClassTypeNames,
+    hideTeacherNames: base.hideTeacherNames,
     subscriptionDiscountPercent: legacy.subscriptionDiscountPercent,
     subscriptionLabel: legacy.subscriptionLabel,
     subscriptionDescription: legacy.subscriptionDescription,
@@ -812,6 +826,8 @@ export function resolveClassBookingFlow(args: {
     enabledModes,
     defaultMode: legacy.defaultMode,
     defaultSelection,
+    hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
+    hideTeacherNames: studioConfig.normal.hideTeacherNames,
     subscriptionDiscountPercent:
       classOverride.subscriptionDiscountPercent ?? legacy.subscriptionDiscountPercent,
     subscriptionLabel: classOverride.subscriptionLabel || legacy.subscriptionLabel,

@@ -5,6 +5,7 @@ const reportBookings = [
   {
     status: "COMPLETED",
     paidAmount: null,
+    payment: null,
     createdAt: new Date("2026-03-01T12:00:00.000Z"),
     classSession: {
       startTime: new Date("2026-03-02T09:00:00.000Z"),
@@ -16,6 +17,7 @@ const reportBookings = [
   {
     status: "CONFIRMED",
     paidAmount: 55,
+    payment: { status: "SUCCEEDED" },
     createdAt: new Date("2026-03-03T12:00:00.000Z"),
     classSession: {
       startTime: new Date("2026-03-04T09:00:00.000Z"),
@@ -27,6 +29,7 @@ const reportBookings = [
   {
     status: "CANCELLED",
     paidAmount: null,
+    payment: null,
     createdAt: new Date("2026-03-05T12:00:00.000Z"),
     classSession: {
       startTime: new Date("2026-03-06T09:00:00.000Z"),
@@ -43,11 +46,11 @@ const stats = buildClientEntityStats({
   credits: 3,
 })
 
-assert.equal(stats.totalSpent, 95)
+assert.equal(stats.totalSpent, 55)
 assert.equal(stats.totalBookings, 2)
 assert.equal(stats.completedClasses, 1)
 assert.equal(stats.cancelRate, 33.3)
-assert.equal(stats.membershipType, "3 credits available")
+assert.equal(stats.membershipType, "3 active credits")
 assert.equal(stats.classBreakdown.length, 2)
 assert.equal(stats.teacherBreakdown.length, 2)
 assert.equal(stats.locationBreakdown.length, 2)
@@ -77,4 +80,3 @@ assert.deepEqual(communications, [
 ])
 
 console.log("Reporting client entity logic passed")
-

@@ -6,21 +6,25 @@ const summary = buildStudioOwnerWindowMetrics({
     {
       status: "CONFIRMED",
       paidAmount: 20,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: { classType: { price: 25 } },
     },
     {
       status: "COMPLETED",
       paidAmount: null,
+      payment: null,
       classSession: { classType: { price: 25 } },
     },
     {
       status: "NO_SHOW",
       paidAmount: 30,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: { classType: { price: 30 } },
     },
     {
       status: "CANCELLED",
       paidAmount: 999,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: { classType: { price: 999 } },
     },
   ],
@@ -28,11 +32,13 @@ const summary = buildStudioOwnerWindowMetrics({
     {
       status: "CONFIRMED",
       paidAmount: null,
+      payment: null,
       classSession: { classType: { price: 40 } },
     },
     {
       status: "CANCELLED",
       paidAmount: 100,
+      payment: { status: "SUCCEEDED", refundedAmount: 0, currency: "usd" },
       classSession: { classType: { price: 100 } },
     },
   ],
@@ -79,8 +85,8 @@ const summary = buildStudioOwnerWindowMetrics({
   periodEnd: new Date("2026-03-15T12:00:00.000Z"),
 })
 
-assert.equal(summary.currentRevenue, 100)
-assert.equal(summary.previousRevenue, 52)
+assert.equal(summary.currentRevenue, 75)
+assert.equal(summary.previousRevenue, 12)
 assert.equal(summary.currentBooked, 3)
 assert.equal(summary.previousBooked, 1)
 assert.equal(summary.currentClasses, 2)

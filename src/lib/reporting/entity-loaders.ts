@@ -97,6 +97,11 @@ export async function loadTeacherEntityReport(args: {
         },
       },
       include: {
+        payment: {
+          select: {
+            status: true,
+          },
+        },
         classSession: {
           include: {
             classType: { select: { name: true, price: true } },
@@ -229,6 +234,11 @@ export async function loadClientEntityReport(args: {
         },
       },
       include: {
+        payment: {
+          select: {
+            status: true,
+          },
+        },
         classSession: {
           include: {
             classType: true,
@@ -522,6 +532,11 @@ export async function loadClassTypeEntityReport(args: {
         },
       },
       include: {
+        payment: {
+          select: {
+            status: true,
+          },
+        },
         classSession: {
           include: {
             location: { select: { name: true } },
@@ -620,6 +635,7 @@ export async function loadLocationEntityReport(args: {
         },
         payment: {
           select: {
+            status: true,
             currency: true,
           },
         },

@@ -9,6 +9,7 @@ const series = buildMobileTeacherSeries({
       status: "COMPLETED",
       clientId: "a",
       paidAmount: null,
+      payment: null,
       classSession: {
         startTime: new Date("2026-03-01T10:00:00.000Z"),
         classType: { price: 30 },
@@ -18,6 +19,7 @@ const series = buildMobileTeacherSeries({
       status: "CONFIRMED",
       clientId: "b",
       paidAmount: 20,
+      payment: { status: "SUCCEEDED" },
       classSession: {
         startTime: new Date("2026-03-01T11:00:00.000Z"),
         classType: { price: 30 },
@@ -27,6 +29,7 @@ const series = buildMobileTeacherSeries({
       status: "CANCELLED",
       clientId: "c",
       paidAmount: 99,
+      payment: { status: "SUCCEEDED" },
       classSession: {
         startTime: new Date("2026-03-01T12:00:00.000Z"),
         classType: { price: 99 },
@@ -44,7 +47,7 @@ const series = buildMobileTeacherSeries({
 
 assert.equal(series.length, 4)
 assert.deepEqual(series[0].metrics, {
-  revenue: 50,
+  revenue: 20,
   classes: 1,
   students: 2,
   "fill-rate": 20,

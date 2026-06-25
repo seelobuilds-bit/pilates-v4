@@ -19,6 +19,9 @@ export type TeacherEntityBookingLike = {
   clientId: string
   status: string
   paidAmount: number | null
+  payment?: {
+    status?: string | null
+  } | null
   classSession: {
     startTime: Date
     classType: { price: number }
@@ -62,7 +65,7 @@ export function buildTeacherEntityReportSummary(params: {
     bookings: reportBookings,
     getStatus: (booking) => booking.status,
     getClientId: (booking) => booking.clientId,
-    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price),
+    getRevenue: (booking) => resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment),
   })
   const uniqueStudents = new Set(reportBookings.map((booking) => booking.clientId))
 

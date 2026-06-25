@@ -37,7 +37,8 @@ import {
   Calendar,
   TrendingUp,
   Star,
-  Settings
+  Settings,
+  Trash2
 } from "lucide-react"
 
 interface ClassType {
@@ -49,6 +50,13 @@ interface ClassType {
   price: number
   isActive: boolean
   bookingFlowConfig?: unknown
+  lifecycleCounts?: ClassTypeLifecycleCounts
+}
+
+interface ClassTypeLifecycleCounts {
+  totalSessions: number
+  upcomingSessions: number
+  activeBookings: number
 }
 
 interface Location {
@@ -99,6 +107,7 @@ export default function EditClassTypePage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [classType, setClassType] = useState<ClassType | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
   const [selectedLocations, setSelectedLocations] = useState<string[]>([])
@@ -121,6 +130,7 @@ export default function EditClassTypePage({
     isActive: true
   })
   const currencySymbol = getCurrencySymbol(currency)
+  const lifecycleCounts = classType?.lifecycleCounts
 
   useEffect(() => {
     async function fetchData() {
@@ -251,6 +261,53 @@ export default function EditClassTypePage({
       alert("Failed to update class type")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    const totalSessions = lifecycleCounts?.totalSessions || 0
+    const upcomingSessions = lifecycleCounts?.upcomingSessions || 0
+    const actionLabel = totalSessions > 0 ? "archive" : "delete"
+    const warning =
+      totalSessions > 0
+        ? `This class type has ${totalSessions} session${totalSessions === 1 ? "" : "s"} (${upcomingSessions} upcoming). It will be archived and hidden from new scheduling, but existing sessions stay bookable.`
+        : "This unused class type will be permanently deleted."
+
+    if (!window.confirm(`${warning}\n\nDo you want to ${actionLabel} it?`)) return
+
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/demo/class-types/${resolvedParams.classTypeId}`, {
+        method: "DELETE",
+      })
+      const data = await res.json()
+
+      if (!res.ok) {
+        alert(data.error || "Failed to delete class type")
+        return
+      }
+
+      if (data.action === "deleted") {
+        router.push("/demo/classes")
+        return
+      }
+
+      setFormData((current) => ({ ...current, isActive: false }))
+      setClassType((current) =>
+        current
+          ? {
+              ...current,
+              isActive: false,
+              lifecycleCounts: data.lifecycleCounts || current.lifecycleCounts,
+            }
+          : current
+      )
+      alert(data.message || "Class type archived.")
+    } catch (error) {
+      console.error("Error:", error)
+      alert("Failed to delete class type")
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -485,13 +542,23 @@ export default function EditClassTypePage({
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 bg-gray-50 rounded-lg">
                     <div>
                       <p className="font-medium text-gray-900">Active</p>
-                      <p className="text-sm text-gray-500">Allow this class to be scheduled and booked</p>
+                      <p className="text-sm text-gray-500">Allow this class type to appear when creating new schedule entries</p>
                     </div>
                     <Switch
                       checked={formData.isActive}
                       onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
                     />
                   </div>
+                  {lifecycleCounts ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      <p className="font-medium">Lifecycle impact</p>
+                      <p className="mt-1">
+                        {lifecycleCounts.totalSessions === 0
+                          ? "This class type has no sessions and can be permanently deleted."
+                          : `${lifecycleCounts.totalSessions} session${lifecycleCounts.totalSessions === 1 ? "" : "s"} use this class type, including ${lifecycleCounts.upcomingSessions} upcoming and ${lifecycleCounts.activeBookings} active booking${lifecycleCounts.activeBookings === 1 ? "" : "s"}. Delete will archive it instead of removing existing sessions.`}
+                      </p>
+                    </div>
+                  ) : null}
                 </form>
               </CardContent>
             </Card>
@@ -587,7 +654,22 @@ export default function EditClassTypePage({
             </Card>
 
             {/* Actions */}
-            <div className="flex flex-col sm:flex-row sm:justify-end gap-3 pt-4">
+            <div className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full border-red-200 text-red-600 hover:bg-red-50 sm:w-auto"
+                onClick={handleDelete}
+                disabled={saving || deleting}
+              >
+                {deleting ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4 mr-2" />
+                )}
+                {lifecycleCounts && lifecycleCounts.totalSessions > 0 ? "Archive Class Type" : "Delete Class Type"}
+              </Button>
+              <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
               <Link href="/demo/classes">
                 <Button type="button" variant="outline" className="w-full sm:w-auto">Cancel</Button>
               </Link>
@@ -603,6 +685,7 @@ export default function EditClassTypePage({
                 )}
                 {saving ? "Saving..." : "Save Changes"}
               </Button>
+              </div>
             </div>
           </div>
         </TabsContent>

@@ -9,6 +9,7 @@ type StudioSummary = MobileReportsPayload["studio"]
 type OwnerBooking = {
   status: Parameters<typeof buildStudioOwnerWindowMetrics>[0]["currentBookings"][number]["status"]
   paidAmount: number | null
+  payment?: Parameters<typeof buildStudioOwnerWindowMetrics>[0]["currentBookings"][number]["payment"]
   classSession: {
     startTime: Date
     classType: {

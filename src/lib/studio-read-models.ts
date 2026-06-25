@@ -14,6 +14,7 @@ export type StudioBrandingSummary = {
   timezone?: string | null
   country?: StudioCountry | null
   locationScopedCreditsEnabled?: boolean | null
+  appConfig?: unknown
 }
 
 type ScheduleFilterOptions = {
@@ -175,6 +176,11 @@ export function fetchStudioBrandingSummary(studioId: string) {
       timezone: true,
       country: true,
       locationScopedCreditsEnabled: true,
+      appConfig: {
+        select: {
+          bookingFlowConfig: true,
+        },
+      },
     },
   })
 }

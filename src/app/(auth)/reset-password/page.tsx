@@ -2,6 +2,7 @@
 
 import { useState, Suspense } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
+import { signIn } from "next-auth/react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,6 +14,8 @@ function ResetPasswordForm() {
   const searchParams = useSearchParams()
   const router = useRouter()
   const token = searchParams.get("token")
+  const mode = searchParams.get("mode")
+  const isSetup = mode === "setup"
   
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
@@ -40,15 +43,22 @@ function ResetPasswordForm() {
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password })
+        body: JSON.stringify({ token, password, mode })
       })
 
       const data = await res.json()
 
       if (res.ok) {
         setSuccess(true)
+        if (isSetup && data.email) {
+          await signIn("credentials", {
+            email: data.email,
+            password,
+            redirect: false,
+          })
+        }
         setTimeout(() => {
-          router.push("/login")
+          router.push(data.redirectTo || (isSetup ? "/teacher" : "/login"))
         }, 3000)
       } else {
         setError(data.error || "Failed to reset password")
@@ -88,9 +98,11 @@ function ResetPasswordForm() {
           <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="h-8 w-8 text-green-600" />
           </div>
-          <CardTitle className="text-2xl font-bold">Password Reset!</CardTitle>
+          <CardTitle className="text-2xl font-bold">{isSetup ? "Password Set!" : "Password Reset!"}</CardTitle>
           <CardDescription>
-            Your password has been reset successfully. Redirecting to login...
+            {isSetup
+              ? "Your password has been set successfully. Taking you to your dashboard..."
+              : "Your password has been reset successfully. Redirecting to login..."}
           </CardDescription>
         </CardHeader>
         <CardFooter className="justify-center">
@@ -106,10 +118,10 @@ function ResetPasswordForm() {
     <Card className="w-full max-w-md">
       <CardHeader className="space-y-1">
         <CardTitle className="text-2xl font-bold text-center">
-          Reset Your Password
+          {isSetup ? "Set Your Password" : "Reset Your Password"}
         </CardTitle>
         <CardDescription className="text-center">
-          Enter your new password below
+          {isSetup ? "Create a password for your Reformed teacher dashboard" : "Enter your new password below"}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -150,7 +162,7 @@ function ResetPasswordForm() {
             ) : (
               <>
                 <Lock className="h-4 w-4 mr-2" />
-                Reset Password
+                {isSetup ? "Set Password" : "Reset Password"}
               </>
             )}
           </Button>
@@ -173,4 +185,3 @@ export default function ResetPasswordPage() {
     </Suspense>
   )
 }
-

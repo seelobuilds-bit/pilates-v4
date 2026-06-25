@@ -13,10 +13,10 @@ const rows = buildInstructorRows({
       teacherId: "t1",
       capacity: 10,
       bookings: [
-        { status: "COMPLETED", clientId: "c1", paidAmount: 20 },
-        { status: "CONFIRMED", clientId: "c1", paidAmount: null },
-        { status: "NO_SHOW", clientId: "c2", paidAmount: 15 },
-        { status: "CANCELLED", clientId: "c3", paidAmount: 999 },
+        { status: "COMPLETED", clientId: "c1", paidAmount: 20, payment: { status: "SUCCEEDED" } },
+        { status: "CONFIRMED", clientId: "c1", paidAmount: null, payment: null },
+        { status: "NO_SHOW", clientId: "c2", paidAmount: 15, payment: { status: "SUCCEEDED" } },
+        { status: "CANCELLED", clientId: "c3", paidAmount: 999, payment: { status: "SUCCEEDED" } },
       ],
       classType: { price: 25 },
       teacher: { user: { firstName: "Amelia", lastName: "Wilson" } },
@@ -24,7 +24,7 @@ const rows = buildInstructorRows({
     {
       teacherId: "t2",
       capacity: 8,
-      bookings: [{ status: "COMPLETED", clientId: "c4", paidAmount: 30 }],
+      bookings: [{ status: "COMPLETED", clientId: "c4", paidAmount: 30, payment: { status: "SUCCEEDED" } }],
       classType: { price: 30 },
       teacher: { user: { firstName: "Grace", lastName: "Jones" } },
     },
@@ -60,7 +60,7 @@ assert.equal(rows.length, 3)
 assert.equal(rows[0].id, "t1")
 assert.equal(rows[0].classes, 1)
 assert.equal(rows[0].avgFill, 30)
-assert.equal(rows[0].revenue, 60)
+assert.equal(rows[0].revenue, 35)
 assert.equal(rows[0].retention, 50)
 assert.equal(rows[0].trend, "up")
 assert.deepEqual(rows[0].specialties, ["Reformer"])

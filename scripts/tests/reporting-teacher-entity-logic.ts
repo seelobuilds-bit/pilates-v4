@@ -26,6 +26,7 @@ const reportBookings = [
     clientId: "c1",
     status: "COMPLETED",
     paidAmount: null,
+    payment: null,
     classSession: {
       startTime: new Date("2026-03-10T09:00:00.000Z"),
       classType: { price: 40 },
@@ -36,6 +37,7 @@ const reportBookings = [
     clientId: "c1",
     status: "CONFIRMED",
     paidAmount: 45,
+    payment: { status: "SUCCEEDED" },
     classSession: {
       startTime: new Date("2026-03-10T09:00:00.000Z"),
       classType: { price: 40 },
@@ -46,6 +48,7 @@ const reportBookings = [
     clientId: "c2",
     status: "CANCELLED",
     paidAmount: null,
+    payment: null,
     classSession: {
       startTime: new Date("2026-03-10T09:00:00.000Z"),
       classType: { price: 40 },
@@ -64,7 +67,7 @@ const summary = buildTeacherEntityReportSummary({
 
 assert.equal(summary.stats.totalClasses, 1)
 assert.equal(summary.stats.totalStudents, 2)
-assert.equal(summary.extendedStats.revenue, 85)
+assert.equal(summary.extendedStats.revenue, 45)
 assert.equal(summary.extendedStats.avgClassSize, 2)
 assert.equal(summary.extendedStats.completionRate, 50)
 assert.equal(summary.extendedStats.retentionRate, 100)
