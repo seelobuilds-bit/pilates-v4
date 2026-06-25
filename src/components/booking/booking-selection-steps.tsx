@@ -11,6 +11,7 @@ type LocationOption = {
   address: string
   city: string
   state: string
+  timezone?: string | null
 }
 
 type ClassOption = {
@@ -39,6 +40,7 @@ type SlotOption = {
   id: string
   startTime: string
   endTime: string
+  timezone?: string | null
   teacher: TeacherOption
   classType: ClassOption
   location: LocationOption
@@ -60,6 +62,7 @@ export function BookingSelectionSteps({
   slotsLoading,
   timeSlots,
   formatPrice,
+  formatSlotTime,
   getClassPrice,
   onSelectLocation,
   onSelectClass,
@@ -81,6 +84,7 @@ export function BookingSelectionSteps({
   slotsLoading: boolean
   timeSlots: SlotOption[]
   formatPrice: (amount: number) => string
+  formatSlotTime?: (slot: SlotOption) => string
   getClassPrice?: (classType: ClassOption) => number
   onSelectLocation: (location: LocationOption) => void
   onSelectClass: (classType: ClassOption) => void
@@ -276,7 +280,9 @@ export function BookingSelectionSteps({
                     }`}
                   >
                     <p className="font-bold text-gray-900">
-                      {new Date(slot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                      {formatSlotTime
+                        ? formatSlotTime(slot)
+                        : new Date(slot.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                     </p>
                     <p className="text-sm text-gray-500">{slot.teacher.user.firstName}</p>
                     <p className={`text-sm ${slot.isFull ? "text-amber-700 font-medium" : "text-gray-400"}`}>

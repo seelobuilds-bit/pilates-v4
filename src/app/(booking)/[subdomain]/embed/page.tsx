@@ -1632,6 +1632,7 @@ export default function BookingPage() {
             slotsLoading={slotsLoading}
             timeSlots={timeSlots}
             formatPrice={formatPrice}
+            formatSlotTime={(slot) => formatSlotTime(slot, studioData.timezone || "UTC")}
             getClassPrice={getClassSelectionPrice}
             onSelectLocation={selectLocationAndContinue}
             onSelectClass={selectClassAndContinue}
