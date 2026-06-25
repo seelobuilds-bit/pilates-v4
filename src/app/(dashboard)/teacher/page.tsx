@@ -14,7 +14,8 @@ import {
   DollarSign,
   ChevronRight,
   MapPin,
-  AlertTriangle
+  AlertTriangle,
+  UserCheck
 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { formatCurrency } from "@/lib/utils"
@@ -27,6 +28,15 @@ interface ClassSession {
   classType: { name: string }
   location: { name: string }
   _count: { bookings: number }
+  bookings?: {
+    id: string
+    status: string
+    client: {
+      id: string
+      firstName: string
+      lastName: string
+    }
+  }[]
   clientAlertCount?: number
 }
 
@@ -89,6 +99,22 @@ export default function TeacherDashboardPage() {
     recentClasses: []
   }
   const hasRatingData = typeof displayStats.avgRating === "number" && displayStats.avgRating > 0
+  const todayClasses = displayStats.upcomingClasses
+
+  function formatClassTime(value: string) {
+    return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  }
+
+  function formatRosterSummary(cls: ClassSession) {
+    const roster = cls.bookings || []
+    if (roster.length === 0) return "No clients booked yet"
+
+    const visibleNames = roster.slice(0, 4).map((booking) =>
+      `${booking.client.firstName} ${booking.client.lastName}`.trim()
+    )
+    const remainingCount = Math.max(roster.length - visibleNames.length, 0)
+    return remainingCount > 0 ? `${visibleNames.join(", ")} +${remainingCount} more` : visibleNames.join(", ")
+  }
 
   return (
     <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
@@ -100,10 +126,117 @@ export default function TeacherDashboardPage() {
         <p className="text-gray-500 mt-1">
           {session?.user?.studioName || "Your Studio"} • Teacher Portal
         </p>
-        <p className="mt-2 text-xs text-gray-400 sm:text-sm">
-          Your month-to-date teaching snapshot.
-        </p>
+        <p className="mt-2 text-xs text-gray-400 sm:text-sm">Today&apos;s classes are ready below.</p>
       </div>
+
+      {/* Today's Schedule */}
+      <Card className="mb-6 border-0 shadow-sm sm:mb-8">
+        <CardHeader className="pb-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
+                <Clock className="h-5 w-5 text-gray-400" />
+                Today&apos;s Classes
+              </CardTitle>
+              <p className="mt-1 text-sm text-gray-500">
+                {todayClasses.length} class{todayClasses.length === 1 ? "" : "es"} on your schedule
+              </p>
+            </div>
+            <Link href="/teacher/schedule">
+              <Button variant="outline" size="sm" className="w-full sm:w-auto">
+                Full schedule <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="flex items-center justify-center py-10">
+              <div
+                className="h-6 w-6 animate-spin rounded-full border-b-2"
+                style={{ borderBottomColor: "var(--studio-600, #e3120b)" }}
+              />
+            </div>
+          ) : todayClasses.length > 0 ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {todayClasses.map((cls) => {
+                const roster = cls.bookings || []
+                const fillPercent = cls.capacity > 0 ? Math.round((cls._count.bookings / cls.capacity) * 100) : 0
+
+                return (
+                  <Link key={cls.id} href={`/teacher/schedule/${cls.id}`} className="group block">
+                    <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition-colors group-hover:border-gray-200 group-hover:bg-gray-50">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-gray-900 sm:text-base">{cls.classType.name}</p>
+                          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3.5 w-3.5" />
+                              {formatClassTime(cls.startTime)} - {formatClassTime(cls.endTime)}
+                            </span>
+                            <span className="text-gray-300">•</span>
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5" />
+                              {cls.location.name}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <Badge className={`w-fit ${cls._count.bookings >= cls.capacity ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"}`}>
+                            {cls._count.bookings}/{cls.capacity}
+                          </Badge>
+                          <span className="text-xs text-gray-400">{fillPercent}% full</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 rounded-xl bg-gray-50 p-3">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Clients booked
+                          </p>
+                          {(cls.clientAlertCount ?? 0) > 0 && (
+                            <Badge variant="destructive" className="w-fit gap-1 text-xs">
+                              <AlertTriangle className="h-3 w-3" />
+                              {cls.clientAlertCount}
+                            </Badge>
+                          )}
+                        </div>
+                        {roster.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {roster.slice(0, 6).map((booking) => (
+                              <span key={booking.id} className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-gray-700 shadow-sm">
+                                {booking.client.firstName} {booking.client.lastName}
+                              </span>
+                            ))}
+                            {roster.length > 6 && (
+                              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-gray-500 shadow-sm">
+                                +{roster.length - 6} more
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-500">{formatRosterSummary(cls)}</p>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-gray-50 py-10 text-center">
+              <Calendar className="h-12 w-12 text-gray-300 mx-auto mb-3" />
+              <p className="font-medium text-gray-700">No classes scheduled for today</p>
+              <Link href="/teacher/schedule">
+                <Button variant="outline" size="sm" className="mt-3">
+                  View full schedule
+                </Button>
+              </Link>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Stats Grid */}
       <div className={`mb-6 grid grid-cols-2 gap-3 sm:mb-8 sm:gap-4 ${teacherReportsEnabled ? "xl:grid-cols-4" : "xl:grid-cols-2"}`}>
@@ -176,76 +309,6 @@ export default function TeacherDashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Today's Schedule */}
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="pb-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Clock className="h-5 w-5 text-gray-400" />
-                Today
-              </CardTitle>
-              <Link href="/teacher/schedule">
-                <Button variant="ghost" size="sm">
-                  View schedule <ChevronRight className="h-4 w-4 ml-1" />
-                </Button>
-              </Link>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <div className="flex items-center justify-center py-8">
-                <div
-                  className="h-6 w-6 animate-spin rounded-full border-b-2"
-                  style={{ borderBottomColor: "var(--studio-600, #e3120b)" }}
-                ></div>
-              </div>
-            ) : displayStats.upcomingClasses.length > 0 ? (
-              <div className="space-y-3">
-                {displayStats.upcomingClasses.map((cls) => (
-                  <div key={cls.id} className="flex flex-col gap-3 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-4">
-                      <div className="text-center">
-                        <p className="text-lg font-bold" style={{ color: "var(--studio-600, #e3120b)" }}>
-                          {new Date(cls.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-900">{cls.classType.name}</p>
-                        <p className="text-sm text-gray-500 flex items-center gap-1">
-                          <MapPin className="h-3 w-3" />
-                          {cls.location.name}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge className={`w-fit ${cls._count.bookings >= cls.capacity ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"}`}>
-                        {cls._count.bookings}/{cls.capacity}
-                      </Badge>
-                      {(cls.clientAlertCount ?? 0) > 0 && (
-                        <Badge variant="destructive" className="w-fit gap-1">
-                          <AlertTriangle className="h-3 w-3" />
-                          {cls.clientAlertCount}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-8">
-                <Calendar className="h-12 w-12 text-gray-300 mx-auto mb-3" />
-                <p className="text-gray-500">No classes scheduled for today</p>
-                <Link href="/teacher/schedule">
-                  <Button variant="outline" size="sm" className="mt-3">
-                    View Full Schedule
-                  </Button>
-                </Link>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        
-
         {/* Performance Summary */}
         {teacherReportsEnabled && (
           <Card className="border-0 shadow-sm">
@@ -349,7 +412,6 @@ export default function TeacherDashboardPage() {
     </div>
   )
 }
-
 
 
 

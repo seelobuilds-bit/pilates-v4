@@ -35,6 +35,15 @@ interface ClassSession {
   classType: { name: string }
   location: { name: string; timezone?: string | null }
   _count: { bookings: number }
+  bookings?: {
+    id: string
+    status: string
+    client: {
+      id: string
+      firstName: string
+      lastName: string
+    }
+  }[]
   healthAlertCount: number
   noteAlertCount: number
   clientAlertCount: number
@@ -89,6 +98,36 @@ function formatSessionDateLabel(cls: ClassSession) {
 
 function formatSessionTimeRange(cls: ClassSession) {
   return formatTimeRangeInTimeZone(cls.startTime, cls.endTime, getSessionTimeZone(cls))
+}
+
+function getRosterNames(cls: ClassSession) {
+  return (cls.bookings || []).map((booking) => `${booking.client.firstName} ${booking.client.lastName}`.trim())
+}
+
+function RosterPreview({ cls, limit = 4 }: { cls: ClassSession; limit?: number }) {
+  const names = getRosterNames(cls)
+
+  if (names.length === 0) {
+    return <p className="mt-2 text-xs text-gray-400">No clients booked yet</p>
+  }
+
+  const visibleNames = names.slice(0, limit)
+  const remainingCount = Math.max(names.length - visibleNames.length, 0)
+
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      {visibleNames.map((name, index) => (
+        <span key={`${cls.id}-${name}-${index}`} className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-gray-700 shadow-sm">
+          {name}
+        </span>
+      ))}
+      {remainingCount > 0 && (
+        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-gray-500 shadow-sm">
+          +{remainingCount} more
+        </span>
+      )}
+    </div>
+  )
 }
 
 function getSessionWeekdayIndex(cls: ClassSession) {
@@ -591,6 +630,9 @@ export default function TeacherSchedulePage() {
                             <MapPin className="h-4 w-4 text-gray-400" />
                             {cls.location.name}
                           </p>
+                          <div className="sm:col-span-2">
+                            <RosterPreview cls={cls} limit={6} />
+                          </div>
                           <div className="flex items-center gap-2 justify-self-start sm:justify-self-end">
                             <Badge variant="secondary">
                               {cls._count.bookings}/{cls.capacity}
@@ -667,6 +709,7 @@ export default function TeacherSchedulePage() {
                                 {formatSessionTimeRange(cls)}
                               </p>
                               <p className="text-xs text-gray-400 mt-1">{cls.location.name}</p>
+                              <RosterPreview cls={cls} limit={5} />
                               {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                 <div className="mt-1 flex flex-wrap items-center gap-1">{renderAlertBadges(cls)}</div>
                               )}
@@ -757,6 +800,7 @@ export default function TeacherSchedulePage() {
                             <MapPin className="h-3 w-3" />
                             {cls.location.name}
                           </p>
+                          <RosterPreview cls={cls} limit={3} />
                           <div className="flex items-center justify-between mt-2">
                             <div className="flex items-center gap-1">
                               <Users className="h-3 w-3 text-gray-400" />
@@ -975,7 +1019,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
 
 
 

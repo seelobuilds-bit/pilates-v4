@@ -59,11 +59,16 @@ export async function GET(request: NextRequest) {
         location: true,
         bookings: {
           where: {
-            status: "CONFIRMED"
+            status: { in: OCCUPIED_BOOKING_STATUSES },
           },
           select: {
+            id: true,
+            status: true,
             client: {
               select: {
+                id: true,
+                firstName: true,
+                lastName: true,
                 healthIssues: true,
                 classNotes: true
               }
@@ -92,7 +97,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
 
 
 

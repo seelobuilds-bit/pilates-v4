@@ -66,11 +66,16 @@ export async function GET() {
           location: true,
           bookings: {
             where: {
-              status: "CONFIRMED"
+              status: { in: OCCUPIED_BOOKING_STATUSES },
             },
             select: {
+              id: true,
+              status: true,
               client: {
                 select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
                   healthIssues: true,
                   classNotes: true
                 }
@@ -226,7 +231,6 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to fetch stats" }, { status: 500 })
   }
 }
-
 
 
 
