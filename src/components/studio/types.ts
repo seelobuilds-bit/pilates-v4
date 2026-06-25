@@ -41,10 +41,13 @@ export interface Booking {
   status: string
   createdAt: Date | string
   client: {
+    id?: string
     firstName: string
     lastName: string
   }
   classSession: {
+    id?: string
+    startTime?: Date | string
     classType: {
       name: string
     }

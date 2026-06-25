@@ -925,7 +925,7 @@ export function DashboardView({ data: initialData, linkPrefix = "/studio" }: Das
                     <p className="text-sm text-gray-500">Latest bookings</p>
                   </div>
                 </div>
-                <Link href={`${linkPrefix}/clients`} className="text-sm text-blue-600 hover:text-blue-700 font-medium">
+                <Link href={`${linkPrefix}/activity`} className="text-sm text-blue-600 hover:text-blue-700 font-medium">
                   View all
                 </Link>
               </div>
@@ -933,7 +933,11 @@ export function DashboardView({ data: initialData, linkPrefix = "/studio" }: Das
               {data.recentBookings.length > 0 ? (
                 <div className="space-y-3">
                   {data.recentBookings.slice(0, 5).map((booking) => (
-                    <div key={booking.id} className="flex items-center gap-3 p-2">
+                    <Link
+                      key={booking.id}
+                      href={booking.client.id ? `${linkPrefix}/clients/${booking.client.id}` : `${linkPrefix}/activity`}
+                      className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-blue-50"
+                    >
                       <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-medium text-xs">
                         {booking.client.firstName[0]}
                         {booking.client.lastName[0]}
@@ -953,7 +957,7 @@ export function DashboardView({ data: initialData, linkPrefix = "/studio" }: Das
                           <Clock className="h-4 w-4 text-gray-400" />
                         )}
                       </div>
-                    </div>
+                    </Link>
                   ))}
                 </div>
               ) : (

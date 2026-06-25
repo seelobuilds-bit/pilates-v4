@@ -330,9 +330,11 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             id: true,
             status: true,
             createdAt: true,
-            client: { select: { firstName: true, lastName: true } },
+            client: { select: { id: true, firstName: true, lastName: true } },
             classSession: {
               select: {
+                id: true,
+                startTime: true,
                 classType: { select: { name: true } },
                 location: { select: { name: true } },
               },
@@ -604,8 +606,10 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         id: b.id,
         status: b.status,
         createdAt: b.createdAt,
-        client: { firstName: b.client.firstName, lastName: b.client.lastName },
+        client: { id: b.client.id, firstName: b.client.firstName, lastName: b.client.lastName },
         classSession: {
+          id: b.classSession.id,
+          startTime: b.classSession.startTime,
           classType: { name: b.classSession.classType.name },
           location: { name: b.classSession.location.name },
         },
