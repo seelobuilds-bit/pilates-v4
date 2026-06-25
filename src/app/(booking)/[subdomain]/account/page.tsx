@@ -59,6 +59,7 @@ function SubscriptionPaymentWrapper({
   connectedAccountId,
   subdomain,
   paymentId,
+  savedCard,
   amount,
   currency,
   planName,
@@ -71,6 +72,7 @@ function SubscriptionPaymentWrapper({
   connectedAccountId: string
   subdomain: string
   paymentId: string
+  savedCard: SavedCard | null
   amount: number
   currency: string
   planName: string
@@ -114,6 +116,7 @@ function SubscriptionPaymentWrapper({
       <SubscriptionPaymentForm 
         subdomain={subdomain}
         paymentId={paymentId}
+        savedCard={savedCard}
         amount={amount}
         currency={currency}
         planName={planName}
@@ -129,6 +132,7 @@ function SubscriptionPaymentWrapper({
 function SubscriptionPaymentForm({ 
   subdomain,
   paymentId,
+  savedCard,
   amount,
   currency,
   planName,
@@ -138,6 +142,7 @@ function SubscriptionPaymentForm({
 }: { 
   subdomain: string
   paymentId: string
+  savedCard: SavedCard | null
   amount: number
   currency: string
   planName: string
@@ -148,6 +153,7 @@ function SubscriptionPaymentForm({
   const stripe = useStripe()
   const elements = useElements()
   const [processing, setProcessing] = useState(false)
+  const [savedCardProcessing, setSavedCardProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const formattedAmount = useMemo(() => {
     try {
@@ -240,6 +246,32 @@ function SubscriptionPaymentForm({
     }
   }
 
+  async function handleSavedCardSubmit() {
+    if (!savedCard || savedCardProcessing || processing) return
+
+    setSavedCardProcessing(true)
+    setError(null)
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentId }),
+      })
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok) {
+        throw new Error(data?.error || "Saved card payment could not be completed")
+      }
+
+      await handlePaymentSuccess(data.paymentIntentId)
+      setSavedCardProcessing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Saved card payment could not be completed")
+      setSavedCardProcessing(false)
+    }
+  }
+
   return (
     <div>
       {/* Order Summary */}
@@ -250,6 +282,38 @@ function SubscriptionPaymentForm({
           <span className="font-semibold text-gray-900">{formattedAmount}</span>
         </div>
       </div>
+
+      {savedCard?.last4 ? (
+        <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-gray-900">Saved card</p>
+              <p className="text-xs text-gray-500">
+                {savedCard.brand ? `${savedCard.brand.toUpperCase()} ` : ""}ending in {savedCard.last4}
+              </p>
+            </div>
+            <CreditCard className="h-5 w-5 text-gray-400" />
+          </div>
+          <Button
+            type="button"
+            disabled={savedCardProcessing || processing}
+            onClick={handleSavedCardSubmit}
+            className="h-11 w-full bg-gray-900 text-white hover:bg-gray-800"
+          >
+            {savedCardProcessing ? (
+              <>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                Charging...
+              </>
+            ) : (
+              <>
+                <CreditCard className="w-4 h-4 mr-2" />
+                Charge card ending in {savedCard.last4}
+              </>
+            )}
+          </Button>
+        </div>
+      ) : null}
 
       {/* Express Checkout */}
       <div className="mb-4">
@@ -278,7 +342,9 @@ function SubscriptionPaymentForm({
           <div className="w-full border-t border-gray-200" />
         </div>
         <div className="relative flex justify-center text-sm">
-          <span className="px-3 bg-white text-gray-500">Or pay with card</span>
+          <span className="px-3 bg-white text-gray-500">
+            {savedCard?.last4 ? "Or pay another way" : "Or pay with card"}
+          </span>
         </div>
       </div>
 
@@ -311,7 +377,7 @@ function SubscriptionPaymentForm({
           </Button>
           <Button
             type="submit"
-            disabled={!stripe || processing}
+            disabled={!stripe || processing || savedCardProcessing}
             className="flex-1 bg-violet-600 hover:bg-violet-700"
           >
             {processing ? (
@@ -783,6 +849,13 @@ interface Studio {
   stripeEnabled?: boolean
 }
 
+interface SavedCard {
+  brand: string | null
+  last4: string | null
+  expMonth?: number | null
+  expYear?: number | null
+}
+
 interface SubscriptionPlan {
   id: string
   name: string
@@ -850,6 +923,7 @@ export default function AccountPage() {
   const [clientSecret, setClientSecret] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
+  const [savedCard, setSavedCard] = useState<SavedCard | null>(null)
   const [paymentAmount, setPaymentAmount] = useState<number>(0)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [paymentError, setPaymentError] = useState<string | null>(null)
@@ -1108,6 +1182,7 @@ export default function AccountPage() {
     setClientSecret(null)
     setPaymentId(null)
     setConnectedAccountId(null)
+    setSavedCard(null)
     setPaymentError(null)
 
     if (selectedPrice === null) {
@@ -1142,6 +1217,7 @@ export default function AccountPage() {
         setClientSecret(data.clientSecret)
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
+        setSavedCard(data.savedCard?.last4 ? data.savedCard : null)
         setPaymentAmount(data.amount)
       } catch (err) {
         setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
@@ -1184,6 +1260,7 @@ export default function AccountPage() {
     setClientSecret(null)
     setPaymentId(null)
     setConnectedAccountId(null)
+    setSavedCard(null)
     // Refresh data
     fetchData()
   }
@@ -1194,6 +1271,7 @@ export default function AccountPage() {
     setClientSecret(null)
     setPaymentId(null)
     setConnectedAccountId(null)
+    setSavedCard(null)
     setPaymentError(null)
   }
 
@@ -2640,6 +2718,7 @@ export default function AccountPage() {
                   connectedAccountId={connectedAccountId}
                   subdomain={subdomain}
                   paymentId={paymentId!}
+                  savedCard={savedCard}
                   amount={paymentAmount}
                   currency={studio.stripeCurrency || "usd"}
                   planName={selectedPlan.name}

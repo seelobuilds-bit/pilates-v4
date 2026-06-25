@@ -4,6 +4,7 @@ import { getStripe } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
+import { resolveCustomerCardOnFile } from "@/lib/stripe-card-on-file"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 
 // POST - Create a PaymentIntent for subscription payment
@@ -125,6 +126,14 @@ export async function POST(
         stripeCustomerId: client.stripeCustomerId,
       },
     })
+    const savedCard = await resolveCustomerCardOnFile({
+      stripe,
+      stripeAccountId: paymentAccount.accountId!,
+      customerId: stripeCustomerId,
+    }).catch((error) => {
+      console.error("Failed to resolve saved card for subscription checkout:", error)
+      return null
+    })
 
     // Calculate amount based on interval
     const price = interval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice
@@ -175,11 +184,11 @@ export async function POST(
       connectedAccountId: paymentAccount.accountId,
       amount: amountMinor,
       currency,
+      savedCard,
     })
   } catch (error) {
     console.error("Error creating subscription payment intent:", error)
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }
-
 
