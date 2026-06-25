@@ -494,6 +494,29 @@ interface ClientInfo {
   marketingSmsOptIn?: boolean
   credits: number
   token?: string
+  locationScopedCreditsEnabled?: boolean
+  creditBalances?: Array<{
+    locationId: string
+    locationName: string
+    credits: number
+  }>
+  activeMemberships?: Array<{
+    id: string
+    title: string
+    status: string
+    locationId: string | null
+    locationName: string | null
+    creditsPerInterval: number | null
+    creditsPerRenewal: number | null
+    creditsUsedInInterval: number
+    currentIntervalEnd: string | null
+    nextChargeAt: string | null
+    autoRenew?: boolean
+    nextIntervalStart?: string | null
+    nextIntervalEnd?: string | null
+    nextIntervalReservedCredits?: number
+    nextIntervalAvailableCredits?: number
+  }>
 }
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
@@ -610,6 +633,45 @@ export default function BookingPage() {
   const [useCredit, setUseCredit] = useState(false)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
+  const selectedCreditLocationId = selectedSlot?.location.id || selectedLocation?.id || null
+  const selectedLocationCredits =
+    client?.locationScopedCreditsEnabled && selectedCreditLocationId
+      ? client.creditBalances?.find((balance) => balance.locationId === selectedCreditLocationId)?.credits || 0
+      : client?.credits || 0
+  const activeLocationMembership = client?.activeMemberships?.find((membership) => {
+    if (!selectedCreditLocationId) return true
+    return !membership.locationId || membership.locationId === selectedCreditLocationId
+  }) || null
+  const activeMembershipCredits = activeLocationMembership
+    ? activeLocationMembership.creditsPerInterval ?? activeLocationMembership.creditsPerRenewal ?? 0
+    : 0
+  const activeMembershipRemainingCredits = activeLocationMembership
+    ? Math.max(0, activeMembershipCredits - activeLocationMembership.creditsUsedInInterval)
+    : 0
+  const selectedSlotStartDate = selectedSlot ? new Date(selectedSlot.startTime) : null
+  const activeMembershipNextIntervalStartDate = activeLocationMembership?.nextIntervalStart
+    ? new Date(activeLocationMembership.nextIntervalStart)
+    : activeLocationMembership?.nextChargeAt
+      ? new Date(activeLocationMembership.nextChargeAt)
+      : activeLocationMembership?.currentIntervalEnd
+        ? new Date(activeLocationMembership.currentIntervalEnd)
+        : null
+  const activeMembershipNextIntervalEndDate = activeLocationMembership?.nextIntervalEnd
+    ? new Date(activeLocationMembership.nextIntervalEnd)
+    : null
+  const activeMembershipNextAvailableCredits = activeLocationMembership?.nextIntervalAvailableCredits ?? activeMembershipCredits
+  const canReserveNextMembershipCredit = Boolean(
+    activeLocationMembership?.autoRenew !== false &&
+      activeLocationMembership &&
+      selectedSlotStartDate &&
+      activeMembershipNextIntervalStartDate &&
+      activeMembershipNextIntervalEndDate &&
+      selectedLocationCredits <= 0 &&
+      activeMembershipNextAvailableCredits > 0 &&
+      selectedSlotStartDate >= activeMembershipNextIntervalStartDate &&
+      selectedSlotStartDate < activeMembershipNextIntervalEndDate
+  )
+  const canUseCreditForSelectedClass = selectedLocationCredits > 0 || canReserveNextMembershipCredit
   const [embedClientToken, setEmbedClientToken] = useState<string | null>(null)
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">("login")
   const [authForm, setAuthForm] = useState({
@@ -871,12 +933,12 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (bookingType !== "single") return
-    if ((client?.credits || 0) > 0) {
+    if (canUseCreditForSelectedClass) {
       setUseCredit(true)
       return
     }
     setUseCredit(false)
-  }, [bookingType, client?.credits])
+  }, [bookingType, canUseCreditForSelectedClass])
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return
@@ -1655,6 +1717,28 @@ export default function BookingPage() {
     borderColor: `${primaryColor}55`,
   } satisfies React.CSSProperties
   const totalPrice = bookingType === "single" && useCredit ? 0 : calculatePrice()
+  const studioTimeZone = studioData.timezone || "UTC"
+  const activeMembershipNextLabel =
+    activeLocationMembership?.nextChargeAt || activeLocationMembership?.currentIntervalEnd
+      ? formatDateInTimeZone(
+          activeLocationMembership.nextChargeAt || activeLocationMembership.currentIntervalEnd || "",
+          studioTimeZone,
+          { day: "numeric", month: "short", year: "numeric" }
+        )
+      : null
+  const activeMembershipNextIntervalStartLabel = activeMembershipNextIntervalStartDate
+    ? formatDateInTimeZone(activeMembershipNextIntervalStartDate.toISOString(), studioTimeZone, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : null
+  const useCreditNote =
+    bookingType === "single" && useCredit
+      ? canReserveNextMembershipCredit
+        ? "Reserving 1 credit from your next membership period for this class. If the renewal payment fails, this booking will be cancelled."
+        : "Using 1 class credit for this booking."
+      : null
 
   return (
     <div
@@ -1768,7 +1852,7 @@ export default function BookingPage() {
               }
               totalPrice={formatPrice(totalPrice)}
               comparePrice={bookingType === "recurring" ? formatPrice(selectedClass?.price ?? 0) : null}
-              useCreditNote={bookingType === "single" && useCredit ? "Using 1 class credit for this booking." : null}
+              useCreditNote={useCreditNote}
             />
 
             <BookingAddOnsPanel
@@ -1924,7 +2008,26 @@ export default function BookingPage() {
                       <p className="font-medium text-gray-900">Booking as</p>
                       <p className="text-sm break-all" style={accentTextStyle}>{client.email}</p>
                       {typeof client.credits === "number" && (
-                        <p className="text-xs text-gray-500 mt-1">{client.credits} credit{client.credits === 1 ? "" : "s"} available</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          {client.locationScopedCreditsEnabled && selectedLocation?.name
+                            ? `${selectedLocation.name}: `
+                            : ""}
+                          {selectedLocationCredits} credit{selectedLocationCredits === 1 ? "" : "s"} available
+                        </p>
+                      )}
+                      {activeLocationMembership && (
+                        <div className="mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                          <p className="font-medium">{activeLocationMembership.title} is active</p>
+                          <p>
+                            {activeMembershipRemainingCredits} of {activeMembershipCredits} membership credit{activeMembershipCredits === 1 ? "" : "s"} remaining.
+                            {activeMembershipNextLabel ? ` Next renewal: ${activeMembershipNextLabel}.` : ""}
+                          </p>
+                          {activeMembershipRemainingCredits <= 0 && activeMembershipNextIntervalStartLabel ? (
+                            <p className="mt-1">
+                              Current credits are used. You can reserve up to {activeMembershipNextAvailableCredits} next-period credit{activeMembershipNextAvailableCredits === 1 ? "" : "s"} for classes after {activeMembershipNextIntervalStartLabel}.
+                            </p>
+                          ) : null}
+                        </div>
                       )}
                     </div>
                     <button onClick={handleLogout} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
@@ -1934,14 +2037,23 @@ export default function BookingPage() {
                   </CardContent>
                 </Card>
 
-                {bookingType === "single" && (client.credits || 0) > 0 && (
+                {bookingType === "single" && canUseCreditForSelectedClass && (
                   <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="flex items-center justify-between gap-4 p-4">
                       <div>
-                        <p className="text-sm font-medium text-gray-900">Use class credit</p>
-                        <p className="text-xs text-gray-500">
-                          Book this class using 1 credit instead of card payment. This is selected automatically when credits are available.
+                        <p className="text-sm font-medium text-gray-900">
+                          {canReserveNextMembershipCredit ? "Use next membership credit" : "Use class credit"}
                         </p>
+                        <p className="text-xs text-gray-500">
+                          {canReserveNextMembershipCredit
+                            ? "This class is after your next renewal. We will hold the space against next period's membership credits."
+                            : "Book this class using 1 credit instead of card payment. This is selected automatically when credits are available."}
+                        </p>
+                        {canReserveNextMembershipCredit ? (
+                          <p className="mt-1 text-xs text-amber-700">
+                            If the renewal payment fails, this booking will be cancelled automatically.
+                          </p>
+                        ) : null}
                       </div>
                       <Switch
                         checked={useCredit}
@@ -2009,8 +2121,14 @@ export default function BookingPage() {
                       )
                     ) : bookingType === "single" && useCredit ? (
                       <div className="text-center py-4">
-                        <p className="text-emerald-700 font-medium mb-1">Credit booking selected</p>
-                        <p className="text-sm text-gray-500">No card payment required for this class.</p>
+                        <p className="text-emerald-700 font-medium mb-1">
+                          {canReserveNextMembershipCredit ? "Next membership credit selected" : "Credit booking selected"}
+                        </p>
+                        <p className="text-sm text-gray-500">
+                          {canReserveNextMembershipCredit
+                            ? "No card payment is due now. This booking depends on your next membership renewal succeeding."
+                            : "No card payment required for this class."}
+                        </p>
                       </div>
                     ) : (
                       <div className="text-center py-4">
@@ -2029,7 +2147,13 @@ export default function BookingPage() {
                     className="w-full h-12 text-lg"
                     style={primaryButtonStyle}
                   >
-                    {bookingLoading ? "Processing..." : bookingType === "single" && useCredit ? "Use Credit & Confirm" : "Confirm Booking"}
+                    {bookingLoading
+                      ? "Processing..."
+                      : bookingType === "single" && useCredit
+                        ? canReserveNextMembershipCredit
+                          ? "Reserve Credit & Confirm"
+                          : "Use Credit & Confirm"
+                        : "Confirm Booking"}
                   </Button>
                 )}
               </>

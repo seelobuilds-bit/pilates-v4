@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
+import { MEMBERSHIP_ADVANCE_RESERVATION_STATUS } from "@/lib/client-booking-plans"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
 import { getStripe } from "@/lib/stripe"
 import {
@@ -83,6 +84,7 @@ export async function POST(request: NextRequest) {
         notes: true,
         paidAmount: true,
         paymentId: true,
+        membershipCreditStatus: true,
         payment: true,
         creditLedger: {
           where: {
@@ -152,22 +154,29 @@ export async function POST(request: NextRequest) {
     const nonRefundableCancellationHours = getNonRefundableCancellationHours(
       studio.nonRefundableCancellationHours
     )
+    const isMembershipAdvanceReservation =
+      booking.membershipCreditStatus === MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
     const isCreditBooking =
       !booking.paymentId && !booking.payment && ((booking.paidAmount || 0) > 0 || booking.creditLedger.length > 0)
+    const isSpentCreditBooking = isCreditBooking && !isMembershipAdvanceReservation
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
       paidAmount: booking.paidAmount,
-      isCreditBooking,
+      isCreditBooking: isSpentCreditBooking,
     })
 
     const cancellationType = outcome.cancellationType
     let refundAmount = outcome.refundAmount
     const lateFeePercent = outcome.lateFeePercent
-    const shouldRestoreCredit = outcome.shouldRestoreCredit
+    const shouldRestoreCredit = isMembershipAdvanceReservation ? false : outcome.shouldRestoreCredit
     let refundStatus: CancellationRefundStatus = outcome.refundStatus
     let message = outcome.message
     let refundReference: string | null = null
+
+    if (isMembershipAdvanceReservation) {
+      message = "Booking cancelled successfully. Your next membership credit was not used."
+    }
 
     if (!isCreditBooking && cancellationType === "LATE") {
       message = `Late cancellation. A 50% cancellation fee applies. You will be refunded ${formatCurrency(
@@ -253,6 +262,7 @@ export async function POST(request: NextRequest) {
       `refundStatus=${refundStatus}`,
       `refundAmount=${refundAmount.toFixed(2)}`,
       isCreditBooking ? "creditBooking=true" : null,
+      isMembershipAdvanceReservation ? "membershipAdvanceReservation=true" : null,
       refundReference ? `stripeRefundId=${refundReference}` : null,
     ]
       .filter(Boolean)

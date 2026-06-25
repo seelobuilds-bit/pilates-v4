@@ -1531,6 +1531,12 @@ model Booking {
   paymentId String?
   payment   Payment? @relation(fields: [paymentId], references: [id])
 
+  // Membership advance booking
+  membershipCreditPlanId       String?
+  membershipCreditStatus       String?
+  membershipCreditIntervalStart DateTime?
+  membershipCreditIntervalEnd   DateTime?
+
   // Cancellation tracking
   cancelledAt        DateTime?
   cancellationReason String?
@@ -1543,6 +1549,7 @@ model Booking {
   @@index([studioId, clientId])
   @@index([studioId, clientId, status])
   @@index([studioId, status, paidAmount])
+  @@index([membershipCreditPlanId, membershipCreditStatus])
 }
 
 // Waitlist for full classes

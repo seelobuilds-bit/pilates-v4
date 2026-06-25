@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { getMembershipIntervalEnd, MEMBERSHIP_ADVANCE_RESERVATION_STATUS } from "@/lib/client-booking-plans"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 
@@ -235,12 +236,58 @@ export async function GET(
       }),
     ])
 
-    return NextResponse.json({ subscriptions, bookingPlans })
+    const bookingPlansWithReservations = await Promise.all(
+      bookingPlans.map(async (plan) => {
+        const creditsPerInterval = plan.creditsPerInterval || 0
+        const nextIntervalStart = plan.autoRenew ? plan.nextChargeAt || plan.currentIntervalEnd : null
+        const nextIntervalEnd =
+          plan.kind === "MEMBERSHIP" && nextIntervalStart && plan.billingInterval && plan.billingIntervalCount
+            ? getMembershipIntervalEnd({
+                start: nextIntervalStart,
+                billingInterval: plan.billingInterval,
+                billingIntervalCount: plan.billingIntervalCount,
+              })
+            : null
+
+        const nextIntervalReservedCredits =
+          plan.kind === "MEMBERSHIP" && nextIntervalStart && nextIntervalEnd
+            ? await db.booking.count({
+                where: {
+                  studioId: studio.id,
+                  clientId: client.id,
+                  membershipCreditPlanId: plan.id,
+                  membershipCreditStatus: {
+                    in: [
+                      MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED,
+                      MEMBERSHIP_ADVANCE_RESERVATION_STATUS.APPLIED,
+                    ],
+                  },
+                  status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+                  classSession: {
+                    startTime: {
+                      gte: nextIntervalStart,
+                      lt: nextIntervalEnd,
+                    },
+                  },
+                },
+              })
+            : 0
+
+        return {
+          ...plan,
+          nextIntervalStart,
+          nextIntervalEnd,
+          nextIntervalReservedCredits,
+          nextIntervalAvailableCredits: Math.max(0, creditsPerInterval - nextIntervalReservedCredits),
+        }
+      })
+    )
+
+    return NextResponse.json({ subscriptions, bookingPlans: bookingPlansWithReservations })
   } catch (error) {
     console.error("Failed to fetch subscriptions:", error)
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-
 
 

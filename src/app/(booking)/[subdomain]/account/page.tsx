@@ -744,6 +744,10 @@ interface Booking {
   id: string
   status: string
   createdAt: string
+  membershipCreditPlanId?: string | null
+  membershipCreditStatus?: string | null
+  membershipCreditIntervalStart?: string | null
+  membershipCreditIntervalEnd?: string | null
   canCancel?: boolean
   cancellationInfo?: string
   cancellationPolicy?: {
@@ -784,15 +788,22 @@ interface Subscription {
 
 interface BookingPlan {
   id: string
-  kind: "PACK" | "WEEKLY" | "RECURRING"
+  kind: "PACK" | "WEEKLY" | "RECURRING" | "MEMBERSHIP"
   status: string
   title: string
   description?: string | null
   autoRenew: boolean
   creditsPerRenewal?: number | null
+  creditsPerInterval?: number | null
+  creditsUsedInInterval?: number
   pricePerCycle?: number | null
   currency: string
+  currentIntervalEnd?: string | null
   nextChargeAt?: string | null
+  nextIntervalStart?: string | null
+  nextIntervalEnd?: string | null
+  nextIntervalReservedCredits?: number
+  nextIntervalAvailableCredits?: number
   classTypeName?: string | null
   teacherName?: string | null
   locationName?: string | null
@@ -1559,6 +1570,9 @@ export default function AccountPage() {
   const activeSubscriptions = subscriptions.filter(hasSubscriptionAccess)
   const hasActiveSubscription = activeSubscriptions.length > 0
   const visibleBookingPlans = bookingPlans.filter((plan) => plan.status === "active" || plan.status === "cancelled")
+  const reservedNextMembershipBookings = upcomingBookings.filter(
+    (booking) => booking.membershipCreditStatus === "RESERVED_NEXT_INTERVAL"
+  )
   const clientPlans = availablePlans.filter(p => p.audience === "CLIENTS")
   const teacherPlans = availablePlans.filter(p => p.audience === "TEACHERS")
   const selectedPlanPrice = selectedPlan
@@ -1611,11 +1625,15 @@ export default function AccountPage() {
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="text-white">
                 <h2 className="text-2xl font-bold mb-1">Welcome back, {client.firstName}! 👋</h2>
-                <p className="text-white/80">
-                  {upcomingBookings.length > 0 
-                    ? `You have ${upcomingBookings.length} upcoming class${upcomingBookings.length > 1 ? 'es' : ''}`
+                  <p className="text-white/80">
+                    {upcomingBookings.length > 0
+                    ? `You have ${upcomingBookings.length} upcoming class${upcomingBookings.length > 1 ? 'es' : ''}${
+                        reservedNextMembershipBookings.length > 0
+                          ? `, including ${reservedNextMembershipBookings.length} reserved from your next membership period`
+                          : ""
+                      }`
                     : "Ready to book your next class?"}
-                </p>
+                  </p>
               </div>
               <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
                 <Link href={`/${subdomain}/book`}>
@@ -1794,7 +1812,13 @@ export default function AccountPage() {
                           </div>
                         </div>
                         <div className="flex items-center justify-between gap-3 w-full sm:w-auto sm:justify-start">
-                          <Badge className="bg-green-100 text-green-700 border-0">Confirmed</Badge>
+                          {booking.membershipCreditStatus === "RESERVED_NEXT_INTERVAL" ? (
+                            <Badge className="bg-indigo-100 text-indigo-700 border-0">
+                              Next renewal reserved
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-green-100 text-green-700 border-0">Confirmed</Badge>
+                          )}
                           <Button 
                             variant="ghost" 
                             size="sm"
@@ -2079,8 +2103,22 @@ export default function AccountPage() {
                         {plan.kind === "PACK" && typeof plan.creditsPerRenewal === "number" ? (
                           <span><span className="font-medium">Credits per renew:</span> {plan.creditsPerRenewal}</span>
                         ) : null}
+                        {plan.kind === "MEMBERSHIP" && typeof plan.creditsPerInterval === "number" ? (
+                          <span>
+                            <span className="font-medium">Credits this period:</span>{" "}
+                            {Math.max(0, plan.creditsPerInterval - (plan.creditsUsedInInterval || 0))} of {plan.creditsPerInterval} left
+                          </span>
+                        ) : null}
                         {plan.kind !== "PACK" && plan.nextChargeAt ? (
                           <span><span className="font-medium">{plan.status === "cancelled" ? "Ends:" : "Renews:"}</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
+                        ) : null}
+                        {plan.kind === "MEMBERSHIP" && (plan.nextIntervalReservedCredits || 0) > 0 ? (
+                          <span className="sm:col-span-2">
+                            <span className="font-medium">Next period reserved:</span>{" "}
+                            {plan.nextIntervalReservedCredits} of {plan.creditsPerInterval || 0} credit{plan.nextIntervalReservedCredits === 1 ? "" : "s"}
+                            {plan.nextIntervalStart ? ` for classes after ${new Date(plan.nextIntervalStart).toLocaleDateString()}` : ""}.
+                            {" "}If the renewal payment fails, those reserved classes are automatically removed.
+                          </span>
                         ) : null}
                       </div>
 

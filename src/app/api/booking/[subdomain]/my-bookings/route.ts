@@ -5,6 +5,7 @@ import {
   getNonRefundableCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
+import { MEMBERSHIP_ADVANCE_RESERVATION_STATUS } from "@/lib/client-booking-plans"
 import { formatCurrency } from "@/lib/utils"
 
 export async function GET(
@@ -92,25 +93,30 @@ export async function GET(
         cancellationInfo = "Class has passed"
       } else {
         const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
+        const isMembershipAdvanceReservation =
+          booking.membershipCreditStatus === MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
         const isCreditBooking =
           !booking.paymentId && !payment && ((booking.paidAmount || 0) > 0 || creditLedger.length > 0)
+        const isSpentCreditBooking = isCreditBooking && !isMembershipAdvanceReservation
         const previewRefundAmount = (booking.paidAmount || 0) * 0.5
         const outcome = resolveBookingCancellationOutcome({
           hoursUntilClass,
           nonRefundableCancellationHours,
           paidAmount: booking.paidAmount,
-          isCreditBooking,
+          isCreditBooking: isSpentCreditBooking,
           formattedRefundAmount: formatCurrency(previewRefundAmount, payment?.currency || "usd"),
         })
 
         canCancel = true
-        cancellationInfo = outcome.message
+        cancellationInfo = isMembershipAdvanceReservation
+          ? "You can cancel this reserved next-period membership booking. No credit has been used yet."
+          : outcome.message
         cancellationPolicy = {
           type: outcome.cancellationType,
           lateFeePercent: outcome.lateFeePercent,
           refundAmount: outcome.refundAmount,
           refundStatus: outcome.refundStatus,
-          creditRestored: outcome.shouldRestoreCredit,
+          creditRestored: isMembershipAdvanceReservation ? false : outcome.shouldRestoreCredit,
         }
       }
 

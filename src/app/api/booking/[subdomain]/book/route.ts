@@ -5,7 +5,11 @@ import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { buildStudioAccountUrl } from "@/lib/studio-links"
 import { normalizeSocialTrackingCode, trackSocialLinkConversion } from "@/lib/social-tracking"
-import { triggerClientPackAutoRenew } from "@/lib/client-booking-plans"
+import {
+  MEMBERSHIP_ADVANCE_RESERVATION_STATUS,
+  resolveMembershipAdvanceReservation,
+  triggerClientPackAutoRenew,
+} from "@/lib/client-booking-plans"
 import {
   expireWaitlistHolds,
   getClassAvailabilityWithWaitlist,
@@ -131,6 +135,12 @@ export async function POST(
         throw new Error("Credits can only be used for single class bookings")
       }
 
+      let membershipAdvanceReservation: {
+        planId: string
+        intervalStart: Date
+        intervalEnd: Date
+      } | null = null
+
       if (shouldUseCredit) {
         const creditBalance = await getClientCreditBalance(tx, {
           studio,
@@ -139,7 +149,20 @@ export async function POST(
           locationId: classSession.location.id,
         })
         if (creditBalance <= 0) {
-          throw new Error("No class credits available")
+          const reservation = await resolveMembershipAdvanceReservation(tx, {
+            studioId: studio.id,
+            clientId: decoded.clientId,
+            locationId: classSession.location.id,
+            classStart: classSession.startTime,
+          })
+          if (!reservation.ok) {
+            throw new Error(reservation.message)
+          }
+          membershipAdvanceReservation = {
+            planId: reservation.plan.id,
+            intervalStart: reservation.interval.start,
+            intervalEnd: reservation.interval.end,
+          }
         }
         amount = 0
       }
@@ -210,6 +233,12 @@ export async function POST(
           classSessionId,
           status: "CONFIRMED",
           paidAmount: shouldUseCredit ? classSession.classType.price : 0,
+          membershipCreditPlanId: membershipAdvanceReservation?.planId || null,
+          membershipCreditStatus: membershipAdvanceReservation
+            ? MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
+            : null,
+          membershipCreditIntervalStart: membershipAdvanceReservation?.intervalStart || null,
+          membershipCreditIntervalEnd: membershipAdvanceReservation?.intervalEnd || null,
         },
         include: {
           client: true,
@@ -223,7 +252,7 @@ export async function POST(
         },
       })
 
-      if (shouldUseCredit) {
+      if (shouldUseCredit && !membershipAdvanceReservation) {
         const creditDebit = await decrementClientCredit(tx, {
           studio,
           studioId: studio.id,
@@ -350,6 +379,12 @@ export async function POST(
       return NextResponse.json({ error: message }, { status: 400 })
     }
     if (message === "No class credits available" || message === "Credits can only be used for single class bookings") {
+      return NextResponse.json({ error: message }, { status: 400 })
+    }
+    if (
+      message === "You have already reserved all credits for your next membership period." ||
+      message === "Your current membership credits are used. You can use next period credits for classes after your next renewal date."
+    ) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
 

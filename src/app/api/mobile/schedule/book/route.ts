@@ -3,7 +3,12 @@ import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
-import { triggerClientPackAutoRenew, upsertClientPackAutoRenewPlan } from "@/lib/client-booking-plans"
+import {
+  MEMBERSHIP_ADVANCE_RESERVATION_STATUS,
+  resolveMembershipAdvanceReservation,
+  triggerClientPackAutoRenew,
+  upsertClientPackAutoRenewPlan,
+} from "@/lib/client-booking-plans"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -912,7 +917,8 @@ export async function POST(request: NextRequest) {
       clientId: client.id,
       locationId: classSession.locationId,
     })
-    const canUseCredit = bookingSelection.bookingType === "single" && body?.useCredit === true && availableCredits > 0
+    const wantsCredit = bookingSelection.bookingType === "single" && body?.useCredit === true
+    const canUseCredit = wantsCredit && availableCredits > 0
 
     if (classSession._count.bookings >= classSession.capacity) {
       return NextResponse.json({ error: "Class is full" }, { status: 409 })
@@ -938,6 +944,10 @@ export async function POST(request: NextRequest) {
           cancelledAt: null
           cancellationReason: null
           paidAmount?: number
+          membershipCreditPlanId?: string | null
+          membershipCreditStatus?: string | null
+          membershipCreditIntervalStart?: Date | null
+          membershipCreditIntervalEnd?: Date | null
         } = {
           status: "CONFIRMED",
           cancelledAt: null,
@@ -963,6 +973,11 @@ export async function POST(request: NextRequest) {
           }
 
           let autoRenewPackPlanId: string | null = null
+          let membershipAdvanceReservation: {
+            planId: string
+            intervalStart: Date
+            intervalEnd: Date
+          } | null = null
           if (bookingSelection.amountMinor > 0) {
             const currentCredits = await getClientCreditBalance(tx, {
               studio,
@@ -972,7 +987,20 @@ export async function POST(request: NextRequest) {
             })
 
             if (currentCredits <= 0) {
-              return { kind: "NO_CREDIT" as const }
+              const reservation = await resolveMembershipAdvanceReservation(tx, {
+                studioId: studio.id,
+                clientId,
+                locationId: classSession.locationId,
+                classStart: classSession.startTime,
+              })
+              if (!reservation.ok) {
+                return { kind: "NO_CREDIT" as const, message: reservation.message }
+              }
+              membershipAdvanceReservation = {
+                planId: reservation.plan.id,
+                intervalStart: reservation.interval.start,
+                intervalEnd: reservation.interval.end,
+              }
             }
 
             if (currentCredits === 1) {
@@ -986,12 +1014,22 @@ export async function POST(request: NextRequest) {
             }
           }
 
+          reactivationData.membershipCreditPlanId = membershipAdvanceReservation?.planId || null
+          reactivationData.membershipCreditStatus = membershipAdvanceReservation
+            ? MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
+            : null
+          reactivationData.membershipCreditIntervalStart = membershipAdvanceReservation?.intervalStart || null
+          reactivationData.membershipCreditIntervalEnd = membershipAdvanceReservation?.intervalEnd || null
+          if (bookingSelection.amountMinor > 0 && (canUseCredit || membershipAdvanceReservation)) {
+            reactivationData.paidAmount = bookingSelection.totalPrice
+          }
+
           const booking = await tx.booking.update({
             where: { id: existingBooking.id },
             data: reactivationData,
           })
 
-          if (bookingSelection.amountMinor > 0) {
+          if (bookingSelection.amountMinor > 0 && !membershipAdvanceReservation) {
             const creditUpdate = await decrementClientCredit(tx, {
               studio,
               studioId: studio.id,
@@ -1009,7 +1047,12 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          return { kind: "BOOKED" as const, booking, autoRenewPackPlanId }
+          return {
+            kind: "BOOKED" as const,
+            booking,
+            autoRenewPackPlanId,
+            membershipAdvanceReserved: Boolean(membershipAdvanceReservation),
+          }
         })
 
         if (reactivationDecision.kind === "FULL") {
@@ -1018,7 +1061,7 @@ export async function POST(request: NextRequest) {
 
         if (reactivationDecision.kind === "NO_CREDIT") {
           return NextResponse.json(
-            { error: "No class credits available. Please complete checkout to book this class." },
+            { error: reactivationDecision.message || "No class credits available. Please complete checkout to book this class." },
             { status: 400 }
           )
         }
@@ -1061,7 +1104,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "You are already booked in this class" }, { status: 409 })
     }
 
-    if (bookingSelection.amountMinor > 0 && !canUseCredit) {
+    if (bookingSelection.amountMinor > 0 && !wantsCredit) {
       const paidBooking = await tryBookPaidClassWithSavedCard({
         request,
         studio,
@@ -1132,6 +1175,11 @@ export async function POST(request: NextRequest) {
       }
 
       let autoRenewPackPlanId: string | null = null
+      let membershipAdvanceReservation: {
+        planId: string
+        intervalStart: Date
+        intervalEnd: Date
+      } | null = null
       if (bookingSelection.amountMinor > 0) {
         const currentCredits = await getClientCreditBalance(tx, {
           studio,
@@ -1141,7 +1189,20 @@ export async function POST(request: NextRequest) {
         })
 
         if (currentCredits <= 0) {
-          return { kind: "NO_CREDIT" as const }
+          const reservation = await resolveMembershipAdvanceReservation(tx, {
+            studioId: studio.id,
+            clientId,
+            locationId: classSession.locationId,
+            classStart: classSession.startTime,
+          })
+          if (!reservation.ok) {
+            return { kind: "NO_CREDIT" as const, message: reservation.message }
+          }
+          membershipAdvanceReservation = {
+            planId: reservation.plan.id,
+            intervalStart: reservation.interval.start,
+            intervalEnd: reservation.interval.end,
+          }
         }
 
         if (currentCredits === 1) {
@@ -1161,7 +1222,15 @@ export async function POST(request: NextRequest) {
           clientId,
           classSessionId: classSession.id,
           status: "CONFIRMED",
-          paidAmount: bookingSelection.amountMinor > 0 && canUseCredit ? bookingSelection.totalPrice : 0,
+          paidAmount: bookingSelection.amountMinor > 0 && (canUseCredit || membershipAdvanceReservation)
+            ? bookingSelection.totalPrice
+            : 0,
+          membershipCreditPlanId: membershipAdvanceReservation?.planId || null,
+          membershipCreditStatus: membershipAdvanceReservation
+            ? MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
+            : null,
+          membershipCreditIntervalStart: membershipAdvanceReservation?.intervalStart || null,
+          membershipCreditIntervalEnd: membershipAdvanceReservation?.intervalEnd || null,
         },
         select: {
           id: true,
@@ -1169,7 +1238,7 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      if (bookingSelection.amountMinor > 0) {
+      if (bookingSelection.amountMinor > 0 && !membershipAdvanceReservation) {
         const creditUpdate = await decrementClientCredit(tx, {
           studio,
           studioId: studio.id,
@@ -1187,7 +1256,12 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      return { kind: "BOOKED" as const, booking, autoRenewPackPlanId }
+      return {
+        kind: "BOOKED" as const,
+        booking,
+        autoRenewPackPlanId,
+        membershipAdvanceReserved: Boolean(membershipAdvanceReservation),
+      }
     })
 
     if (bookingDecision.kind === "FULL") {
@@ -1196,7 +1270,7 @@ export async function POST(request: NextRequest) {
 
     if (bookingDecision.kind === "NO_CREDIT") {
       return NextResponse.json(
-        { error: "No class credits available. Please complete checkout to book this class." },
+        { error: bookingDecision.message || "No class credits available. Please complete checkout to book this class." },
         { status: 400 }
       )
     }
@@ -1237,7 +1311,8 @@ export async function POST(request: NextRequest) {
       success: true,
       bookingId: booking.id,
       status: booking.status,
-      usedCredit: bookingSelection.amountMinor > 0 && canUseCredit,
+      usedCredit: bookingSelection.amountMinor > 0 && (canUseCredit || bookingDecision.membershipAdvanceReserved),
+      membershipAdvanceReserved: bookingDecision.membershipAdvanceReserved,
     })
   } catch (error) {
     console.error("Mobile schedule book error:", error)

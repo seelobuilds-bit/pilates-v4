@@ -283,6 +283,16 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_membership_advance_booking_reservations.sql",
+    probes: [
+      { kind: "column", table: "Booking", column: "membershipCreditPlanId" },
+      { kind: "column", table: "Booking", column: "membershipCreditStatus" },
+      { kind: "column", table: "Booking", column: "membershipCreditIntervalStart" },
+      { kind: "column", table: "Booking", column: "membershipCreditIntervalEnd" },
+      { kind: "index", name: "Booking_membershipCreditPlanId_membershipCreditStatus_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_reporting_performance_indexes.sql",
     probes: [
       { kind: "index", name: "Payment_studioId_currency_createdAt_idx" },

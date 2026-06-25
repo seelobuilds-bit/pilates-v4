@@ -45,6 +45,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - do not apply to production until final production rollout approval.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_membership_advance_booking_reservations.sql` - required before deploying membership next-period reservation code; adds booking reservation columns and index. Apply to staging/production before code that reads `Booking.membershipCreditStatus`.
 
 ## Verified in the current configured database
 - `pnpm db:verify:sql-rls` on 2026-05-12 checked 21 standalone SQL files, 118 public tables, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants in the database currently configured by `.env.local`. Required rollout checks passed; `add_client_form_audit_events.sql` is reported as pending because the additive table has not yet been applied to the configured database.
@@ -56,13 +57,14 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_reporting_performance_indexes.sql` - adds concurrent indexes used by reporting and store revenue queries.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_snapshots.sql` - adds the studio report snapshot cache table.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_freshness.sql` - adds the studio report freshness table and snapshot version indexing.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_membership_advance_booking_reservations.sql` - adds booking-level tracking for membership credits reserved against the next billing period, including the reservation status and interval window.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts_allowed.sql` - adds the HQ-controlled `Studio.multiStripeAccountsAllowed` entitlement and backfills it for studios that already had multi-Stripe active.
 - Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`.
 
 ## Before the next production rollout
 1. Confirm `staging` is at the intended release commit.
-2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_multi_stripe_accounts.sql` for multi-Stripe, `add_client_form_audit_events.sql` for form legal-evidence audit events, `add_demo_feature_visibility_config.sql` for demo-specific feature visibility, and `add_client_marketing_consent.sql` for consent-filtered marketing delivery.
+2. Confirm every SQL file required by the target commit is already present in the target database, especially `add_multi_stripe_accounts.sql` for multi-Stripe, `add_membership_advance_booking_reservations.sql` for next-period membership credit reservations, `add_client_form_audit_events.sql` for form legal-evidence audit events, `add_demo_feature_visibility_config.sql` for demo-specific feature visibility, and `add_client_marketing_consent.sql` for consent-filtered marketing delivery.
 3. Run `pnpm db:verify:sql-rls` against the staging database again after PR #185 merges to `staging`; run it against production only after explicit production rollout approval.
 4. Re-check homepage demo embed, Growth Academy event registration, review flow, booking timezone rendering, marketing segment targeting, Wave 5 class flows/training, Wave 6 store/commerce, Wave 7 forms/waivers, and social inspiration flows.
 5. Merge `staging` into `main`.
