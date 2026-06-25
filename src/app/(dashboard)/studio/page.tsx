@@ -166,18 +166,18 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
 
     const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
     const studioTimezone = studio?.timezone || null
-    const [paymentCurrencyRows, locationOptions, selectedLocation] = await Promise.all([
-      db.payment.findMany({
+    const [paymentCurrencyRows, locationOptions, selectedLocation] = await runDbQueries([
+      () => db.payment.findMany({
         where: { studioId },
         distinct: ["currency"],
         select: { currency: true },
       }),
-      db.location.findMany({
+      () => db.location.findMany({
         where: { studioId, isActive: true },
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
-      selectedLocationId
+      () => selectedLocationId
         ? db.location.findFirst({
             where: { id: selectedLocationId, studioId },
             select: { id: true, name: true },
@@ -402,9 +402,9 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       },
     }
 
-    const [atRiskClientsCount, atRiskClients, revenueInputs] = await Promise.all([
-      db.client.count({ where: atRiskClientWhere }),
-      db.client.findMany({
+    const [atRiskClientsCount, atRiskClients, revenueInputs] = await runDbQueries([
+      () => db.client.count({ where: atRiskClientWhere }),
+      () => db.client.findMany({
         where: atRiskClientWhere,
         select: {
           id: true,
@@ -418,7 +418,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         take: 5,
         orderBy: { createdAt: "desc" },
       }),
-      runDbQueries([
+      () => runDbQueries([
         () =>
           db.booking.aggregate({
             where: {

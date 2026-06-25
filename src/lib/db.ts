@@ -21,6 +21,7 @@ const REPORT_MUTATION_OPERATIONS = new Set([
 ])
 const reportWarmupTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let hasWarnedReportFreshnessUnavailable = false
+const AUTO_WARM_REPORTS_ON_MUTATION = process.env.REPORT_AUTO_WARMUP === "true"
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
@@ -129,6 +130,8 @@ async function markStudioReportsChanged(client: PrismaClient, studioId: string) 
 }
 
 function queueReportWarmup(studioId: string) {
+  if (!AUTO_WARM_REPORTS_ON_MUTATION) return
+
   const existing = reportWarmupTimers.get(studioId)
   if (existing) clearTimeout(existing)
 
