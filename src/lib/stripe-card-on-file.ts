@@ -6,6 +6,10 @@ type CardOnFileInput = {
   customerId: string
 }
 
+type SetDefaultCardOnFileInput = CardOnFileInput & {
+  paymentMethodId: string
+}
+
 export type StripeCardOnFile = {
   id: string
   brand: string | null
@@ -107,6 +111,43 @@ export async function resolveCustomerCardOnFile({
     last4: paymentMethod.card?.last4 || null,
     expMonth: paymentMethod.card?.exp_month || null,
     expYear: paymentMethod.card?.exp_year || null,
+  }
+}
+
+export async function setCustomerDefaultCardOnFile({
+  stripe,
+  stripeAccountId,
+  customerId,
+  paymentMethodId,
+}: SetDefaultCardOnFileInput): Promise<StripeCardOnFile | null> {
+  const paymentMethod = await stripe.paymentMethods.retrieve(
+    paymentMethodId,
+    {},
+    {
+      stripeAccount: stripeAccountId,
+    }
+  )
+
+  if (!paymentMethod.card) return null
+
+  await stripe.customers.update(
+    customerId,
+    {
+      invoice_settings: {
+        default_payment_method: paymentMethod.id,
+      },
+    },
+    {
+      stripeAccount: stripeAccountId,
+    }
+  )
+
+  return {
+    id: paymentMethod.id,
+    brand: paymentMethod.card.brand || null,
+    last4: paymentMethod.card.last4 || null,
+    expMonth: paymentMethod.card.exp_month || null,
+    expYear: paymentMethod.card.exp_year || null,
   }
 }
 

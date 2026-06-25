@@ -6,6 +6,7 @@ import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
+import { setCustomerDefaultCardOnFile } from "@/lib/stripe-card-on-file"
 import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
 import { buildStudioAccountUrl } from "@/lib/studio-links"
 import {
@@ -137,11 +138,28 @@ export async function POST(
       typeof paymentIntent.payment_method === "string"
         ? paymentIntent.payment_method
         : paymentIntent.payment_method?.id || null
+    const stripeCustomerId =
+      typeof paymentIntent.customer === "string"
+        ? paymentIntent.customer
+        : paymentIntent.customer?.id || null
     const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
     const unitBookingAmount = paymentAmount / creditsPurchased
 
     if (!classSessionId || !clientId) {
       return NextResponse.json({ error: "Missing booking information" }, { status: 400 })
+    }
+
+    if (stripePaymentMethodId && stripeCustomerId) {
+      try {
+        await setCustomerDefaultCardOnFile({
+          stripe,
+          stripeAccountId: connectedAccountId,
+          customerId: stripeCustomerId,
+          paymentMethodId: stripePaymentMethodId,
+        })
+      } catch (error) {
+        console.error("[BOOKING] Failed to set default card on file:", error)
+      }
     }
 
     const decision = await db.$transaction(async (tx) => {
@@ -377,10 +395,7 @@ export async function POST(
           currency: payment.currency,
           stripePaymentMethodId,
           stripeConnectedAccountId: connectedAccountId,
-          stripeCustomerId:
-            typeof paymentIntent.customer === "string"
-              ? paymentIntent.customer
-              : paymentIntent.customer?.id || null,
+          stripeCustomerId,
           expiresAfterDays:
             Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0 ? packExpiresAfterDays : null,
         })
@@ -405,10 +420,7 @@ export async function POST(
           currency: payment.currency,
           stripePaymentMethodId,
           stripeConnectedAccountId: connectedAccountId,
-          stripeCustomerId:
-            typeof paymentIntent.customer === "string"
-              ? paymentIntent.customer
-              : paymentIntent.customer?.id || null,
+          stripeCustomerId,
           nextChargeAt,
           title: offerLabel,
           description: recurringDescription,
@@ -494,8 +506,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
-
 
 
 

@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getStripe } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { setCustomerDefaultCardOnFile } from "@/lib/stripe-card-on-file"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 
 // POST - Confirm subscription payment and create subscription
@@ -82,6 +83,27 @@ export async function POST(
         error: "Payment not completed",
         status: paymentIntent.status
       }, { status: 400 })
+    }
+
+    const stripePaymentMethodId =
+      typeof paymentIntent.payment_method === "string"
+        ? paymentIntent.payment_method
+        : paymentIntent.payment_method?.id || null
+    const stripeCustomerId =
+      typeof paymentIntent.customer === "string"
+        ? paymentIntent.customer
+        : paymentIntent.customer?.id || null
+    if (stripePaymentMethodId && stripeCustomerId) {
+      try {
+        await setCustomerDefaultCardOnFile({
+          stripe,
+          stripeAccountId: connectedAccountId,
+          customerId: stripeCustomerId,
+          paymentMethodId: stripePaymentMethodId,
+        })
+      } catch (error) {
+        console.error("[SUBSCRIPTION] Failed to set default card on file:", error)
+      }
     }
 
     // Update payment status
@@ -208,8 +230,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm subscription" }, { status: 500 })
   }
 }
-
-
 
 
 

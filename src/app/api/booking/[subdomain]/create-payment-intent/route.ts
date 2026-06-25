@@ -419,7 +419,7 @@ export async function POST(
         automatic_payment_methods: {
           enabled: true,
         },
-        ...(bookingType === "pack" && autoRenew ? { setup_future_usage: "off_session" as const } : {}),
+        setup_future_usage: "off_session",
         metadata: {
           clientId: client.id,
           studioId: studio.id,

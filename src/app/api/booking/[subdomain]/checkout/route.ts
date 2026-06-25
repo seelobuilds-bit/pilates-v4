@@ -202,6 +202,7 @@ export async function POST(
         },
       ],
       payment_intent_data: {
+        setup_future_usage: "off_session",
         metadata: {
           clientId: client.id,
           studioId: studio.id,

@@ -151,6 +151,7 @@ export async function POST(
       automatic_payment_methods: {
         enabled: true,
       },
+      setup_future_usage: "off_session",
       metadata: {
         clientId: client.id,
         studioId: studio.id,
@@ -191,4 +192,3 @@ export async function POST(
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }
-
