@@ -3,6 +3,9 @@ import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
 import { getDatePartsInTimeZone, getZonedWeekRangeUtc, isDateOnly, resolveStudioTimeZone } from "@/lib/timezone"
+import type { BookingStatus } from "@prisma/client"
+
+const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -67,7 +70,13 @@ export async function GET(request: NextRequest) {
             }
           }
         },
-        _count: { select: { bookings: true } }
+        _count: {
+          select: {
+            bookings: {
+              where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+            },
+          },
+        }
       },
       orderBy: { startTime: "asc" }
     })
@@ -83,7 +92,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
 
 
 

@@ -8,9 +8,11 @@ import type { DashboardData } from "@/components/studio"
 import { unstable_cache } from "next/cache"
 import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
 import { standalonePaymentRevenue } from "@/lib/reporting/standalone-payments"
+import type { BookingStatus } from "@prisma/client"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
 const DEFAULT_DASHBOARD_PERIOD = "30"
+const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
 type DashboardPeriod = "today" | "this_month" | "7" | "30" | "90" | "365" | "custom"
 
@@ -240,6 +242,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         db.booking.count({
           where: {
             studioId,
+            status: { in: OCCUPIED_BOOKING_STATUSES },
             createdAt: { gte: startOfToday, lte: endOfToday },
             ...(selectedLocation ? { classSession: classSessionLocationFilter } : {}),
           },
@@ -281,7 +284,13 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             classType: { select: { id: true, name: true } },
             teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
             location: { select: { id: true, name: true } },
-            _count: { select: { bookings: true } },
+            _count: {
+              select: {
+                bookings: {
+                  where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+                },
+              },
+            },
           },
           orderBy: { startTime: "asc" },
           take: 5,
@@ -301,7 +310,13 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
             classType: { select: { id: true, name: true } },
             teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
             location: { select: { id: true, name: true } },
-            _count: { select: { bookings: true } },
+            _count: {
+              select: {
+                bookings: {
+                  where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+                },
+              },
+            },
           },
           orderBy: { startTime: "asc" },
         }),

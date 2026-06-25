@@ -10,6 +10,9 @@ import {
 import { getSession } from "@/lib/session"
 import { formatTeacherReview } from "@/lib/teacher-reviews"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import type { BookingStatus } from "@prisma/client"
+
+const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
 export async function GET() {
   const session = await getSession()
@@ -67,7 +70,13 @@ export async function GET() {
               }
             }
           },
-          _count: { select: { bookings: true } }
+          _count: {
+            select: {
+              bookings: {
+                where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+              },
+            },
+          }
         },
         orderBy: { startTime: "asc" }
       }),
@@ -83,7 +92,13 @@ export async function GET() {
         include: {
           classType: true,
           location: true,
-          _count: { select: { bookings: true } }
+          _count: {
+            select: {
+              bookings: {
+                where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+              },
+            },
+          }
         },
         orderBy: { startTime: "desc" },
         take: 5
@@ -187,7 +202,6 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to fetch stats" }, { status: 500 })
   }
 }
-
 
 
 
