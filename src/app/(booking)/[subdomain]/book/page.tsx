@@ -505,7 +505,6 @@ interface ClientInfo {
     creditsUsedInInterval: number
     currentIntervalEnd: string | null
     nextChargeAt: string | null
-    creditRefreshAt?: string | null
   }>
 }
 
@@ -1658,7 +1657,6 @@ export default function BookingPage() {
       ? toMajorCurrencyAmount(paymentAmountMinor, paymentFormCurrency)
       : totalPrice
   const activeMembershipNextDate =
-    activeLocationMembership?.creditRefreshAt ||
     activeLocationMembership?.nextChargeAt ||
     activeLocationMembership?.currentIntervalEnd ||
     null
@@ -1669,9 +1667,6 @@ export default function BookingPage() {
         year: "numeric",
       })
     : null
-  const activeMembershipNextLabelPrefix = activeLocationMembership?.creditRefreshAt
-    ? "Next credit refresh"
-    : "Next renewal"
   const selectedRecurringDuplicatesActiveMembership =
     bookingType === "recurring" &&
     selectedSubscriptionOffer &&
@@ -1890,7 +1885,7 @@ export default function BookingPage() {
                           <p className="font-medium">{activeLocationMembership.title} is active</p>
                           <p>
                             {activeMembershipRemainingCredits} of {activeMembershipCredits} membership credit{activeMembershipCredits === 1 ? "" : "s"} remaining.
-                            {activeMembershipNextLabel ? ` ${activeMembershipNextLabelPrefix}: ${activeMembershipNextLabel}.` : ""}
+                            {activeMembershipNextLabel ? ` Next renewal: ${activeMembershipNextLabel}.` : ""}
                           </p>
                         </div>
                       )}
