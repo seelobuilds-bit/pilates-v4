@@ -835,8 +835,7 @@ export default function SettingsPage() {
     }
   }
 
-  const handleSaveStudioSettings = async () => {
-    if (!studio) return
+  const saveStudioSettings = async (targetStudio: StudioSettings, successText = "Studio settings saved") => {
     if (isDemoSession) {
       setSaveMessage({ type: "error", text: "Demo account is read-only." })
       return
@@ -850,27 +849,27 @@ export default function SettingsPage() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: studio.name,
-          primaryColor: studio.primaryColor,
-          logoUrl: studio.logoUrl,
-          logoScale: studio.logoScale,
-          currency: studio.currency,
-          requiresClassSwapApproval: studio.requiresClassSwapApproval,
-          invoicesEnabled: studio.invoicesEnabled,
-          employeesEnabled: studio.employeesEnabled,
-          timeOffEnabled: studio.timeOffEnabled,
-          teacherInboxEnabled: studio.teacherInboxEnabled,
-          teacherReportsEnabled: studio.teacherReportsEnabled,
-          nonRefundableCancellationHours: studio.nonRefundableCancellationHours,
-          country: studio.country,
-          timezone: studio.timezone,
-          typography: studio.typography,
+          name: targetStudio.name,
+          primaryColor: targetStudio.primaryColor,
+          logoUrl: targetStudio.logoUrl,
+          logoScale: targetStudio.logoScale,
+          currency: targetStudio.currency,
+          requiresClassSwapApproval: targetStudio.requiresClassSwapApproval,
+          invoicesEnabled: targetStudio.invoicesEnabled,
+          employeesEnabled: targetStudio.employeesEnabled,
+          timeOffEnabled: targetStudio.timeOffEnabled,
+          teacherInboxEnabled: targetStudio.teacherInboxEnabled,
+          teacherReportsEnabled: targetStudio.teacherReportsEnabled,
+          nonRefundableCancellationHours: targetStudio.nonRefundableCancellationHours,
+          country: targetStudio.country,
+          timezone: targetStudio.timezone,
+          typography: targetStudio.typography,
           appConfig: {
-            ...studio.app,
-            featureVisibilityConfig: studio.featureVisibility,
-            bookingFlowConfig: studio.bookingFlow,
+            ...targetStudio.app,
+            featureVisibilityConfig: targetStudio.featureVisibility,
+            bookingFlowConfig: targetStudio.bookingFlow,
           },
-          timeOffPolicy: studio.timeOffPolicy,
+          timeOffPolicy: targetStudio.timeOffPolicy,
         }),
       })
 
@@ -939,13 +938,28 @@ export default function SettingsPage() {
           workingDaysPerWeek: Number(data.timeOffPolicy?.workingDaysPerWeek ?? prev.timeOffPolicy.workingDaysPerWeek),
         },
       }) : prev)
-      setSaveMessage({ type: "success", text: "Studio settings saved" })
+      setSaveMessage({ type: "success", text: successText })
     } catch (error) {
       console.error("Error saving studio settings:", error)
       setSaveMessage({ type: "error", text: "Failed to save settings" })
     } finally {
       setSavingStudio(false)
     }
+  }
+
+  const handleSaveStudioSettings = async () => {
+    if (!studio) return
+    await saveStudioSettings(studio)
+  }
+
+  const updateStudioAndSave = (
+    updater: (current: StudioSettings) => StudioSettings,
+    successText = "Module settings saved"
+  ) => {
+    if (!studio) return
+    const next = updater(studio)
+    setStudio(next)
+    void saveStudioSettings(next, successText)
   }
 
   const handleLogoUpload = async (file: File | null) => {
@@ -1718,7 +1732,7 @@ export default function SettingsPage() {
                   id="invoices-enabled"
                   checked={studio?.invoicesEnabled ?? true}
                   onCheckedChange={(checked) =>
-                    setStudio((prev) => (prev ? { ...prev, invoicesEnabled: checked } : prev))
+                    updateStudioAndSave((current) => ({ ...current, invoicesEnabled: checked }))
                   }
                 />
               </div>
@@ -1736,7 +1750,7 @@ export default function SettingsPage() {
                   id="employees-enabled"
                   checked={studio?.employeesEnabled ?? false}
                   onCheckedChange={(checked) =>
-                    setStudio((prev) => (prev ? { ...prev, employeesEnabled: checked } : prev))
+                    updateStudioAndSave((current) => ({ ...current, employeesEnabled: checked }))
                   }
                 />
               </div>
@@ -1754,7 +1768,7 @@ export default function SettingsPage() {
                   id="timeoff-enabled"
                   checked={studio?.timeOffEnabled ?? true}
                   onCheckedChange={(checked) =>
-                    setStudio((prev) => (prev ? { ...prev, timeOffEnabled: checked } : prev))
+                    updateStudioAndSave((current) => ({ ...current, timeOffEnabled: checked }))
                   }
                 />
               </div>
@@ -1772,7 +1786,7 @@ export default function SettingsPage() {
                   id="teacher-inbox-enabled"
                   checked={studio?.teacherInboxEnabled ?? true}
                   onCheckedChange={(checked) =>
-                    setStudio((prev) => (prev ? { ...prev, teacherInboxEnabled: checked } : prev))
+                    updateStudioAndSave((current) => ({ ...current, teacherInboxEnabled: checked }))
                   }
                 />
               </div>
@@ -1790,7 +1804,7 @@ export default function SettingsPage() {
                   id="teacher-reports-enabled"
                   checked={studio?.teacherReportsEnabled ?? true}
                   onCheckedChange={(checked) =>
-                    setStudio((prev) => (prev ? { ...prev, teacherReportsEnabled: checked } : prev))
+                    updateStudioAndSave((current) => ({ ...current, teacherReportsEnabled: checked }))
                   }
                 />
               </div>
@@ -1808,17 +1822,13 @@ export default function SettingsPage() {
                   id="teacher-leaderboards-enabled"
                   checked={studio?.featureVisibility.leaderboardsEnabled ?? true}
                   onCheckedChange={(checked) =>
-                    setStudio((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            featureVisibility: {
-                              ...prev.featureVisibility,
-                              leaderboardsEnabled: checked,
-                            },
-                          }
-                        : prev
-                    )
+                    updateStudioAndSave((current) => ({
+                      ...current,
+                      featureVisibility: {
+                        ...current.featureVisibility,
+                        leaderboardsEnabled: checked,
+                      },
+                    }))
                   }
                 />
               </div>
@@ -1836,17 +1846,13 @@ export default function SettingsPage() {
                   id="teacher-class-flow-contributions"
                   checked={studio?.app.teacherClassFlowContributionEnabled ?? false}
                   onCheckedChange={(checked) =>
-                    setStudio((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            app: {
-                              ...prev.app,
-                              teacherClassFlowContributionEnabled: checked,
-                            },
-                          }
-                        : prev
-                    )
+                    updateStudioAndSave((current) => ({
+                      ...current,
+                      app: {
+                        ...current.app,
+                        teacherClassFlowContributionEnabled: checked,
+                      },
+                    }))
                   }
                 />
               </div>

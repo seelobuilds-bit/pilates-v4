@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getStripe } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { resolveCustomerCardOnFile } from "@/lib/stripe-card-on-file"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { lockClassSession } from "@/lib/db-locks"
@@ -260,6 +261,14 @@ export async function POST(
         stripeCustomerId: client.stripeCustomerId,
       },
     })
+    const savedCard = await resolveCustomerCardOnFile({
+      stripe,
+      stripeAccountId: paymentAccount.accountId!,
+      customerId: stripeCustomerId,
+    }).catch((error) => {
+      console.error("Failed to resolve saved card for booking checkout:", error)
+      return null
+    })
 
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     let attributedTrackingCode: string | null = null
@@ -380,6 +389,7 @@ export async function POST(
         connectedAccountId: paymentAccount.accountId,
         amount: recurringAmountMinor,
         currency,
+        savedCard,
         bookingType: "recurring",
         offerId: bookingOffer.id,
         creditsPurchased: creditsPerInterval,
@@ -459,6 +469,7 @@ export async function POST(
       connectedAccountId: paymentAccount.accountId,
       amount: amountMinor,
       currency,
+      savedCard,
       bookingType,
       offerId: bookingOffer.id,
       creditsPurchased,

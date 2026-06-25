@@ -46,6 +46,7 @@ function StripePaymentWrapper({
   subdomain,
   paymentId,
   trackingCode,
+  savedCard,
   amount,
   onSuccess,
   selectedSlot,
@@ -59,6 +60,7 @@ function StripePaymentWrapper({
   subdomain: string
   paymentId: string
   trackingCode: string | null
+  savedCard: SavedCard | null
   amount: number
   onSuccess: (bookingData: BookingDetails) => void
   selectedSlot: TimeSlot | null
@@ -103,6 +105,7 @@ function StripePaymentWrapper({
         subdomain={subdomain}
         paymentId={paymentId}
         trackingCode={trackingCode}
+        savedCard={savedCard}
         amount={amount}
         onSuccess={onSuccess}
         selectedSlot={selectedSlot}
@@ -119,6 +122,7 @@ function EmbeddedPaymentForm({
   subdomain,
   paymentId,
   trackingCode,
+  savedCard,
   amount,
   onSuccess,
   selectedSlot,
@@ -129,6 +133,7 @@ function EmbeddedPaymentForm({
   subdomain: string
   paymentId: string
   trackingCode: string | null
+  savedCard: SavedCard | null
   amount: number
   onSuccess: (bookingData: BookingDetails) => void
   selectedSlot: TimeSlot | null
@@ -139,6 +144,7 @@ function EmbeddedPaymentForm({
   const stripe = useStripe()
   const elements = useElements()
   const [processing, setProcessing] = useState(false)
+  const [savedCardProcessing, setSavedCardProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Handle successful payment (shared between card and express checkout)
@@ -241,8 +247,66 @@ function EmbeddedPaymentForm({
     }
   }
 
+  async function handleSavedCardSubmit() {
+    if (!savedCard || savedCardProcessing || processing) return
+
+    setSavedCardProcessing(true)
+    setError(null)
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentId }),
+      })
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok) {
+        throw new Error(data?.error || "Saved card payment could not be completed")
+      }
+
+      await handlePaymentSuccess(data.paymentIntentId)
+      setSavedCardProcessing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Saved card payment could not be completed")
+      setSavedCardProcessing(false)
+    }
+  }
+
   return (
     <div>
+      {savedCard?.last4 ? (
+        <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-gray-900">Saved card</p>
+              <p className="text-xs text-gray-500">
+                {savedCard.brand ? `${savedCard.brand.toUpperCase()} ` : ""}ending in {savedCard.last4}
+              </p>
+            </div>
+            <CreditCard className="h-5 w-5 text-gray-400" />
+          </div>
+          <Button
+            type="button"
+            disabled={savedCardProcessing || processing}
+            onClick={handleSavedCardSubmit}
+            className="h-11 w-full bg-gray-900 text-white hover:bg-gray-800"
+          >
+            {savedCardProcessing ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Charging...
+              </>
+            ) : (
+              <>
+                <CreditCard className="mr-2 h-4 w-4" />
+                Charge card ending in {savedCard.last4}
+              </>
+            )}
+          </Button>
+        </div>
+      ) : null}
+
       {/* Express Checkout - Apple Pay, Google Pay, Link */}
       <div className="mb-4">
         <ExpressCheckoutElement 
@@ -270,7 +334,9 @@ function EmbeddedPaymentForm({
           <div className="w-full border-t border-gray-200" />
         </div>
         <div className="relative flex justify-center text-sm">
-          <span className="px-3 bg-white text-gray-500">Or pay with card</span>
+          <span className="px-3 bg-white text-gray-500">
+            {savedCard?.last4 ? "Or pay another way" : "Or pay with card"}
+          </span>
         </div>
       </div>
 
@@ -292,7 +358,7 @@ function EmbeddedPaymentForm({
 
         <Button
           type="submit"
-          disabled={!stripe || processing}
+          disabled={!stripe || processing || savedCardProcessing}
           className="w-full h-12 bg-violet-600 hover:bg-violet-700 text-lg"
         >
           {processing ? (
@@ -324,6 +390,13 @@ interface Location {
   city: string
   state: string
   timezone?: string | null
+}
+
+interface SavedCard {
+  brand: string | null
+  last4: string | null
+  expMonth?: number | null
+  expYear?: number | null
 }
 
 interface ClassType {
@@ -521,6 +594,7 @@ export default function BookingPage() {
   const [clientSecret, setClientSecret] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
+  const [savedCard, setSavedCard] = useState<SavedCard | null>(null)
   const [paymentCurrency, setPaymentCurrency] = useState<string | null>(null)
   const [paymentAmountMinor, setPaymentAmountMinor] = useState<number | null>(null)
   const [paymentIntentSignature, setPaymentIntentSignature] = useState<string | null>(null)
@@ -1033,6 +1107,7 @@ export default function BookingPage() {
     setClientSecret(null)
     setPaymentId(null)
     setConnectedAccountId(null)
+    setSavedCard(null)
     setPaymentCurrency(null)
     setPaymentAmountMinor(null)
     setPaymentIntentSignature(null)
@@ -1078,6 +1153,7 @@ export default function BookingPage() {
         setClientSecret(data.clientSecret)
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
+        setSavedCard(data.savedCard?.last4 ? data.savedCard : null)
         setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
         setPaymentAmountMinor(typeof data.amount === "number" ? data.amount : null)
         setPaymentIntentSignature(paymentIntentSignatureInput)
@@ -1814,6 +1890,7 @@ export default function BookingPage() {
                               setClientSecret(null)
                               setPaymentId(null)
                               setConnectedAccountId(null)
+                              setSavedCard(null)
                               setPaymentError(null)
                               setPaymentCurrency(null)
                               setPaymentAmountMinor(null)
@@ -1832,6 +1909,7 @@ export default function BookingPage() {
                           subdomain={subdomain}
                           paymentId={paymentId!}
                           trackingCode={activeTrackingCode}
+                          savedCard={savedCard}
                           amount={paymentFormAmount}
                           onSuccess={handlePaymentSuccess}
                           selectedSlot={selectedSlot}
