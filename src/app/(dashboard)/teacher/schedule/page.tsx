@@ -116,13 +116,14 @@ function RosterPreview({ cls, limit = 4 }: { cls: ClassSession; limit?: number }
 
   return (
     <div className="mt-3 flex flex-wrap gap-1.5">
+      <p className="w-full text-[11px] font-medium uppercase text-gray-400 md:hidden">Booked</p>
       {visibleNames.map((name, index) => (
-        <span key={`${cls.id}-${name}-${index}`} className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-gray-700 shadow-sm">
+        <span key={`${cls.id}-${name}-${index}`} className="rounded-full bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-700 md:bg-white md:shadow-sm">
           {name}
         </span>
       ))}
       {remainingCount > 0 && (
-        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-gray-500 shadow-sm">
+        <span className="rounded-full bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-500 md:bg-white md:shadow-sm">
           +{remainingCount} more
         </span>
       )}
@@ -432,17 +433,17 @@ export default function TeacherSchedulePage() {
   )
 
   return (
-    <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
+    <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       {/* Header */}
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">My Schedule</h1>
-          <p className="text-gray-500 mt-1">View and manage your upcoming classes</p>
+          <p className="mt-1 hidden text-gray-500 sm:block">View and manage your upcoming classes</p>
         </div>
         <Button 
           onClick={openBlockModal}
           variant="outline"
-          className="w-full sm:w-auto border-red-200 text-red-600 hover:bg-red-50"
+          className="w-full border-red-200 text-red-600 hover:bg-red-50 sm:w-auto"
         >
           <Ban className="h-4 w-4 mr-2" />
           Block Time Off
@@ -450,7 +451,7 @@ export default function TeacherSchedulePage() {
       </div>
 
       {/* Week Navigation */}
-      <Card className="border-0 shadow-sm mb-6">
+      <Card className="mb-6 hidden border-0 shadow-sm md:block">
         <CardContent className="p-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <Button variant="ghost" onClick={() => shiftSelectedWeek(-7)}>
@@ -491,8 +492,8 @@ export default function TeacherSchedulePage() {
         </CardContent>
       </Card>
 
-      <Card className="border-0 shadow-sm mb-6">
-        <CardContent className="p-3">
+      <Card className="mb-4 border-0 shadow-sm sm:mb-6">
+        <CardContent className="p-2.5 sm:p-3">
           <div className="app-scrollbar flex gap-2 overflow-x-auto pb-1">
             {weekDates.map((date) => {
               const dateValue = formatInputDate(date)
@@ -504,7 +505,7 @@ export default function TeacherSchedulePage() {
                   key={dateValue}
                   type="button"
                   onClick={() => handleSelectedDateChange(dateValue)}
-                  className={`min-w-[76px] rounded-xl border px-3 py-2 text-center transition-colors ${
+                  className={`min-w-[68px] rounded-xl border px-2.5 py-2 text-center transition-colors sm:min-w-[76px] sm:px-3 ${
                     isSelected
                       ? "border-violet-300 bg-violet-600 text-white shadow-sm"
                       : isToday
@@ -526,18 +527,25 @@ export default function TeacherSchedulePage() {
         </CardContent>
       </Card>
 
-      <Card className="mb-6 border-0 shadow-sm md:hidden">
-        <CardContent className="p-4">
-          <div className="mb-3 flex items-start justify-between gap-3">
+      <Card className="mb-5 border-0 shadow-sm md:hidden">
+        <CardContent className="p-3.5">
+          <div className="mb-3 flex items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-gray-900">
                 {formatDisplayDate(new Date(`${selectedDate}T12:00:00`))}
               </p>
-              <p className="text-xs text-gray-500">Your classes for this day</p>
+              <p className="text-xs text-gray-500">
+                {selectedDateClasses.length === 0
+                  ? "No classes scheduled"
+                  : `${selectedDateClasses.length} class${selectedDateClasses.length === 1 ? "" : "es"} scheduled`}
+              </p>
             </div>
-            <Badge variant="secondary" className="shrink-0 text-xs">
-              {selectedDateClasses.length} class{selectedDateClasses.length === 1 ? "" : "es"}
-            </Badge>
+            <Input
+              type="date"
+              value={selectedDate}
+              onChange={(event) => handleSelectedDateChange(event.target.value)}
+              className="h-9 w-[136px] shrink-0 text-xs"
+            />
           </div>
 
           {loading ? (
@@ -575,7 +583,7 @@ export default function TeacherSchedulePage() {
 
               {selectedDateClasses.map((cls) => (
                 <Link key={cls.id} href={`/teacher/schedule/${cls.id}`} className="block">
-                  <div className="rounded-xl border border-gray-100 bg-white p-3 shadow-sm">
+                  <div className="rounded-xl border border-gray-100 bg-white p-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-gray-900">{cls.classType.name}</p>
@@ -595,7 +603,7 @@ export default function TeacherSchedulePage() {
                         {cls._count.bookings}/{cls.capacity}
                       </Badge>
                     </div>
-                    <RosterPreview cls={cls} limit={6} />
+                    <RosterPreview cls={cls} limit={4} />
                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                     )}
@@ -611,7 +619,7 @@ export default function TeacherSchedulePage() {
         </CardContent>
       </Card>
 
-      <Card className="border-0 shadow-sm mb-6">
+      <Card className="mb-6 hidden border-0 shadow-sm md:block">
         <CardContent className="p-4 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="inline-flex items-center rounded-lg border bg-white p-1">
@@ -654,7 +662,7 @@ export default function TeacherSchedulePage() {
       </Card>
 
       {/* Stats */}
-      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+      <div className="mb-6 hidden grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-4 md:grid lg:grid-cols-4">
         <Card className="border-0 shadow-sm">
           <CardContent className="p-3 sm:p-4 sm:text-center">
             <p className="text-xl font-bold text-gray-900 sm:text-2xl">{classes.length}</p>
@@ -690,7 +698,7 @@ export default function TeacherSchedulePage() {
       </div>
 
       {/* Weekly Calendar */}
-      <Card className="border-0 shadow-sm">
+      <Card className="hidden border-0 shadow-sm md:block">
         <CardContent className="p-6">
           {loading ? (
             <div className="flex items-center justify-center py-12">
@@ -1109,8 +1117,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
-
 
 
 

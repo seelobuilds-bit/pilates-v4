@@ -87,8 +87,13 @@ assert.match(
 )
 assert.match(
   teacherSchedulePage,
-  /Your classes for this day/,
-  "teacher mobile schedule should surface the selected day's classes before the full week",
+  /No classes scheduled[\s\S]*scheduled/,
+  "teacher mobile schedule should summarize the selected day's classes before the full week",
+)
+assert.match(
+  teacherSchedulePage,
+  /hidden border-0 shadow-sm md:block/,
+  "teacher mobile schedule should hide the heavier weekly controls/calendar on phones",
 )
 assert.match(
   teacherAddBookingRoute,
