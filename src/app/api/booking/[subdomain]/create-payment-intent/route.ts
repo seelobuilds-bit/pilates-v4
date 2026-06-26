@@ -19,6 +19,8 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import { resolveClassSessionTimeZone } from "@/lib/timezone"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "single" || value === "recurring" || value === "pack") {
@@ -81,6 +83,8 @@ export async function POST(
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
+        country: true,
+        timezone: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         stripeAccounts: {
@@ -168,6 +172,20 @@ export async function POST(
 
     if (new Date(classSession.startTime) < new Date()) {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })
+    }
+
+    const bookingWindowTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: classSession.timezone,
+      locationTimeZone: classSession.location.timezone,
+      studioTimeZone: studio.timezone,
+      country: studio.country,
+    })
+    if (!isInstantWithinAdvanceBookingWindow({
+      instant: classSession.startTime,
+      timeZone: bookingWindowTimeZone,
+      maxAdvanceBookingDays: getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig),
+    })) {
+      return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
     }
 
     const activeBookingsCount = await db.booking.count({

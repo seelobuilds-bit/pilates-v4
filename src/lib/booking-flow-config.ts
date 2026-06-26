@@ -54,6 +54,7 @@ export type StudioNormalBookingFlow = {
   enabledModes: BookingFlowMode[]
   defaultMode: BookingFlowMode
   defaultSelection: BookingFlowDefaultSelection
+  maxAdvanceBookingDays: number
   hideClassTypeNames: boolean
   hideTeacherNames: boolean
   hiddenClassTypeIds: string[]
@@ -108,6 +109,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
       mode: "single",
       offerId: "single-drop-in",
     },
+    maxAdvanceBookingDays: 14,
     hideClassTypeNames: false,
     hideTeacherNames: false,
     hiddenClassTypeIds: [],
@@ -285,6 +287,12 @@ function normalizeOptionalPositiveInt(value: unknown, fallback: number | null = 
   const parsed = Number(value)
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback
   return Math.round(parsed)
+}
+
+function normalizePositiveIntInRange(value: unknown, fallback: number, min: number, max: number) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.max(min, Math.min(max, Math.round(parsed)))
 }
 
 function normalizeId(value: unknown, fallback: string) {
@@ -630,6 +638,12 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
       enabledModes,
       defaultMode: legacy.defaultMode,
       defaultSelection,
+      maxAdvanceBookingDays: normalizePositiveIntInRange(
+        normalSource.maxAdvanceBookingDays,
+        DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.maxAdvanceBookingDays,
+        1,
+        365
+      ),
       hideClassTypeNames:
         typeof normalSource.hideClassTypeNames === "boolean"
           ? normalSource.hideClassTypeNames
@@ -845,6 +859,7 @@ export function resolveClassBookingFlow(args: {
     enabledModes,
     defaultMode: legacy.defaultMode,
     defaultSelection,
+    maxAdvanceBookingDays: studioConfig.normal.maxAdvanceBookingDays,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
     hideTeacherNames: studioConfig.normal.hideTeacherNames,
     hiddenClassTypeIds: studioConfig.normal.hiddenClassTypeIds,

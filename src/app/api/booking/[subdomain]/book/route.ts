@@ -21,6 +21,8 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import {
   decrementClientCredit,
@@ -118,6 +120,20 @@ export async function POST(
       // Check if class has started (can't book past classes)
       if (new Date(classSession.startTime) < new Date()) {
         throw new Error("This class has already started")
+      }
+
+      const bookingWindowTimeZone = resolveClassSessionTimeZone({
+        classSessionTimeZone: classSession.timezone,
+        locationTimeZone: classSession.location.timezone,
+        studioTimeZone: studio.timezone,
+        country: studio.country,
+      })
+      if (!isInstantWithinAdvanceBookingWindow({
+        instant: classSession.startTime,
+        timeZone: bookingWindowTimeZone,
+        maxAdvanceBookingDays: getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig),
+      })) {
+        throw new Error("This class is outside the studio booking window")
       }
 
       await expireWaitlistHolds(tx, classSessionId)

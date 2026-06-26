@@ -27,6 +27,7 @@ const studioFlow = parseStudioBookingFlowConfig({
       mode: "recurring",
       offerId: "monthly-unlimited",
     },
+    maxAdvanceBookingDays: 45,
     hideClassTypeNames: true,
     hideTeacherNames: true,
     singleOffers: [
@@ -135,6 +136,7 @@ assert.deepEqual(studioFlow.normal.defaultSelection, {
   mode: "recurring",
   offerId: "monthly-unlimited",
 })
+assert.equal(studioFlow.normal.maxAdvanceBookingDays, 45)
 assert.equal(studioFlow.normal.hideClassTypeNames, true)
 assert.equal(studioFlow.normal.hideTeacherNames, true)
 assert.equal(studioFlow.normal.singleOffers[1].fixedPrice, 12.35)
@@ -293,7 +295,15 @@ const legacyFlow = parseStudioBookingFlowConfig({
 assert.deepEqual(legacyFlow.normal.enabledModes, ["recurring", "pack"])
 assert.equal(legacyFlow.normal.subscriptionOffers[0].label, "Legacy Weekly")
 assert.equal(legacyFlow.normal.subscriptionOffers[0].discountPercent, 17.8)
+assert.equal(legacyFlow.normal.maxAdvanceBookingDays, 14)
 assert.deepEqual(legacyFlow.normal.packSizes, [5, 10])
 assert.deepEqual(legacyFlow.normal.packDiscountPercentBySize, { "5": 12, "10": 22 })
+
+const clampedBookingWindowFlow = parseStudioBookingFlowConfig({
+  normal: {
+    maxAdvanceBookingDays: 500,
+  },
+})
+assert.equal(clampedBookingWindowFlow.normal.maxAdvanceBookingDays, 365)
 
 console.log("Booking flow config logic passed")

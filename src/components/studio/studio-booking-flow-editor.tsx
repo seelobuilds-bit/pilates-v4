@@ -63,6 +63,13 @@ function optionalPositiveIntInput(value: string) {
   return Math.round(parsed)
 }
 
+function bookingWindowInput(value: string) {
+  const parsed = optionalPositiveIntInput(value)
+  if (parsed === undefined) return undefined
+  if (parsed === null) return 14
+  return Math.max(1, Math.min(365, parsed))
+}
+
 function commitFlow(next: StudioBookingFlowConfig, onChange: (value: StudioBookingFlowConfig) => void) {
   onChange(parseStudioBookingFlowConfig(next))
 }
@@ -405,6 +412,40 @@ export function StudioBookingFlowEditor(props: {
               </div>
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      <Card className="border-0 shadow-sm">
+        <CardHeader>
+          <CardTitle>Booking Availability</CardTitle>
+          <CardDescription>Set how far ahead clients can choose class dates in the live booking flow.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
+            <div className="flex items-center gap-3">
+              <Input
+                id="maxAdvanceBookingDays"
+                type="number"
+                min={1}
+                max={365}
+                step="1"
+                value={value.normal.maxAdvanceBookingDays}
+                disabled={disabled}
+                onChange={(event) => {
+                  const maxAdvanceBookingDays = bookingWindowInput(event.target.value)
+                  if (maxAdvanceBookingDays === undefined) return
+                  setNormal((normal) => ({
+                    ...normal,
+                    maxAdvanceBookingDays,
+                  }))
+                }}
+                className="max-w-32"
+              />
+              <span className="text-sm text-gray-600">days</span>
+            </div>
+            <p className="text-xs text-gray-500">Clients will only see dates within this window on the public page and embed.</p>
+          </div>
         </CardContent>
       </Card>
 

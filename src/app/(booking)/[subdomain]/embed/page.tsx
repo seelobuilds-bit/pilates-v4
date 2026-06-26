@@ -1055,7 +1055,8 @@ export default function BookingPage() {
       selectedLocation?.timezone ||
       studioData?.timezone ||
       "UTC"
-    for (let i = 0; i < 14; i++) {
+    const maxAdvanceBookingDays = studioData?.bookingFlowConfig?.normal.maxAdvanceBookingDays ?? 14
+    for (let i = 0; i < maxAdvanceBookingDays; i++) {
       const date = new Date(today)
       date.setDate(today.getDate() + i)
       const dateStr = getDatePartsInTimeZone(date, calendarTimeZone).date
