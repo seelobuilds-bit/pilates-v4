@@ -34,6 +34,12 @@ function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) 
   return allowedPackSizes.includes(parsed) ? parsed : allowedPackSizes[0] || 1
 }
 
+function normalizeSeatQuantity(value: unknown) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return 1
+  return Math.min(10, Math.max(1, Math.trunc(parsed)))
+}
+
 // POST - Create payment setup for booking flow.
 // - single/pack: PaymentIntent
 // - recurring: normal PaymentIntent + saved card for internal membership rebilling
@@ -56,6 +62,7 @@ export async function POST(
       autoRenew: rawAutoRenew,
       waitlistClaimId,
     } = body
+    const seatQuantity = normalizeSeatQuantity(body?.quantity)
 
     if (
       typeof classSessionId !== "string" ||
@@ -195,7 +202,7 @@ export async function POST(
       },
     })
 
-    if (activeBookingsCount >= classSession.capacity) {
+    if (activeBookingsCount + seatQuantity > classSession.capacity) {
       return NextResponse.json({ error: "Class is full" }, { status: 400 })
     }
 
@@ -233,8 +240,12 @@ export async function POST(
       select: { id: true },
     })
 
-    if (existingBooking) {
+    if (existingBooking && seatQuantity === 1) {
       return NextResponse.json({ error: "You have already booked this class" }, { status: 400 })
+    }
+
+    if (waitlistClaimId && seatQuantity > 1) {
+      return NextResponse.json({ error: "Waitlist claims can only book one spot" }, { status: 400 })
     }
 
     const validWaitlistClaimId = await db.$transaction(async (tx) => {
@@ -258,7 +269,7 @@ export async function POST(
         ignoreWaitlistId: validWaitlistClaim?.id || null,
       })
 
-      if (!availability || availability.isFull) {
+      if (!availability || availability.spotsLeft < seatQuantity) {
         throw new Error("Class is full")
       }
 
@@ -347,6 +358,9 @@ export async function POST(
       }
       const recurringLabel = bookingOffer.label
       const creditsPerInterval = bookingOffer.creditsPerInterval || 1
+      if (creditsPerInterval < seatQuantity) {
+        return NextResponse.json({ error: "This membership does not include enough credits for that many spots" }, { status: 400 })
+      }
       const paymentIntent = await stripe.paymentIntents.create(
         {
           amount: recurringAmountMinor,
@@ -368,6 +382,7 @@ export async function POST(
             offerId: bookingOffer.id,
             offerLabel: recurringLabel,
             creditsPurchased: String(creditsPerInterval),
+            quantity: String(seatQuantity),
             packSize: "",
             autoRenew: "true",
             unitClassPriceCents: String(recurringAmountMinor),
@@ -411,22 +426,27 @@ export async function POST(
         bookingType: "recurring",
         offerId: bookingOffer.id,
         creditsPurchased: creditsPerInterval,
+        quantity: seatQuantity,
         autoRenew: true,
       })
     }
 
-    let creditsPurchased = 1
+    let creditsPurchased = seatQuantity
     if (bookingType === "pack") {
       creditsPurchased = packSize
+      if (packSize < seatQuantity) {
+        return NextResponse.json({ error: "This class pack does not include enough credits for that many spots" }, { status: 400 })
+      }
     }
 
-    const totalAmount = calculateBookingFlowPrice({
+    const baseTotalAmount = calculateBookingFlowPrice({
       basePrice: classSession.classType.price,
       bookingType,
       flow: bookingFlow,
       packSize,
       offerId: bookingOffer.id,
     })
+    const totalAmount = bookingType === "single" ? baseTotalAmount * seatQuantity : baseTotalAmount
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
 
     const paymentIntent = await stripe.paymentIntents.create(
@@ -450,6 +470,7 @@ export async function POST(
           offerId: bookingOffer.id,
           offerLabel: bookingOffer.label,
           creditsPurchased: String(creditsPurchased),
+          quantity: String(seatQuantity),
           packSize: bookingType === "pack" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
           packExpiresAfterDays:
@@ -491,6 +512,7 @@ export async function POST(
       bookingType,
       offerId: bookingOffer.id,
       creditsPurchased,
+      quantity: seatQuantity,
       autoRenew: bookingType === "pack" ? autoRenew : false,
     })
   } catch (error) {

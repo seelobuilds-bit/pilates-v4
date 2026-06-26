@@ -3,6 +3,8 @@ import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
+import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
+import { resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 
 export async function GET(
   request: Request,
@@ -28,7 +30,8 @@ export async function GET(
         classType: {
           select: {
             id: true,
-            name: true
+            name: true,
+            price: true,
           }
         },
         location: {
@@ -73,7 +76,33 @@ export async function GET(
     const [studio, availableTeachers, latestSwapRequest, moduleAccess] = await Promise.all([
       db.studio.findUnique({
         where: { id: classSession.studioId },
-        select: { requiresClassSwapApproval: true },
+        select: {
+          id: true,
+          requiresClassSwapApproval: true,
+          stripeAccountId: true,
+          stripeChargesEnabled: true,
+          stripePayoutsEnabled: true,
+          stripeOnboardingComplete: true,
+          stripeCurrency: true,
+          multiStripeAccountsAllowed: true,
+          multiStripeAccountsEnabled: true,
+          stripeAccounts: {
+            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              label: true,
+              stripeAccountId: true,
+              currency: true,
+              locationId: true,
+              isDefault: true,
+              chargesEnabled: true,
+              payoutsEnabled: true,
+              onboardingComplete: true,
+              disabledAt: true,
+              status: true,
+            },
+          },
+        },
       }),
       db.teacher.findMany({
         where: {
@@ -108,9 +137,17 @@ export async function GET(
     ])
 
     const alertCounts = buildScheduleClientAlertCounts(classSession.bookings)
+    const paymentAccount = studio
+      ? resolveStripeAccountFromStudio(studio, {
+          locationId: classSession.location.id,
+          currency: studio.stripeCurrency,
+        })
+      : null
+    const paymentCurrency = normalizeCurrencyCode(paymentAccount?.currency || studio?.stripeCurrency || "usd")
 
     return NextResponse.json({
       ...classSession,
+      paymentCurrency,
       bookings: classSession.bookings.map((booking) => ({
         ...booking,
         client: {
@@ -132,9 +169,6 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
-
-
 
 
 

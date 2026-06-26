@@ -42,6 +42,9 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_freshness.sql` - applied report freshness/versioning table and indexes with RLS/revokes.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/enable_rls_flagged_tables.sql` and `/Users/charlie/Development/pilates-v4/prisma/sql/revoke_public_table_grants_flagged_tables.sql` - rerun after adding `WebsiteCopySubmission` to the lock-down list. Verification passed afterward with 31 standalone SQL files checked, 125 public tables checked, 0 public tables with RLS disabled, and 0 flagged anon/authenticated grants.
 
+## Applied to staging on 2026-06-26
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_booking_multi_seat.sql` - applied for teacher-added guest bookings, multi-seat booking rows, grouped-seat metadata, external payment collection, and removal of the old one-client-one-class unique index so intentional multi-seat bookings can be represented.
+
 ## Pending production rollout
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - do not apply to production until final production rollout approval.
@@ -58,6 +61,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_snapshots.sql` - adds the studio report snapshot cache table.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_report_freshness.sql` - adds the studio report freshness table and snapshot version indexing.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_membership_advance_booking_reservations.sql` - adds booking-level tracking for membership credits reserved against the next billing period, including the reservation status and interval window.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_booking_multi_seat.sql` - adds teacher guest booking and multi-seat booking metadata, the `PaymentCollectionMethod.EXTERNAL` enum value, and drops the old `Booking_clientId_classSessionId_key` unique index so intentional duplicate-seat rows can be stored.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts.sql` - `StudioStripeAccount`, `ClientStripeCustomer`, account-scoped Stripe columns, and related constraints are present in the database currently configured by `.env.local`. Confirm the same against staging/production before deploying code that depends on multi-Stripe.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_multi_stripe_accounts_allowed.sql` - adds the HQ-controlled `Studio.multiStripeAccountsAllowed` entitlement and backfills it for studios that already had multi-Stripe active.
 - Read-only verifier added on branch `codex/platform-completion-safety-sql-rls`: run `pnpm db:verify:sql-rls` with `SQL_RLS_DATABASE_URL`, `DIRECT_URL`, or `DATABASE_URL`. Explicit shell env wins, then `.env.local`, then `.env`.
@@ -98,4 +102,5 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `add_location_scoped_credits.sql` adds the HQ permission gate and data structures for per-location client credit balances. It must remain off for ordinary single-credit-balance studios.
 - `add_teacher_module_toggles.sql` adds owner-controlled teacher visibility toggles for modules such as reports, inbox, and class flows.
 - `add_waitlist_notification_channels.sql` adds per-studio waitlist notification controls for email/SMS/chat behavior.
+- `add_reformed_launch_email_audit.sql` adds launch email audit run/recipient tracking for controlled Reformed-style rollout emails. Apply only when that launch tooling is being used for a studio.
 - Production was brought up to date with the full staging SQL list on 2026-04-27 before merging `staging` into `main`.

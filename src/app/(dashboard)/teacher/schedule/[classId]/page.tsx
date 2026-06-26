@@ -15,6 +15,10 @@ import {
   Clock, 
   MapPin, 
   Users, 
+  UserPlus,
+  Search,
+  CreditCard,
+  Banknote,
   Loader2,
   Mail,
   MessageSquare,
@@ -27,14 +31,24 @@ import {
 } from "lucide-react"
 
 type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
+type TeacherAddBookingMode = "existing_external" | "existing_card" | "guest" | "create_client"
+
+type TeacherClientSearchResult = {
+  id: string
+  firstName: string
+  lastName: string
+  email: string | null
+  phone?: string | null
+}
 
 interface ClassSession {
   id: string
   startTime: string
   endTime: string
   timezone?: string | null
+  paymentCurrency?: string | null
   capacity: number
-  classType: { id: string; name: string }
+  classType: { id: string; name: string; price: number }
   location: { id: string; name: string; timezone?: string | null }
   bookings: { 
     id: string
@@ -114,6 +128,19 @@ export default function TeacherClassDetailPage({
   const [messageBody, setMessageBody] = useState("")
   const [sendingMessage, setSendingMessage] = useState(false)
   const [messageSent, setMessageSent] = useState(false)
+  const [showAddBookingModal, setShowAddBookingModal] = useState(false)
+  const [addBookingMode, setAddBookingMode] = useState<TeacherAddBookingMode>("existing_external")
+  const [clientSearch, setClientSearch] = useState("")
+  const [clientResults, setClientResults] = useState<TeacherClientSearchResult[]>([])
+  const [selectedClient, setSelectedClient] = useState<TeacherClientSearchResult | null>(null)
+  const [clientSearchLoading, setClientSearchLoading] = useState(false)
+  const [guestName, setGuestName] = useState("")
+  const [newClientName, setNewClientName] = useState("")
+  const [newClientEmail, setNewClientEmail] = useState("")
+  const [newClientPhone, setNewClientPhone] = useState("")
+  const [paymentAmount, setPaymentAmount] = useState("")
+  const [addBookingSubmitting, setAddBookingSubmitting] = useState(false)
+  const [addBookingError, setAddBookingError] = useState<string | null>(null)
   const [swapTeacherId, setSwapTeacherId] = useState("")
   const [swapNotes, setSwapNotes] = useState("")
   const [submittingSwap, setSubmittingSwap] = useState(false)
@@ -137,6 +164,121 @@ export default function TeacherClassDetailPage({
   useEffect(() => {
     void fetchData()
   }, [fetchData])
+
+  useEffect(() => {
+    if (!showAddBookingModal) return
+    if (addBookingMode !== "existing_external" && addBookingMode !== "existing_card") return
+
+    const search = clientSearch.trim()
+    if (search.length < 2) {
+      setClientResults([])
+      return
+    }
+
+    let cancelled = false
+    const timeout = window.setTimeout(async () => {
+      setClientSearchLoading(true)
+      try {
+        const res = await fetch(`/api/teacher/clients/search?search=${encodeURIComponent(search)}`)
+        if (!res.ok) throw new Error("Search failed")
+        const data = await res.json()
+        if (!cancelled) {
+          setClientResults(data.clients || [])
+        }
+      } catch {
+        if (!cancelled) {
+          setClientResults([])
+        }
+      } finally {
+        if (!cancelled) {
+          setClientSearchLoading(false)
+        }
+      }
+    }, 250)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timeout)
+    }
+  }, [addBookingMode, clientSearch, showAddBookingModal])
+
+  const resetAddBookingForm = () => {
+    setAddBookingMode("existing_external")
+    setClientSearch("")
+    setClientResults([])
+    setSelectedClient(null)
+    setGuestName("")
+    setNewClientName("")
+    setNewClientEmail("")
+    setNewClientPhone("")
+    setPaymentAmount(classSession?.classType.price ? String(classSession.classType.price) : "0")
+    setAddBookingError(null)
+  }
+
+  const openAddBookingModal = () => {
+    resetAddBookingForm()
+    setShowAddBookingModal(true)
+  }
+
+  const closeAddBookingModal = () => {
+    if (addBookingSubmitting) return
+    setShowAddBookingModal(false)
+  }
+
+  const handleAddBooking = async () => {
+    if (!classSession) return
+
+    setAddBookingSubmitting(true)
+    setAddBookingError(null)
+
+    try {
+      const body: Record<string, unknown> = {
+        mode: addBookingMode,
+        amount: Number(paymentAmount || classSession.classType.price || 0),
+        currency: classSession.paymentCurrency,
+      }
+
+      if (addBookingMode === "existing_external" || addBookingMode === "existing_card") {
+        if (!selectedClient) {
+          throw new Error("Select a client first")
+        }
+        body.clientId = selectedClient.id
+      }
+
+      if (addBookingMode === "guest") {
+        if (!guestName.trim()) {
+          throw new Error("Enter the attendee name")
+        }
+        body.guestName = guestName.trim()
+      }
+
+      if (addBookingMode === "create_client") {
+        if (!newClientName.trim() || !newClientEmail.trim()) {
+          throw new Error("Enter the client's name and email")
+        }
+        body.clientName = newClientName.trim()
+        body.clientEmail = newClientEmail.trim()
+        body.clientPhone = newClientPhone.trim()
+      }
+
+      const res = await fetch(`/api/teacher/schedule/${classSession.id}/bookings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to add booking")
+      }
+
+      setShowAddBookingModal(false)
+      await fetchData()
+    } catch (error) {
+      setAddBookingError(error instanceof Error ? error.message : "Failed to add booking")
+    } finally {
+      setAddBookingSubmitting(false)
+    }
+  }
 
   const handleSendMessageToAll = async () => {
     if (!classSession || !messageBody.trim()) return
@@ -426,6 +568,233 @@ export default function TeacherClassDetailPage({
         </div>
       )}
 
+      {showAddBookingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="max-h-[calc(100vh-2rem)] w-full max-w-[640px] overflow-y-auto shadow-xl">
+            <CardContent className="p-4 sm:p-6">
+              <div className="mb-5 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100">
+                    <UserPlus className="h-5 w-5 text-violet-600" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-semibold text-gray-900">Add Booking</h2>
+                    <p className="text-sm text-gray-500">
+                      Add someone to {classSession.classType.name}
+                    </p>
+                  </div>
+                </div>
+                <Button variant="ghost" size="sm" onClick={closeAddBookingModal} disabled={addBookingSubmitting}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <div className="mb-5 grid gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    mode: "existing_external" as const,
+                    title: "Existing client",
+                    text: "Payment made outside app",
+                    icon: Banknote,
+                  },
+                  {
+                    mode: "existing_card" as const,
+                    title: "Existing client",
+                    text: "Charge saved card",
+                    icon: CreditCard,
+                  },
+                  {
+                    mode: "guest" as const,
+                    title: "Walk-in",
+                    text: "Name only, no account",
+                    icon: Users,
+                  },
+                  {
+                    mode: "create_client" as const,
+                    title: "New client",
+                    text: "Create account and book",
+                    icon: UserPlus,
+                  },
+                ].map((option) => {
+                  const Icon = option.icon
+                  const isSelected = addBookingMode === option.mode
+                  return (
+                    <button
+                      key={option.mode}
+                      type="button"
+                      className={`rounded-lg border p-3 text-left transition ${
+                        isSelected
+                          ? "border-violet-300 bg-violet-50 text-violet-900"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                      }`}
+                      onClick={() => {
+                        setAddBookingMode(option.mode)
+                        setSelectedClient(null)
+                        setClientSearch("")
+                        setClientResults([])
+                        setAddBookingError(null)
+                      }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Icon className="h-4 w-4" />
+                        <span className="font-medium">{option.title}</span>
+                      </div>
+                      <p className="mt-1 text-xs opacity-80">{option.text}</p>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {(addBookingMode === "existing_external" || addBookingMode === "existing_card") && (
+                <div className="mb-4 space-y-3">
+                  <div>
+                    <Label>Find client</Label>
+                    <div className="relative mt-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                      <Input
+                        value={clientSearch}
+                        onChange={(event) => {
+                          setClientSearch(event.target.value)
+                          setSelectedClient(null)
+                        }}
+                        placeholder="Search name or email"
+                        className="pl-9"
+                      />
+                    </div>
+                  </div>
+
+                  {selectedClient ? (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                      Selected: {selectedClient.firstName} {selectedClient.lastName}
+                      {selectedClient.email ? ` (${selectedClient.email})` : ""}
+                    </div>
+                  ) : null}
+
+                  {!selectedClient && (clientSearchLoading || clientResults.length > 0) ? (
+                    <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white">
+                      {clientSearchLoading ? (
+                        <div className="flex items-center gap-2 p-3 text-sm text-gray-500">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Searching...
+                        </div>
+                      ) : (
+                        clientResults.map((client) => (
+                          <button
+                            key={client.id}
+                            type="button"
+                            className="block w-full border-b border-gray-100 p-3 text-left text-sm last:border-b-0 hover:bg-gray-50"
+                            onClick={() => {
+                              setSelectedClient(client)
+                              setClientSearch(`${client.firstName} ${client.lastName}`)
+                            }}
+                          >
+                            <span className="font-medium text-gray-900">
+                              {client.firstName} {client.lastName}
+                            </span>
+                            {client.email ? <span className="ml-2 text-gray-500">{client.email}</span> : null}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
+              {addBookingMode === "guest" && (
+                <div className="mb-4">
+                  <Label>Attendee name</Label>
+                  <Input
+                    value={guestName}
+                    onChange={(event) => setGuestName(event.target.value)}
+                    placeholder="Name to show on the class list"
+                    className="mt-1"
+                  />
+                </div>
+              )}
+
+              {addBookingMode === "create_client" && (
+                <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <Label>Client name</Label>
+                    <Input
+                      value={newClientName}
+                      onChange={(event) => setNewClientName(event.target.value)}
+                      placeholder="First and last name"
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <Label>Email</Label>
+                    <Input
+                      type="email"
+                      value={newClientEmail}
+                      onChange={(event) => setNewClientEmail(event.target.value)}
+                      placeholder="client@example.com"
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <Label>Phone optional</Label>
+                    <Input
+                      value={newClientPhone}
+                      onChange={(event) => setNewClientPhone(event.target.value)}
+                      placeholder="Phone number"
+                      className="mt-1"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="mb-4">
+                <Label>{addBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
+                <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+                  <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
+                    {classSession.paymentCurrency || "usd"}
+                  </div>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={paymentAmount}
+                    onChange={(event) => setPaymentAmount(event.target.value)}
+                    className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Currency follows this class&apos;s location/payment account.
+                </p>
+              </div>
+
+              {addBookingError ? (
+                <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {addBookingError}
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button variant="outline" className="w-full flex-1" onClick={closeAddBookingModal} disabled={addBookingSubmitting}>
+                  Cancel
+                </Button>
+                <Button
+                  className="w-full flex-1 bg-violet-600 hover:bg-violet-700"
+                  onClick={handleAddBooking}
+                  disabled={addBookingSubmitting}
+                >
+                  {addBookingSubmitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <>
+                      <UserPlus className="mr-2 h-4 w-4" />
+                      Add booking
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Header */}
       <div className="mb-8">
         <Link href="/teacher/schedule" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
@@ -465,6 +834,15 @@ export default function TeacherClassDetailPage({
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h2 className="font-semibold text-gray-900">Booked Clients</h2>
                 <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="bg-violet-600 hover:bg-violet-700"
+                    onClick={openAddBookingModal}
+                  >
+                    <UserPlus className="mr-1 h-4 w-4" />
+                    Add client
+                  </Button>
                   {classSession.clientAlertCount > 0 && (
                     <Badge variant="destructive" className="w-fit gap-1">
                       <AlertTriangle className="h-3 w-3" />

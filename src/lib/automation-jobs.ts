@@ -1151,6 +1151,10 @@ async function resyncReviewJobsForClient(studioId: string, clientId: string) {
   return createJobs(seeds)
 }
 
+export async function resyncReviewRequestAutomationJobsForClient(studioId: string, clientId: string) {
+  return resyncReviewJobsForClient(studioId, clientId)
+}
+
 export async function scheduleAutomationJobsForClientSignup(clientId: string) {
   const client = await db.client.findUnique({
     where: { id: clientId },

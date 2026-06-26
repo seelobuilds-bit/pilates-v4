@@ -17,7 +17,7 @@ import {
   calculateSingleBookingPrice,
   calculateSubscriptionSavingPercent,
 } from "@/lib/booking-flow-savings"
-import { Check, CreditCard, RefreshCw, Sparkles } from "lucide-react"
+import { Check, CreditCard, Minus, Plus, RefreshCw, Sparkles } from "lucide-react"
 
 type ChooseArgs = {
   mode: BookingFlowMode
@@ -50,6 +50,9 @@ export function BookingCheckoutPanel({
   totalPrice,
   comparePrice,
   useCreditNote,
+  quantity,
+  maxQuantity,
+  onQuantityChange,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -75,6 +78,9 @@ export function BookingCheckoutPanel({
   totalPrice: string
   comparePrice?: string | null
   useCreditNote?: string | null
+  quantity: number
+  maxQuantity: number
+  onQuantityChange: (quantity: number) => void
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -96,6 +102,13 @@ export function BookingCheckoutPanel({
   const selectedMembershipCreditLabel = selectedSubscriptionOffer
     ? `${selectedSubscriptionOffer.creditsPerInterval} class credit${selectedSubscriptionOffer.creditsPerInterval === 1 ? "" : "s"} per billing period`
     : recurringClassSummary
+  const safeQuantity = Math.max(1, quantity)
+  const remainingSubscriptionCredits = selectedSubscriptionOffer
+    ? Math.max(selectedSubscriptionOffer.creditsPerInterval - safeQuantity, 0)
+    : 0
+  const remainingPackCredits = selectedPackOffer
+    ? Math.max(selectedPackOffer.packSize - safeQuantity, 0)
+    : 0
 
   return (
     <Card className="border-0 shadow-none bg-transparent">
@@ -143,7 +156,7 @@ export function BookingCheckoutPanel({
               </p>
             </div>
             <p className="mt-3 text-xs text-gray-500">
-              Your selected class will be booked now, and the remaining {Math.max(selectedSubscriptionOffer.creditsPerInterval - 1, 0)} credit{selectedSubscriptionOffer.creditsPerInterval - 1 === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.
+              Your selected class will be booked now for {safeQuantity} spot{safeQuantity === 1 ? "" : "s"}, and the remaining {remainingSubscriptionCredits} credit{remainingSubscriptionCredits === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.
             </p>
           </div>
         ) : null}
@@ -185,7 +198,7 @@ export function BookingCheckoutPanel({
               )}
             </div>
             <p className="mt-3 text-xs text-gray-500">
-              Your selected class will be booked now, and the remaining {Math.max(selectedPackOffer.packSize - 1, 0)} credit{selectedPackOffer.packSize - 1 === 1 ? "" : "s"} will be added to your account for future bookings.
+              Your selected class will be booked now for {safeQuantity} spot{safeQuantity === 1 ? "" : "s"}, and the remaining {remainingPackCredits} credit{remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.
               {selectedPackOffer.expiresAfterDays
                 ? ` Pack credits expire after ${selectedPackOffer.expiresAfterDays} day${selectedPackOffer.expiresAfterDays === 1 ? "" : "s"}.`
                 : ""}
@@ -197,6 +210,30 @@ export function BookingCheckoutPanel({
         <div className="border-t pt-4">
           <p className="mb-3 font-medium text-gray-900">Order Summary</p>
           <div className="space-y-2 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-gray-500">Spots</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
+                  disabled={safeQuantity <= 1}
+                  onClick={() => onQuantityChange(Math.max(1, safeQuantity - 1))}
+                  aria-label="Decrease spots"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="min-w-8 text-center font-semibold text-gray-900">{safeQuantity}</span>
+                <button
+                  type="button"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
+                  disabled={safeQuantity >= maxQuantity}
+                  onClick={() => onQuantityChange(Math.min(maxQuantity, safeQuantity + 1))}
+                  aria-label="Increase spots"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
             <div className="flex justify-between">
               <span className="text-gray-500">Class</span>
               <span className="text-gray-900">{className}</span>

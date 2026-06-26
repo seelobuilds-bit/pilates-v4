@@ -106,7 +106,10 @@ function run() {
   assert.match(myBookingsRoute, /cancellationPolicy/)
   assert.match(myBookingsRoute, /creditLedger/)
   assert.match(myBookingsRoute, /const \{ payment, creditLedger, \.\.\.bookingResponse \} = booking/)
-  assert.match(myBookingsRoute, /creditRestored: outcome\.shouldRestoreCredit/)
+  assert.match(
+    myBookingsRoute,
+    /creditRestored: isUnsettledFutureReservation \? false : outcome\.shouldRestoreCredit/
+  )
   assert.match(myBookingsRoute, /refundStatus: outcome\.refundStatus/)
 
   const ownerClassRoute = readFileSync(

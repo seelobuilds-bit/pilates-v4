@@ -41,6 +41,7 @@ type SlotOption = {
   startTime: string
   endTime: string
   timezone?: string | null
+  capacity?: number
   teacher: TeacherOption
   classType: ClassOption
   location: LocationOption
@@ -286,7 +287,11 @@ export function BookingSelectionSteps({
                     </p>
                     <p className="text-sm text-gray-500">{slot.teacher.user.firstName}</p>
                     <p className={`text-sm ${slot.isFull ? "text-amber-700 font-medium" : "text-gray-400"}`}>
-                      {slot.isFull ? "Class full" : `${slot.spotsLeft} spots`}
+                      {slot.isFull
+                        ? "Class full"
+                        : slot.capacity
+                          ? `${slot.spotsLeft}/${slot.capacity} spots left`
+                          : `${slot.spotsLeft} spots left`}
                     </p>
                     {slot.isFull ? (
                       <p className="text-xs text-amber-700 mt-1">

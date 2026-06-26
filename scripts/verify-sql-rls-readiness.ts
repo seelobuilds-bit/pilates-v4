@@ -293,6 +293,20 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_teacher_booking_multi_seat.sql",
+    probes: [
+      { kind: "column", table: "Client", column: "isGuest" },
+      { kind: "column", table: "Booking", column: "bookingGroupId" },
+      { kind: "column", table: "Booking", column: "seatNumber" },
+      { kind: "column", table: "Booking", column: "attendeeName" },
+      { kind: "column", table: "Booking", column: "attendeeEmail" },
+      { kind: "column", table: "Booking", column: "isPrimarySeat" },
+      { kind: "enumValue", name: "PaymentCollectionMethod", value: "EXTERNAL" },
+      { kind: "index", name: "Booking_clientId_classSessionId_status_idx" },
+      { kind: "index", name: "Booking_bookingGroupId_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_reporting_performance_indexes.sql",
     probes: [
       { kind: "index", name: "Payment_studioId_currency_createdAt_idx" },
@@ -329,6 +343,21 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "column", table: "StudioAppConfig", column: "waitlistEmailEnabled" },
       { kind: "column", table: "StudioAppConfig", column: "waitlistSmsEnabled" },
       { kind: "column", table: "StudioAppConfig", column: "waitlistChatEnabled" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_reformed_launch_email_audit.sql",
+    required: false,
+    pendingReason: "Reformed launch-specific email audit tables; required only before using the launch-email audit tooling.",
+    probes: [
+      { kind: "enum", name: "LaunchEmailAudience" },
+      { kind: "enum", name: "LaunchEmailRunStatus" },
+      { kind: "enum", name: "LaunchEmailRecipientStatus" },
+      { kind: "table", table: "LaunchEmailAuditRun" },
+      { kind: "table", table: "LaunchEmailAuditRecipient" },
+      { kind: "constraint", name: "LaunchEmailAuditRecipient_runId_fkey" },
+      { kind: "index", name: "LaunchEmailAuditRun_studioId_audience_createdAt_idx" },
+      { kind: "index", name: "LaunchEmailAuditRecipient_runId_status_idx" },
     ],
   },
   {

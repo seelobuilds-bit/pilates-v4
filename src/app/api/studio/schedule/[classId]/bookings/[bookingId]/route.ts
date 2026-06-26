@@ -1,5 +1,6 @@
 import type { BookingStatus } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
+import { resyncReviewRequestAutomationJobsForClient } from "@/lib/automation-jobs"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 
@@ -31,7 +32,7 @@ export async function PATCH(
         studioId: session.user.studioId,
         status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] },
       },
-      select: { id: true },
+      select: { id: true, clientId: true, studioId: true, status: true },
     })
 
     if (!booking) {
@@ -55,6 +56,14 @@ export async function PATCH(
         },
       },
     })
+
+    if (booking.status !== status) {
+      try {
+        await resyncReviewRequestAutomationJobsForClient(booking.studioId, booking.clientId)
+      } catch (automationError) {
+        console.error("Failed to resync review request automations after attendance update:", automationError)
+      }
+    }
 
     return NextResponse.json(updatedBooking)
   } catch (error) {

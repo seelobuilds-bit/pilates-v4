@@ -727,27 +727,35 @@ async function main() {
     const sourceSessionName = normalizeName(row.Session)
     const sessionId = idFor("session", `${SUBDOMAIN}:${row.locationCode}:${sourceSessionName}:${startTime.toISOString()}`)
     const status = bookingStatus(row, startTime)
-    await prisma.booking.upsert({
-      where: { clientId_classSessionId: { clientId, classSessionId: sessionId } },
-      update: {
-        status,
-        paidAmount: parseMoney(row["Amount Paid"]),
-        cancelledAt: status === BookingStatus.CANCELLED ? parseDate(row["Cancelled At"]) || parseDate(row["Booking Date"]) : null,
-        cancellationReason: status === BookingStatus.CANCELLED ? String(row.Status || "") : null,
-      },
-      create: {
-        id: idFor("booking", `${SUBDOMAIN}:${row.file}:${row.__rowNumber}:${email}`),
-        studioId,
-        clientId,
-        classSessionId: sessionId,
-        status,
-        paidAmount: parseMoney(row["Amount Paid"]),
-        notes: `LegitFit service used: ${row["Service Used"] || "n/a"}`,
-        cancelledAt: status === BookingStatus.CANCELLED ? parseDate(row["Cancelled At"]) || parseDate(row["Booking Date"]) : null,
-        cancellationReason: status === BookingStatus.CANCELLED ? String(row.Status || "") : null,
-        createdAt: parseDate(row["Booking Date"]) || new Date(),
-      },
+    const existingBooking = await prisma.booking.findFirst({
+      where: { clientId, classSessionId: sessionId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
     })
+    const bookingData = {
+      status,
+      paidAmount: parseMoney(row["Amount Paid"]),
+      cancelledAt: status === BookingStatus.CANCELLED ? parseDate(row["Cancelled At"]) || parseDate(row["Booking Date"]) : null,
+      cancellationReason: status === BookingStatus.CANCELLED ? String(row.Status || "") : null,
+    }
+    if (existingBooking) {
+      await prisma.booking.update({
+        where: { id: existingBooking.id },
+        data: bookingData,
+      })
+    } else {
+      await prisma.booking.create({
+        data: {
+          id: idFor("booking", `${SUBDOMAIN}:${row.file}:${row.__rowNumber}:${email}`),
+          studioId,
+          clientId,
+          classSessionId: sessionId,
+          ...bookingData,
+          notes: `LegitFit service used: ${row["Service Used"] || "n/a"}`,
+          createdAt: parseDate(row["Booking Date"]) || new Date(),
+        },
+      })
+    }
   }
 
   await prisma.studioOnboardingConfig.upsert({

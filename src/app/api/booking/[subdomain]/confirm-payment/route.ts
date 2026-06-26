@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { randomUUID } from "node:crypto"
 import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getStripe } from "@/lib/stripe"
@@ -16,6 +17,12 @@ import {
 } from "@/lib/waitlist"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { decrementClientCredit, grantClientCredits } from "@/lib/location-scoped-credits"
+
+function normalizeSeatQuantity(value: unknown) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return 1
+  return Math.min(10, Math.max(1, Math.trunc(parsed)))
+}
 
 // POST - Confirm payment succeeded and create booking
 export async function POST(
@@ -114,6 +121,7 @@ export async function POST(
       ? metadataCreditsPurchased
       : 1
     const bookingType = paymentIntent.metadata?.bookingType || "single"
+    const seatQuantity = normalizeSeatQuantity(paymentIntent.metadata?.quantity)
     const autoRenewRequested = paymentIntent.metadata?.autoRenew === "true"
     const offerLabel =
       paymentIntent.metadata?.offerLabel || (bookingType === "recurring" ? "Membership" : "Class pack")
@@ -143,7 +151,7 @@ export async function POST(
         ? paymentIntent.customer
         : paymentIntent.customer?.id || null
     const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
-    const unitBookingAmount = paymentAmount / creditsPurchased
+    const unitBookingAmount = bookingType === "single" ? paymentAmount / seatQuantity : paymentAmount / creditsPurchased
 
     if (!classSessionId || !clientId) {
       return NextResponse.json({ error: "Missing booking information" }, { status: 400 })
@@ -220,37 +228,53 @@ export async function POST(
         if (existingActiveBooking.paymentId === payment.id) {
           return { kind: "ALREADY_BOOKED" as const, booking: existingActiveBooking }
         }
-        return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
+        if (seatQuantity === 1) {
+          return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
+        }
       }
 
       const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
         ignoreWaitlistId: validWaitlistClaim?.id || null,
       })
 
-      if (!availability || availability.isFull) {
+      if (!availability || availability.spotsLeft < seatQuantity) {
         return { kind: "FULL" as const }
       }
 
-      const booking = await tx.booking.create({
-        data: {
-          clientId,
-          classSessionId,
-          studioId: studio.id,
-          status: "CONFIRMED",
-          paymentId: payment.id,
-          paidAmount: unitBookingAmount,
-        },
-        include: {
-          classSession: {
-            include: {
-              classType: true,
-              teacher: { include: { user: true } },
-              location: true,
-            },
+      if ((bookingType === "pack" || bookingType === "recurring") && creditsPurchased < seatQuantity) {
+        throw new Error("Purchased credits do not cover requested seats")
+      }
+
+      const bookingGroupId = seatQuantity > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
+      const bookings = []
+      for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
+        const booking = await tx.booking.create({
+          data: {
+            clientId,
+            classSessionId,
+            studioId: studio.id,
+            status: "CONFIRMED",
+            paymentId: payment.id,
+            paidAmount: unitBookingAmount,
+            bookingGroupId,
+            seatNumber: seatIndex + 1,
+            attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
+            isPrimarySeat: seatIndex === 0,
           },
-          client: true,
-        },
-      })
+          include: {
+            classSession: {
+              include: {
+                classType: true,
+                teacher: { include: { user: true } },
+                location: true,
+              },
+            },
+            client: true,
+          },
+        })
+        bookings.push(booking)
+      }
+      const booking = bookings[0]
 
       let creditGrantId: string | null = null
       if (bookingType === "pack" || bookingType === "recurring") {
@@ -281,20 +305,22 @@ export async function POST(
         })
         creditGrantId = grantResult.grantId
 
-        const creditDebit = await decrementClientCredit(tx, {
-          studio,
-          studioId: studio.id,
-          clientId,
-          locationId: classSession.location.id,
-          ledger: {
-            reason: bookingType === "recurring" ? "membership_booking" : "pack_booking",
-            source: "stripe",
-            bookingId: booking.id,
-            paymentId: payment.id,
-          },
-        })
-        if (!creditDebit.ok) {
-          throw new Error("Unable to apply purchased credit to selected class")
+        for (const bookedSeat of bookings) {
+          const creditDebit = await decrementClientCredit(tx, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: classSession.location.id,
+            ledger: {
+              reason: bookingType === "recurring" ? "membership_booking" : "pack_booking",
+              source: "stripe",
+              bookingId: bookedSeat.id,
+              paymentId: payment.id,
+            },
+          })
+          if (!creditDebit.ok) {
+            throw new Error("Unable to apply purchased credit to selected class")
+          }
         }
       }
 
@@ -308,7 +334,10 @@ export async function POST(
         })
       }
 
-      return { kind: "BOOKED" as const, booking, creditGrantId }
+      return { kind: "BOOKED" as const, booking, bookings, creditGrantId }
+    }, {
+      maxWait: 10000,
+      timeout: 30000,
     })
 
     if (decision.kind === "ALREADY_BOOKED") {
@@ -486,14 +515,18 @@ export async function POST(
       console.error('[BOOKING] Failed to send booking confirmation:', err)
     })
 
-    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
-      console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
-    })
+    for (const bookedSeat of decision.bookings || [booking]) {
+      void scheduleAutomationJobsForBookingCreated(bookedSeat.id).catch((automationError) => {
+        console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
+      })
+    }
 
     return NextResponse.json({
       success: true,
       booking: {
         id: booking.id,
+        ids: (decision.bookings || [booking]).map((bookedSeat) => bookedSeat.id),
+        quantity: seatQuantity,
         className: booking.classSession.classType.name,
         date: booking.classSession.startTime,
         location: booking.classSession.location.name,
@@ -506,6 +539,4 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
-
 
