@@ -37,6 +37,13 @@ function normalizeSeatQuantity(value: unknown) {
   return Math.min(10, Math.max(1, Math.trunc(parsed)))
 }
 
+const BOOKING_RULE_ERRORS = new Set([
+  "This class does not allow that booking option",
+  "This class does not have a matching booking option",
+  "This class is outside the studio booking window",
+  "Waitlist claims can only book one spot",
+])
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -430,7 +437,15 @@ export async function POST(
     ) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
+    if (BOOKING_RULE_ERRORS.has(message)) {
+      return NextResponse.json({ error: message }, { status: 400 })
+    }
 
-    return NextResponse.json({ error: "Failed to create booking" }, { status: 500 })
+    const payload: { error: string; debugError?: string } = { error: "Failed to create booking" }
+    if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production") {
+      payload.debugError = message
+    }
+
+    return NextResponse.json(payload, { status: 500 })
   }
 }

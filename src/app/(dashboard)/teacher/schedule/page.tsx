@@ -77,10 +77,6 @@ function formatDisplayDate(date: Date) {
   return `${formatShortMonthDay(date)} ${date.getFullYear()}`
 }
 
-function formatWeekContainingLabel(date: Date) {
-  return `${SHORT_WEEKDAY_LABELS[date.getDay()]}, ${formatShortMonthDay(date)}`
-}
-
 function getSessionTimeZone(cls: ClassSession) {
   return resolveClassSessionTimeZone({
     classSessionTimeZone: cls.timezone,
@@ -450,51 +446,37 @@ export default function TeacherSchedulePage() {
         </Button>
       </div>
 
-      {/* Week Navigation */}
-      <Card className="mb-6 hidden border-0 shadow-sm md:block">
-        <CardContent className="p-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <Button variant="ghost" onClick={() => shiftSelectedWeek(-7)}>
+      <Card className="mb-4 border-0 shadow-sm sm:mb-6">
+        <CardContent className="space-y-3 p-2.5 sm:p-3 md:p-4">
+          <div className="hidden items-center justify-between gap-4 md:flex">
+            <Button variant="ghost" size="sm" onClick={() => shiftSelectedWeek(-7)}>
               <ChevronLeft className="h-4 w-4 mr-1" />
-              Previous Week
+              Previous
             </Button>
-            <div className="text-center lg:flex-1">
+            <div className="min-w-0 text-center">
               <p className="font-semibold text-gray-900">{formatDateRange()}</p>
-              <p className="text-sm text-gray-500">
-                Week containing {formatWeekContainingLabel(new Date(`${selectedDate}T12:00:00`))}
+              <p className="text-xs text-gray-500">
+                {classes.length} classes · {classes.reduce((sum, c) => sum + c._count.bookings, 0)} bookings ·{" "}
+                {classes.length > 0
+                  ? Math.round(classes.reduce((sum, c) => sum + (c._count.bookings / c.capacity) * 100, 0) / classes.length)
+                  : 0}
+                % fill
               </p>
             </div>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="w-full sm:w-[180px]">
-                <Label htmlFor="teacher-schedule-date" className="mb-1 block text-xs text-gray-500">
-                  Jump to date
-                </Label>
-                <Input
-                  id="teacher-schedule-date"
-                  type="date"
-                  value={selectedDate}
-                  onChange={(event) => handleSelectedDateChange(event.target.value)}
-                />
-              </div>
-              <div className="flex items-center gap-2 sm:self-end">
-                <Button variant="ghost" onClick={() => shiftSelectedWeek(7)}>
-                  Next Week
-                  <ChevronRight className="h-4 w-4 ml-1" />
+            <div className="flex items-center gap-2">
+              {!isCurrentWeek && (
+                <Button variant="outline" size="sm" onClick={() => setSelectedDate(todayDate)}>
+                  This Week
                 </Button>
-                {!isCurrentWeek && (
-                  <Button variant="outline" size="sm" onClick={() => setSelectedDate(todayDate)}>
-                    Go to This Week
-                  </Button>
-                )}
-              </div>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => shiftSelectedWeek(7)}>
+                Next
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
 
-      <Card className="mb-4 border-0 shadow-sm sm:mb-6">
-        <CardContent className="p-2.5 sm:p-3">
-          <div className="app-scrollbar flex gap-2 overflow-x-auto pb-1">
+          <div className="app-scrollbar -mx-2 flex snap-x gap-2 overflow-x-auto overscroll-x-contain px-2 pb-1 touch-pan-x">
             {weekDates.map((date) => {
               const dateValue = formatInputDate(date)
               const isSelected = dateValue === selectedDate
@@ -505,7 +487,7 @@ export default function TeacherSchedulePage() {
                   key={dateValue}
                   type="button"
                   onClick={() => handleSelectedDateChange(dateValue)}
-                  className={`min-w-[68px] rounded-xl border px-2.5 py-2 text-center transition-colors sm:min-w-[76px] sm:px-3 ${
+                  className={`min-w-[68px] shrink-0 snap-start rounded-xl border px-2.5 py-2 text-center transition-colors sm:min-w-[76px] sm:px-3 ${
                     isSelected
                       ? "border-violet-300 bg-violet-600 text-white shadow-sm"
                       : isToday
@@ -524,6 +506,56 @@ export default function TeacherSchedulePage() {
               )
             })}
           </div>
+
+          <div className="hidden items-center justify-between gap-3 border-t border-gray-100 pt-3 md:flex">
+            <div className="relative w-full max-w-sm">
+              <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search class or location"
+                className="pl-9"
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-[160px]">
+                <Label htmlFor="teacher-schedule-date" className="sr-only">
+                  Jump to date
+                </Label>
+                <Input
+                  id="teacher-schedule-date"
+                  type="date"
+                  value={selectedDate}
+                  onChange={(event) => handleSelectedDateChange(event.target.value)}
+                />
+              </div>
+              <div className="inline-flex items-center rounded-lg border bg-white p-1">
+                <Button
+                  variant={viewMode === "calendar" ? "default" : "ghost"}
+                  size="sm"
+                  className={viewMode === "calendar" ? "bg-violet-600 hover:bg-violet-700" : ""}
+                  onClick={() => setViewMode("calendar")}
+                >
+                  <Calendar className="h-4 w-4 mr-2" />
+                  Calendar
+                </Button>
+                <Button
+                  variant={viewMode === "list" ? "default" : "ghost"}
+                  size="sm"
+                  className={viewMode === "list" ? "bg-violet-600 hover:bg-violet-700" : ""}
+                  onClick={() => setViewMode("list")}
+                >
+                  <List className="h-4 w-4 mr-2" />
+                  List
+                </Button>
+              </div>
+            </div>
+          </div>
+          {searchQuery && (
+            <p className="hidden text-xs text-gray-500 md:block">
+              Showing {listFilteredClasses.length} result{listFilteredClasses.length === 1 ? "" : "s"} this week.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -618,84 +650,6 @@ export default function TeacherSchedulePage() {
           )}
         </CardContent>
       </Card>
-
-      <Card className="mb-6 hidden border-0 shadow-sm md:block">
-        <CardContent className="p-4 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="inline-flex items-center rounded-lg border bg-white p-1">
-              <Button
-                variant={viewMode === "calendar" ? "default" : "ghost"}
-                size="sm"
-                className={viewMode === "calendar" ? "bg-violet-600 hover:bg-violet-700" : ""}
-                onClick={() => setViewMode("calendar")}
-              >
-                <Calendar className="h-4 w-4 mr-2" />
-                Calendar
-              </Button>
-              <Button
-                variant={viewMode === "list" ? "default" : "ghost"}
-                size="sm"
-                className={viewMode === "list" ? "bg-violet-600 hover:bg-violet-700" : ""}
-                onClick={() => setViewMode("list")}
-              >
-                <List className="h-4 w-4 mr-2" />
-                List
-              </Button>
-            </div>
-
-            <div className="relative w-full sm:w-[320px]">
-              <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <Input
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search class or location"
-                className="pl-9"
-              />
-            </div>
-          </div>
-          {searchQuery && (
-            <p className="text-xs text-gray-500">
-              Showing {listFilteredClasses.length} result{listFilteredClasses.length === 1 ? "" : "s"} this week.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Stats */}
-      <div className="mb-6 hidden grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-4 md:grid lg:grid-cols-4">
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-3 sm:p-4 sm:text-center">
-            <p className="text-xl font-bold text-gray-900 sm:text-2xl">{classes.length}</p>
-            <p className="text-xs text-gray-500 sm:text-sm">Classes</p>
-          </CardContent>
-        </Card>
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-3 sm:p-4 sm:text-center">
-            <p className="text-xl font-bold text-emerald-600 sm:text-2xl">
-              {classes.reduce((sum, c) => sum + c._count.bookings, 0)}
-            </p>
-            <p className="text-xs text-gray-500 sm:text-sm">Bookings</p>
-          </CardContent>
-        </Card>
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-3 sm:p-4 sm:text-center">
-            <p className="text-xl font-bold text-violet-600 sm:text-2xl">
-              {classes.length > 0
-                ? Math.round(classes.reduce((sum, c) => sum + (c._count.bookings / c.capacity) * 100, 0) / classes.length)
-                : 0}%
-            </p>
-            <p className="text-xs text-gray-500 sm:text-sm">Avg. Fill</p>
-          </CardContent>
-        </Card>
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-3 sm:p-4 sm:text-center">
-            <p className="text-xl font-bold text-red-600 sm:text-2xl">
-              {blockedTimes.length}
-            </p>
-            <p className="text-xs text-gray-500 sm:text-sm">Blocked</p>
-          </CardContent>
-        </Card>
-      </div>
 
       {/* Weekly Calendar */}
       <Card className="hidden border-0 shadow-sm md:block">
@@ -1117,7 +1071,4 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
-
-
 
