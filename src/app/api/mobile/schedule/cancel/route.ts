@@ -194,7 +194,7 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      if (booking.payment.status === "REFUNDED" || booking.payment.status === "PARTIALLY_REFUNDED") {
+      if (booking.payment.status === "REFUNDED") {
         refundStatus = "ALREADY_REFUNDED"
         refundAmount = booking.payment.refundedAmount ?? refundAmount
       } else {
@@ -208,34 +208,45 @@ export async function POST(request: NextRequest) {
 
         try {
           const stripe = getStripe()
-          const refundAmountMinor = toMinorCurrencyAmount(refundAmount, booking.payment.currency)
-          const refund = await stripe.refunds.create(
-            {
-              payment_intent: booking.payment.stripePaymentIntentId,
-              amount: refundAmountMinor,
-            },
-            { stripeAccount: connectedAccountId }
-          )
+          const paymentAmount = toMajorCurrencyAmount(booking.payment.amount || 0, booking.payment.currency)
+          const alreadyRefundedAmount = Math.max(0, booking.payment.refundedAmount || 0)
+          const remainingRefundableAmount = Math.max(0, paymentAmount - alreadyRefundedAmount)
+          const nextRefundAmount = Math.min(refundAmount, remainingRefundableAmount)
 
-          const refundedAmount = toMajorCurrencyAmount(refund.amount || refundAmountMinor, booking.payment.currency)
-          const paymentAmountMinor = Math.round(booking.payment.amount || 0)
-          const isFullRefund = (refund.amount || refundAmountMinor) >= paymentAmountMinor
+          if (nextRefundAmount <= 0) {
+            refundStatus = "ALREADY_REFUNDED"
+            refundAmount = alreadyRefundedAmount
+            refundReference = booking.payment.stripeRefundId
+          } else {
+            const refundAmountMinor = toMinorCurrencyAmount(nextRefundAmount, booking.payment.currency)
+            const refund = await stripe.refunds.create(
+              {
+                payment_intent: booking.payment.stripePaymentIntentId,
+                amount: refundAmountMinor,
+              },
+              { stripeAccount: connectedAccountId }
+            )
 
-          await db.payment.update({
-            where: { id: booking.payment.id },
-            data: {
-              status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
-              stripeRefundId: refund.id,
-              stripeConnectedAccountId: connectedAccountId,
-              refundedAmount,
-              refundedAt: new Date(),
-              failureMessage: null,
-            },
-          })
+            const refundedAmount = toMajorCurrencyAmount(refund.amount || refundAmountMinor, booking.payment.currency)
+            const cumulativeRefundedAmount = alreadyRefundedAmount + refundedAmount
+            const isFullRefund = cumulativeRefundedAmount >= paymentAmount
 
-          refundReference = refund.id
-          refundStatus = "PROCESSED"
-          refundAmount = refundedAmount
+            await db.payment.update({
+              where: { id: booking.payment.id },
+              data: {
+                status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
+                stripeRefundId: refund.id,
+                stripeConnectedAccountId: connectedAccountId,
+                refundedAmount: cumulativeRefundedAmount,
+                refundedAt: new Date(),
+                failureMessage: null,
+              },
+            })
+
+            refundReference = refund.id
+            refundStatus = "PROCESSED"
+            refundAmount = refundedAmount
+          }
         } catch (refundError) {
           const details = refundError instanceof Error ? refundError.message : "Unknown refund error"
           await db.payment.update({

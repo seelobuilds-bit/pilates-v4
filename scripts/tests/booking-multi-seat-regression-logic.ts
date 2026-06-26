@@ -1,0 +1,104 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const repoRoot = process.cwd()
+
+function readSource(path: string) {
+  return readFileSync(join(repoRoot, path), "utf8")
+}
+
+const bookingPage = readSource("src/app/(booking)/[subdomain]/book/page.tsx")
+const confirmPaymentRoute = readSource("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
+const creditBookingRoute = readSource("src/app/api/booking/[subdomain]/book/route.ts")
+const cancellationRoute = readSource("src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts")
+const mobileCancellationRoute = readSource("src/app/api/mobile/schedule/cancel/route.ts")
+const teacherAddBookingRoute = readSource("src/app/api/teacher/schedule/[classId]/bookings/route.ts")
+const teacherClassDetailRoute = readSource("src/app/api/teacher/schedule/[classId]/route.ts")
+const teacherClassDetailPage = readSource("src/app/(dashboard)/teacher/schedule/[classId]/page.tsx")
+const teacherSchedulePage = readSource("src/app/(dashboard)/teacher/schedule/page.tsx")
+const bookingSelectionSteps = readSource("src/components/booking/booking-selection-steps.tsx")
+
+assert.match(
+  bookingPage,
+  /await handlePaymentSuccess\(data\.paymentIntentId\)/,
+  "saved-card checkout must finalize through confirm-payment so bookings are created",
+)
+assert.match(
+  bookingPage,
+  /data\.savedPaymentMethod \|\| data\.savedCard/,
+  "booking checkout must read the saved-card payload returned by create-payment-intent",
+)
+assert.doesNotMatch(
+  bookingPage,
+  /data\.booking\?\.className[\s\S]{0,800}onSuccess\(/,
+  "saved-card checkout should not bypass booking creation by calling onSuccess directly",
+)
+
+for (const source of [confirmPaymentRoute, creditBookingRoute]) {
+  assert.match(source, /bookingGroupId/, "multi-seat bookings should be grouped")
+  assert.match(source, /seatNumber/, "multi-seat bookings should store seat numbers")
+  assert.match(source, /attendeeName/, "multi-seat bookings should store attendee labels")
+  assert.match(source, /availability\.spotsLeft < seatQuantity/, "multi-seat booking should check full requested quantity")
+}
+
+for (const source of [cancellationRoute, mobileCancellationRoute]) {
+  assert.match(
+    source,
+    /alreadyRefundedAmount = Math\.max\(0, booking\.payment\.refundedAmount \|\| 0\)/,
+    "cancellation should allow additional partial refunds on shared multi-seat payments",
+  )
+  assert.match(
+    source,
+    /cumulativeRefundedAmount = alreadyRefundedAmount \+ refundedAmount/,
+    "cancellation should store cumulative refunded amount for shared payments",
+  )
+  assert.doesNotMatch(
+    source,
+    /status === "REFUNDED" \|\| booking\.payment\.status === "PARTIALLY_REFUNDED"/,
+    "PARTIALLY_REFUNDED must not block later seat refunds",
+  )
+}
+
+assert.match(
+  teacherAddBookingRoute,
+  /resolveStripeAccountFromStudio\(studio,[\s\S]*locationId: classSession\.locationId/,
+  "teacher booking should resolve currency/account from the class location",
+)
+assert.match(
+  teacherAddBookingRoute,
+  /const currency = normalizeCurrencyCode\(paymentAccount\.currency \|\| studio\.stripeCurrency/,
+  "teacher-created payments should not fall back to USD before location currency",
+)
+assert.match(
+  teacherClassDetailRoute,
+  /paymentCurrency/,
+  "teacher class detail should expose the resolved class-location payment currency",
+)
+assert.match(
+  teacherClassDetailPage,
+  /Currency follows this class&apos;s location\/payment account/,
+  "teacher add-booking UI should explain that currency follows the class location",
+)
+assert.match(
+  bookingSelectionSteps,
+  /\$\{slot\.spotsLeft\}\/\$\{slot\.capacity\} spots left/,
+  "booking flow slot cards should show spots left against total capacity",
+)
+assert.match(
+  teacherSchedulePage,
+  /Your classes for this day/,
+  "teacher mobile schedule should surface the selected day's classes before the full week",
+)
+assert.match(
+  teacherAddBookingRoute,
+  /if \(existingBooking\) return \{ kind: "DUPLICATE" as const \}/,
+  "teacher add-booking should reject an already-booked existing client",
+)
+assert.match(
+  teacherAddBookingRoute,
+  /decision\.kind === "DUPLICATE"[\s\S]*status: 409/,
+  "duplicate teacher add-booking should return a conflict response",
+)
+
+console.log("Booking multi-seat regression logic passed")

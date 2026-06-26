@@ -275,19 +275,11 @@ function EmbeddedPaymentForm({
       }
 
       const data = await res.json()
-      const slotTimeZone = resolveSlotTimeZone(selectedSlot, null)
-      onSuccess({
-        className: selectedClass?.name || data.booking?.className || "",
-        date: selectedSlot ? formatDateInTimeZone(selectedSlot.startTime, slotTimeZone, {
-          weekday: "long",
-          month: "long",
-          day: "numeric",
-        }) : "",
-        time: selectedSlot ? formatTimeInTimeZone(selectedSlot.startTime, slotTimeZone) : "",
-        location: selectedLocation?.name || data.booking?.location || "",
-        teacher: selectedSlot ? `${selectedSlot.teacher.user.firstName} ${selectedSlot.teacher.user.lastName}` : data.booking?.teacher || "",
-        price: amount,
-      })
+      if (!data.paymentIntentId) {
+        throw new Error("Saved card payment did not return a payment reference")
+      }
+
+      await handlePaymentSuccess(data.paymentIntentId)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Saved card payment failed")
       setProcessing(false)
@@ -426,6 +418,7 @@ interface TimeSlot {
   classType: ClassType
   location: Location
   spotsLeft: number
+  capacity?: number
   isFull?: boolean
   waitlistCount?: number
   canJoinWaitlist?: boolean
@@ -1131,7 +1124,7 @@ export default function BookingPage() {
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
         setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
-        setSavedPaymentMethod(data.savedPaymentMethod || null)
+        setSavedPaymentMethod(data.savedPaymentMethod || data.savedCard || null)
       } catch (err) {
         setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
       }

@@ -299,6 +299,11 @@ export default function TeacherSchedulePage() {
   }
 
   const todayDate = formatInputDate(new Date())
+  const selectedDateIndex = new Date(`${selectedDate}T12:00:00`).getDay()
+  const selectedDateClasses = [...(classesByDay[selectedDateIndex] || [])].sort(
+    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+  )
+  const selectedDateBlocked = blockedByDay[selectedDateIndex] || []
   const currentWeekEnd = new Date(weekDates[6])
   currentWeekEnd.setHours(23, 59, 59, 999)
   const isCurrentWeek =
@@ -518,6 +523,91 @@ export default function TeacherSchedulePage() {
               )
             })}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="mb-6 border-0 shadow-sm md:hidden">
+        <CardContent className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">
+                {formatDisplayDate(new Date(`${selectedDate}T12:00:00`))}
+              </p>
+              <p className="text-xs text-gray-500">Your classes for this day</p>
+            </div>
+            <Badge variant="secondary" className="shrink-0 text-xs">
+              {selectedDateClasses.length} class{selectedDateClasses.length === 1 ? "" : "es"}
+            </Badge>
+          </div>
+
+          {loading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-5 w-5 animate-spin text-violet-600" />
+            </div>
+          ) : selectedDateClasses.length > 0 || selectedDateBlocked.length > 0 ? (
+            <div className="space-y-2">
+              {selectedDateBlocked.map((bt) => (
+                <div key={bt.id} className="rounded-xl border border-red-100 bg-red-50 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="inline-flex items-center gap-1 text-xs font-semibold text-red-700">
+                      <Ban className="h-3 w-3" />
+                      Blocked
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBlockedTime(bt.id)}
+                      disabled={deletingId === bt.id}
+                      className="rounded p-1 hover:bg-red-100"
+                    >
+                      {deletingId === bt.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-red-500" />
+                      ) : (
+                        <Trash2 className="h-3 w-3 text-red-500" />
+                      )}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-red-700">
+                    {new Date(bt.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} -{" "}
+                    {new Date(bt.endTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                  </p>
+                </div>
+              ))}
+
+              {selectedDateClasses.map((cls) => (
+                <Link key={cls.id} href={`/teacher/schedule/${cls.id}`} className="block">
+                  <div className="rounded-xl border border-gray-100 bg-white p-3 shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-gray-900">{cls.classType.name}</p>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {formatSessionTimeRange(cls)}
+                          </span>
+                          <span className="text-gray-300">•</span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3 w-3" />
+                            {cls.location.name}
+                          </span>
+                        </p>
+                      </div>
+                      <Badge variant="secondary" className="shrink-0 text-xs">
+                        {cls._count.bookings}/{cls.capacity}
+                      </Badge>
+                    </div>
+                    <RosterPreview cls={cls} limit={6} />
+                    {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
+                    )}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">
+              No classes scheduled for this day.
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1019,7 +1109,6 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
 
 
 

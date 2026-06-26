@@ -79,3 +79,9 @@ CREATE INDEX IF NOT EXISTS "LaunchEmailAuditRecipient_audience_targetId_createdA
   ON "LaunchEmailAuditRecipient"("audience", "targetId", "createdAt");
 CREATE INDEX IF NOT EXISTS "LaunchEmailAuditRecipient_email_idx"
   ON "LaunchEmailAuditRecipient"("email");
+
+ALTER TABLE "LaunchEmailAuditRun" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "LaunchEmailAuditRecipient" ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE "LaunchEmailAuditRun" FROM anon, authenticated;
+REVOKE ALL ON TABLE "LaunchEmailAuditRecipient" FROM anon, authenticated;

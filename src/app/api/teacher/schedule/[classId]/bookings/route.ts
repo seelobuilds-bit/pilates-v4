@@ -109,8 +109,46 @@ export async function POST(
       return NextResponse.json({ error: "Cannot add bookings to a past class" }, { status: 400 })
     }
 
+    const studio = await db.studio.findUnique({
+      where: { id: session.user.studioId },
+      select: {
+        id: true,
+        stripeAccountId: true,
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
+        stripeCurrency: true,
+        multiStripeAccountsAllowed: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
+      },
+    })
+
+    if (!studio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    const paymentAccount = resolveStripeAccountFromStudio(studio, {
+      locationId: classSession.locationId,
+      currency: studio.stripeCurrency,
+    })
     const amountMajor = normalizeAmount(body?.amount, classSession.classType.price || 0)
-    const currency = normalizeCurrencyCode(body?.currency || "usd")
+    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency || body?.currency || "usd")
     const existingClientId = typeof body?.clientId === "string" ? body.clientId.trim() : ""
     const clientName = splitDisplayName(body?.clientName || body?.guestName)
     const clientEmail = normalizeEmail(body?.clientEmail)
@@ -165,6 +203,16 @@ export async function POST(
           },
         })
         if (!client) return { kind: "CLIENT_NOT_FOUND" as const }
+
+        const existingBooking = await tx.booking.findFirst({
+          where: {
+            clientId: client.id,
+            classSessionId: classSession.id,
+            status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+          },
+          select: { id: true },
+        })
+        if (existingBooking) return { kind: "DUPLICATE" as const }
       }
 
       if (mode === "guest") {
@@ -303,46 +351,11 @@ export async function POST(
     if (decision.kind === "CLIENT_EXISTS") {
       return NextResponse.json({ error: "A client with that email already exists" }, { status: 409 })
     }
+    if (decision.kind === "DUPLICATE") {
+      return NextResponse.json({ error: "This client is already booked into the class" }, { status: 409 })
+    }
 
     if (mode === "existing_card") {
-      const studio = await db.studio.findUnique({
-        where: { id: session.user.studioId },
-        select: {
-          id: true,
-          stripeAccountId: true,
-          stripeChargesEnabled: true,
-          stripePayoutsEnabled: true,
-          stripeOnboardingComplete: true,
-          stripeCurrency: true,
-          multiStripeAccountsAllowed: true,
-          multiStripeAccountsEnabled: true,
-          stripeAccounts: {
-            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
-            select: {
-              id: true,
-              label: true,
-              stripeAccountId: true,
-              currency: true,
-              locationId: true,
-              isDefault: true,
-              chargesEnabled: true,
-              payoutsEnabled: true,
-              onboardingComplete: true,
-              disabledAt: true,
-              status: true,
-            },
-          },
-        },
-      })
-
-      if (!studio) {
-        return NextResponse.json({ error: "Studio not found" }, { status: 404 })
-      }
-
-      const paymentAccount = resolveStripeAccountFromStudio(studio, {
-        locationId: classSession.locationId,
-        currency: studio.stripeCurrency,
-      })
       cardPaymentAccountId = paymentAccount.accountId
 
       try {

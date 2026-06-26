@@ -46,6 +46,7 @@ interface ClassSession {
   startTime: string
   endTime: string
   timezone?: string | null
+  paymentCurrency?: string | null
   capacity: number
   classType: { id: string; name: string; price: number }
   location: { id: string; name: string; timezone?: string | null }
@@ -234,6 +235,7 @@ export default function TeacherClassDetailPage({
       const body: Record<string, unknown> = {
         mode: addBookingMode,
         amount: Number(paymentAmount || classSession.classType.price || 0),
+        currency: classSession.paymentCurrency,
       }
 
       if (addBookingMode === "existing_external" || addBookingMode === "existing_card") {
@@ -745,14 +747,22 @@ export default function TeacherClassDetailPage({
 
               <div className="mb-4">
                 <Label>{addBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={paymentAmount}
-                  onChange={(event) => setPaymentAmount(event.target.value)}
-                  className="mt-1"
-                />
+                <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+                  <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
+                    {classSession.paymentCurrency || "usd"}
+                  </div>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={paymentAmount}
+                    onChange={(event) => setPaymentAmount(event.target.value)}
+                    className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Currency follows this class&apos;s location/payment account.
+                </p>
               </div>
 
               {addBookingError ? (
