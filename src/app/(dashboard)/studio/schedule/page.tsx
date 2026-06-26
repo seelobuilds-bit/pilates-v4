@@ -108,6 +108,7 @@ function getWeekDates(offset: number = 0) {
   const currentDay = today.getDay()
   const startOfWeek = new Date(today)
   startOfWeek.setDate(today.getDate() - currentDay + (offset * 7))
+  startOfWeek.setHours(0, 0, 0, 0)
   
   const dates = []
   for (let i = 0; i < 7; i++) {
