@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -136,6 +136,7 @@ function getSessionWeekdayIndex(cls: ClassSession) {
 }
 
 export default function TeacherSchedulePage() {
+  const dateRailRef = useRef<HTMLDivElement | null>(null)
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date()
     const year = today.getFullYear()
@@ -236,6 +237,16 @@ export default function TeacherSchedulePage() {
 
   const weekDates = getWeekDates(selectedDate)
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  const dateCarouselDates = useMemo(() => {
+    const firstVisibleDate = new Date(weekDates[0])
+    firstVisibleDate.setDate(firstVisibleDate.getDate() - 7)
+
+    return Array.from({ length: 21 }, (_, index) => {
+      const date = new Date(firstVisibleDate)
+      date.setDate(firstVisibleDate.getDate() + index)
+      return date
+    })
+  }, [weekDates])
 
   const filteredClasses = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
@@ -294,6 +305,24 @@ export default function TeacherSchedulePage() {
     if (!value || Number.isNaN(new Date(`${value}T12:00:00`).getTime())) return
     setSelectedDate(value)
   }
+
+  const scrollDateRail = (direction: "previous" | "next") => {
+    dateRailRef.current?.scrollBy({
+      left: direction === "previous" ? -280 : 280,
+      behavior: "smooth",
+    })
+  }
+
+  useEffect(() => {
+    const selectedButton = dateRailRef.current?.querySelector<HTMLButtonElement>(
+      `[data-date="${selectedDate}"]`
+    )
+    selectedButton?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "center",
+    })
+  }, [selectedDate])
 
   const todayDate = formatInputDate(new Date())
   const selectedDateIndex = new Date(`${selectedDate}T12:00:00`).getDay()
@@ -476,35 +505,57 @@ export default function TeacherSchedulePage() {
             </div>
           </div>
 
-          <div className="app-scrollbar -mx-2 flex snap-x gap-2 overflow-x-auto overscroll-x-contain px-2 pb-1 touch-pan-x">
-            {weekDates.map((date) => {
-              const dateValue = formatInputDate(date)
-              const isSelected = dateValue === selectedDate
-              const isToday = dateValue === todayDate
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => scrollDateRail("previous")}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-100 bg-white text-gray-500 shadow-sm transition-colors hover:bg-gray-50"
+              aria-label="Scroll dates back"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <div
+              ref={dateRailRef}
+              className="app-scrollbar flex min-w-0 flex-1 snap-x gap-2 overflow-x-auto overscroll-x-contain pb-1 touch-pan-x"
+            >
+              {dateCarouselDates.map((date) => {
+                const dateValue = formatInputDate(date)
+                const isSelected = dateValue === selectedDate
+                const isToday = dateValue === todayDate
 
-              return (
-                <button
-                  key={dateValue}
-                  type="button"
-                  onClick={() => handleSelectedDateChange(dateValue)}
-                  className={`min-w-[68px] shrink-0 snap-start rounded-xl border px-2.5 py-2 text-center transition-colors sm:min-w-[76px] sm:px-3 ${
-                    isSelected
-                      ? "border-violet-300 bg-violet-600 text-white shadow-sm"
-                      : isToday
-                        ? "border-violet-200 bg-violet-50 text-violet-700"
-                        : "border-gray-100 bg-white text-gray-700 hover:bg-gray-50"
-                  }`}
-                >
-                  <span className={`block text-[11px] font-semibold uppercase ${isSelected ? "text-white/80" : "text-gray-500"}`}>
-                    {SHORT_WEEKDAY_LABELS[date.getDay()]}
-                  </span>
-                  <span className="block text-lg font-bold">{date.getDate()}</span>
-                  <span className={`block text-[11px] ${isSelected ? "text-white/80" : "text-gray-400"}`}>
-                    {SHORT_MONTH_LABELS[date.getMonth()]}
-                  </span>
-                </button>
-              )
-            })}
+                return (
+                  <button
+                    key={dateValue}
+                    type="button"
+                    data-date={dateValue}
+                    onClick={() => handleSelectedDateChange(dateValue)}
+                    className={`min-w-[72px] shrink-0 snap-center rounded-xl border px-2.5 py-2 text-center transition-colors sm:min-w-[84px] sm:px-3 ${
+                      isSelected
+                        ? "border-violet-300 bg-violet-600 text-white shadow-sm"
+                        : isToday
+                          ? "border-violet-200 bg-violet-50 text-violet-700"
+                          : "border-gray-100 bg-white text-gray-700 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className={`block text-[11px] font-semibold uppercase ${isSelected ? "text-white/80" : "text-gray-500"}`}>
+                      {SHORT_WEEKDAY_LABELS[date.getDay()]}
+                    </span>
+                    <span className="block text-lg font-bold">{date.getDate()}</span>
+                    <span className={`block text-[11px] ${isSelected ? "text-white/80" : "text-gray-400"}`}>
+                      {SHORT_MONTH_LABELS[date.getMonth()]}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => scrollDateRail("next")}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-100 bg-white text-gray-500 shadow-sm transition-colors hover:bg-gray-50"
+              aria-label="Scroll dates forward"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
 
           <div className="hidden items-center justify-between gap-3 border-t border-gray-100 pt-3 md:flex">
@@ -1071,4 +1122,3 @@ export default function TeacherSchedulePage() {
     </div>
   )
 }
-
