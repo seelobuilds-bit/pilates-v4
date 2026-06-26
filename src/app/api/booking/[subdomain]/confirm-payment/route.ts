@@ -335,6 +335,9 @@ export async function POST(
       }
 
       return { kind: "BOOKED" as const, booking, bookings, creditGrantId }
+    }, {
+      maxWait: 10000,
+      timeout: 30000,
     })
 
     if (decision.kind === "ALREADY_BOOKED") {
@@ -536,5 +539,4 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-
 

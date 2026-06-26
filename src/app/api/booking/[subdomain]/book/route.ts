@@ -332,6 +332,9 @@ export async function POST(
         bookingIds: bookings.map((booking) => booking.id),
         autoRenewPackPlanId,
       }
+    }, {
+      maxWait: 10000,
+      timeout: 30000,
     })
 
     const booking = decision.booking
