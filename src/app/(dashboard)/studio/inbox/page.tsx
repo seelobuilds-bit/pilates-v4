@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -80,6 +80,7 @@ export default function InboxPage() {
   const [sending, setSending] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const messageRequestRef = useRef(0)
   
   // Client search state for compose
   const [clientSearch, setClientSearch] = useState("")
@@ -145,17 +146,30 @@ export default function InboxPage() {
 
   // Fetch messages for a specific conversation
   const fetchMessages = async (clientId: string) => {
+    const requestId = messageRequestRef.current + 1
+    messageRequestRef.current = requestId
     setLoadingMessages(true)
     try {
-      const res = await fetch(`/api/studio/messages?clientId=${clientId}`)
+      const res = await fetch(`/api/studio/messages?clientId=${encodeURIComponent(clientId)}`)
       if (res.ok) {
         const data = await res.json()
+        if (requestId !== messageRequestRef.current) return
         setConversationMessages(data.messages || [])
+        setConversations((current) =>
+          current.map((conversation) =>
+            conversation.clientId === clientId ? { ...conversation, unreadCount: 0 } : conversation
+          )
+        )
+        setSelectedConversation((current) =>
+          current?.clientId === clientId ? { ...current, unreadCount: 0 } : current
+        )
       }
     } catch (err) {
       console.error("Failed to fetch messages:", err)
     } finally {
-      setLoadingMessages(false)
+      if (requestId === messageRequestRef.current) {
+        setLoadingMessages(false)
+      }
     }
   }
 
@@ -406,7 +420,12 @@ export default function InboxPage() {
   }
 
   const handleSelectConversation = (conv: Conversation) => {
-    setSelectedConversation(conv)
+    setSelectedConversation({ ...conv, unreadCount: 0 })
+    setConversations((current) =>
+      current.map((conversation) =>
+        conversation.clientId === conv.clientId ? { ...conversation, unreadCount: 0 } : conversation
+      )
+    )
     if (conv.client) {
       setSelectedClient(conv.client)
       setClientSearch(`${conv.client.firstName} ${conv.client.lastName}`)

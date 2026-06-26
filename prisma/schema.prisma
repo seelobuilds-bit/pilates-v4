@@ -439,6 +439,8 @@ model Message {
   automation   Automation? @relation(fields: [automationId], references: [id])
 
   @@index([studioId, clientId])
+  @@index([studioId, clientId, createdAt])
+  @@index([studioId, clientId, direction, openedAt])
   @@index([studioId, createdAt])
   @@index([studioId, direction, createdAt])
   @@index([threadId])
@@ -1173,6 +1175,7 @@ model Client {
   marketingConsentSource    String?
   marketingConsentUpdatedAt DateTime?
   credits                   Int       @default(0)
+  isGuest                   Boolean   @default(false)
   stripeCustomerId          String? // Stripe customer ID for this client at this studio
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
@@ -1531,6 +1534,13 @@ model Booking {
   paymentId String?
   payment   Payment? @relation(fields: [paymentId], references: [id])
 
+  // Multi-seat / guest booking support
+  bookingGroupId String?
+  seatNumber     Int?
+  attendeeName   String?
+  attendeeEmail  String?
+  isPrimarySeat  Boolean @default(true)
+
   // Membership advance booking
   membershipCreditPlanId       String?
   membershipCreditStatus       String?
@@ -1541,10 +1551,10 @@ model Booking {
   cancelledAt        DateTime?
   cancellationReason String?
 
-  // Prevent same client booking same class twice
-  @@unique([clientId, classSessionId])
   @@index([studioId, status])
   @@index([classSessionId, status])
+  @@index([clientId, classSessionId, status])
+  @@index([bookingGroupId])
   @@index([studioId, createdAt])
   @@index([studioId, clientId])
   @@index([studioId, clientId, status])
@@ -1605,6 +1615,7 @@ enum PaymentCollectionMethod {
   ONLINE
   CARD_ON_FILE
   TAP_TO_PAY
+  EXTERNAL
 }
 
 model Payment {

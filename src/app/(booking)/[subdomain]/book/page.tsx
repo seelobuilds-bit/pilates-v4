@@ -263,7 +263,7 @@ function EmbeddedPaymentForm({
     setError(null)
 
     try {
-      const res = await fetch(`/api/booking/${subdomain}/charge-card-on-file`, {
+      const res = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ paymentId }),
@@ -594,6 +594,7 @@ export default function BookingPage() {
   const [packSize, setPackSize] = useState(5)
   const [autoRenew, setAutoRenew] = useState(false)
   const [useCredit, setUseCredit] = useState(false)
+  const [seatQuantity, setSeatQuantity] = useState(1)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
   const selectedCreditLocationId = selectedSlot?.location.id || selectedLocation?.id || null
@@ -1019,6 +1020,7 @@ export default function BookingPage() {
     setWaitlistIntent(false)
     setWaitlistClaim(null)
     setWaitlistClaimError(null)
+    setSeatQuantity(1)
     setStep("class")
   }
 
@@ -1031,6 +1033,7 @@ export default function BookingPage() {
     setWaitlistIntent(false)
     setWaitlistClaim(null)
     setWaitlistClaimError(null)
+    setSeatQuantity(1)
     setStep("teacher")
   }
 
@@ -1042,6 +1045,7 @@ export default function BookingPage() {
     setWaitlistIntent(false)
     setWaitlistClaim(null)
     setWaitlistClaimError(null)
+    setSeatQuantity(1)
     setStep("time")
   }
 
@@ -1050,6 +1054,7 @@ export default function BookingPage() {
     setWaitlistIntent(Boolean(slot.isFull && slot.canJoinWaitlist))
     setWaitlistClaim(null)
     setWaitlistClaimError(null)
+    setSeatQuantity(1)
     setStep("checkout")
   }
 
@@ -1112,6 +1117,7 @@ export default function BookingPage() {
             packSize: bookingType === "pack" ? packSize : undefined,
             autoRenew: bookingType === "pack" ? autoRenew : undefined,
             waitlistClaimId: waitlistClaim?.id,
+            quantity: seatQuantity,
           })
         })
 
@@ -1149,6 +1155,7 @@ export default function BookingPage() {
     useCredit,
     waitlistIntent,
     waitlistClaim?.id,
+    seatQuantity,
   ])
 
   useEffect(() => {
@@ -1159,7 +1166,7 @@ export default function BookingPage() {
     setPaymentCurrency(null)
     setSavedPaymentMethod(null)
     setPaymentError(null)
-  }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id])
+  }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -1185,6 +1192,7 @@ export default function BookingPage() {
           useCredit: bookingType === "single" ? useCredit : false,
           trackingCode: activeTrackingCode,
           waitlistClaimId: waitlistClaim?.id,
+          quantity: seatQuantity,
         })
       })
 
@@ -1231,14 +1239,37 @@ export default function BookingPage() {
 
   function calculatePrice() {
     if (!selectedClass) return 0
-    return calculateBookingFlowPrice({
+    const basePrice = calculateBookingFlowPrice({
       basePrice: selectedClass.price,
       bookingType,
       flow: resolvedBookingFlow,
       packSize,
       offerId: selectedBookingOffer?.id,
     })
+    return bookingType === "single" ? basePrice * seatQuantity : basePrice
   }
+
+  const maxSeatQuantity = (() => {
+    if (!selectedSlot || waitlistClaim) return 1
+    const spotsLeft = Math.max(1, selectedSlot.spotsLeft || 1)
+    if (bookingType === "pack" && selectedPackOffer) return Math.max(1, Math.min(spotsLeft, selectedPackOffer.packSize))
+    if (bookingType === "recurring" && selectedSubscriptionOffer) {
+      return Math.max(1, Math.min(spotsLeft, selectedSubscriptionOffer.creditsPerInterval))
+    }
+    if (bookingType === "single" && useCredit) {
+      const creditLimit = selectedLocationCredits > 0
+        ? selectedLocationCredits
+        : selectedFutureMembershipPlan?.creditsPerInterval || 1
+      return Math.max(1, Math.min(spotsLeft, creditLimit))
+    }
+    return spotsLeft
+  })()
+
+  useEffect(() => {
+    if (seatQuantity > maxSeatQuantity) {
+      setSeatQuantity(maxSeatQuantity)
+    }
+  }, [maxSeatQuantity, seatQuantity])
 
   if (loading || !studioData) {
     return (
@@ -1697,10 +1728,13 @@ export default function BookingPage() {
               useCreditNote={
                 bookingType === "single" && useCredit
                   ? selectedLocationCredits > 0
-                    ? "Using 1 class credit for this booking."
-                    : "Reserving 1 credit from your next membership period."
+                    ? `Using ${seatQuantity} class credit${seatQuantity === 1 ? "" : "s"} for this booking.`
+                    : `Reserving ${seatQuantity} credit${seatQuantity === 1 ? "" : "s"} from your next membership period.`
                   : null
               }
+              quantity={seatQuantity}
+              maxQuantity={maxSeatQuantity}
+              onQuantityChange={setSeatQuantity}
             />
 
             <BookingAddOnsPanel

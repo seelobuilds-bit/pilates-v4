@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -112,6 +112,7 @@ export default function TeacherInboxPage() {
   const [sending, setSending] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const messageRequestRef = useRef(0)
   const [moduleEnabled, setModuleEnabled] = useState(true)
   const [socialEnabled, setSocialEnabled] = useState(true)
   
@@ -194,11 +195,14 @@ export default function TeacherInboxPage() {
 
   // Fetch messages for a specific conversation
   const fetchMessages = async (clientId: string) => {
+    const requestId = messageRequestRef.current + 1
+    messageRequestRef.current = requestId
     setLoadingMessages(true)
     try {
-      const res = await fetch(`/api/teacher/inbox?clientId=${clientId}`)
+      const res = await fetch(`/api/teacher/inbox?clientId=${encodeURIComponent(clientId)}`)
       if (res.ok) {
         const data = await res.json()
+        if (requestId !== messageRequestRef.current) return
         setConversationMessages(data.messages || [])
         setConversations((current) =>
           current.map((conversation) =>
@@ -212,7 +216,9 @@ export default function TeacherInboxPage() {
     } catch (err) {
       console.error("Failed to fetch messages:", err)
     } finally {
-      setLoadingMessages(false)
+      if (requestId === messageRequestRef.current) {
+        setLoadingMessages(false)
+      }
     }
   }
 

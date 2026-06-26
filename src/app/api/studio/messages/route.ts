@@ -6,6 +6,8 @@ import { sendEmail, sendSMS } from "@/lib/communications"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 
+const THREAD_MESSAGE_LIMIT = 100
+
 // GET - Fetch all messages/conversations for the studio
 export async function GET(request: NextRequest) {
   try {
@@ -47,7 +49,8 @@ export async function GET(request: NextRequest) {
             studioId,
             clientId,
           },
-          orderBy: { createdAt: "asc" },
+          orderBy: { createdAt: "desc" },
+          take: THREAD_MESSAGE_LIMIT,
           select: {
             id: true,
             channel: true,
@@ -66,7 +69,7 @@ export async function GET(request: NextRequest) {
       
       return NextResponse.json({
         client,
-        messages,
+        messages: messages.reverse(),
       })
     }
 

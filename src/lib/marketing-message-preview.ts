@@ -48,6 +48,7 @@ const PREVIEW_VARIABLES: Record<string, string> = {
   lastName: "Murphy",
   studioName: "Current Studio",
   bookingLink: "https://studio.example/book",
+  reviewLink: "https://studio.example/review/abc123",
   className: "Reformer Flow",
   date: "Thursday",
   time: "9:30 AM",

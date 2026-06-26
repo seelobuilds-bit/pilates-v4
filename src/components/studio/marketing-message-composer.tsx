@@ -57,7 +57,7 @@ type MarketingMessageComposerProps = {
   onEmailModeChange?: (value: EmailMode) => void
 }
 
-const VARIABLES = ["{firstName}", "{lastName}", "{studioName}", "{bookingLink}", "{className}", "{date}", "{time}"]
+const VARIABLES = ["{firstName}", "{lastName}", "{studioName}", "{bookingLink}", "{{reviewLink}}", "{className}", "{date}", "{time}"]
 const PRESETS: Array<{ key: MarketingEmailPresetKey; label: string }> = [
   { key: "announcement", label: "Announcement" },
   { key: "winBack", label: "Win-back" },

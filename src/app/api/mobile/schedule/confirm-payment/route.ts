@@ -213,14 +213,13 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      const existingBooking = await tx.booking.findUnique({
+      const existingBooking = await tx.booking.findFirst({
         where: {
-          clientId_classSessionId: {
-            clientId,
-            classSessionId: classSession.id,
-          },
+          clientId,
+          classSessionId: classSession.id,
         },
         select: { id: true, status: true, paymentId: true },
+        orderBy: { createdAt: "desc" },
       })
 
       if (existingBooking && existingBooking.status !== "CANCELLED" && existingBooking.status !== "NO_SHOW") {

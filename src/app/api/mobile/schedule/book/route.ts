@@ -487,14 +487,13 @@ async function tryBookPaidClassWithSavedCard({
       return { kind: "FULL" as const }
     }
 
-    const existingBooking = await tx.booking.findUnique({
+    const existingBooking = await tx.booking.findFirst({
       where: {
-        clientId_classSessionId: {
-          clientId: client.id,
-          classSessionId: classSession.id,
-        },
+        clientId: client.id,
+        classSessionId: classSession.id,
       },
       select: { id: true, status: true },
+      orderBy: { createdAt: "desc" },
     })
 
     if (existingBooking && existingBooking.status !== "CANCELLED" && existingBooking.status !== "NO_SHOW") {
@@ -934,17 +933,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Class is full" }, { status: 409 })
     }
 
-    const existingBooking = await db.booking.findUnique({
+    const existingBooking = await db.booking.findFirst({
       where: {
-        clientId_classSessionId: {
-          clientId,
-          classSessionId: classSession.id,
-        },
+        clientId,
+        classSessionId: classSession.id,
       },
       select: {
         id: true,
         status: true,
       },
+      orderBy: { createdAt: "desc" },
     })
 
     if (existingBooking) {

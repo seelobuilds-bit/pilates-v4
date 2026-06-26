@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendBookingConfirmationEmail } from "@/lib/email"
@@ -29,6 +30,12 @@ import {
   findAutoRenewPackPlanForCreditBalance,
   getClientCreditBalance,
 } from "@/lib/location-scoped-credits"
+
+function normalizeSeatQuantity(value: unknown) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return 1
+  return Math.min(10, Math.max(1, Math.trunc(parsed)))
+}
 
 export async function POST(
   request: NextRequest,
@@ -64,6 +71,7 @@ export async function POST(
 
     const body = await request.json()
     const { classSessionId, bookingType, offerId, packSize, trackingCode, useCredit, waitlistClaimId } = body
+    const seatQuantity = normalizeSeatQuantity(body?.quantity)
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     const shouldUseCredit = useCredit === true
 
@@ -170,6 +178,11 @@ export async function POST(
           if (!futureMembershipReservation) {
             throw new Error("No class credits available")
           }
+          if (futureMembershipReservation.remainingFutureCredits < seatQuantity) {
+            throw new Error("No future membership credits available")
+          }
+        } else if (creditBalance < seatQuantity) {
+          throw new Error("No class credits available")
         }
         amount = 0
       }
@@ -178,7 +191,6 @@ export async function POST(
         throw new Error("Payment required")
       }
 
-      // Prevent double booking
       const existingBooking = await tx.booking.findFirst({
         where: {
           clientId: decoded.clientId,
@@ -188,8 +200,12 @@ export async function POST(
         select: { id: true },
       })
 
-      if (existingBooking) {
+      if (existingBooking && seatQuantity === 1) {
         throw new Error("You have already booked this class")
+      }
+
+      if (waitlistClaimId && seatQuantity > 1) {
+        throw new Error("Waitlist claims can only book one spot")
       }
 
       const validWaitlistClaim = waitlistClaimId
@@ -209,7 +225,7 @@ export async function POST(
         ignoreWaitlistId: validWaitlistClaim?.id || null,
       })
 
-      if (!availability || availability.isFull) {
+      if (!availability || availability.spotsLeft < seatQuantity) {
         throw new Error("Class is full")
       }
 
@@ -233,51 +249,64 @@ export async function POST(
         }
       }
 
-      const booking = await tx.booking.create({
-        data: {
-          studioId: studio.id,
-          clientId: decoded.clientId,
-          classSessionId,
-          status: "CONFIRMED",
-          paidAmount: shouldUseCredit ? classSession.classType.price : 0,
-        },
-        include: {
-          client: true,
-          classSession: {
-            include: {
-              classType: true,
-              teacher: { include: { user: true } },
-              location: true,
+      const bookingGroupId = seatQuantity > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
+      const bookings = []
+      for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
+        const booking = await tx.booking.create({
+          data: {
+            studioId: studio.id,
+            clientId: decoded.clientId,
+            classSessionId,
+            status: "CONFIRMED",
+            paidAmount: shouldUseCredit ? classSession.classType.price : 0,
+            bookingGroupId,
+            seatNumber: seatIndex + 1,
+            attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
+            isPrimarySeat: seatIndex === 0,
+          },
+          include: {
+            client: true,
+            classSession: {
+              include: {
+                classType: true,
+                teacher: { include: { user: true } },
+                location: true,
+              },
             },
           },
-        },
-      })
-
-      if (shouldUseCredit && futureMembershipReservation) {
-        await createFutureMembershipBookingReservation(tx, {
-          studio,
-          studioId: studio.id,
-          clientId: decoded.clientId,
-          locationId: classSession.location.id,
-          bookingId: booking.id,
-          reservation: futureMembershipReservation,
-          source: "client_booking",
         })
-      } else if (shouldUseCredit) {
-        const creditDebit = await decrementClientCredit(tx, {
-          studio,
-          studioId: studio.id,
-          clientId: decoded.clientId,
-          locationId: classSession.location.id,
-          ledger: {
-            reason: "booking",
-            source: "client_booking",
-            bookingId: booking.id,
-          },
-        })
+        bookings.push(booking)
+      }
 
-        if (!creditDebit.ok) {
-          throw new Error("No class credits available")
+      if (shouldUseCredit) {
+        for (const booking of bookings) {
+          if (futureMembershipReservation) {
+            await createFutureMembershipBookingReservation(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: decoded.clientId,
+              locationId: classSession.location.id,
+              bookingId: booking.id,
+              reservation: futureMembershipReservation,
+              source: "client_booking",
+            })
+          } else {
+            const creditDebit = await decrementClientCredit(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: decoded.clientId,
+              locationId: classSession.location.id,
+              ledger: {
+                reason: "booking",
+                source: "client_booking",
+                bookingId: booking.id,
+              },
+            })
+
+            if (!creditDebit.ok) {
+              throw new Error("No class credits available")
+            }
+          }
         }
       }
 
@@ -292,7 +321,8 @@ export async function POST(
       }
 
       return {
-        booking,
+        booking: bookings[0],
+        bookingIds: bookings.map((booking) => booking.id),
         autoRenewPackPlanId,
       }
     })
@@ -313,8 +343,8 @@ export async function POST(
       void trackSocialLinkConversion({
         studioId: studio.id,
         trackingCode: normalizedTrackingCode,
-        bookingId: booking.id,
-        revenue: booking.paidAmount || 0,
+      bookingId: booking.id,
+      revenue: booking.paidAmount || 0,
         fingerprint
       }).catch((trackingError) => {
         console.error("[BOOKING] Failed to track social conversion:", trackingError)
@@ -347,13 +377,17 @@ export async function POST(
       console.error('[BOOKING] Failed to send booking confirmation:', err)
     })
 
-    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
-      console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
-    })
+    for (const bookingId of decision.bookingIds || [booking.id]) {
+      void scheduleAutomationJobsForBookingCreated(bookingId).catch((automationError) => {
+        console.error("[BOOKING] Failed to schedule automation jobs:", automationError)
+      })
+    }
 
     return NextResponse.json({ 
       success: true, 
       bookingId: booking.id,
+      bookingIds: decision.bookingIds || [booking.id],
+      quantity: seatQuantity,
       status: booking.status,
       requiresPayment: false,
       amount: 0,
