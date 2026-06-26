@@ -7,7 +7,6 @@ import {
   buildPublicRateLimitKey,
   checkPublicRateLimit,
   normalizePublicEmail,
-  shouldSendPasswordResetEmail,
 } from "@/lib/public-request-security"
 
 const GENERIC_RESET_MESSAGE = "If an account exists, you will receive a reset link."
@@ -62,15 +61,17 @@ export async function POST(
 
     // Find client
     const client = await db.client.findFirst({
-      where: { email, studioId: studio.id }
+      where: {
+        studioId: studio.id,
+        email: {
+          equals: email,
+          mode: "insensitive",
+        },
+      }
     })
 
     if (!client) {
       // Don't reveal if client exists
-      return NextResponse.json({ message: GENERIC_RESET_MESSAGE })
-    }
-
-    if (!shouldSendPasswordResetEmail(client.resetTokenExpiry)) {
       return NextResponse.json({ message: GENERIC_RESET_MESSAGE })
     }
 
@@ -103,4 +104,3 @@ export async function POST(
     return NextResponse.json({ error: "Failed to process request" }, { status: 500 })
   }
 }
-

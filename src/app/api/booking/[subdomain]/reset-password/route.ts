@@ -79,7 +79,9 @@ export async function POST(
     })
 
     if (mode === "setup") {
-      await markLaunchSetupCompleted({ audience: "CLIENT", targetId: client.id })
+      await markLaunchSetupCompleted({ audience: "CLIENT", targetId: client.id }).catch((trackingError) => {
+        console.error("[BOOKING] Password setup saved but launch audit update failed:", trackingError)
+      })
 
       if (!isJWTConfigured()) {
         return NextResponse.json({ error: "Password set, but client auto-login is not configured" }, { status: 500 })
