@@ -4,7 +4,6 @@ import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
-import { MEMBERSHIP_ADVANCE_RESERVATION_STATUS } from "@/lib/client-booking-plans"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
 import { getStripe } from "@/lib/stripe"
 import {
@@ -84,15 +83,15 @@ export async function POST(request: NextRequest) {
         notes: true,
         paidAmount: true,
         paymentId: true,
-        membershipCreditStatus: true,
         payment: true,
         creditLedger: {
           where: {
-            delta: { lt: 0 },
-            reason: { in: ["booking", "mobile_booking"] },
+            OR: [
+              { delta: { lt: 0 }, reason: { in: ["booking", "mobile_booking", "membership_future_booking_settled"] } },
+              { reason: "membership_future_booking" },
+            ],
           },
-          select: { id: true },
-          take: 1,
+          select: { id: true, delta: true, reason: true },
         },
         client: {
           select: {
@@ -154,11 +153,13 @@ export async function POST(request: NextRequest) {
     const nonRefundableCancellationHours = getNonRefundableCancellationHours(
       studio.nonRefundableCancellationHours
     )
-    const isMembershipAdvanceReservation =
-      booking.membershipCreditStatus === MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
+    const hasFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking")
+    const hasSettledFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
+    const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
+    const hasSpentCreditLedger = booking.creditLedger.some((entry) => entry.delta < 0)
     const isCreditBooking =
-      !booking.paymentId && !booking.payment && ((booking.paidAmount || 0) > 0 || booking.creditLedger.length > 0)
-    const isSpentCreditBooking = isCreditBooking && !isMembershipAdvanceReservation
+      !booking.paymentId && !booking.payment && ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation)
+    const isSpentCreditBooking = isCreditBooking && !isUnsettledFutureReservation
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
@@ -169,12 +170,12 @@ export async function POST(request: NextRequest) {
     const cancellationType = outcome.cancellationType
     let refundAmount = outcome.refundAmount
     const lateFeePercent = outcome.lateFeePercent
-    const shouldRestoreCredit = isMembershipAdvanceReservation ? false : outcome.shouldRestoreCredit
+    const shouldRestoreCredit = isUnsettledFutureReservation ? false : outcome.shouldRestoreCredit
     let refundStatus: CancellationRefundStatus = outcome.refundStatus
     let message = outcome.message
     let refundReference: string | null = null
 
-    if (isMembershipAdvanceReservation) {
+    if (isUnsettledFutureReservation) {
       message = "Booking cancelled successfully. Your next membership credit was not used."
     }
 
@@ -262,7 +263,7 @@ export async function POST(request: NextRequest) {
       `refundStatus=${refundStatus}`,
       `refundAmount=${refundAmount.toFixed(2)}`,
       isCreditBooking ? "creditBooking=true" : null,
-      isMembershipAdvanceReservation ? "membershipAdvanceReservation=true" : null,
+      isUnsettledFutureReservation ? "membershipFutureReservation=true" : null,
       refundReference ? `stripeRefundId=${refundReference}` : null,
     ]
       .filter(Boolean)

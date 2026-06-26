@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
-import { MEMBERSHIP_ADVANCE_RESERVATION_STATUS, getMembershipIntervalEnd } from "@/lib/client-booking-plans"
+import { getMembershipIntervalEnd } from "@/lib/client-booking-plans"
 
 async function getActiveMemberships(studioId: string, clientId: string) {
   const memberships = await db.clientBookingPlan.findMany({
@@ -44,19 +44,19 @@ async function getActiveMemberships(studioId: string, clientId: string) {
             })
           : null
       const nextIntervalReservedCredits = nextIntervalStart && nextIntervalEnd
-        ? await db.booking.count({
+        ? await db.clientCreditLedger.count({
             where: {
               studioId,
               clientId,
-              membershipCreditPlanId: membership.id,
-              membershipCreditStatus: {
-                in: [MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED, MEMBERSHIP_ADVANCE_RESERVATION_STATUS.APPLIED],
-              },
-              status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
-              classSession: {
-                startTime: {
-                  gte: nextIntervalStart,
-                  lt: nextIntervalEnd,
+              clientBookingPlanId: membership.id,
+              reason: "membership_future_booking",
+              booking: {
+                status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
+                classSession: {
+                  startTime: {
+                    gte: nextIntervalStart,
+                    lt: nextIntervalEnd,
+                  },
                 },
               },
             },

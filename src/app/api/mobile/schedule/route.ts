@@ -5,19 +5,9 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
-import {
-  presentClassTypeName,
-  presentTeacherUser,
-  resolveBookingFlowPresentationConfig,
-} from "@/lib/booking-flow-presentation"
+import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
 
 const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
-
-function getBookingFlowConfig(appConfig: unknown) {
-  return appConfig && typeof appConfig === "object" && "bookingFlowConfig" in appConfig
-    ? (appConfig as { bookingFlowConfig?: unknown }).bookingFlowConfig
-    : undefined
-}
 
 function parseDateOrFallback(value: string | null, fallback: Date, timeZone: string) {
   if (!value) return fallback
@@ -47,10 +37,7 @@ function mapSession(session: {
   teacher: { user: { firstName: string; lastName: string } }
   location: { id: string; name: string }
   _count: { bookings: number }
-}, presentation?: ReturnType<typeof resolveBookingFlowPresentationConfig>) {
-  const classType = presentation ? presentClassTypeName(session.classType, presentation) : session.classType
-  const teacherUser = presentation ? presentTeacherUser(session.teacher.user, presentation) : session.teacher.user
-
+}) {
   return {
     id: session.id,
     startTime: session.startTime.toISOString(),
@@ -59,13 +46,13 @@ function mapSession(session: {
     bookedCount: session._count.bookings,
     classType: {
       id: session.classType.id,
-      name: classType.name,
+      name: session.classType.name,
       price: session.classType.price,
     },
     teacher: {
       id: session.teacherId,
-      firstName: teacherUser.firstName,
-      lastName: teacherUser.lastName,
+      firstName: session.teacher.user.firstName,
+      lastName: session.teacher.user.lastName,
     },
     location: {
       id: session.location.id,
@@ -80,6 +67,7 @@ function resolveClientBookingAction(params: {
   bookedCount: number
   classPrice: number
   clientCredits: number
+  futureMembershipCreditAvailable: boolean
   bookingStatus?: BookingStatus | null
 }) {
   const classStartsInFuture = params.startTime > new Date()
@@ -88,18 +76,21 @@ function resolveClientBookingAction(params: {
   const remainingSpots = Math.max(params.capacity - params.bookedCount, 0)
   const isFreeClass = params.classPrice <= 0
   const isPaidClass = params.classPrice > 0
-  const hasCredits = params.clientCredits > 0
+  const hasCredits = params.clientCredits > 0 || params.futureMembershipCreditAvailable
   const canBook = classStartsInFuture && remainingSpots > 0 && !hasActiveBooking && (isFreeClass || hasCredits)
   const canCheckoutOnWeb = classStartsInFuture && isPaidClass && remainingSpots > 0 && !hasActiveBooking && !hasCredits
 
   return {
     availableCredits: params.clientCredits,
+    futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
     canBook,
     canCheckoutOnWeb,
     bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
     bookingActionDescription:
       canBook && isPaidClass
-        ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
+        ? params.clientCredits > 0
+          ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
+          : "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
         : canCheckoutOnWeb
           ? "No class credits available. Continue to payment to book."
           : null,
@@ -122,17 +113,17 @@ export async function GET(request: NextRequest) {
     const decoded = auth.decoded
     const studio = auth.studio
     const studioSummary = toMobileStudioSummary(studio)
-    const presentation = resolveBookingFlowPresentationConfig(getBookingFlowConfig(studio.appConfig))
     const studioTimeZone = resolveStudioTimeZone({
       studioTimeZone: studio.timezone,
       country: studio.country,
     })
 
+    const rawMode = request.nextUrl.searchParams.get("mode") || "booked"
     const from = parseDateOrFallback(request.nextUrl.searchParams.get("from"), new Date(), studioTimeZone)
     const defaultTo = new Date(from)
-    defaultTo.setDate(defaultTo.getDate() + 14)
+    defaultTo.setDate(defaultTo.getDate() + (decoded.role === "CLIENT" && rawMode === "booked" ? 90 : 14))
     const to = parseEndDateOrFallback(request.nextUrl.searchParams.get("to"), defaultTo, studioTimeZone)
-    const mode = request.nextUrl.searchParams.get("mode") || "booked"
+    const mode = rawMode
 
     if (to < from) {
       return NextResponse.json({ error: "Invalid date range" }, { status: 400 })
@@ -166,7 +157,13 @@ export async function GET(request: NextRequest) {
             select: { id: true, name: true },
           },
           _count: {
-            select: { bookings: true },
+            select: {
+              bookings: {
+                where: {
+                  status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
+                },
+              },
+            },
           },
         },
         orderBy: { startTime: "asc" },
@@ -179,7 +176,7 @@ export async function GET(request: NextRequest) {
         from: from.toISOString(),
         to: to.toISOString(),
         mode,
-        items: sessions.map((session) => mapSession(session)),
+        items: sessions.map(mapSession),
       })
     }
 
@@ -213,7 +210,13 @@ export async function GET(request: NextRequest) {
               select: { id: true, name: true },
             },
             _count: {
-              select: { bookings: true },
+              select: {
+                bookings: {
+                  where: {
+                    status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
+                  },
+                },
+              },
             },
           },
           orderBy: { startTime: "asc" },
@@ -246,31 +249,45 @@ export async function GET(request: NextRequest) {
       const bookingsBySession = new Map(bookings.map((booking) => [booking.classSessionId, booking]))
       const creditByLocation = new Map(client.balances.map((balance) => [balance.locationId, balance.credits]))
 
+      const items = await Promise.all(sessions.map(async (session) => {
+        const booking = bookingsBySession.get(session.id)
+        const clientCredits = client.locationScoped
+          ? creditByLocation.get(session.location.id) || 0
+          : client.total
+        const futureMembershipCredit =
+          clientCredits <= 0
+            ? await resolveFutureMembershipBookingReservation(db, {
+                studio,
+                studioId: studio.id,
+                clientId,
+                locationId: session.location.id,
+                classStartTime: session.startTime,
+              })
+            : null
+
+        return {
+          ...mapSession(session),
+          bookingId: booking?.id,
+          bookingStatus: booking?.status,
+          ...resolveClientBookingAction({
+            startTime: session.startTime,
+            capacity: session.capacity,
+            bookedCount: session._count.bookings,
+            classPrice: session.classType.price,
+            clientCredits,
+            futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
+            bookingStatus: booking?.status,
+          }),
+        }
+      }))
+
       return NextResponse.json({
         role: "CLIENT",
         studio: studioSummary,
         from: from.toISOString(),
         to: to.toISOString(),
         mode,
-        items: sessions.map((session) => {
-          const booking = bookingsBySession.get(session.id)
-          const clientCredits = client.locationScoped
-            ? creditByLocation.get(session.location.id) || 0
-            : client.total
-          return {
-            ...mapSession(session, presentation),
-            bookingId: booking?.id,
-            bookingStatus: booking?.status,
-            ...resolveClientBookingAction({
-              startTime: session.startTime,
-              capacity: session.capacity,
-              bookedCount: session._count.bookings,
-              classPrice: session.classType.price,
-              clientCredits,
-              bookingStatus: booking?.status,
-            }),
-          }
-        }),
+        items,
       })
     }
 
@@ -278,6 +295,7 @@ export async function GET(request: NextRequest) {
       where: {
         studioId: studio.id,
         clientId,
+        status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
         classSession: {
           startTime: {
             gte: from,
@@ -305,7 +323,13 @@ export async function GET(request: NextRequest) {
               select: { id: true, name: true },
             },
             _count: {
-              select: { bookings: true },
+              select: {
+                bookings: {
+                  where: {
+                    status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
+                  },
+                },
+              },
             },
           },
         },
@@ -325,7 +349,7 @@ export async function GET(request: NextRequest) {
       to: to.toISOString(),
       mode,
       items: bookings.map((booking) => ({
-        ...mapSession(booking.classSession, presentation),
+        ...mapSession(booking.classSession),
         bookingId: booking.id,
         bookingStatus: booking.status,
       })),

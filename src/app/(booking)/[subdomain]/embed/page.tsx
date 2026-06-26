@@ -39,6 +39,14 @@ function normalizeTrackingCode(value: string | null) {
   return trimmed
 }
 
+interface SavedPaymentMethod {
+  brand: string | null
+  last4: string | null
+  expMonth: number | null
+  expYear: number | null
+  isDefault: boolean
+}
+
 // Stripe Payment Wrapper - loads Stripe with connected account
 function StripePaymentWrapper({
   clientSecret,
@@ -46,8 +54,6 @@ function StripePaymentWrapper({
   subdomain,
   paymentId,
   trackingCode,
-  authHeaders,
-  savedCard,
   amount,
   onSuccess,
   selectedSlot,
@@ -55,14 +61,13 @@ function StripePaymentWrapper({
   selectedLocation,
   primaryColor,
   currencyCode,
+  savedPaymentMethod,
 }: {
   clientSecret: string
   connectedAccountId: string
   subdomain: string
   paymentId: string
   trackingCode: string | null
-  authHeaders: Record<string, string>
-  savedCard: SavedCard | null
   amount: number
   onSuccess: (bookingData: BookingDetails) => void
   selectedSlot: TimeSlot | null
@@ -70,6 +75,7 @@ function StripePaymentWrapper({
   selectedLocation: Location | null
   primaryColor: string
   currencyCode: string
+  savedPaymentMethod: SavedPaymentMethod | null
 }) {
   const stripePromise = useMemo(
     () =>
@@ -107,14 +113,13 @@ function StripePaymentWrapper({
         subdomain={subdomain}
         paymentId={paymentId}
         trackingCode={trackingCode}
-        authHeaders={authHeaders}
-        savedCard={savedCard}
         amount={amount}
         onSuccess={onSuccess}
         selectedSlot={selectedSlot}
         selectedClass={selectedClass}
         selectedLocation={selectedLocation}
         currencyCode={currencyCode}
+        savedPaymentMethod={savedPaymentMethod}
       />
     </Elements>
   )
@@ -125,32 +130,32 @@ function EmbeddedPaymentForm({
   subdomain,
   paymentId,
   trackingCode,
-  authHeaders,
-  savedCard,
   amount,
   onSuccess,
   selectedSlot,
   selectedClass,
   selectedLocation,
   currencyCode,
+  savedPaymentMethod,
 }: { 
   subdomain: string
   paymentId: string
   trackingCode: string | null
-  authHeaders: Record<string, string>
-  savedCard: SavedCard | null
   amount: number
   onSuccess: (bookingData: BookingDetails) => void
   selectedSlot: TimeSlot | null
   selectedClass: ClassType | null
   selectedLocation: Location | null
   currencyCode: string
+  savedPaymentMethod: SavedPaymentMethod | null
 }) {
   const stripe = useStripe()
   const elements = useElements()
   const [processing, setProcessing] = useState(false)
-  const [savedCardProcessing, setSavedCardProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const savedCardLabel = savedPaymentMethod?.last4
+    ? `${savedPaymentMethod.brand ? `${savedPaymentMethod.brand[0].toUpperCase()}${savedPaymentMethod.brand.slice(1)} ` : "Card "}ending ${savedPaymentMethod.last4}`
+    : null
 
   // Handle successful payment (shared between card and express checkout)
   async function handlePaymentSuccess(paymentIntentId: string) {
@@ -252,65 +257,68 @@ function EmbeddedPaymentForm({
     }
   }
 
-  async function handleSavedCardSubmit() {
-    if (!savedCard || savedCardProcessing || processing) return
+  async function handleSavedCardPayment() {
+    if (!savedPaymentMethod) return
 
-    setSavedCardProcessing(true)
+    setProcessing(true)
     setError(null)
 
     try {
-      const res = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
+      const res = await fetch(`/api/booking/${subdomain}/charge-card-on-file`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ paymentId }),
       })
-      const data = await res.json().catch(() => null)
 
       if (!res.ok) {
-        throw new Error(data?.error || "Saved card payment could not be completed")
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || "Saved card payment failed")
       }
 
-      await handlePaymentSuccess(data.paymentIntentId)
-      setSavedCardProcessing(false)
+      const data = await res.json()
+      const slotTimeZone = resolveSlotTimeZone(selectedSlot, null)
+      onSuccess({
+        className: selectedClass?.name || data.booking?.className || "",
+        date: selectedSlot ? formatDateInTimeZone(selectedSlot.startTime, slotTimeZone, {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+        }) : "",
+        time: selectedSlot ? formatTimeInTimeZone(selectedSlot.startTime, slotTimeZone) : "",
+        location: selectedLocation?.name || data.booking?.location || "",
+        teacher: selectedSlot ? `${selectedSlot.teacher.user.firstName} ${selectedSlot.teacher.user.lastName}` : data.booking?.teacher || "",
+        price: amount,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Saved card payment could not be completed")
-      setSavedCardProcessing(false)
+      setError(err instanceof Error ? err.message : "Saved card payment failed")
+      setProcessing(false)
     }
   }
 
   return (
     <div>
-      {savedCard?.last4 ? (
-        <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-gray-900">Saved card</p>
-              <p className="text-xs text-gray-500">
-                {savedCard.brand ? `${savedCard.brand.toUpperCase()} ` : ""}ending in {savedCard.last4}
-              </p>
-            </div>
-            <CreditCard className="h-5 w-5 text-gray-400" />
-          </div>
+      {savedCardLabel && (
+        <div className="mb-4 rounded-lg border border-gray-200 bg-white p-3">
           <Button
             type="button"
-            disabled={savedCardProcessing || processing}
-            onClick={handleSavedCardSubmit}
-            className="h-11 w-full bg-gray-900 text-white hover:bg-gray-800"
+            className="w-full"
+            disabled={processing}
+            onClick={handleSavedCardPayment}
           >
-            {savedCardProcessing ? (
+            {processing ? (
               <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Charging...
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Processing...
               </>
             ) : (
               <>
-                <CreditCard className="w-4 h-4 mr-2" />
-                Charge card ending in {savedCard.last4}
+                <CreditCard className="mr-2 h-4 w-4" />
+                Pay with {savedCardLabel}
               </>
             )}
           </Button>
         </div>
-      ) : null}
+      )}
 
       {/* Express Checkout - Apple Pay, Google Pay, Link */}
       <div className="mb-4">
@@ -339,9 +347,7 @@ function EmbeddedPaymentForm({
           <div className="w-full border-t border-gray-200" />
         </div>
         <div className="relative flex justify-center text-sm">
-          <span className="px-3 bg-white text-gray-500">
-            {savedCard?.last4 ? "Or pay another way" : "Or pay with card"}
-          </span>
+          <span className="px-3 bg-white text-gray-500">Or pay with card</span>
         </div>
       </div>
 
@@ -363,7 +369,7 @@ function EmbeddedPaymentForm({
 
         <Button
           type="submit"
-          disabled={!stripe || processing || savedCardProcessing}
+          disabled={!stripe || processing}
           className="w-full h-12 bg-violet-600 hover:bg-violet-700 text-lg"
         >
           {processing ? (
@@ -395,13 +401,6 @@ interface Location {
   city: string
   state: string
   timezone?: string | null
-}
-
-interface SavedCard {
-  brand: string | null
-  last4: string | null
-  expMonth?: number | null
-  expYear?: number | null
 }
 
 interface ClassType {
@@ -500,23 +499,30 @@ interface ClientInfo {
     locationName: string
     credits: number
   }>
-  activeMemberships?: Array<{
+  futureMembershipCreditPlans?: Array<{
     id: string
     title: string
-    status: string
     locationId: string | null
     locationName: string | null
     creditsPerInterval: number | null
-    creditsPerRenewal: number | null
-    creditsUsedInInterval: number
     currentIntervalEnd: string | null
     nextChargeAt: string | null
-    autoRenew?: boolean
-    nextIntervalStart?: string | null
-    nextIntervalEnd?: string | null
-    nextIntervalReservedCredits?: number
-    nextIntervalAvailableCredits?: number
+    nextIntervalEnd: string | null
   }>
+}
+
+function resolveFutureMembershipCreditPlan(client: ClientInfo | null, slot: TimeSlot | null, locationId?: string | null) {
+  if (!client || !slot) return null
+  const slotStart = new Date(slot.startTime)
+  return (
+    client.futureMembershipCreditPlans?.find((plan) => {
+      if (!plan.nextChargeAt) return false
+      if (plan.nextIntervalEnd && slotStart >= new Date(plan.nextIntervalEnd)) return false
+      if (plan.locationId && locationId && plan.locationId !== locationId) return false
+      if (plan.locationId && !locationId) return false
+      return slotStart >= new Date(plan.nextChargeAt)
+    }) || null
+  )
 }
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
@@ -633,45 +639,6 @@ export default function BookingPage() {
   const [useCredit, setUseCredit] = useState(false)
 
   const [client, setClient] = useState<ClientInfo | null>(null)
-  const selectedCreditLocationId = selectedSlot?.location.id || selectedLocation?.id || null
-  const selectedLocationCredits =
-    client?.locationScopedCreditsEnabled && selectedCreditLocationId
-      ? client.creditBalances?.find((balance) => balance.locationId === selectedCreditLocationId)?.credits || 0
-      : client?.credits || 0
-  const activeLocationMembership = client?.activeMemberships?.find((membership) => {
-    if (!selectedCreditLocationId) return true
-    return !membership.locationId || membership.locationId === selectedCreditLocationId
-  }) || null
-  const activeMembershipCredits = activeLocationMembership
-    ? activeLocationMembership.creditsPerInterval ?? activeLocationMembership.creditsPerRenewal ?? 0
-    : 0
-  const activeMembershipRemainingCredits = activeLocationMembership
-    ? Math.max(0, activeMembershipCredits - activeLocationMembership.creditsUsedInInterval)
-    : 0
-  const selectedSlotStartDate = selectedSlot ? new Date(selectedSlot.startTime) : null
-  const activeMembershipNextIntervalStartDate = activeLocationMembership?.nextIntervalStart
-    ? new Date(activeLocationMembership.nextIntervalStart)
-    : activeLocationMembership?.nextChargeAt
-      ? new Date(activeLocationMembership.nextChargeAt)
-      : activeLocationMembership?.currentIntervalEnd
-        ? new Date(activeLocationMembership.currentIntervalEnd)
-        : null
-  const activeMembershipNextIntervalEndDate = activeLocationMembership?.nextIntervalEnd
-    ? new Date(activeLocationMembership.nextIntervalEnd)
-    : null
-  const activeMembershipNextAvailableCredits = activeLocationMembership?.nextIntervalAvailableCredits ?? activeMembershipCredits
-  const canReserveNextMembershipCredit = Boolean(
-    activeLocationMembership?.autoRenew !== false &&
-      activeLocationMembership &&
-      selectedSlotStartDate &&
-      activeMembershipNextIntervalStartDate &&
-      activeMembershipNextIntervalEndDate &&
-      selectedLocationCredits <= 0 &&
-      activeMembershipNextAvailableCredits > 0 &&
-      selectedSlotStartDate >= activeMembershipNextIntervalStartDate &&
-      selectedSlotStartDate < activeMembershipNextIntervalEndDate
-  )
-  const canUseCreditForSelectedClass = selectedLocationCredits > 0 || canReserveNextMembershipCredit
   const [embedClientToken, setEmbedClientToken] = useState<string | null>(null)
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">("login")
   const [authForm, setAuthForm] = useState({
@@ -694,14 +661,21 @@ export default function BookingPage() {
   const [clientSecret, setClientSecret] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
-  const [savedCard, setSavedCard] = useState<SavedCard | null>(null)
   const [paymentCurrency, setPaymentCurrency] = useState<string | null>(null)
+  const [savedPaymentMethod, setSavedPaymentMethod] = useState<SavedPaymentMethod | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
+  const selectedCreditLocationId = selectedPaymentLocationId
+  const selectedLocationCredits =
+    client?.locationScopedCreditsEnabled && selectedCreditLocationId
+      ? client.creditBalances?.find((balance) => balance.locationId === selectedCreditLocationId)?.credits || 0
+      : client?.credits || 0
+  const selectedFutureMembershipPlan = resolveFutureMembershipCreditPlan(client, selectedSlot, selectedCreditLocationId)
+  const canUseAnyMembershipCredit = selectedLocationCredits > 0 || Boolean(selectedFutureMembershipPlan)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -933,12 +907,12 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (bookingType !== "single") return
-    if (canUseCreditForSelectedClass) {
+    if (canUseAnyMembershipCredit) {
       setUseCredit(true)
       return
     }
     setUseCredit(false)
-  }, [bookingType, canUseCreditForSelectedClass])
+  }, [bookingType, canUseAnyMembershipCredit])
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return
@@ -1237,8 +1211,8 @@ export default function BookingPage() {
         setClientSecret(data.clientSecret)
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
-        setSavedCard(data.savedCard?.last4 ? data.savedCard : null)
         setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
+        setSavedPaymentMethod(data.savedPaymentMethod || null)
       } catch (err) {
         setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
       }
@@ -1269,8 +1243,8 @@ export default function BookingPage() {
     setClientSecret(null)
     setPaymentId(null)
     setConnectedAccountId(null)
-    setSavedCard(null)
     setPaymentCurrency(null)
+    setSavedPaymentMethod(null)
     setPaymentError(null)
   }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id])
 
@@ -1718,28 +1692,6 @@ export default function BookingPage() {
     borderColor: `${primaryColor}55`,
   } satisfies React.CSSProperties
   const totalPrice = bookingType === "single" && useCredit ? 0 : calculatePrice()
-  const studioTimeZone = studioData.timezone || "UTC"
-  const activeMembershipNextLabel =
-    activeLocationMembership?.nextChargeAt || activeLocationMembership?.currentIntervalEnd
-      ? formatDateInTimeZone(
-          activeLocationMembership.nextChargeAt || activeLocationMembership.currentIntervalEnd || "",
-          studioTimeZone,
-          { day: "numeric", month: "short", year: "numeric" }
-        )
-      : null
-  const activeMembershipNextIntervalStartLabel = activeMembershipNextIntervalStartDate
-    ? formatDateInTimeZone(activeMembershipNextIntervalStartDate.toISOString(), studioTimeZone, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : null
-  const useCreditNote =
-    bookingType === "single" && useCredit
-      ? canReserveNextMembershipCredit
-        ? "Reserving 1 credit from your next membership period for this class. If the renewal payment fails, this booking will be cancelled."
-        : "Using 1 class credit for this booking."
-      : null
 
   return (
     <div
@@ -1853,7 +1805,13 @@ export default function BookingPage() {
               }
               totalPrice={formatPrice(totalPrice)}
               comparePrice={bookingType === "recurring" ? formatPrice(selectedClass?.price ?? 0) : null}
-              useCreditNote={useCreditNote}
+              useCreditNote={
+                bookingType === "single" && useCredit
+                  ? selectedLocationCredits > 0
+                    ? "Using 1 class credit for this booking."
+                    : "Reserving 1 credit from your next membership period."
+                  : null
+              }
             />
 
             <BookingAddOnsPanel
@@ -2008,27 +1966,13 @@ export default function BookingPage() {
                     <div>
                       <p className="font-medium text-gray-900">Booking as</p>
                       <p className="text-sm break-all" style={accentTextStyle}>{client.email}</p>
-                      {typeof client.credits === "number" && (
+                      {typeof selectedLocationCredits === "number" && (
                         <p className="text-xs text-gray-500 mt-1">
                           {client.locationScopedCreditsEnabled && selectedLocation?.name
                             ? `${selectedLocation.name}: `
                             : ""}
                           {selectedLocationCredits} credit{selectedLocationCredits === 1 ? "" : "s"} available
                         </p>
-                      )}
-                      {activeLocationMembership && (
-                        <div className="mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-                          <p className="font-medium">{activeLocationMembership.title} is active</p>
-                          <p>
-                            {activeMembershipRemainingCredits} of {activeMembershipCredits} membership credit{activeMembershipCredits === 1 ? "" : "s"} remaining.
-                            {activeMembershipNextLabel ? ` Next renewal: ${activeMembershipNextLabel}.` : ""}
-                          </p>
-                          {activeMembershipRemainingCredits <= 0 && activeMembershipNextIntervalStartLabel ? (
-                            <p className="mt-1">
-                              Current credits are used. You can reserve up to {activeMembershipNextAvailableCredits} next-period credit{activeMembershipNextAvailableCredits === 1 ? "" : "s"} for classes after {activeMembershipNextIntervalStartLabel}.
-                            </p>
-                          ) : null}
-                        </div>
                       )}
                     </div>
                     <button onClick={handleLogout} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
@@ -2038,23 +1982,18 @@ export default function BookingPage() {
                   </CardContent>
                 </Card>
 
-                {bookingType === "single" && canUseCreditForSelectedClass && (
+                {bookingType === "single" && canUseAnyMembershipCredit && (
                   <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="flex items-center justify-between gap-4 p-4">
                       <div>
                         <p className="text-sm font-medium text-gray-900">
-                          {canReserveNextMembershipCredit ? "Use next membership credit" : "Use class credit"}
+                          {selectedLocationCredits > 0 ? "Use class credit" : "Use next membership credit"}
                         </p>
                         <p className="text-xs text-gray-500">
-                          {canReserveNextMembershipCredit
-                            ? "This class is after your next renewal. We will hold the space against next period's membership credits."
-                            : "Book this class using 1 credit instead of card payment. This is selected automatically when credits are available."}
+                          {selectedLocationCredits > 0
+                            ? "Book this class using 1 credit instead of card payment. This is selected automatically when credits are available."
+                            : `This class is after your next ${selectedFutureMembershipPlan?.title || "membership"} renewal, so it will reserve 1 credit from that next billing period. If the renewal payment fails, this booking will be released.`}
                         </p>
-                        {canReserveNextMembershipCredit ? (
-                          <p className="mt-1 text-xs text-amber-700">
-                            If the renewal payment fails, this booking will be cancelled automatically.
-                          </p>
-                        ) : null}
                       </div>
                       <Switch
                         checked={useCredit}
@@ -2087,7 +2026,6 @@ export default function BookingPage() {
                             onClick={() => {
                               setClientSecret(null)
                               setPaymentError(null)
-                              setSavedCard(null)
                               setPaymentCurrency(null)
                             }}
                           >
@@ -2101,8 +2039,6 @@ export default function BookingPage() {
                           subdomain={subdomain}
                           paymentId={paymentId!}
                           trackingCode={activeTrackingCode}
-                          authHeaders={embedAuthHeaders}
-                          savedCard={savedCard}
                           amount={calculatePrice()}
                           onSuccess={handlePaymentSuccess}
                           selectedSlot={selectedSlot}
@@ -2110,6 +2046,7 @@ export default function BookingPage() {
                           selectedLocation={selectedLocation}
                           primaryColor={primaryColor}
                           currencyCode={paymentFormCurrency}
+                          savedPaymentMethod={savedPaymentMethod}
                         />
                       ) : (
                         <div className="text-center py-4">
@@ -2122,14 +2059,8 @@ export default function BookingPage() {
                       )
                     ) : bookingType === "single" && useCredit ? (
                       <div className="text-center py-4">
-                        <p className="text-emerald-700 font-medium mb-1">
-                          {canReserveNextMembershipCredit ? "Next membership credit selected" : "Credit booking selected"}
-                        </p>
-                        <p className="text-sm text-gray-500">
-                          {canReserveNextMembershipCredit
-                            ? "No card payment is due now. This booking depends on your next membership renewal succeeding."
-                            : "No card payment required for this class."}
-                        </p>
+                        <p className="text-emerald-700 font-medium mb-1">Credit booking selected</p>
+                        <p className="text-sm text-gray-500">No card payment required for this class.</p>
                       </div>
                     ) : (
                       <div className="text-center py-4">
@@ -2148,13 +2079,7 @@ export default function BookingPage() {
                     className="w-full h-12 text-lg"
                     style={primaryButtonStyle}
                   >
-                    {bookingLoading
-                      ? "Processing..."
-                      : bookingType === "single" && useCredit
-                        ? canReserveNextMembershipCredit
-                          ? "Reserve Credit & Confirm"
-                          : "Use Credit & Confirm"
-                        : "Confirm Booking"}
+                    {bookingLoading ? "Processing..." : bookingType === "single" && useCredit ? "Use Credit & Confirm" : "Confirm Booking"}
                   </Button>
                 )}
               </>

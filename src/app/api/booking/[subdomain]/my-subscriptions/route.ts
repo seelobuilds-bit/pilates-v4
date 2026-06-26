@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
-import { getMembershipIntervalEnd, MEMBERSHIP_ADVANCE_RESERVATION_STATUS } from "@/lib/client-booking-plans"
+import { getMembershipIntervalEnd } from "@/lib/client-booking-plans"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 
@@ -251,22 +251,19 @@ export async function GET(
 
         const nextIntervalReservedCredits =
           plan.kind === "MEMBERSHIP" && nextIntervalStart && nextIntervalEnd
-            ? await db.booking.count({
+            ? await db.clientCreditLedger.count({
                 where: {
                   studioId: studio.id,
                   clientId: client.id,
-                  membershipCreditPlanId: plan.id,
-                  membershipCreditStatus: {
-                    in: [
-                      MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED,
-                      MEMBERSHIP_ADVANCE_RESERVATION_STATUS.APPLIED,
-                    ],
-                  },
-                  status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-                  classSession: {
-                    startTime: {
-                      gte: nextIntervalStart,
-                      lt: nextIntervalEnd,
+                  clientBookingPlanId: plan.id,
+                  reason: "membership_future_booking",
+                  booking: {
+                    status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+                    classSession: {
+                      startTime: {
+                        gte: nextIntervalStart,
+                        lt: nextIntervalEnd,
+                      },
                     },
                   },
                 },
@@ -289,5 +286,4 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-
 

@@ -2,75 +2,17 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
-import { MEMBERSHIP_ADVANCE_RESERVATION_STATUS, getMembershipIntervalEnd } from "@/lib/client-booking-plans"
 
-async function getActiveMemberships(studioId: string, clientId: string) {
-  const memberships = await db.clientBookingPlan.findMany({
-    where: {
-      studioId,
-      clientId,
-      kind: "MEMBERSHIP",
-      status: { in: ["active", "ending"] },
-    },
-    orderBy: [{ locationName: "asc" }, { title: "asc" }],
-    select: {
-      id: true,
-      title: true,
-      status: true,
-      locationId: true,
-      locationName: true,
-      creditsPerInterval: true,
-      creditsPerRenewal: true,
-      creditsUsedInInterval: true,
-      currentIntervalEnd: true,
-      nextChargeAt: true,
-      autoRenew: true,
-      billingInterval: true,
-      billingIntervalCount: true,
-    },
-  })
-
-  return Promise.all(
-    memberships.map(async (membership) => {
-      const nextIntervalStart = membership.nextChargeAt || membership.currentIntervalEnd
-      const nextIntervalEnd =
-        nextIntervalStart && membership.billingInterval && membership.billingIntervalCount
-          ? getMembershipIntervalEnd({
-              start: nextIntervalStart,
-              billingInterval: membership.billingInterval,
-              billingIntervalCount: membership.billingIntervalCount,
-            })
-          : null
-      const nextIntervalReservedCredits = nextIntervalStart && nextIntervalEnd
-        ? await db.booking.count({
-            where: {
-              studioId,
-              clientId,
-              membershipCreditPlanId: membership.id,
-              membershipCreditStatus: {
-                in: [MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED, MEMBERSHIP_ADVANCE_RESERVATION_STATUS.APPLIED],
-              },
-              status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
-              classSession: {
-                startTime: {
-                  gte: nextIntervalStart,
-                  lt: nextIntervalEnd,
-                },
-              },
-            },
-          })
-        : 0
-      const creditsPerInterval = membership.creditsPerInterval ?? membership.creditsPerRenewal ?? 0
-
-      return {
-        ...membership,
-        nextIntervalStart,
-        nextIntervalEnd,
-        nextIntervalReservedCredits,
-        nextIntervalAvailableCredits: Math.max(0, creditsPerInterval - nextIntervalReservedCredits),
-      }
-    })
-  )
+function resolveNextIntervalEnd(start: Date | null, interval: string | null, count: number | null) {
+  if (!start) return null
+  const next = new Date(start)
+  const intervalCount = Number.isFinite(Number(count)) && Number(count) > 0 ? Math.round(Number(count)) : 1
+  if (interval === "month") {
+    next.setMonth(next.getMonth() + intervalCount)
+  } else {
+    next.setDate(next.getDate() + intervalCount * 7)
+  }
+  return next
 }
 
 export async function GET(
@@ -111,7 +53,30 @@ export async function GET(
       studioId: studio.id,
       clientId: client.id,
     })
-    const activeMemberships = await getActiveMemberships(studio.id, client.id)
+    const now = new Date()
+    const futureMembershipCreditPlans = await db.clientBookingPlan.findMany({
+      where: {
+        studioId: studio.id,
+        clientId: client.id,
+        kind: "MEMBERSHIP",
+        status: "active",
+        autoRenew: true,
+        creditsPerInterval: { gt: 0 },
+        nextChargeAt: { gt: now },
+      },
+      orderBy: { nextChargeAt: "asc" },
+      select: {
+        id: true,
+        title: true,
+        locationId: true,
+        locationName: true,
+        creditsPerInterval: true,
+        currentIntervalEnd: true,
+        nextChargeAt: true,
+        billingInterval: true,
+        billingIntervalCount: true,
+      },
+    })
 
     return NextResponse.json({
       id: client.id,
@@ -124,7 +89,16 @@ export async function GET(
       credits: creditSummary.total,
       locationScopedCreditsEnabled: creditSummary.locationScoped,
       creditBalances: creditSummary.balances,
-      activeMemberships,
+      futureMembershipCreditPlans: futureMembershipCreditPlans.map((plan) => ({
+        id: plan.id,
+        title: plan.title,
+        locationId: plan.locationId,
+        locationName: plan.locationName,
+        creditsPerInterval: plan.creditsPerInterval,
+        currentIntervalEnd: plan.currentIntervalEnd?.toISOString() || null,
+        nextChargeAt: plan.nextChargeAt?.toISOString() || null,
+        nextIntervalEnd: resolveNextIntervalEnd(plan.nextChargeAt, plan.billingInterval, plan.billingIntervalCount)?.toISOString() || null,
+      })),
     })
   } catch {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

@@ -5,7 +5,6 @@ import {
   getNonRefundableCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
-import { MEMBERSHIP_ADVANCE_RESERVATION_STATUS } from "@/lib/client-booking-plans"
 import { formatCurrency } from "@/lib/utils"
 
 export async function GET(
@@ -50,11 +49,12 @@ export async function GET(
         },
         creditLedger: {
           where: {
-            delta: { lt: 0 },
-            reason: { in: ["booking", "mobile_booking"] },
+            OR: [
+              { delta: { lt: 0 }, reason: { in: ["booking", "mobile_booking", "membership_future_booking_settled"] } },
+              { reason: "membership_future_booking" },
+            ],
           },
-          select: { id: true },
-          take: 1,
+          select: { id: true, delta: true, reason: true },
         },
         classSession: {
           include: {
@@ -76,6 +76,9 @@ export async function GET(
       const classStartTime = new Date(booking.classSession.startTime)
       const now = new Date()
       const hoursUntilClass = (classStartTime.getTime() - now.getTime()) / (1000 * 60 * 60)
+      const hasFutureReservation = creditLedger.some((entry) => entry.reason === "membership_future_booking")
+      const hasSettledFutureReservation = creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
+      const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
       
       let canCancel = false
       let cancellationInfo = ""
@@ -93,11 +96,10 @@ export async function GET(
         cancellationInfo = "Class has passed"
       } else {
         const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
-        const isMembershipAdvanceReservation =
-          booking.membershipCreditStatus === MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
+        const hasSpentCreditLedger = creditLedger.some((entry) => entry.delta < 0)
         const isCreditBooking =
-          !booking.paymentId && !payment && ((booking.paidAmount || 0) > 0 || creditLedger.length > 0)
-        const isSpentCreditBooking = isCreditBooking && !isMembershipAdvanceReservation
+          !booking.paymentId && !payment && ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation)
+        const isSpentCreditBooking = isCreditBooking && !isUnsettledFutureReservation
         const previewRefundAmount = (booking.paidAmount || 0) * 0.5
         const outcome = resolveBookingCancellationOutcome({
           hoursUntilClass,
@@ -108,7 +110,7 @@ export async function GET(
         })
 
         canCancel = true
-        cancellationInfo = isMembershipAdvanceReservation
+        cancellationInfo = isUnsettledFutureReservation
           ? "You can cancel this reserved next-period membership booking. No credit has been used yet."
           : outcome.message
         cancellationPolicy = {
@@ -116,12 +118,13 @@ export async function GET(
           lateFeePercent: outcome.lateFeePercent,
           refundAmount: outcome.refundAmount,
           refundStatus: outcome.refundStatus,
-          creditRestored: isMembershipAdvanceReservation ? false : outcome.shouldRestoreCredit,
+          creditRestored: isUnsettledFutureReservation ? false : outcome.shouldRestoreCredit,
         }
       }
 
       return {
         ...bookingResponse,
+        membershipCreditStatus: isUnsettledFutureReservation ? "RESERVED_NEXT_INTERVAL" : bookingResponse.membershipCreditStatus,
         canCancel,
         cancellationInfo,
         cancellationPolicy,

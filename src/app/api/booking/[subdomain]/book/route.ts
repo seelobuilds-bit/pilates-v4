@@ -6,8 +6,8 @@ import { lockClassSession } from "@/lib/db-locks"
 import { buildStudioAccountUrl } from "@/lib/studio-links"
 import { normalizeSocialTrackingCode, trackSocialLinkConversion } from "@/lib/social-tracking"
 import {
-  MEMBERSHIP_ADVANCE_RESERVATION_STATUS,
-  resolveMembershipAdvanceReservation,
+  createFutureMembershipBookingReservation,
+  resolveFutureMembershipBookingReservation,
   triggerClientPackAutoRenew,
 } from "@/lib/client-booking-plans"
 import {
@@ -151,12 +151,7 @@ export async function POST(
         throw new Error("Credits can only be used for single class bookings")
       }
 
-      let membershipAdvanceReservation: {
-        planId: string
-        intervalStart: Date
-        intervalEnd: Date
-      } | null = null
-
+      let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
       if (shouldUseCredit) {
         const creditBalance = await getClientCreditBalance(tx, {
           studio,
@@ -165,19 +160,15 @@ export async function POST(
           locationId: classSession.location.id,
         })
         if (creditBalance <= 0) {
-          const reservation = await resolveMembershipAdvanceReservation(tx, {
+          futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
+            studio,
             studioId: studio.id,
             clientId: decoded.clientId,
             locationId: classSession.location.id,
-            classStart: classSession.startTime,
+            classStartTime: classSession.startTime,
           })
-          if (!reservation.ok) {
-            throw new Error(reservation.message)
-          }
-          membershipAdvanceReservation = {
-            planId: reservation.plan.id,
-            intervalStart: reservation.interval.start,
-            intervalEnd: reservation.interval.end,
+          if (!futureMembershipReservation) {
+            throw new Error("No class credits available")
           }
         }
         amount = 0
@@ -249,12 +240,6 @@ export async function POST(
           classSessionId,
           status: "CONFIRMED",
           paidAmount: shouldUseCredit ? classSession.classType.price : 0,
-          membershipCreditPlanId: membershipAdvanceReservation?.planId || null,
-          membershipCreditStatus: membershipAdvanceReservation
-            ? MEMBERSHIP_ADVANCE_RESERVATION_STATUS.RESERVED
-            : null,
-          membershipCreditIntervalStart: membershipAdvanceReservation?.intervalStart || null,
-          membershipCreditIntervalEnd: membershipAdvanceReservation?.intervalEnd || null,
         },
         include: {
           client: true,
@@ -268,7 +253,17 @@ export async function POST(
         },
       })
 
-      if (shouldUseCredit && !membershipAdvanceReservation) {
+      if (shouldUseCredit && futureMembershipReservation) {
+        await createFutureMembershipBookingReservation(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: decoded.clientId,
+          locationId: classSession.location.id,
+          bookingId: booking.id,
+          reservation: futureMembershipReservation,
+          source: "client_booking",
+        })
+      } else if (shouldUseCredit) {
         const creditDebit = await decrementClientCredit(tx, {
           studio,
           studioId: studio.id,
@@ -394,12 +389,10 @@ export async function POST(
     if (message === "You have already booked this class") {
       return NextResponse.json({ error: message }, { status: 400 })
     }
-    if (message === "No class credits available" || message === "Credits can only be used for single class bookings") {
-      return NextResponse.json({ error: message }, { status: 400 })
-    }
     if (
-      message === "You have already reserved all credits for your next membership period." ||
-      message === "Your current membership credits are used. You can use next period credits for classes after your next renewal date."
+      message === "No class credits available" ||
+      message === "No future membership credits available" ||
+      message === "Credits can only be used for single class bookings"
     ) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
