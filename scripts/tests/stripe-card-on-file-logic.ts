@@ -22,10 +22,27 @@ function createStripeFixture(options: {
       }),
     },
     paymentMethods: {
+      retrieve: async (id: string) => ({
+        id,
+        card: {
+          brand: "visa",
+          last4: "4242",
+          exp_month: 12,
+          exp_year: 2030,
+        },
+      }),
       list: async () => {
         listCalls += 1
         return {
-          data: (options.listedPaymentMethods || []).map((id) => ({ id })),
+          data: (options.listedPaymentMethods || []).map((id) => ({
+            id,
+            card: {
+              brand: "visa",
+              last4: "4242",
+              exp_month: 12,
+              exp_year: 2030,
+            },
+          })),
         }
       },
     },

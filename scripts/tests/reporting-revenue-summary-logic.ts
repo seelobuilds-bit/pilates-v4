@@ -36,6 +36,52 @@ const revenueInput = {
       },
     },
   ],
+  standalonePayments: [
+    {
+      id: "payment-1",
+      amount: 2000,
+      currency: "eur",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "Reformer - Single class",
+      createdAt: new Date("2026-03-02T10:00:00.000Z"),
+      locationName: "Central",
+      categoryName: "Reformer",
+    },
+    {
+      id: "payment-2",
+      amount: 3000,
+      currency: "eur",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "Tower - Single class",
+      createdAt: new Date("2026-03-03T10:00:00.000Z"),
+      locationName: "North",
+      categoryName: "Tower",
+    },
+    {
+      id: "payment-refunded",
+      amount: 1000,
+      currency: "eur",
+      status: "REFUNDED",
+      refundedAmount: 1000,
+      description: "Refunded class",
+      createdAt: new Date("2026-03-03T10:00:00.000Z"),
+      locationName: "Central",
+      categoryName: "Refunded class",
+    },
+    {
+      id: "payment-failed",
+      amount: 5000,
+      currency: "eur",
+      status: "FAILED",
+      refundedAmount: null,
+      description: "Failed class",
+      createdAt: new Date("2026-03-03T10:00:00.000Z"),
+      locationName: "Central",
+      categoryName: "Failed class",
+    },
+  ],
   storeOrders: [
     {
       id: "order-1",
@@ -84,6 +130,17 @@ const revenueInput = {
       payment: { status: "SUCCEEDED", refundedAmount: 0 },
     },
   ],
+  previousStandalonePayments: [
+    {
+      id: "payment-prev",
+      amount: 4000,
+      currency: "eur",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "Previous payment",
+      createdAt: new Date("2026-02-01T10:00:00.000Z"),
+    },
+  ],
   monthlyBookings: [
     {
       status: "COMPLETED",
@@ -121,23 +178,43 @@ const revenueInput = {
       payment: { status: "SUCCEEDED", refundedAmount: 5 },
     },
   ],
+  monthlyStandalonePayments: [
+    {
+      id: "payment-monthly-feb",
+      amount: 3500,
+      currency: "eur",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "February payment",
+      createdAt: new Date("2026-02-10T10:00:00.000Z"),
+    },
+    {
+      id: "payment-monthly-mar",
+      amount: 1500,
+      currency: "eur",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "March payment",
+      createdAt: new Date("2026-03-02T10:00:00.000Z"),
+    },
+  ],
   referenceDate: new Date("2026-03-15T12:00:00.000Z"),
 }
 
 const summary = buildRevenueSummary(revenueInput)
 
-assert.equal(summary.total, 110)
+assert.equal(summary.total, 85)
 assert.equal(summary.previousTotal, 52)
 
 assert.deepEqual(summary.byLocation, [
-  { name: "Central", amount: 45 },
-  { name: "North", amount: 30 },
   { name: "Online store", amount: 35 },
+  { name: "Central", amount: 20 },
+  { name: "North", amount: 30 },
 ])
 assert.deepEqual(summary.byClassType, [
-  { name: "Reformer", amount: 45 },
-  { name: "Tower", amount: 30 },
   { name: "Studio Store", amount: 35 },
+  { name: "Reformer", amount: 20 },
+  { name: "Tower", amount: 30 },
 ])
 
 assert.equal(summary.monthly.length, 6)
@@ -148,18 +225,19 @@ assert.equal(summary.monthly[4].target, 35)
 assert.equal(summary.monthly[5].target, 50)
 
 const grossSummary = buildRevenueSummary({ ...revenueInput, refundMode: "gross" })
-assert.equal(grossSummary.total, 215)
+assert.equal(grossSummary.total, 200)
 assert.equal(grossSummary.previousTotal, 52)
 assert.deepEqual(grossSummary.byLocation, [
-  { name: "Central", amount: 45 },
-  { name: "North", amount: 30 },
   { name: "Online store", amount: 140 },
+  { name: "Central", amount: 30 },
+  { name: "North", amount: 30 },
 ])
 assert.deepEqual(grossSummary.byClassType, [
-  { name: "Reformer", amount: 45 },
-  { name: "Tower", amount: 30 },
   { name: "Studio Store", amount: 40 },
   { name: "Store", amount: 100 },
+  { name: "Reformer", amount: 20 },
+  { name: "Tower", amount: 30 },
+  { name: "Refunded class", amount: 10 },
 ])
 assert.equal(grossSummary.monthly[5].amount, 55)
 

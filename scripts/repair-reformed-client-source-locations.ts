@@ -16,6 +16,7 @@ const REPORT_FILE = path.join(
   REPORT_DIR,
   `${TARGET_PROD ? "prod" : TARGET_STAGING ? "staging" : "default"}-${APPLY ? "apply" : "dry-run"}.json`
 )
+const MANUAL_REPAIR_FILE = path.join(ROOT, "imports", "reformed", "incoming", "final-2026-06-24", "manual", "pagination-repair-clients.csv")
 
 const sourceIndexes: Record<LocationCode, { locationName: string; file: string }> = {
   NI: {
@@ -25,7 +26,7 @@ const sourceIndexes: Record<LocationCode, { locationName: string; file: string }
       "imports",
       "reformed",
       "raw-dashboard",
-      "2026-06-02T22-58-37-845Z",
+      "2026-06-24T14-17-24-999Z",
       "ni",
       "full-capture",
       "clients-index.json"
@@ -38,7 +39,7 @@ const sourceIndexes: Record<LocationCode, { locationName: string; file: string }
       "imports",
       "reformed",
       "raw-dashboard",
-      "2026-06-03T09-12-51-957Z",
+      "2026-06-24T18-36-38-269Z",
       "ie",
       "full-capture",
       "clients-index.json"
@@ -94,6 +95,48 @@ function normalizeEmail(value: unknown) {
   return String(value || "").trim().toLowerCase()
 }
 
+function parseCsv(text: string) {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ""
+  let inQuotes = false
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    const next = text[index + 1]
+    if (char === "\"") {
+      if (inQuotes && next === "\"") {
+        field += "\""
+        index += 1
+      } else {
+        inQuotes = !inQuotes
+      }
+      continue
+    }
+    if (char === "," && !inQuotes) {
+      row.push(field)
+      field = ""
+      continue
+    }
+    if ((char === "\n" || char === "\r") && !inQuotes) {
+      if (char === "\r" && next === "\n") index += 1
+      row.push(field)
+      rows.push(row)
+      row = []
+      field = ""
+      continue
+    }
+    field += char
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field)
+    rows.push(row)
+  }
+  const headers = (rows.shift() || []).map((header) => header.replace(/^\uFEFF/, "").trim())
+  return rows
+    .filter((cells) => cells.some((cell) => cell.trim()))
+    .map((cells) => Object.fromEntries(headers.map((header, index) => [header, cells[index] || ""])))
+}
+
 function readSourceClients() {
   const sourceClientsByLocation = new Map<LocationCode, Array<{ sourceId: string; identifiers: string[] }>>()
   const sourceCounts: Record<LocationCode, number> = { NI: 0, IE: 0 }
@@ -113,6 +156,22 @@ function readSourceClients() {
     }
     sourceClientsByLocation.set(locationCode, sourceClients)
     sourceCounts[locationCode] = sourceClients.length
+  }
+  if (existsSync(MANUAL_REPAIR_FILE)) {
+    for (const row of parseCsv(readFileSync(MANUAL_REPAIR_FILE, "utf8"))) {
+      const locationCode = String(row.location || "").toUpperCase() as LocationCode
+      if (locationCode !== "NI" && locationCode !== "IE") continue
+      const identifiers = new Set<string>()
+      const email = normalizeEmail(row.email)
+      const sourceId = String(row.legitfitId || "").trim()
+      if (email) identifiers.add(email)
+      if (sourceId) identifiers.add(`removed+${sourceId.toLowerCase()}@legitfit.com`)
+      if (!identifiers.size) continue
+      const rows = sourceClientsByLocation.get(locationCode) || []
+      rows.push({ sourceId, identifiers: Array.from(identifiers) })
+      sourceClientsByLocation.set(locationCode, rows)
+      sourceCounts[locationCode] = (sourceCounts[locationCode] || 0) + 1
+    }
   }
   return { sourceClientsByLocation, sourceCounts }
 }

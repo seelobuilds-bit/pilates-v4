@@ -176,15 +176,15 @@ export async function sendStudioEmailToClient(params: {
 }): Promise<SendEmailResult & { messageId?: string; dbMessageId?: string }> {
   const { studioId, clientId, clientEmail, clientName, subject, body, htmlBody } = params
 
-  // Generate unique message ID for thread tracking
+  // Generate a short unique message ID for reply tracking. Full studio/client IDs
+  // can exceed email local-part limits when placed in the reply-to address.
   const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(7)}`
-  const threadId = `s_${studioId}_c_${clientId}_${messageId}`
   
   // Get studio config for from address
   const studioFrom = await getStudioFromAddress(studioId)
   
   // Create trackable reply-to address using studio's domain if verified
-  const replyTo = generateReplyAddress(threadId, studioFrom.replyDomain)
+  const replyTo = generateReplyAddress(`m_${messageId}`, studioFrom.replyDomain)
 
   // Send the email
   const result = await sendEmail({
@@ -204,6 +204,7 @@ export async function sendStudioEmailToClient(params: {
   try {
     const dbMessage = await db.message.create({
       data: {
+        id: messageId,
         channel: "EMAIL",
         direction: "OUTBOUND",
         status: "SENT",

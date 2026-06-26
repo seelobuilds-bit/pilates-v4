@@ -60,6 +60,7 @@ export async function POST(request: NextRequest) {
 
       if (isOwnerForStudio || isTeacherForStudio) {
         const role = isOwnerForStudio ? "OWNER" : "TEACHER"
+        const teacherId = role === "TEACHER" ? user.teacher?.id || null : null
         const token = signMobileToken({
           sub: user.id,
           actorType: "USER",

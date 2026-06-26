@@ -54,6 +54,7 @@ async function main() {
   console.log("Saved Reformed booking pricing.")
   console.log("Donegal Town: single 21, packs 100/180/340, memberships 70/140/210.")
   console.log("Enniskillen: single 14, packs 80/150/280, memberships 55/110/165.")
+  console.log("Class pack expiry: 5 pack 60 days, 10 pack 120 days, 20 pack 180 days.")
 }
 
 main()

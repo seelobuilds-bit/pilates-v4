@@ -266,7 +266,7 @@ async function fetchPaidStoreOrdersWindow(args: {
   })
 }
 
-async function fetchStandalonePaymentsWindow(args: {
+export async function fetchStandalonePaymentsWindow(args: {
   studioId: string
   startDate: Date
   endDate: Date
@@ -274,14 +274,38 @@ async function fetchStandalonePaymentsWindow(args: {
   currency?: string
 }) {
   const { studioId, startDate, endDate, locationId, currency } = args
-  const location = locationId
-    ? await db.location.findFirst({
-        where: { id: locationId, studioId },
-        select: { name: true },
-      })
-    : null
+  const [location, connectedAccounts] = await Promise.all([
+    locationId
+      ? db.location.findFirst({
+          where: { id: locationId, studioId },
+          select: { name: true },
+        })
+      : Promise.resolve(null),
+    db.studioStripeAccount.findMany({
+      where: {
+        studioId,
+        disabledAt: null,
+        status: { not: "DISABLED" },
+        ...(locationId ? { locationId } : {}),
+      },
+      select: {
+        stripeAccountId: true,
+        location: {
+          select: {
+            name: true,
+          },
+        },
+      },
+    }),
+  ])
+  const connectedAccountIds = connectedAccounts.map((account) => account.stripeAccountId).filter(Boolean)
+  const locationNameByStripeAccount = new Map(
+    connectedAccounts
+      .filter((account) => account.location?.name)
+      .map((account) => [account.stripeAccountId, account.location!.name])
+  )
 
-  return db.payment.findMany({
+  const rows = await db.payment.findMany({
     where: {
       studioId,
       ...(currency ? { currency } : {}),
@@ -290,14 +314,35 @@ async function fetchStandalonePaymentsWindow(args: {
         gte: startDate,
         lt: endDate,
       },
-      bookings: { none: {} },
       merchOrder: null,
       ...(location?.name
         ? {
-            description: {
-              contains: `(${location.name})`,
-              mode: "insensitive",
-            },
+            OR: [
+              {
+                bookings: {
+                  some: {
+                    classSession: {
+                      locationId,
+                    },
+                  },
+                },
+              },
+              {
+                bookings: { none: {} },
+                description: {
+                  contains: `(${location.name})`,
+                  mode: "insensitive",
+                },
+              },
+              ...(connectedAccountIds.length
+                ? [
+                    {
+                      bookings: { none: {} },
+                      stripeConnectedAccountId: { in: connectedAccountIds },
+                    },
+                  ]
+                : []),
+            ],
           }
         : {}),
     },
@@ -309,7 +354,46 @@ async function fetchStandalonePaymentsWindow(args: {
       refundedAmount: true,
       description: true,
       createdAt: true,
+      stripeConnectedAccountId: true,
+      bookings: {
+        select: {
+          classSession: {
+            select: {
+              classType: {
+                select: {
+                  name: true,
+                },
+              },
+              location: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      },
     },
+  })
+
+  return rows.map((payment) => {
+    const booking = payment.bookings[0]
+    const descriptionLocation = payment.description?.match(/\(([^)]+)\)\s*$/)?.[1] || null
+    return {
+      id: payment.id,
+      amount: payment.amount,
+      currency: payment.currency,
+      status: payment.status,
+      refundedAmount: payment.refundedAmount,
+      description: payment.description,
+      createdAt: payment.createdAt,
+      stripeConnectedAccountId: payment.stripeConnectedAccountId,
+      locationName:
+        booking?.classSession.location.name ||
+        (payment.stripeConnectedAccountId ? locationNameByStripeAccount.get(payment.stripeConnectedAccountId) : null) ||
+        descriptionLocation,
+      categoryName: booking?.classSession.classType.name || payment.description?.replace(/^LegitFit\s+/i, "") || "Payment",
+    }
   })
 }
 

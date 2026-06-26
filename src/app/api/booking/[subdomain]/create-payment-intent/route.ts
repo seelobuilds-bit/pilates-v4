@@ -4,6 +4,7 @@ import { getStripe } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
+import { resolveCustomerCardOnFilePaymentMethodDetails } from "@/lib/stripe-card-on-file"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { lockClassSession } from "@/lib/db-locks"
 import {
@@ -18,6 +19,8 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import { resolveClassSessionTimeZone } from "@/lib/timezone"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "single" || value === "recurring" || value === "pack") {
@@ -80,6 +83,8 @@ export async function POST(
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
+        country: true,
+        timezone: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         stripeAccounts: {
@@ -167,6 +172,20 @@ export async function POST(
 
     if (new Date(classSession.startTime) < new Date()) {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })
+    }
+
+    const bookingWindowTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: classSession.timezone,
+      locationTimeZone: classSession.location.timezone,
+      studioTimeZone: studio.timezone,
+      country: studio.country,
+    })
+    if (!isInstantWithinAdvanceBookingWindow({
+      instant: classSession.startTime,
+      timeZone: bookingWindowTimeZone,
+      maxAdvanceBookingDays: getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig),
+    })) {
+      return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
     }
 
     const activeBookingsCount = await db.booking.count({
@@ -259,6 +278,14 @@ export async function POST(
         studioId: studio.id,
         stripeCustomerId: client.stripeCustomerId,
       },
+    })
+    const savedPaymentMethod = await resolveCustomerCardOnFilePaymentMethodDetails({
+      stripe,
+      stripeAccountId: paymentAccount.accountId!,
+      customerId: stripeCustomerId,
+    }).catch((error) => {
+      console.warn("[BOOKING] Unable to resolve card on file:", error)
+      return null
     })
 
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
@@ -380,6 +407,7 @@ export async function POST(
         connectedAccountId: paymentAccount.accountId,
         amount: recurringAmountMinor,
         currency,
+        savedPaymentMethod,
         bookingType: "recurring",
         offerId: bookingOffer.id,
         creditsPurchased: creditsPerInterval,
@@ -409,7 +437,7 @@ export async function POST(
         automatic_payment_methods: {
           enabled: true,
         },
-        ...(bookingType === "pack" && autoRenew ? { setup_future_usage: "off_session" as const } : {}),
+        setup_future_usage: "off_session",
         metadata: {
           clientId: client.id,
           studioId: studio.id,
@@ -459,6 +487,7 @@ export async function POST(
       connectedAccountId: paymentAccount.accountId,
       amount: amountMinor,
       currency,
+      savedPaymentMethod,
       bookingType,
       offerId: bookingOffer.id,
       creditsPurchased,

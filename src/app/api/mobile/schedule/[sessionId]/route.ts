@@ -5,6 +5,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
+import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
 
 const ACTIVE_BOOKING_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -39,11 +40,12 @@ function resolveClientBookingAction(params: {
   remainingSpots: number
   classPrice: number
   clientCredits: number
+  futureMembershipCreditAvailable: boolean
   hasActiveBooking: boolean
 }) {
   const isFreeClass = params.classPrice <= 0
   const isPaidClass = params.classPrice > 0
-  const hasCredits = params.clientCredits > 0
+  const hasCredits = params.clientCredits > 0 || params.futureMembershipCreditAvailable
   const canBook =
     params.classStartsInFuture && params.remainingSpots > 0 && !params.hasActiveBooking && (isFreeClass || hasCredits)
   const canCheckoutOnWeb =
@@ -51,12 +53,15 @@ function resolveClientBookingAction(params: {
 
   return {
     availableCredits: params.clientCredits,
+    futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
     canBook,
     canCheckoutOnWeb,
     bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
     bookingActionDescription:
       canBook && isPaidClass
-        ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
+        ? params.clientCredits > 0
+          ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
+          : "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
         : canCheckoutOnWeb
           ? "No class credits available. Continue to payment to book."
           : null,
@@ -227,6 +232,15 @@ export async function GET(
         clientId,
         locationId: session.location.id,
       })
+      const futureMembershipCredit = clientCredits <= 0
+        ? await resolveFutureMembershipBookingReservation(db, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: session.location.id,
+            classStartTime: session.startTime,
+          })
+        : null
       const clientBooking = session.bookings.find((booking) => booking.clientId === clientId) || null
       const classStartsInFuture = session.startTime > new Date()
       const hasActiveBooking =
@@ -236,6 +250,7 @@ export async function GET(
         remainingSpots,
         classPrice: session.classType.price,
         clientCredits,
+        futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
         hasActiveBooking,
       })
 

@@ -48,4 +48,11 @@ const updateScript = readFileSync(path.join(process.cwd(), "scripts", "update-re
 assert.match(updateScript, /classType\.updateMany/)
 assert.match(updateScript, /bookingFlowConfig:\s*Prisma\.JsonNull/)
 
+for (const locationName of ["Donegal Town", "Enniskillen"]) {
+  const flow = resolveClassBookingFlowForLocation({ studioConfig, locationName })
+  assert.equal(flow.packOffers.find((offer) => offer.id === "pack-5")?.expiresAfterDays, 60)
+  assert.equal(flow.packOffers.find((offer) => offer.id === "pack-10")?.expiresAfterDays, 120)
+  assert.equal(flow.packOffers.find((offer) => offer.id === "pack-20")?.expiresAfterDays, 180)
+}
+
 console.log("Reformed booking pricing logic passed")

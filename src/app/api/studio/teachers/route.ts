@@ -27,11 +27,26 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { email, firstName, lastName, specialties } = body
+    const email = String(body.email || "").trim().toLowerCase()
+    const firstName = String(body.firstName || "").trim()
+    const lastName = String(body.lastName || "").trim()
+    const { specialties } = body
+
+    if (!email || !firstName || !lastName) {
+      return NextResponse.json({ error: "Email, first name, and last name are required" }, { status: 400 })
+    }
 
     // Check if user already exists
     const existingUser = await db.user.findUnique({
-      where: { email }
+      where: { email },
+      include: {
+        ownedStudio: {
+          select: { id: true },
+        },
+        teacher: {
+          select: { id: true, studioId: true },
+        },
+      },
     })
 
     if (existingUser) {
@@ -46,6 +61,20 @@ export async function POST(request: NextRequest) {
       if (existingTeacher) {
         return NextResponse.json({ error: "Teacher already exists at this studio" }, { status: 400 })
       }
+
+      if (existingUser.teacher && existingUser.teacher.studioId !== auth.studioId) {
+        return NextResponse.json(
+          { error: "This user is already linked to a teacher profile in another studio" },
+          { status: 400 }
+        )
+      }
+
+      if (existingUser.role === "OWNER" && existingUser.ownedStudio?.id !== auth.studioId) {
+        return NextResponse.json(
+          { error: "This owner account belongs to a different studio" },
+          { status: 400 }
+        )
+      }
     }
 
     // Get studio info for the email
@@ -59,9 +88,13 @@ export async function POST(request: NextRequest) {
 
     // Create user and teacher in a transaction
     const result = await db.$transaction(async (tx) => {
-      let user = existingUser
+      let user: { id: string; password: string | null } | null = existingUser
+        ? { id: existingUser.id, password: existingUser.password }
+        : null
       let resetToken: string | null = null
       let needsInviteEmail = false
+      const existingOwnerForThisStudio =
+        existingUser?.role === "OWNER" && existingUser.ownedStudio?.id === auth.studioId
 
       if (!user) {
         // Generate a reset token for the teacher to set their password
@@ -82,7 +115,7 @@ export async function POST(request: NextRequest) {
           }
         })
         needsInviteEmail = true
-      } else {
+      } else if (!existingOwnerForThisStudio) {
         // User exists - check if they have a password set (empty password = never set up)
         // Generate a new reset token so they can be re-invited
         if (user.password === "" || !user.password) {
@@ -104,6 +137,8 @@ export async function POST(request: NextRequest) {
             data: { resetToken, resetTokenExpiry }
           })
         }
+      } else {
+        needsInviteEmail = false
       }
 
       const teacher = await tx.teacher.create({

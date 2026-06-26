@@ -709,14 +709,17 @@ interface Subscription {
 
 interface BookingPlan {
   id: string
-  kind: "PACK" | "WEEKLY" | "RECURRING"
+  kind: "PACK" | "MEMBERSHIP" | "WEEKLY" | "RECURRING"
   status: string
   title: string
   description?: string | null
   autoRenew: boolean
   creditsPerRenewal?: number | null
+  creditsPerInterval?: number | null
+  creditsUsedInInterval?: number | null
   pricePerCycle?: number | null
   currency: string
+  currentIntervalEnd?: string | null
   nextChargeAt?: string | null
   classTypeName?: string | null
   teacherName?: string | null
@@ -1977,8 +1980,17 @@ export default function AccountPage() {
                         {plan.kind === "PACK" && typeof plan.creditsPerRenewal === "number" ? (
                           <span><span className="font-medium">Credits per renew:</span> {plan.creditsPerRenewal}</span>
                         ) : null}
+                        {plan.kind === "MEMBERSHIP" && typeof plan.creditsPerInterval === "number" ? (
+                          <span>
+                            <span className="font-medium">Membership credits:</span>{" "}
+                            {Math.max(0, plan.creditsPerInterval - (plan.creditsUsedInInterval || 0))} of {plan.creditsPerInterval} left this period
+                          </span>
+                        ) : null}
                         {plan.kind !== "PACK" && plan.nextChargeAt ? (
                           <span><span className="font-medium">{plan.status === "cancelled" ? "Ends:" : "Renews:"}</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
+                        ) : null}
+                        {plan.kind === "MEMBERSHIP" && plan.currentIntervalEnd ? (
+                          <span><span className="font-medium">Current credits expire:</span> {new Date(plan.currentIntervalEnd).toLocaleDateString()}</span>
                         ) : null}
                       </div>
 

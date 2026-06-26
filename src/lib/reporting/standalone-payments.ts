@@ -9,6 +9,9 @@ export type StandaloneReportPayment = {
   refundedAmount: number | null
   description: string | null
   createdAt: Date
+  locationName?: string | null
+  categoryName?: string | null
+  stripeConnectedAccountId?: string | null
 }
 
 export function standalonePaymentRevenue(payment: StandaloneReportPayment, refundMode: RevenueRefundMode) {
@@ -25,4 +28,12 @@ export function standalonePaymentDate(payment: StandaloneReportPayment) {
 
 export function standalonePaymentLabel(payment: StandaloneReportPayment) {
   return payment.description?.replace(/^LegitFit\s+/i, "") || "Standalone payment"
+}
+
+export function standalonePaymentLocation(payment: StandaloneReportPayment) {
+  return payment.locationName || "Payments"
+}
+
+export function standalonePaymentCategory(payment: StandaloneReportPayment) {
+  return payment.categoryName || standalonePaymentLabel(payment)
 }

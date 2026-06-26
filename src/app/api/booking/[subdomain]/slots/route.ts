@@ -11,6 +11,7 @@ import {
   zonedDateTimeToUtc,
 } from "@/lib/timezone"
 import { getClassAvailabilityWithWaitlist, processWaitlistQueue } from "@/lib/waitlist"
+import { getMaxAdvanceBookingDays, isDateWithinAdvanceBookingWindow } from "@/lib/booking-window"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
@@ -24,7 +25,14 @@ export async function GET(
     const { subdomain } = await params
     
     const studio = await db.studio.findUnique({
-      where: { subdomain }
+      where: { subdomain },
+      include: {
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
+      },
     })
 
     if (!studio) {
@@ -58,6 +66,20 @@ export async function GET(
       country: studio.country,
     })
     const selectedDayRange = date ? getZonedDayRangeUtc(date, slotTimeZone) : null
+    const maxAdvanceBookingDays = getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig)
+    if (
+      date &&
+      !classSessionId &&
+      !isDateWithinAdvanceBookingWindow({
+        date,
+        timeZone: slotTimeZone,
+        maxAdvanceBookingDays,
+      })
+    ) {
+      return NextResponse.json([], {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      })
+    }
 
     const sessions = classSessionId
       ? await db.classSession.findMany({

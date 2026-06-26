@@ -43,6 +43,7 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
 
         init(payload: MobileBookingPaymentSheet, onCompletion: @escaping (PaymentSheetResult) -> Void) {
             STPAPIClient.shared.publishableKey = payload.publishableKey
+            STPAPIClient.shared.stripeAccount = payload.connectedAccountId
             var configuration = PaymentSheet.Configuration()
             configuration.merchantDisplayName = payload.merchantDisplayName
             configuration.customer = .init(id: payload.customerId, ephemeralKeySecret: payload.customerEphemeralKeySecret)
@@ -234,7 +235,17 @@ struct ScheduleDetailLiveScreen: View {
                             NativeSection(title: "Who's booked", theme: theme) {
                                 VStack(spacing: 12) {
                                     ForEach(recentBookings.prefix(6)) { booking in
-                                        NativeRecentBookingCard(booking: booking, theme: theme, typography: typography)
+                                        NativeRecentBookingCard(
+                                            booking: booking,
+                                            theme: theme,
+                                            typography: typography,
+                                            isUpdating: store.updatingBookingId == booking.id,
+                                            onStatusChange: { status in
+                                                Task {
+                                                    _ = await store.updateAttendance(bookingId: booking.id, status: status)
+                                                }
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -451,6 +462,14 @@ struct ClientBookingsLiveScreen: View {
     @StateObject private var store: ClientBookingsStore
     @State private var selectedDate = Date()
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
+    @State private var bookingStep: NativeClientBookingStep = .location
+    @State private var selectedLocation: MobileBookingFlowLocation?
+    @State private var selectedClassType: MobileBookingFlowClassType?
+    @State private var selectedTeacher: MobileBookingFlowTeacher?
+    @State private var selectedSlot: MobileBookingFlowSlot?
+    @State private var selectedBookingType = "single"
+    @State private var selectedOfferId: String?
+    @State private var autoRenew = false
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -464,32 +483,78 @@ struct ClientBookingsLiveScreen: View {
             await store.load(availableDate: selectedDate)
         }) {
             VStack(spacing: 0) {
-                ClientBookingsRootScreen(
+                ClientBookingsGuidedFlowScreen(
                     snapshot: store.snapshot ?? NativePreviewDataFactory.clientBookings(),
+                    bookingFlow: store.bookingFlow,
+                    slots: store.slots,
+                    slotsLoading: store.slotsLoading,
                     theme: theme,
                     typography: typography,
                     mutatingCardId: store.mutatingCardId,
+                    step: bookingStep,
+                    selectedLocation: selectedLocation,
+                    selectedClassType: selectedClassType,
+                    selectedTeacher: selectedTeacher,
                     selectedDate: selectedDate,
+                    selectedSlot: selectedSlot,
+                    selectedBookingType: selectedBookingType,
+                    selectedOfferId: selectedOfferId,
+                    autoRenew: autoRenew,
+                    onBack: goBackInBookingFlow,
+                    onSelectLocation: { location in
+                        selectedLocation = location
+                        selectedClassType = nil
+                        selectedTeacher = nil
+                        selectedSlot = nil
+                        store.clearSlots()
+                        bookingStep = .classType
+                    },
+                    onSelectClassType: { classType in
+                        selectedClassType = classType
+                        selectedTeacher = nil
+                        selectedSlot = nil
+                        store.clearSlots()
+                        applyDefaultBookingOption()
+                        bookingStep = .teacher
+                    },
+                    onSelectTeacher: { teacher in
+                        selectedTeacher = teacher
+                        selectedSlot = nil
+                        bookingStep = .time
+                        await loadSelectedSlots()
+                    },
                     onSelectDate: { date in
                         selectedDate = date
-                        await store.load(availableDate: date)
+                        selectedSlot = nil
+                        await loadSelectedSlots()
                     },
+                    onSelectSlot: { slot in
+                        selectedSlot = slot
+                        bookingStep = .checkout
+                    },
+                    onSelectBookingType: { mode, offerId in
+                        selectedBookingType = mode
+                        selectedOfferId = offerId
+                        if mode != "pack" {
+                            autoRenew = false
+                        }
+                    },
+                    onAutoRenewChange: { autoRenew = $0 },
                     onBookingAction: { card in
-                        Task {
-                            switch card.actionKind {
-                            case .book:
-                                _ = await store.book(classSessionId: card.id)
-                                if let pendingPaymentSheet = store.pendingPaymentSheet {
-                                    paymentSheetPayload = pendingPaymentSheet
-                                }
-                                await store.load(availableDate: selectedDate)
-                            case .cancel:
+                        switch card.actionKind {
+                        case .book:
+                            break
+                        case .cancel:
+                            Task {
                                 _ = await store.cancel(bookingId: card.id)
                                 await store.load(availableDate: selectedDate)
-                            case .none:
-                                break
                             }
+                        case .none:
+                            break
                         }
+                    },
+                    onConfirmBooking: {
+                        await confirmGuidedBooking()
                     }
                 )
             }
@@ -497,7 +562,6 @@ struct ClientBookingsLiveScreen: View {
 #if os(iOS) && canImport(StripePaymentSheet)
         .sheet(item: $paymentSheetPayload, onDismiss: {
             store.clearPendingPaymentSheet()
-            Task { await store.load(availableDate: selectedDate) }
         }) { payload in
             NativeStripePaymentSheetView(payload: payload) { result in
                 Task { @MainActor in
@@ -521,6 +585,1353 @@ struct ClientBookingsLiveScreen: View {
         }
 #endif
         .task { if store.snapshot == nil { await store.load(availableDate: selectedDate) } }
+    }
+
+    private func goBackInBookingFlow() {
+        switch bookingStep {
+        case .location:
+            break
+        case .classType:
+            bookingStep = .location
+        case .teacher:
+            bookingStep = .classType
+        case .time:
+            bookingStep = .teacher
+        case .checkout:
+            bookingStep = .time
+        }
+    }
+
+    private func applyDefaultBookingOption() {
+        guard let flowData = store.bookingFlow else { return }
+        let flow = NativeBookingFlowResolver.resolve(
+            base: flowData.bookingFlowConfig.normal,
+            classType: selectedClassType,
+            location: selectedLocation
+        )
+        selectedBookingType = flow.defaultSelection.mode
+        selectedOfferId = flow.defaultSelection.offerId
+    }
+
+    private func loadSelectedSlots() async {
+        guard let selectedLocation, let selectedClassType else { return }
+        await store.loadSlots(
+            locationId: selectedLocation.id,
+            classTypeId: selectedClassType.id,
+            teacherId: selectedTeacher?.id,
+            date: selectedDate
+        )
+    }
+
+    private func confirmGuidedBooking() async {
+        guard let slotToBook = selectedSlot else { return }
+        let flow = store.bookingFlow.map {
+            NativeBookingFlowResolver.resolve(
+                base: $0.bookingFlowConfig.normal,
+                classType: selectedClassType,
+                location: selectedLocation
+            )
+        }
+        let selectedPack = flow?.packOffers.first(where: { $0.id == selectedOfferId })
+        let useCredit = selectedBookingType == "single" && selectedLocationCredits() > 0
+        _ = await store.book(
+            classSessionId: slotToBook.id,
+            bookingType: selectedBookingType,
+            offerId: selectedOfferId,
+            packSize: selectedPack?.packSize,
+            autoRenew: autoRenew,
+            useCredit: useCredit
+        )
+        if let pendingPaymentSheet = store.pendingPaymentSheet {
+            paymentSheetPayload = pendingPaymentSheet
+            return
+        }
+        await store.load(availableDate: selectedDate)
+        if store.errorMessage == nil {
+            bookingStep = .location
+            selectedLocation = nil
+            selectedClassType = nil
+            selectedTeacher = nil
+            selectedSlot = nil
+        }
+    }
+
+    private func selectedLocationCredits() -> Int {
+        guard let flow = store.bookingFlow else { return 0 }
+        if flow.client.locationScopedCreditsEnabled, let selectedLocation {
+            return flow.client.creditBalances.first(where: { $0.locationId == selectedLocation.id })?.credits ?? 0
+        }
+        return flow.client.credits
+    }
+}
+
+private enum NativeClientBookingStep: String, CaseIterable {
+    case location
+    case classType
+    case teacher
+    case time
+    case checkout
+
+    var title: String {
+        switch self {
+        case .location: return "Select location"
+        case .classType: return "Select class"
+        case .teacher: return "Select teacher"
+        case .time: return "Select time"
+        case .checkout: return "Select package"
+        }
+    }
+}
+
+private struct ClientBookingsGuidedFlowScreen: View {
+    let snapshot: ClientBookingsSnapshot
+    let bookingFlow: MobileBookingFlowResponse?
+    let slots: [MobileBookingFlowSlot]
+    let slotsLoading: Bool
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let mutatingCardId: String?
+    let step: NativeClientBookingStep
+    let selectedLocation: MobileBookingFlowLocation?
+    let selectedClassType: MobileBookingFlowClassType?
+    let selectedTeacher: MobileBookingFlowTeacher?
+    let selectedDate: Date
+    let selectedSlot: MobileBookingFlowSlot?
+    let selectedBookingType: String
+    let selectedOfferId: String?
+    let autoRenew: Bool
+    let onBack: () -> Void
+    let onSelectLocation: (MobileBookingFlowLocation) -> Void
+    let onSelectClassType: (MobileBookingFlowClassType) -> Void
+    let onSelectTeacher: (MobileBookingFlowTeacher?) async -> Void
+    let onSelectDate: (Date) async -> Void
+    let onSelectSlot: (MobileBookingFlowSlot) -> Void
+    let onSelectBookingType: (String, String?) -> Void
+    let onAutoRenewChange: (Bool) -> Void
+    let onBookingAction: ((NativeBookingCard) -> Void)?
+    let onConfirmBooking: () async -> Void
+
+    private var resolvedFlow: MobileBookingFlowNormal? {
+        guard let bookingFlow else { return nil }
+        return NativeBookingFlowResolver.resolve(
+            base: bookingFlow.bookingFlowConfig.normal,
+            classType: selectedClassType,
+            location: selectedLocation
+        )
+    }
+
+    private var selectedLocationCredits: Int {
+        guard let bookingFlow else { return 0 }
+        if bookingFlow.client.locationScopedCreditsEnabled, let selectedLocation {
+            return bookingFlow.client.creditBalances.first(where: { $0.locationId == selectedLocation.id })?.credits ?? 0
+        }
+        return bookingFlow.client.credits
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                NativeHeroCard(
+                    eyebrow: "Bookings",
+                    title: "Your classes",
+                    summary: bookingFlow.map { "\($0.client.credits) credit\($0.client.credits == 1 ? "" : "s") available" } ?? snapshot.creditSummary,
+                    theme: theme,
+                    typography: typography,
+                    trailingDetail: "Book in a few steps"
+                )
+
+                if !snapshot.upcoming.isEmpty {
+                    NativeSection(title: "Coming up", theme: theme) {
+                        VStack(spacing: 12) {
+                            ForEach(snapshot.upcoming) { booking in
+                                NativeBookingCardView(
+                                    card: booking,
+                                    theme: theme,
+                                    isBusy: mutatingCardId == booking.id,
+                                    onAction: onBookingAction == nil ? nil : { onBookingAction?(booking) }
+                                )
+                                .environment(\.nativeTypography, typography)
+                            }
+                        }
+                    }
+                }
+
+                NativeSection(title: "Book a class", theme: theme) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        NativeBookingFlowProgress(step: step, theme: theme, typography: typography)
+                        if step != .location {
+                            Button(action: onBack) {
+                                Label("Back", systemImage: "chevron.left")
+                                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        }
+                        bookingStepContent
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+        }
+    }
+
+    @ViewBuilder
+    private var bookingStepContent: some View {
+        if let bookingFlow {
+            switch step {
+            case .location:
+                VStack(spacing: 10) {
+                    ForEach(bookingFlow.locations) { location in
+                        NativeBookingChoiceButton(
+                            title: location.name,
+                            subtitle: [location.city, location.state].compactMap { $0 }.joined(separator: ", "),
+                            isSelected: selectedLocation?.id == location.id,
+                            theme: theme,
+                            typography: typography
+                        ) {
+                            onSelectLocation(location)
+                        }
+                    }
+                }
+            case .classType:
+                VStack(spacing: 10) {
+                    ForEach(bookingFlow.classTypes) { classType in
+                        NativeBookingChoiceButton(
+                            title: classType.name,
+                            subtitle: "\(classType.duration) min • from \(NativeBookingFlowResolver.formatPrice(NativeBookingFlowResolver.price(for: classType, mode: "single", offerId: nil, flow: resolvedFlow), currency: currencyForSelectedLocation(in: bookingFlow)))",
+                            isSelected: selectedClassType?.id == classType.id,
+                            theme: theme,
+                            typography: typography
+                        ) {
+                            onSelectClassType(classType)
+                        }
+                    }
+                }
+            case .teacher:
+                VStack(spacing: 10) {
+                    NativeBookingChoiceButton(
+                        title: "Any teacher",
+                        subtitle: "Show every available class time.",
+                        isSelected: selectedTeacher == nil,
+                        theme: theme,
+                        typography: typography
+                    ) {
+                        Task { await onSelectTeacher(nil) }
+                    }
+                    ForEach(bookingFlow.teachers) { teacher in
+                        NativeBookingChoiceButton(
+                            title: "\(teacher.firstName) \(teacher.lastName)",
+                            subtitle: "Filter times by this teacher.",
+                            isSelected: selectedTeacher?.id == teacher.id,
+                            theme: theme,
+                            typography: typography
+                        ) {
+                            Task { await onSelectTeacher(teacher) }
+                        }
+                    }
+                }
+            case .time:
+                VStack(alignment: .leading, spacing: 14) {
+                    NativeDayNavigator(
+                        selectedDate: .constant(selectedDate),
+                        theme: theme,
+                        typography: typography,
+                        onSelectDate: { date in
+                            await onSelectDate(date)
+                        }
+                    )
+                    if slotsLoading {
+                        ProgressView()
+                            .tint(Color(studioHex: theme.primaryColorHex))
+                            .frame(maxWidth: .infinity)
+                    } else if slots.isEmpty {
+                        Text("No times available for this date.")
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 20)
+                    } else {
+                        VStack(spacing: 10) {
+                            ForEach(slots) { slot in
+                                NativeBookingChoiceButton(
+                                    title: NativeLiveMapper.timeLabel(slot.startTime),
+                                    subtitle: "\(slot.teacher.firstName) \(slot.teacher.lastName) • \(slot.spotsLeft) spot\(slot.spotsLeft == 1 ? "" : "s") left",
+                                    isSelected: selectedSlot?.id == slot.id,
+                                    theme: theme,
+                                    typography: typography
+                                ) {
+                                    onSelectSlot(slot)
+                                }
+                                .disabled(slot.isFull)
+                                .opacity(slot.isFull ? 0.45 : 1)
+                            }
+                        }
+                    }
+                }
+            case .checkout:
+                NativeBookingCheckoutStep(
+                    flow: resolvedFlow,
+                    bookingFlow: bookingFlow,
+                    classType: selectedClassType,
+                    location: selectedLocation,
+                    slot: selectedSlot,
+                    currency: currencyForSelectedLocation(in: bookingFlow),
+                    selectedBookingType: selectedBookingType,
+                    selectedOfferId: selectedOfferId,
+                    autoRenew: autoRenew,
+                    availableCredits: selectedLocationCredits,
+                    theme: theme,
+                    typography: typography,
+                    isBusy: selectedSlot.map { mutatingCardId == $0.id } ?? false,
+                    onSelectBookingType: onSelectBookingType,
+                    onAutoRenewChange: onAutoRenewChange,
+                    onConfirmBooking: onConfirmBooking
+                )
+            }
+        } else {
+            Text("Booking flow is updating. Please try again shortly.")
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+        }
+    }
+
+    private func currencyForSelectedLocation(in bookingFlow: MobileBookingFlowResponse) -> String {
+        guard let selectedLocation else { return bookingFlow.defaultCurrency }
+        return bookingFlow.locationCurrencies.first(where: { $0.locationId == selectedLocation.id })?.currency ?? bookingFlow.defaultCurrency
+    }
+}
+
+private struct NativeBookingFlowProgress: View {
+    let step: NativeClientBookingStep
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(step.title)
+                .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            HStack(spacing: 6) {
+                ForEach(NativeClientBookingStep.allCases, id: \.rawValue) { item in
+                    Capsule()
+                        .fill(progressColor(for: item))
+                        .frame(height: 5)
+                }
+            }
+        }
+    }
+
+    private func progressColor(for item: NativeClientBookingStep) -> Color {
+        let all = NativeClientBookingStep.allCases
+        guard
+            let currentIndex = all.firstIndex(of: step),
+            let itemIndex = all.firstIndex(of: item)
+        else {
+            return Color(studioHex: theme.subtleColorHex)
+        }
+        return itemIndex <= currentIndex ? Color(studioHex: theme.primaryColorHex) : Color(studioHex: theme.subtleColorHex)
+    }
+}
+
+private struct NativeBookingChoiceButton: View {
+    let title: String
+    let subtitle: String
+    let isSelected: Bool
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer()
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "chevron.right")
+                    .foregroundStyle(Color(studioHex: isSelected ? theme.primaryColorHex : theme.textMutedHex))
+            }
+            .padding(14)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color(studioHex: isSelected ? theme.primaryColorHex : theme.subtleColorHex), lineWidth: isSelected ? 1.5 : 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct NativeBookingCheckoutStep: View {
+    let flow: MobileBookingFlowNormal?
+    let bookingFlow: MobileBookingFlowResponse
+    let classType: MobileBookingFlowClassType?
+    let location: MobileBookingFlowLocation?
+    let slot: MobileBookingFlowSlot?
+    let currency: String
+    let selectedBookingType: String
+    let selectedOfferId: String?
+    let autoRenew: Bool
+    let availableCredits: Int
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let isBusy: Bool
+    let onSelectBookingType: (String, String?) -> Void
+    let onAutoRenewChange: (Bool) -> Void
+    let onConfirmBooking: () async -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            NativeBookingSummaryPanel(
+                className: classType?.name ?? "Selected class",
+                locationName: location?.name ?? "Selected location",
+                timeLabel: slot.map { NativeLiveMapper.timeLabel($0.startTime) } ?? "Selected time",
+                teacherName: slot.map { "\($0.teacher.firstName) \($0.teacher.lastName)" } ?? "Selected teacher",
+                theme: theme,
+                typography: typography
+            )
+
+            if let flow {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Choose your plan")
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                    if flow.enabledModes.contains("single"), let singleOffer {
+                        NativeBookingPlanModeCard(
+                            title: singleTitle(for: singleOffer),
+                            subtitle: availableCredits > 0 ? "Use 1 class credit for this booking." : singleOffer.description,
+                            price: availableCredits > 0 ? "Use credit" : priceLabel(mode: "single", offerId: singleOffer.id),
+                            badge: availableCredits > 0 ? "\(availableCredits) credit\(availableCredits == 1 ? "" : "s")" : nil,
+                            systemImage: "calendar",
+                            isSelected: selectedBookingType == "single",
+                            theme: theme,
+                            typography: typography
+                        ) {
+                            onSelectBookingType("single", singleOffer.id)
+                        }
+                        if selectedBookingType == "single", flow.singleOffers.count > 1 {
+                            NativeBookingOfferList(
+                                options: flow.singleOffers.map { offer in
+                                    NativeBookingCheckoutOption(
+                                        id: offer.id,
+                                        title: offer.label,
+                                        subtitle: offer.description,
+                                        price: priceLabel(mode: "single", offerId: offer.id),
+                                        badge: nil
+                                    )
+                                },
+                                selectedOfferId: selectedOfferId,
+                                theme: theme,
+                                typography: typography
+                            ) { offerId in
+                                onSelectBookingType("single", offerId)
+                            }
+                        }
+                    }
+
+                    if flow.enabledModes.contains("recurring"), let subscriptionOffer {
+                        NativeBookingPlanModeCard(
+                            title: "Membership",
+                            subtitle: subscriptionOffer.description,
+                            price: recurringPriceLabel(for: subscriptionOffer),
+                            badge: subscriptionSavingBadge,
+                            systemImage: "arrow.triangle.2.circlepath",
+                            isSelected: selectedBookingType == "recurring",
+                            theme: theme,
+                            typography: typography
+                        ) {
+                            onSelectBookingType("recurring", subscriptionOffer.id)
+                        }
+                        if selectedBookingType == "recurring" {
+                            NativeBookingMembershipDetail(
+                                offer: subscriptionOffer,
+                                savingBadge: savingBadge(forSubscription: subscriptionOffer),
+                                theme: theme,
+                                typography: typography
+                            )
+                            if flow.subscriptionOffers.count > 1 {
+                                NativeBookingOfferList(
+                                    options: flow.subscriptionOffers.map { offer in
+                                        NativeBookingCheckoutOption(
+                                            id: offer.id,
+                                            title: offer.label,
+                                            subtitle: subscriptionCadence(for: offer),
+                                            price: recurringPriceLabel(for: offer),
+                                            badge: savingBadge(forSubscription: offer)
+                                        )
+                                    },
+                                    selectedOfferId: selectedOfferId,
+                                    theme: theme,
+                                    typography: typography
+                                ) { offerId in
+                                    onSelectBookingType("recurring", offerId)
+                                }
+                            }
+                        }
+                    }
+
+                    if flow.enabledModes.contains("pack"), let packOffer {
+                        NativeBookingPlanModeCard(
+                            title: "Class Pack",
+                            subtitle: packOffer.description,
+                            price: priceLabel(mode: "pack", offerId: packOffer.id),
+                            badge: packSavingBadge,
+                            systemImage: "sparkles",
+                            isSelected: selectedBookingType == "pack",
+                            theme: theme,
+                            typography: typography
+                        ) {
+                            onSelectBookingType("pack", packOffer.id)
+                        }
+                        if selectedBookingType == "pack" {
+                            NativeBookingPackDetail(
+                                offer: packOffer,
+                                savingBadge: savingBadge(forPack: packOffer),
+                                autoRenew: autoRenew,
+                                autoRenewAvailable: flow.autoRenewPackEnabled && packOffer.autoRenewEnabled,
+                                theme: theme,
+                                typography: typography,
+                                onAutoRenewChange: onAutoRenewChange
+                            )
+                            if flow.packOffers.count > 1 {
+                                NativeBookingPackSizePicker(
+                                    offers: flow.packOffers,
+                                    selectedOfferId: selectedOfferId,
+                                    currency: currency,
+                                    classType: classType,
+                                    flow: flow,
+                                    theme: theme,
+                                    typography: typography
+                                ) { offerId in
+                                    onSelectBookingType("pack", offerId)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            NativeBookingTotalPanel(
+                label: totalLabel,
+                value: totalPriceLabel,
+                note: checkoutNote,
+                theme: theme,
+                typography: typography
+            )
+
+            Button {
+                Task { await onConfirmBooking() }
+            } label: {
+                HStack {
+                    Spacer()
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(Color(studioHex: theme.canvasColorHex))
+                    }
+                    Text(isBusy ? "Working..." : confirmLabel)
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    Spacer()
+                }
+                .foregroundStyle(Color(studioHex: theme.canvasColorHex))
+                .padding(.vertical, 15)
+                .background(Color(studioHex: theme.primaryColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy || slot == nil)
+        }
+    }
+
+    private var summaryText: String {
+        let time = slot.map { NativeLiveMapper.timeLabel($0.startTime) } ?? "Selected time"
+        let teacher = slot.map { "\($0.teacher.firstName) \($0.teacher.lastName)" } ?? ""
+        return [location?.name, time, teacher].compactMap { value in
+            guard let value, !value.isEmpty else { return nil }
+            return value
+        }.joined(separator: " • ")
+    }
+
+    private var confirmLabel: String {
+        if selectedBookingType == "single", availableCredits > 0 {
+            return "Use Credit & Confirm"
+        }
+        if selectedBookingType == "single" {
+            return "Pay \(totalPriceLabel) & Book"
+        }
+        if selectedBookingType == "pack" {
+            return "Buy Pack & Book"
+        }
+        if selectedBookingType == "recurring" {
+            return "Start Membership"
+        }
+        return "Continue to Payment"
+    }
+
+    private var singleOffer: MobileBookingFlowSingleOffer? {
+        guard let flow else { return nil }
+        if selectedBookingType == "single", let selectedOfferId {
+            return flow.singleOffers.first(where: { $0.id == selectedOfferId }) ?? flow.singleOffers.first
+        }
+        if flow.defaultSelection.mode == "single", let offerId = flow.defaultSelection.offerId {
+            return flow.singleOffers.first(where: { $0.id == offerId }) ?? flow.singleOffers.first
+        }
+        return flow.singleOffers.first
+    }
+
+    private var subscriptionOffer: MobileBookingFlowSubscriptionOffer? {
+        guard let flow else { return nil }
+        if selectedBookingType == "recurring", let selectedOfferId {
+            return flow.subscriptionOffers.first(where: { $0.id == selectedOfferId }) ?? flow.subscriptionOffers.first
+        }
+        if flow.defaultSelection.mode == "recurring", let offerId = flow.defaultSelection.offerId {
+            return flow.subscriptionOffers.first(where: { $0.id == offerId }) ?? flow.subscriptionOffers.first
+        }
+        return flow.subscriptionOffers.first
+    }
+
+    private var packOffer: MobileBookingFlowPackOffer? {
+        guard let flow else { return nil }
+        if selectedBookingType == "pack", let selectedOfferId {
+            return flow.packOffers.first(where: { $0.id == selectedOfferId }) ?? flow.packOffers.first
+        }
+        if flow.defaultSelection.mode == "pack", let offerId = flow.defaultSelection.offerId {
+            return flow.packOffers.first(where: { $0.id == offerId }) ?? flow.packOffers.first
+        }
+        return flow.packOffers.first
+    }
+
+    private var selectedPackOffer: MobileBookingFlowPackOffer? {
+        guard let flow else { return nil }
+        return flow.packOffers.first(where: { $0.id == selectedOfferId }) ?? packOffer
+    }
+
+    private var totalLabel: String {
+        if selectedBookingType == "pack", let selectedPackOffer {
+            return "Total (\(selectedPackOffer.packSize) classes)"
+        }
+        if selectedBookingType == "recurring" {
+            return "Membership payment"
+        }
+        return "Today"
+    }
+
+    private var totalPriceLabel: String {
+        if selectedBookingType == "single", availableCredits > 0 {
+            return "Credit"
+        }
+        return priceLabel(mode: selectedBookingType, offerId: selectedOfferId)
+    }
+
+    private var checkoutNote: String {
+        if selectedBookingType == "single", availableCredits > 0 {
+            return "No card charge. One credit will be used for this class."
+        }
+        if selectedBookingType == "pack", let selectedPackOffer {
+            let remaining = max(selectedPackOffer.packSize - 1, 0)
+            return "This class is booked now. \(remaining) remaining credit\(remaining == 1 ? "" : "s") will be added to your account."
+        }
+        if selectedBookingType == "recurring", let subscriptionOffer {
+            return "\(subscriptionCadence(for: subscriptionOffer)). You can manage cancellation from your account."
+        }
+        return "Secure payment is handled by Stripe in the app."
+    }
+
+    private var subscriptionSavingBadge: String? {
+        guard let flow, !flow.subscriptionOffers.isEmpty else { return nil }
+        let bestSaving = flow.subscriptionOffers.map { savingPercent(forSubscription: $0) }.max() ?? 0
+        return bestSaving > 0 ? "Save up to \(bestSaving)%" : nil
+    }
+
+    private var packSavingBadge: String? {
+        guard let flow, !flow.packOffers.isEmpty else { return nil }
+        let bestSaving = flow.packOffers.map { savingPercent(forPack: $0) }.max() ?? 0
+        return bestSaving > 0 ? "Save up to \(bestSaving)%" : nil
+    }
+
+    private func singleTitle(for offer: MobileBookingFlowSingleOffer) -> String {
+        if offer.pricingMode == "classPrice", offer.fixedPrice == nil, (offer.discountPercent ?? 0) == 0 {
+            return "Drop-in Class"
+        }
+        return offer.label
+    }
+
+    private func recurringPriceLabel(for offer: MobileBookingFlowSubscriptionOffer) -> String {
+        let countPrefix = offer.intervalCount > 1 ? "\(offer.intervalCount) " : ""
+        let pluralSuffix = offer.intervalCount > 1 ? "s" : ""
+        return "\(priceLabel(mode: "recurring", offerId: offer.id))/\(countPrefix)\(offer.billingInterval)\(pluralSuffix)"
+    }
+
+    private func subscriptionCadence(for offer: MobileBookingFlowSubscriptionOffer) -> String {
+        if offer.intervalCount > 1 {
+            return "Renews every \(offer.intervalCount) \(offer.billingInterval)s"
+        }
+        return "Renews every \(offer.billingInterval)"
+    }
+
+    private func savingBadge(forSubscription offer: MobileBookingFlowSubscriptionOffer) -> String? {
+        let saving = savingPercent(forSubscription: offer)
+        return saving > 0 ? "Save \(saving)%" : nil
+    }
+
+    private func savingBadge(forPack offer: MobileBookingFlowPackOffer) -> String? {
+        let saving = savingPercent(forPack: offer)
+        return saving > 0 ? "Save \(saving)%" : nil
+    }
+
+    private func savingPercent(forSubscription offer: MobileBookingFlowSubscriptionOffer) -> Int {
+        guard let classType else { return 0 }
+        let single = max(NativeBookingFlowResolver.price(for: classType, mode: "single", offerId: singleOffer?.id, flow: flow), 0.01)
+        let subscription = NativeBookingFlowResolver.price(for: classType, mode: "recurring", offerId: offer.id, flow: flow)
+        return max(0, Int(((1 - (subscription / single)) * 100).rounded()))
+    }
+
+    private func savingPercent(forPack offer: MobileBookingFlowPackOffer) -> Int {
+        guard let classType else { return 0 }
+        let single = max(NativeBookingFlowResolver.price(for: classType, mode: "single", offerId: singleOffer?.id, flow: flow), 0.01)
+        let total = NativeBookingFlowResolver.price(for: classType, mode: "pack", offerId: offer.id, flow: flow)
+        let perClass = total / Double(max(offer.packSize, 1))
+        return max(0, Int(((1 - (perClass / single)) * 100).rounded()))
+    }
+
+    private func priceLabel(mode: String, offerId: String?) -> String {
+        guard let classType else { return "" }
+        return NativeBookingFlowResolver.formatPrice(
+            NativeBookingFlowResolver.price(for: classType, mode: mode, offerId: offerId, flow: flow),
+            currency: currency
+        )
+    }
+}
+
+private struct NativeBookingSummaryPanel: View {
+    let className: String
+    let locationName: String
+    let timeLabel: String
+    let teacherName: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(className)
+                .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+            VStack(spacing: 10) {
+                NativeBookingSummaryRow(systemImage: "mappin.and.ellipse", label: "Location", value: locationName, theme: theme, typography: typography)
+                NativeBookingSummaryRow(systemImage: "clock", label: "Time", value: timeLabel, theme: theme, typography: typography)
+                NativeBookingSummaryRow(systemImage: "person.fill", label: "Teacher", value: teacherName, theme: theme, typography: typography)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+private struct NativeBookingSummaryRow: View {
+    let systemImage: String
+    let label: String
+    let value: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .frame(width: 18)
+            Text(label)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Spacer()
+            Text(value)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+private struct NativeBookingPlanModeCard: View {
+    let title: String
+    let subtitle: String
+    let price: String
+    let badge: String?
+    let systemImage: String
+    let isSelected: Bool
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color(studioHex: isSelected ? theme.canvasColorHex : theme.textMutedHex))
+                    .frame(width: 40, height: 40)
+                    .background(Color(studioHex: isSelected ? theme.primaryColorHex : theme.subtleColorHex))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        if let badge, !badge.isEmpty {
+                            Text(badge)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color(studioHex: theme.primaryColorHex).opacity(0.10))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    Text(subtitle)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                VStack(alignment: .trailing, spacing: 7) {
+                    Text(price)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .multilineTextAlignment(.trailing)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(Color(studioHex: isSelected ? theme.primaryColorHex : theme.textMutedHex))
+                }
+            }
+            .padding(14)
+            .background(Color(studioHex: isSelected ? theme.primaryColorHex : theme.surfaceColorHex).opacity(isSelected ? 0.08 : 1))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color(studioHex: isSelected ? theme.primaryColorHex : theme.subtleColorHex), lineWidth: isSelected ? 1.5 : 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct NativeBookingCheckoutOption: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let price: String
+    let badge: String?
+}
+
+private struct NativeBookingSmallBadge: View {
+    let text: String?
+    let theme: StudioTheme
+
+    var body: some View {
+        if let text, !text.isEmpty {
+            Text(text)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color(studioHex: theme.primaryColorHex).opacity(0.10))
+                .clipShape(Capsule())
+        }
+    }
+}
+
+private struct NativeBookingOfferList: View {
+    let options: [NativeBookingCheckoutOption]
+    let selectedOfferId: String?
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(options) { option in
+                Button {
+                    onSelect(option.id)
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(option.title)
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                                NativeBookingSmallBadge(text: option.badge, theme: theme)
+                            }
+                            Text(option.subtitle)
+                                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Text(option.price)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .padding(12)
+                    .background(Color(studioHex: selectedOfferId == option.id ? theme.primaryColorHex : theme.surfaceColorHex).opacity(selectedOfferId == option.id ? 0.08 : 1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color(studioHex: selectedOfferId == option.id ? theme.primaryColorHex : theme.subtleColorHex), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .background(Color(studioHex: theme.subtleColorHex).opacity(0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct NativeBookingMembershipDetail: View {
+    let offer: MobileBookingFlowSubscriptionOffer
+    let savingBadge: String?
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                Text(offer.label)
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                if let savingBadge {
+                    Text(savingBadge)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color(studioHex: theme.primaryColorHex).opacity(0.10))
+                        .clipShape(Capsule())
+                }
+            }
+            Text("This reserves the selected class and starts the recurring membership.")
+                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+        }
+        .padding(14)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private struct NativeBookingPackDetail: View {
+    let offer: MobileBookingFlowPackOffer
+    let savingBadge: String?
+    let autoRenew: Bool
+    let autoRenewAvailable: Bool
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onAutoRenewChange: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                Text("\(offer.packSize) total class credits")
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                if let savingBadge {
+                    Text(savingBadge)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color(studioHex: theme.primaryColorHex).opacity(0.10))
+                        .clipShape(Capsule())
+                }
+            }
+            Text("Your selected class is booked now and the rest stay on the account for future bookings.")
+                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Auto-renew pack")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Text(autoRenewAvailable ? "Buy another pack automatically when empty." : "Disabled for this pack.")
+                        .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { autoRenew },
+                    set: { nextValue in onAutoRenewChange(nextValue) }
+                ))
+                .labelsHidden()
+                .tint(Color(studioHex: theme.primaryColorHex))
+                .disabled(!autoRenewAvailable)
+            }
+            .padding(12)
+            .background(Color(studioHex: theme.canvasColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .padding(14)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private struct NativeBookingPackSizePicker: View {
+    let offers: [MobileBookingFlowPackOffer]
+    let selectedOfferId: String?
+    let currency: String
+    let classType: MobileBookingFlowClassType?
+    let flow: MobileBookingFlowNormal?
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(offers) { offer in
+                Button {
+                    onSelect(offer.id)
+                } label: {
+                    VStack(spacing: 4) {
+                        Text("\(offer.packSize)")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        Text("classes")
+                            .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        Text(price(for: offer))
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity)
+                    .background(Color(studioHex: selectedOfferId == offer.id ? theme.primaryColorHex : theme.surfaceColorHex).opacity(selectedOfferId == offer.id ? 0.08 : 1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color(studioHex: selectedOfferId == offer.id ? theme.primaryColorHex : theme.subtleColorHex), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func price(for offer: MobileBookingFlowPackOffer) -> String {
+        guard let classType else { return "" }
+        return NativeBookingFlowResolver.formatPrice(
+            NativeBookingFlowResolver.price(for: classType, mode: "pack", offerId: offer.id, flow: flow),
+            currency: currency
+        )
+    }
+}
+
+private struct NativeBookingTotalPanel: View {
+    let label: String
+    let value: String
+    let note: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label)
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                Spacer()
+                Text(value)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    .multilineTextAlignment(.trailing)
+            }
+            Text(note)
+                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct NativeBookingOptionButton: View {
+    let title: String
+    let subtitle: String
+    let price: String
+    let isSelected: Bool
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Text(subtitle)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(price)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(Color(studioHex: isSelected ? theme.primaryColorHex : theme.textMutedHex))
+                }
+            }
+            .padding(14)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color(studioHex: isSelected ? theme.primaryColorHex : theme.subtleColorHex), lineWidth: isSelected ? 1.5 : 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private enum NativeBookingFlowResolver {
+    static func resolve(base: MobileBookingFlowNormal, classType: MobileBookingFlowClassType?, location: MobileBookingFlowLocation?) -> MobileBookingFlowNormal {
+        var flow = base
+        if let override = classType?.bookingFlowConfig {
+            flow = MobileBookingFlowNormal(
+                enabledModes: override.enabledModes ?? flow.enabledModes,
+                defaultMode: override.defaultMode ?? flow.defaultMode,
+                defaultSelection: override.defaultSelection ?? flow.defaultSelection,
+                subscriptionDiscountPercent: flow.subscriptionDiscountPercent,
+                subscriptionLabel: flow.subscriptionLabel,
+                subscriptionDescription: flow.subscriptionDescription,
+                packSizes: flow.packSizes,
+                packDiscountPercentBySize: flow.packDiscountPercentBySize,
+                autoRenewPackEnabled: flow.autoRenewPackEnabled,
+                singleOffers: override.singleOffers ?? flow.singleOffers,
+                subscriptionOffers: override.subscriptionOffers ?? flow.subscriptionOffers,
+                packOffers: override.packOffers ?? flow.packOffers,
+                locationOverrides: override.locationOverrides ?? flow.locationOverrides
+            )
+        }
+
+        guard let location else { return flow }
+        let locationName = location.name.lowercased()
+        guard let locationOverride = flow.locationOverrides?.first(where: { entry in
+            entry.locationId == location.id || entry.locationName?.lowercased() == locationName
+        }) else {
+            return flow
+        }
+        return MobileBookingFlowNormal(
+            enabledModes: locationOverride.enabledModes ?? flow.enabledModes,
+            defaultMode: locationOverride.defaultMode ?? flow.defaultMode,
+            defaultSelection: locationOverride.defaultSelection ?? flow.defaultSelection,
+            subscriptionDiscountPercent: flow.subscriptionDiscountPercent,
+            subscriptionLabel: flow.subscriptionLabel,
+            subscriptionDescription: flow.subscriptionDescription,
+            packSizes: flow.packSizes,
+            packDiscountPercentBySize: flow.packDiscountPercentBySize,
+            autoRenewPackEnabled: flow.autoRenewPackEnabled,
+            singleOffers: locationOverride.singleOffers ?? flow.singleOffers,
+            subscriptionOffers: locationOverride.subscriptionOffers ?? flow.subscriptionOffers,
+            packOffers: locationOverride.packOffers ?? flow.packOffers,
+            locationOverrides: flow.locationOverrides
+        )
+    }
+
+    static func price(for classType: MobileBookingFlowClassType, mode: String, offerId: String?, flow: MobileBookingFlowNormal?) -> Double {
+        guard let flow else { return classType.price }
+        if mode == "recurring" {
+            let offer = flow.subscriptionOffers.first(where: { $0.id == offerId }) ?? flow.subscriptionOffers.first
+            if let fixedPrice = offer?.fixedPrice { return fixedPrice }
+            let discount = offer?.discountPercent ?? flow.subscriptionDiscountPercent
+            return classType.price * (1 - discount / 100)
+        }
+        if mode == "pack" {
+            let offer = flow.packOffers.first(where: { $0.id == offerId }) ?? flow.packOffers.first
+            if let fixedPrice = offer?.fixedPrice { return fixedPrice }
+            let packSize = Double(offer?.packSize ?? flow.packSizes.first ?? 1)
+            let discount = offer?.discountPercent ?? flow.packDiscountPercentBySize[String(Int(packSize))] ?? 0
+            return classType.price * packSize * (1 - discount / 100)
+        }
+        let offer = flow.singleOffers.first(where: { $0.id == offerId }) ?? flow.singleOffers.first
+        if offer?.pricingMode == "fixedPrice", let fixedPrice = offer?.fixedPrice { return fixedPrice }
+        if offer?.pricingMode == "discountPercent", let discount = offer?.discountPercent {
+            return classType.price * (1 - discount / 100)
+        }
+        return classType.price
+    }
+
+    static func formatPrice(_ amount: Double, currency: String) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency.uppercased()
+        formatter.maximumFractionDigits = amount.rounded() == amount ? 0 : 2
+        return formatter.string(from: NSNumber(value: amount)) ?? "\(currency.uppercased()) \(amount)"
+    }
+}
+
+private struct NativeBookingReviewSheet: View {
+    let card: NativeBookingCard
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let isBusy: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    private var confirmLabel: String {
+        if card.actionLabel.isEmpty || card.actionLabel == "Book" {
+            return "Continue"
+        }
+        return card.actionLabel
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Review your booking")
+                        .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    Text("Check the class details before we reserve your space.")
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                }
+                Spacer()
+                Button(action: onCancel) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .frame(width: 34, height: 34)
+                        .background(Color(studioHex: theme.surfaceColorHex))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text(card.title)
+                    .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                NativeBookingReviewRow(systemImage: "calendar", label: "When", value: card.scheduleLabel, theme: theme)
+                NativeBookingReviewRow(systemImage: "person.fill", label: "Teacher", value: card.teacherName, theme: theme)
+                NativeBookingReviewRow(systemImage: "mappin.and.ellipse", label: "Location", value: card.locationName, theme: theme)
+            }
+            .padding(16)
+            .background(Color(studioHex: theme.surfaceColorHex))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 10) {
+                NativeBookingStepRow(number: "1", title: "Select class", detail: "You chose \(card.title).", theme: theme, typography: typography)
+                NativeBookingStepRow(number: "2", title: "Confirm details", detail: card.detail ?? "We will use your available credit or continue to secure payment.", theme: theme, typography: typography)
+                NativeBookingStepRow(number: "3", title: "Reserve space", detail: "Your booking appears in Upcoming once complete.", theme: theme, typography: typography)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                onConfirm()
+            } label: {
+                HStack {
+                    Spacer()
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(Color(studioHex: theme.canvasColorHex))
+                    }
+                    Text(isBusy ? "Working..." : confirmLabel)
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    Spacer()
+                }
+                .foregroundStyle(Color(studioHex: theme.canvasColorHex))
+                .padding(.vertical, 15)
+                .background(Color(studioHex: theme.primaryColorHex))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
+        }
+        .padding(22)
+        .background(Color(studioHex: theme.canvasColorHex))
+    }
+}
+
+private struct NativeBookingReviewRow: View {
+    let systemImage: String
+    let label: String
+    let value: String
+    let theme: StudioTheme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .frame(width: 18)
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Spacer()
+            Text(value)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+private struct NativeBookingStepRow: View {
+    let number: String
+    let title: String
+    let detail: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(number)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Color(studioHex: theme.canvasColorHex))
+                .frame(width: 24, height: 24)
+                .background(Color(studioHex: theme.primaryColorHex))
+                .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                Text(detail)
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
@@ -2272,9 +3683,11 @@ private struct NativeRecentBookingCard: View {
     let booking: MobileScheduleDetailRecentBooking
     let theme: StudioTheme
     let typography: StudioTypography
+    let isUpdating: Bool
+    let onStatusChange: ((String) -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("\(booking.client.firstName) \(booking.client.lastName)")
                 .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
@@ -2293,11 +3706,91 @@ private struct NativeRecentBookingCard: View {
                     .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
             }
+
+            if let onStatusChange {
+                HStack(spacing: 8) {
+                    if booking.status != "COMPLETED" {
+                        NativeAttendanceButton(
+                            title: "Check in",
+                            systemImage: "checkmark.circle.fill",
+                            tone: .active,
+                            isBusy: isUpdating,
+                            theme: theme,
+                            action: { onStatusChange("COMPLETED") }
+                        )
+                    }
+                    if booking.status != "NO_SHOW" {
+                        NativeAttendanceButton(
+                            title: "No show",
+                            systemImage: "xmark.circle.fill",
+                            tone: .warning,
+                            isBusy: isUpdating,
+                            theme: theme,
+                            action: { onStatusChange("NO_SHOW") }
+                        )
+                    }
+                    if booking.status != "CONFIRMED" {
+                        NativeAttendanceButton(
+                            title: "Undo",
+                            systemImage: "arrow.uturn.backward.circle.fill",
+                            tone: .calm,
+                            isBusy: isUpdating,
+                            theme: theme,
+                            action: { onStatusChange("CONFIRMED") }
+                        )
+                    }
+                }
+            }
         }
         .padding(18)
         .background(Color(studioHex: theme.surfaceColorHex))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 2)
+    }
+}
+
+private struct NativeAttendanceButton: View {
+    let title: String
+    let systemImage: String
+    let tone: NativeStatusTone
+    let isBusy: Bool
+    let theme: StudioTheme
+    let action: () -> Void
+
+    private var color: Color {
+        switch tone {
+        case .active:
+            return Color(studioHex: theme.primaryColorHex)
+        case .warning:
+            return Color.orange
+        case .calm:
+            return Color(studioHex: theme.textMutedHex)
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(color)
+                } else {
+                    Image(systemName: systemImage)
+                }
+                Text(isBusy ? "Saving" : title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(color.opacity(0.12))
+            .clipShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
     }
 }
 

@@ -536,6 +536,74 @@ export async function decrementClientCredit(
   return { ok: true as const, balanceAfter: client.credits }
 }
 
+export async function decrementClientCreditGrant(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    locationId?: string | null
+    grantId: string
+    ledger: CreditLedgerInput
+  }
+) {
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  if (locationScoped && !input.locationId) return { ok: false as const, balanceAfter: 0 }
+
+  const grant = await tx.clientCreditGrant.findFirst({
+    where: {
+      id: input.grantId,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      status: "ACTIVE",
+      remainingCredits: { gt: 0 },
+      ...(locationScoped ? { locationId: input.locationId || null } : {}),
+    },
+    select: {
+      id: true,
+      remainingCredits: true,
+      clientBookingPlanId: true,
+    },
+  })
+
+  if (!grant) return { ok: false as const, balanceAfter: await getClientCreditBalance(tx, input) }
+
+  const updatedGrant = await tx.clientCreditGrant.update({
+    where: { id: grant.id },
+    data: { remainingCredits: { decrement: 1 } },
+    select: { remainingCredits: true },
+  })
+  await markGrantStatusAfterUse(tx, grant.id, updatedGrant.remainingCredits)
+
+  const balanceAfter = await updateFastBalance(tx, { ...input, delta: -1 })
+
+  if (grant.clientBookingPlanId) {
+    await tx.clientBookingPlan.update({
+      where: { id: grant.clientBookingPlanId },
+      data: { creditsUsedInInterval: { increment: 1 } },
+    })
+  }
+
+  await tx.clientCreditLedger.create({
+    data: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: input.locationId || null,
+      delta: -1,
+      balanceAfter,
+      reason: input.ledger.reason,
+      source: input.ledger.source || null,
+      bookingId: input.ledger.bookingId || null,
+      paymentId: input.ledger.paymentId || null,
+      clientBookingPlanId: input.ledger.clientBookingPlanId || grant.clientBookingPlanId || null,
+      clientCreditGrantId: grant.id,
+      metadata: input.ledger.metadata ?? undefined,
+    },
+  })
+
+  return { ok: true as const, balanceAfter }
+}
+
 export async function incrementClientCredit(
   tx: CreditTx,
   input: {

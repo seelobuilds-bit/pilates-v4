@@ -65,9 +65,6 @@ export async function runStudioReport(args: {
   const reportDisplayCurrency = displayCurrency || studioCurrency || paymentCurrencies[0] || "usd"
 
   const revenue = buildRevenueSummary({
-    bookings,
-    previousBookings,
-    monthlyBookings,
     storeOrders,
     previousStoreOrders,
     monthlyStoreOrders,
@@ -80,9 +77,6 @@ export async function runStudioReport(args: {
   const grossRevenue = refundMode === "gross"
     ? revenue
     : buildRevenueSummary({
-      bookings,
-      previousBookings,
-      monthlyBookings,
       storeOrders,
       previousStoreOrders,
       monthlyStoreOrders,

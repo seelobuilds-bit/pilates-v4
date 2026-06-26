@@ -57,6 +57,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let scheduleLabel: String
     public let teacherName: String
     public let locationName: String
+    public let detail: String?
     public let tone: NativeStatusTone
     public let actionLabel: String
     public let actionKind: NativeBookingActionKind?
@@ -68,6 +69,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         scheduleLabel: String,
         teacherName: String,
         locationName: String,
+        detail: String? = nil,
         tone: NativeStatusTone,
         actionLabel: String,
         actionKind: NativeBookingActionKind? = nil
@@ -78,6 +80,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.scheduleLabel = scheduleLabel
         self.teacherName = teacherName
         self.locationName = locationName
+        self.detail = detail
         self.tone = tone
         self.actionLabel = actionLabel
         self.actionKind = actionKind

@@ -20,6 +20,11 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let classType: MobileScheduleClassType
     public let teacher: MobileScheduleTeacher
     public let location: MobileScheduleLocation
+    public let availableCredits: Int?
+    public let canBook: Bool?
+    public let canCheckoutOnWeb: Bool?
+    public let bookingActionLabel: String?
+    public let bookingActionDescription: String?
 }
 
 public struct MobileScheduleClassType: Decodable, Sendable {
@@ -117,6 +122,15 @@ public struct MobileScheduleDetailRecentBookingClient: Decodable, Sendable {
     public let firstName: String
     public let lastName: String
     public let email: String
+}
+
+public struct MobileScheduleAttendanceMutationResponse: Decodable, Sendable {
+    public let id: String
+    public let status: String
+    public let paidAmount: Double?
+    public let createdAt: String
+    public let cancelledAt: String?
+    public let client: MobileScheduleDetailRecentBookingClient
 }
 
 public struct MobileReportsResponse: Decodable, Sendable {
@@ -664,6 +678,153 @@ public struct MobileTeacherSummary: Decodable, Sendable, Identifiable {
     public let upcomingSessions: Int
     public let totalSessions: Int
     public let payRate: PayRate?
+}
+
+public struct MobileBookingFlowResponse: Decodable, Sendable {
+    public let role: AppRole
+    public let studio: StudioSessionStudio
+    public let client: MobileBookingFlowClient
+    public let timezone: String?
+    public let stripeEnabled: Bool
+    public let defaultCurrency: String
+    public let locationCurrencies: [MobileBookingFlowLocationCurrency]
+    public let bookingFlowConfig: MobileBookingFlowConfig
+    public let locations: [MobileBookingFlowLocation]
+    public let classTypes: [MobileBookingFlowClassType]
+    public let teachers: [MobileBookingFlowTeacher]
+}
+
+public struct MobileBookingFlowClient: Decodable, Sendable {
+    public let credits: Int
+    public let locationScopedCreditsEnabled: Bool
+    public let creditBalances: [MobileBookingFlowCreditBalance]
+}
+
+public struct MobileBookingFlowCreditBalance: Decodable, Sendable, Identifiable {
+    public let locationId: String
+    public let locationName: String
+    public let credits: Int
+    public var id: String { locationId }
+}
+
+public struct MobileBookingFlowLocationCurrency: Decodable, Sendable {
+    public let locationId: String
+    public let currency: String
+}
+
+public struct MobileBookingFlowLocation: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let name: String
+    public let address: String?
+    public let city: String?
+    public let state: String?
+    public let zipCode: String?
+    public let timezone: String?
+}
+
+public struct MobileBookingFlowClassType: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let name: String
+    public let description: String?
+    public let duration: Int
+    public let price: Double
+    public let bookingFlowConfig: MobileBookingFlowClassOverride?
+}
+
+public struct MobileBookingFlowTeacher: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let firstName: String
+    public let lastName: String
+}
+
+public struct MobileBookingFlowConfig: Decodable, Sendable {
+    public let normal: MobileBookingFlowNormal
+}
+
+public struct MobileBookingFlowNormal: Decodable, Sendable, Equatable {
+    public let enabledModes: [String]
+    public let defaultMode: String
+    public let defaultSelection: MobileBookingFlowDefaultSelection
+    public let subscriptionDiscountPercent: Double
+    public let subscriptionLabel: String
+    public let subscriptionDescription: String
+    public let packSizes: [Int]
+    public let packDiscountPercentBySize: [String: Double]
+    public let autoRenewPackEnabled: Bool
+    public let singleOffers: [MobileBookingFlowSingleOffer]
+    public let subscriptionOffers: [MobileBookingFlowSubscriptionOffer]
+    public let packOffers: [MobileBookingFlowPackOffer]
+    public let locationOverrides: [MobileBookingFlowLocationOverride]?
+}
+
+public struct MobileBookingFlowDefaultSelection: Decodable, Sendable, Equatable {
+    public let mode: String
+    public let offerId: String?
+}
+
+public struct MobileBookingFlowSingleOffer: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let label: String
+    public let description: String
+    public let pricingMode: String
+    public let fixedPrice: Double?
+    public let discountPercent: Double?
+}
+
+public struct MobileBookingFlowSubscriptionOffer: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let label: String
+    public let description: String
+    public let billingInterval: String
+    public let intervalCount: Int
+    public let discountPercent: Double
+    public let fixedPrice: Double?
+}
+
+public struct MobileBookingFlowPackOffer: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let label: String
+    public let description: String
+    public let packSize: Int
+    public let discountPercent: Double
+    public let autoRenewEnabled: Bool
+    public let fixedPrice: Double?
+}
+
+public struct MobileBookingFlowLocationOverride: Decodable, Sendable, Equatable {
+    public let locationId: String?
+    public let locationName: String?
+    public let enabledModes: [String]?
+    public let defaultMode: String?
+    public let defaultSelection: MobileBookingFlowDefaultSelection?
+    public let singleOffers: [MobileBookingFlowSingleOffer]?
+    public let subscriptionOffers: [MobileBookingFlowSubscriptionOffer]?
+    public let packOffers: [MobileBookingFlowPackOffer]?
+}
+
+public struct MobileBookingFlowClassOverride: Decodable, Sendable, Equatable {
+    public let enabledModes: [String]?
+    public let defaultMode: String?
+    public let defaultSelection: MobileBookingFlowDefaultSelection?
+    public let singleOffers: [MobileBookingFlowSingleOffer]?
+    public let subscriptionOffers: [MobileBookingFlowSubscriptionOffer]?
+    public let packOffers: [MobileBookingFlowPackOffer]?
+    public let locationOverrides: [MobileBookingFlowLocationOverride]?
+}
+
+public struct MobileBookingFlowSlot: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let startTime: String
+    public let endTime: String
+    public let timezone: String?
+    public let teacher: MobileBookingFlowTeacher
+    public let classType: MobileBookingFlowClassType
+    public let location: MobileBookingFlowLocation
+    public let capacity: Int
+    public let spotsLeft: Int
+    public let isFull: Bool
+    public let waitlistCount: Int
+    public let canJoinWaitlist: Bool
 }
 
 public struct MobileClassTypesResponse: Decodable, Sendable {
@@ -1619,6 +1780,9 @@ public struct MobileLeaderboardDetailResponse: Decodable, Sendable {
 public protocol NativeFeatureClientProtocol: Sendable {
     func fetchSchedule(baseURL: URL, bearerToken: String, from: Date?, to: Date?, mode: String?) async throws -> MobileScheduleResponse
     func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse
+    func fetchBookingFlow(baseURL: URL, bearerToken: String) async throws -> MobileBookingFlowResponse
+    func fetchBookingFlowSlots(baseURL: URL, bearerToken: String, locationId: String, classTypeId: String, teacherId: String?, date: String) async throws -> [MobileBookingFlowSlot]
+    func updateBookingAttendance(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, status: String) async throws -> MobileScheduleAttendanceMutationResponse
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
@@ -1642,7 +1806,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
         action: String,
         adminNotes: String?
     ) async throws -> MobileTimeOffMutationResponse
-    func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse
+    func bookClass(baseURL: URL, bearerToken: String, classSessionId: String, bookingType: String?, offerId: String?, packSize: Int?, autoRenew: Bool?, useCredit: Bool?) async throws -> MobileBookingMutationResponse
     func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
@@ -1702,6 +1866,31 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
 
     public func fetchScheduleDetail(baseURL: URL, bearerToken: String, sessionId: String) async throws -> MobileScheduleDetailResponse {
         try await send(url: baseURL.appending(path: "/api/mobile/schedule/\(sessionId)"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchBookingFlow(baseURL: URL, bearerToken: String) async throws -> MobileBookingFlowResponse {
+        try await send(url: baseURL.appending(path: "/api/mobile/booking-flow/data"), method: "GET", bearerToken: bearerToken)
+    }
+
+    public func fetchBookingFlowSlots(baseURL: URL, bearerToken: String, locationId: String, classTypeId: String, teacherId: String?, date: String) async throws -> [MobileBookingFlowSlot] {
+        var components = URLComponents(url: baseURL.appending(path: "/api/mobile/booking-flow/slots"), resolvingAgainstBaseURL: false)
+        var items = [
+            URLQueryItem(name: "locationId", value: locationId),
+            URLQueryItem(name: "classTypeId", value: classTypeId),
+            URLQueryItem(name: "date", value: date),
+        ]
+        if let teacherId, !teacherId.isEmpty {
+            items.append(URLQueryItem(name: "teacherId", value: teacherId))
+        }
+        components?.queryItems = items
+        guard let url = components?.url else { throw NativeBootstrapClientError.invalidBaseURL }
+        return try await send(url: url, method: "GET", bearerToken: bearerToken)
+    }
+
+    public func updateBookingAttendance(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, status: String) async throws -> MobileScheduleAttendanceMutationResponse {
+        let url = baseURL.appending(path: "/api/mobile/schedule/\(sessionId)/bookings/\(bookingId)")
+        let body = try JSONEncoder().encode(["status": status])
+        return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
     }
 
     public func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse {
@@ -1784,9 +1973,18 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return try await send(url: url, method: "PATCH", bearerToken: bearerToken, body: body)
     }
 
-    public func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse {
+    public func bookClass(baseURL: URL, bearerToken: String, classSessionId: String, bookingType: String? = nil, offerId: String? = nil, packSize: Int? = nil, autoRenew: Bool? = nil, useCredit: Bool? = nil) async throws -> MobileBookingMutationResponse {
         let url = baseURL.appending(path: "/api/mobile/schedule/book")
-        let body = try JSONEncoder().encode(["classSessionId": classSessionId])
+        let body = try JSONEncoder().encode(
+            MobileBookClassPayload(
+                classSessionId: classSessionId,
+                bookingType: bookingType,
+                offerId: offerId,
+                packSize: packSize,
+                autoRenew: autoRenew,
+                useCredit: useCredit
+            )
+        )
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 
@@ -1975,6 +2173,15 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let channel: String
         let message: String
         let subject: String?
+    }
+
+    private struct MobileBookClassPayload: Encodable {
+        let classSessionId: String
+        let bookingType: String?
+        let offerId: String?
+        let packSize: Int?
+        let autoRenew: Bool?
+        let useCredit: Bool?
     }
 
     private struct TimeOffCreatePayload: Encodable {

@@ -192,20 +192,15 @@ export async function sendEmail(
     let fromAddress: string
     let replyDomain = FALLBACK_EMAIL_DOMAIN
     let replyTo: string
+    const trackingMessageId = `msg_${Date.now()}_${Math.random().toString(36).substring(7)}`
 
     if (studioId) {
       const routing = await getStudioEmailRouting(studioId)
       fromAddress = routing.from
       replyDomain = routing.replyDomain || FALLBACK_EMAIL_DOMAIN
 
-      // Generate thread ID for tracking replies
-      const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(7)}`
-      const threadId = emailParams.clientId 
-        ? `s_${studioId}_c_${emailParams.clientId}_${messageId}`
-        : `s_${studioId}_${messageId}`
-
-      // Create trackable reply-to address
-      replyTo = emailParams.replyTo || `reply+${threadId}@${replyDomain}`
+      // Use a short trackable reply-to token to stay under email local-part limits.
+      replyTo = emailParams.replyTo || (emailParams.clientId ? `reply+m_${trackingMessageId}@${replyDomain}` : routing.staticReplyTo || PLATFORM_FROM_EMAIL)
     } else {
       // HQ/Sales email - use platform from address
       fromAddress = emailParams.from || formatFromAddress(PLATFORM_FROM_NAME, PLATFORM_FROM_EMAIL)
@@ -232,6 +227,7 @@ export async function sendEmail(
     if (studioId && emailParams.clientId) {
       await db.message.create({
         data: {
+          id: trackingMessageId,
           channel: "EMAIL",
           direction: "OUTBOUND",
           status: "SENT",

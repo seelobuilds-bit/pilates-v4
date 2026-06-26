@@ -6,6 +6,9 @@ import { sendSystemTemplateEmail } from "@/lib/email"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
+import type { BookingStatus } from "@prisma/client"
+
+const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
 export async function GET(
   request: NextRequest,
@@ -35,7 +38,7 @@ export async function GET(
       },
       location: true,
       bookings: {
-        where: { status: { in: ["CONFIRMED", "COMPLETED", "NO_SHOW"] } },
+        where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
         include: {
           client: {
             select: {
@@ -50,7 +53,13 @@ export async function GET(
           }
         }
       },
-      _count: { select: { bookings: true } }
+      _count: {
+        select: {
+          bookings: {
+            where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+          },
+        },
+      }
     }
   })
 
@@ -90,7 +99,13 @@ export async function PATCH(
         location: {
           select: { timezone: true },
         },
-        _count: { select: { bookings: true } }
+        _count: {
+          select: {
+            bookings: {
+              where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+            },
+          },
+        }
       }
     })
 

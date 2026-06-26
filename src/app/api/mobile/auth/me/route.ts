@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
-        teacherId: user.teacher?.id || null,
+        teacherId: decoded.role === "TEACHER" ? user.teacher?.id || null : null,
         studio: studioSummary,
       })
     }

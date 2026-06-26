@@ -3,7 +3,6 @@ import {
   isReportableNonRefundableCancellation,
   nonRefundableCancellationRevenueKept,
 } from "./non-refundable-cancellations"
-import { resolveBookingRevenue } from "./revenue"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
 import {
   type RevenueRefundMode,
@@ -101,13 +100,6 @@ function createSeriesPoint(date: string): StudioReportSeriesPoint {
   }
 }
 
-function resolveReportedBookingRevenue(booking: SeriesBookingLike, refundMode: RevenueRefundMode) {
-  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price)
-  if (refundMode === "gross") return gross
-  if (booking.payment?.status === "REFUNDED" || booking.payment?.status === "FAILED") return 0
-  return Math.max(0, gross - (booking.payment?.refundedAmount ?? 0))
-}
-
 export function buildStudioReportSeries(args: {
   bookings: SeriesBookingLike[]
   storeOrders?: StoreRevenueOrderLike[]
@@ -145,10 +137,6 @@ export function buildStudioReportSeries(args: {
   for (const booking of bookings) {
     const point = ensurePoint(booking.classSession.startTime)
     if (booking.status !== "CANCELLED") {
-      const amount = resolveReportedBookingRevenue(booking, refundMode)
-      point.revenue += displayCurrency
-        ? convertReportCurrency(amount, booking.payment?.currency || booking.currency || displayCurrency, displayCurrency)
-        : amount
       point.bookings += 1
       if (!uniqueClientsByDate.has(point.date)) {
         uniqueClientsByDate.set(point.date, new Set())

@@ -3,12 +3,15 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import crypto from "crypto"
 import { buildStudioScheduleWhere, fetchStudioScheduleClasses } from "@/lib/studio-read-models"
+import type { BookingStatus } from "@prisma/client"
 import {
   getDatePartsInTimeZone,
   resolveLocationTimeZone,
   resolveStudioTimeZone,
   zonedDateTimeToUtc,
 } from "@/lib/timezone"
+
+const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
 export async function GET(request: NextRequest) {
   const session = await getSession()
@@ -391,7 +394,13 @@ export async function DELETE(request: NextRequest) {
       const classesWithBookings = await db.classSession.findMany({
         where: whereClause,
         include: {
-          _count: { select: { bookings: true } }
+          _count: {
+            select: {
+              bookings: {
+                where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+              },
+            },
+          }
         }
       })
 
@@ -426,7 +435,13 @@ export async function DELETE(request: NextRequest) {
           studioId: session.user.studioId
         },
         include: {
-          _count: { select: { bookings: true } }
+          _count: {
+            select: {
+              bookings: {
+                where: { status: { in: OCCUPIED_BOOKING_STATUSES } },
+              },
+            },
+          }
         }
       })
 

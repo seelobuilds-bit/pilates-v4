@@ -36,6 +36,37 @@ const summary = buildStudioOwnerWindowMetrics({
       classSession: { classType: { price: 100 } },
     },
   ],
+  currentPayments: [
+    {
+      id: "payment-1",
+      amount: 2000,
+      currency: "gbp",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "Class purchase",
+      createdAt: new Date("2026-03-10T12:00:00.000Z"),
+    },
+    {
+      id: "payment-2",
+      amount: 3000,
+      currency: "gbp",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "Pack purchase",
+      createdAt: new Date("2026-03-10T12:05:00.000Z"),
+    },
+  ],
+  previousPayments: [
+    {
+      id: "payment-prev",
+      amount: 4000,
+      currency: "gbp",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "Previous purchase",
+      createdAt: new Date("2026-02-10T12:00:00.000Z"),
+    },
+  ],
   currentStoreOrders: [
     {
       id: "order-1",
@@ -79,7 +110,7 @@ const summary = buildStudioOwnerWindowMetrics({
   periodEnd: new Date("2026-03-15T12:00:00.000Z"),
 })
 
-assert.equal(summary.currentRevenue, 100)
+assert.equal(summary.currentRevenue, 75)
 assert.equal(summary.previousRevenue, 52)
 assert.equal(summary.currentBooked, 3)
 assert.equal(summary.previousBooked, 1)

@@ -15,6 +15,13 @@ function membershipOffer(id: string, classes: number, fixedPrice: number | null)
   }
 }
 
+function packExpiryDays(classes: number) {
+  if (classes === 5) return 60
+  if (classes === 10) return 120
+  if (classes === 20) return 180
+  return null
+}
+
 function packOffer(classes: number, fixedPrice: number | null) {
   return {
     id: `pack-${classes}`,
@@ -24,7 +31,7 @@ function packOffer(classes: number, fixedPrice: number | null) {
     discountPercent: 0,
     autoRenewEnabled: true,
     fixedPrice,
-    expiresAfterDays: null,
+    expiresAfterDays: packExpiryDays(classes),
   }
 }
 
@@ -52,6 +59,7 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       enabledModes: [...enabledModes],
       defaultMode: "single",
       defaultSelection: { mode: "single", offerId: "single-drop-in" },
+      maxAdvanceBookingDays: 14,
       subscriptionDiscountPercent: 0,
       subscriptionLabel: "Class Membership",
       subscriptionDescription: "Choose a recurring class membership.",

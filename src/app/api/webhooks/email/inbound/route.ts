@@ -104,7 +104,7 @@ function extractName(address: string): string | null {
 
 // Parse the thread ID from reply address
 function parseThreadId(toAddress: string): {
-  type: "studio" | "automationJob" | "hq" | "lead" | null
+  type: "studio" | "studioMessage" | "automationJob" | "hq" | "lead" | null
   studioId?: string
   clientId?: string
   leadId?: string
@@ -127,9 +127,18 @@ function parseThreadId(toAddress: string): {
       automationJobId: automationJobMatch[1],
     }
   }
+
+  // Studio message replies use a short token to stay under email local-part limits.
+  const studioMessageMatch = threadId.match(/^m_(.+)$/)
+  if (studioMessageMatch) {
+    return {
+      type: "studioMessage",
+      messageId: studioMessageMatch[1],
+    }
+  }
   
   // Studio to Client: s_{studioId}_c_{clientId}_{messageId}
-  const studioMatch = threadId.match(/^s_([^_]+)_c_([^_]+)_(.+)$/)
+  const studioMatch = threadId.match(/^(studio_[^_]+)_c_(client_[^_]+)_(.+)$/)
   if (studioMatch) {
     return {
       type: "studio",
@@ -444,6 +453,43 @@ export async function POST(request: NextRequest) {
 
       console.log("[Inbound Email] Created studio message from automation reply:", job.client.email)
 
+    } else if (parsed.type === "studioMessage" && parsed.messageId) {
+      const outboundMessage = await db.message.findUnique({
+        where: { id: parsed.messageId },
+        include: { client: true },
+      })
+
+      if (
+        !outboundMessage ||
+        outboundMessage.channel !== "EMAIL" ||
+        !outboundMessage.client ||
+        outboundMessage.client.email.toLowerCase() !== fromEmail.toLowerCase()
+      ) {
+        console.log("[Inbound Email] Studio message/client not found or email mismatch")
+        return NextResponse.json({ message: "Studio message not found" }, { status: 200 })
+      }
+
+      await db.message.create({
+        data: {
+          channel: "EMAIL",
+          direction: "INBOUND",
+          status: "DELIVERED",
+          subject: body.subject,
+          body: cleanBody,
+          htmlBody: body.html || null,
+          fromAddress: fromEmail,
+          toAddress: toAddress,
+          fromName: fromName || `${outboundMessage.client.firstName} ${outboundMessage.client.lastName}`,
+          threadId: `s_${outboundMessage.studioId}_c_${outboundMessage.clientId}`,
+          replyToId: outboundMessage.id,
+          sentAt: new Date(),
+          deliveredAt: new Date(),
+          studioId: outboundMessage.studioId,
+          clientId: outboundMessage.clientId,
+        },
+      })
+
+      console.log("[Inbound Email] Created studio message from short reply:", outboundMessage.client.email)
     } else if (parsed.type === "studio" && parsed.studioId && parsed.clientId) {
       // This is a client replying to a studio email
       

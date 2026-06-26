@@ -1,6 +1,9 @@
 import { runDbQueries } from "@/lib/db-query-mode"
 import { db } from "@/lib/db"
-import { fetchStudioReportClassSessionsWindow } from "./studio-report-base-query"
+import {
+  fetchStandalonePaymentsWindow,
+  fetchStudioReportClassSessionsWindow,
+} from "./studio-report-base-query"
 
 function paidStoreOrderDateWindow(startDate: Date, endDate: Date) {
   return [
@@ -185,6 +188,18 @@ export async function loadMobileOwnerReportData(args: {
             },
           },
         }),
+      () =>
+        fetchStandalonePaymentsWindow({
+          studioId,
+          startDate: currentStart,
+          endDate: periodEnd,
+        }),
+      () =>
+        fetchStandalonePaymentsWindow({
+          studioId,
+          startDate: previousStart,
+          endDate: currentStart,
+        }),
     ]),
     fetchStudioReportClassSessionsWindow({
       studioId,
@@ -201,11 +216,15 @@ export async function loadMobileOwnerReportData(args: {
     previousNewClients,
     storeOrders,
     previousStoreOrders,
+    payments,
+    previousPayments,
   ] = baseRows
 
   const currentBase = {
     bookings,
     previousBookings,
+    payments,
+    previousPayments,
     storeOrders,
     previousStoreOrders,
     classSessions,

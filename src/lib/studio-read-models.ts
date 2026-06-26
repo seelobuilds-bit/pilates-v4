@@ -1,7 +1,9 @@
 import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getZonedDateFilterRangeUtc } from "@/lib/timezone"
-import type { StudioCountry } from "@prisma/client"
+import type { BookingStatus, StudioCountry } from "@prisma/client"
+
+const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
 export type StudioBrandingSummary = {
   id: string
@@ -93,7 +95,15 @@ export async function fetchStudioScheduleClasses(whereClause: {
           },
         },
       },
-      _count: { select: { bookings: true } },
+      _count: {
+        select: {
+          bookings: {
+            where: {
+              status: { in: OCCUPIED_BOOKING_STATUSES },
+            },
+          },
+        },
+      },
     },
     orderBy: { startTime: "asc" },
   })

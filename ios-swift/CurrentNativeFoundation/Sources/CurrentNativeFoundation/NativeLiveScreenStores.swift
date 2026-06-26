@@ -90,6 +90,7 @@ public final class TeacherScheduleStore: ObservableObject {
 public final class ScheduleDetailStore: ObservableObject {
     @Published public private(set) var response: MobileScheduleDetailResponse?
     @Published public private(set) var isLoading = false
+    @Published public private(set) var updatingBookingId: String?
     @Published public private(set) var errorMessage: String?
 
     private let client: NativeFeatureClientProtocol
@@ -112,6 +113,26 @@ public final class ScheduleDetailStore: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func updateAttendance(bookingId: String, status: String) async -> Bool {
+        updatingBookingId = bookingId
+        defer { updatingBookingId = nil }
+        do {
+            _ = try await client.updateBookingAttendance(
+                baseURL: baseURL,
+                bearerToken: token,
+                sessionId: sessionId,
+                bookingId: bookingId,
+                status: status
+            )
+            errorMessage = nil
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
         }
     }
 }
@@ -376,6 +397,9 @@ public final class InboxThreadStore: ObservableObject {
 @MainActor
 public final class ClientBookingsStore: ObservableObject {
     @Published public private(set) var snapshot: ClientBookingsSnapshot?
+    @Published public private(set) var bookingFlow: MobileBookingFlowResponse?
+    @Published public private(set) var slots: [MobileBookingFlowSlot] = []
+    @Published public private(set) var slotsLoading = false
     @Published public private(set) var isLoading = false
     @Published public private(set) var mutatingCardId: String?
     @Published public private(set) var errorMessage: String?
@@ -404,25 +428,62 @@ public final class ClientBookingsStore: ObservableObject {
                 to: bounds.end,
                 mode: "all"
             )
-            snapshot = try await NativeLiveMapper.clientBookings(upcoming: upcoming, available: available)
+            let (upcomingResponse, availableResponse) = try await (upcoming, available)
+            snapshot = NativeLiveMapper.clientBookings(upcoming: upcomingResponse, available: availableResponse)
             errorMessage = nil
+            do {
+                bookingFlow = try await client.fetchBookingFlow(baseURL: baseURL, bearerToken: token)
+            } catch {
+                bookingFlow = nil
+            }
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
-    public func book(classSessionId: String) async -> Bool {
+    public func loadSlots(locationId: String, classTypeId: String, teacherId: String?, date: Date) async {
+        slotsLoading = true
+        defer { slotsLoading = false }
+        do {
+            slots = try await client.fetchBookingFlowSlots(
+                baseURL: baseURL,
+                bearerToken: token,
+                locationId: locationId,
+                classTypeId: classTypeId,
+                teacherId: teacherId,
+                date: Self.dateOnlyString(for: date)
+            )
+            errorMessage = nil
+        } catch {
+            slots = []
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func clearSlots() {
+        slots = []
+    }
+
+    public func book(classSessionId: String, bookingType: String? = nil, offerId: String? = nil, packSize: Int? = nil, autoRenew: Bool? = nil, useCredit: Bool? = nil) async -> Bool {
         mutatingCardId = classSessionId
         defer { mutatingCardId = nil }
         do {
-            let response = try await client.bookClass(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId)
+            let response = try await client.bookClass(
+                baseURL: baseURL,
+                bearerToken: token,
+                classSessionId: classSessionId,
+                bookingType: bookingType,
+                offerId: offerId,
+                packSize: packSize,
+                autoRenew: autoRenew,
+                useCredit: useCredit
+            )
             if response.requiresPaymentSheet == true, let paymentSheet = response.paymentSheet {
                 pendingPaymentSheet = paymentSheet
                 errorMessage = nil
                 return false
             }
             errorMessage = nil
-            await load()
             return true
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -475,6 +536,15 @@ public final class ClientBookingsStore: ObservableObject {
         let start = calendar.startOfDay(for: date)
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(60 * 60 * 24)
         return (start, end)
+    }
+
+    public static func dateOnlyString(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 }
 
@@ -1179,7 +1249,7 @@ enum NativeLiveMapper {
     }
 
     static func clientBookings(upcoming: MobileScheduleResponse, available: MobileScheduleResponse) -> ClientBookingsSnapshot {
-        let upcomingCards = upcoming.items.prefix(4).map {
+        let upcomingCards = upcoming.items.map {
             NativeBookingCard(
                 id: $0.bookingId ?? $0.id,
                 sessionId: $0.id,
@@ -1193,15 +1263,18 @@ enum NativeLiveMapper {
             )
         }
         let availableCards = available.items.filter { $0.bookingId == nil }.prefix(4).map {
-            NativeBookingCard(
+            let actionLabel = $0.bookingActionLabel ?? "Book"
+            let actionTone: NativeStatusTone = $0.canCheckoutOnWeb == true ? .warning : .calm
+            return NativeBookingCard(
                 id: $0.id,
                 sessionId: $0.id,
                 title: $0.classType.name,
                 scheduleLabel: "\(dayLabel($0.startTime)) • \(timeLabel($0.startTime))",
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationName: $0.location.name,
-                tone: .calm,
-                actionLabel: "Book",
+                detail: $0.bookingActionDescription,
+                tone: actionTone,
+                actionLabel: actionLabel,
                 actionKind: .book
             )
         }

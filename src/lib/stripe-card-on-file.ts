@@ -6,6 +6,15 @@ type CardOnFileInput = {
   customerId: string
 }
 
+export type CustomerCardOnFile = {
+  id: string
+  brand: string | null
+  last4: string | null
+  expMonth: number | null
+  expYear: number | null
+  isDefault: boolean
+}
+
 function getDefaultPaymentMethodId(customer: Stripe.Response<Stripe.Customer | Stripe.DeletedCustomer>) {
   if ("deleted" in customer && customer.deleted) return null
 
@@ -19,7 +28,7 @@ function getDefaultPaymentMethodId(customer: Stripe.Response<Stripe.Customer | S
   return defaultPaymentMethod.id || null
 }
 
-export async function resolveCustomerCardOnFilePaymentMethod({
+export async function resolveCustomerCardOnFilePaymentMethodDetails({
   stripe,
   stripeAccountId,
   customerId,
@@ -30,7 +39,17 @@ export async function resolveCustomerCardOnFilePaymentMethod({
   const defaultPaymentMethodId = getDefaultPaymentMethodId(customer)
 
   if (defaultPaymentMethodId) {
-    return defaultPaymentMethodId
+    const paymentMethod = await stripe.paymentMethods.retrieve(defaultPaymentMethodId, {
+      stripeAccount: stripeAccountId,
+    })
+    return {
+      id: paymentMethod.id,
+      brand: paymentMethod.card?.brand || null,
+      last4: paymentMethod.card?.last4 || null,
+      expMonth: paymentMethod.card?.exp_month || null,
+      expYear: paymentMethod.card?.exp_year || null,
+      isDefault: true,
+    } satisfies CustomerCardOnFile
   }
 
   const paymentMethods = await stripe.paymentMethods.list(
@@ -44,7 +63,22 @@ export async function resolveCustomerCardOnFilePaymentMethod({
     }
   )
 
-  return paymentMethods.data[0]?.id || null
+  const paymentMethod = paymentMethods.data[0]
+  if (!paymentMethod) return null
+
+  return {
+    id: paymentMethod.id,
+    brand: paymentMethod.card?.brand || null,
+    last4: paymentMethod.card?.last4 || null,
+    expMonth: paymentMethod.card?.exp_month || null,
+    expYear: paymentMethod.card?.exp_year || null,
+    isDefault: false,
+  } satisfies CustomerCardOnFile
+}
+
+export async function resolveCustomerCardOnFilePaymentMethod(input: CardOnFileInput) {
+  const paymentMethod = await resolveCustomerCardOnFilePaymentMethodDetails(input)
+  return paymentMethod?.id || null
 }
 
 export async function requireCustomerCardOnFilePaymentMethod(input: CardOnFileInput) {
