@@ -144,12 +144,25 @@ export async function POST(
       maxAge: 60 * 60 * 24 * 7
     })
 
-    const creditSummary = await getClientCreditSummary(db, {
-      studio,
-      studioId: studio.id,
-      clientId: client.id,
-    })
-    const activeMemberships = await getActiveMemberships(studio.id, client.id)
+    let creditSummary: Awaited<ReturnType<typeof getClientCreditSummary>> = {
+      locationScoped: false,
+      total: client.credits || 0,
+      balances: [],
+    }
+    let activeMemberships: Awaited<ReturnType<typeof getActiveMemberships>> = []
+
+    try {
+      ;[creditSummary, activeMemberships] = await Promise.all([
+        getClientCreditSummary(db, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+        }),
+        getActiveMemberships(studio.id, client.id),
+      ])
+    } catch (profileError) {
+      console.error("[BOOKING] Login succeeded but client profile enrichment failed:", profileError)
+    }
 
     return NextResponse.json({
       id: client.id,
