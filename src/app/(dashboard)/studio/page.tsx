@@ -204,6 +204,14 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     const standaloneLocationDescriptionFilter = selectedLocation
       ? { description: { contains: `(${selectedLocation.name})`, mode: "insensitive" as const } }
       : {}
+    const paymentLocationFilter = selectedLocation
+      ? {
+          OR: [
+            { bookings: { some: { classSession: classSessionLocationFilter } } },
+            { bookings: { none: {} }, ...standaloneLocationDescriptionFilter },
+          ],
+        }
+      : {}
     const startOfToday = new Date(`${currentDayISO}T00:00:00`)
     const endOfToday = new Date(startOfToday)
     endOfToday.setHours(23, 59, 59, 999)
@@ -422,78 +430,13 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       }),
       () => runDbQueries([
         () =>
-          db.booking.aggregate({
-            where: {
-              studioId,
-              status: { not: "CANCELLED" },
-              paidAmount: { not: null },
-              classSession: {
-                ...classSessionLocationFilter,
-                startTime: { gte: selectedRangeStart, lt: selectedRangeEnd },
-              },
-            },
-            _sum: { paidAmount: true },
-          }),
-        () =>
-          db.booking.aggregate({
-            where: {
-              studioId,
-              status: { not: "CANCELLED" },
-              paidAmount: { not: null },
-              classSession: {
-                ...classSessionLocationFilter,
-                startTime: { gte: previousPeriodStart, lt: previousPeriodEnd },
-              },
-            },
-            _sum: { paidAmount: true },
-          }),
-        () =>
-          db.booking.findMany({
-            where: {
-              studioId,
-              status: { not: "CANCELLED" },
-              paidAmount: null,
-              classSession: {
-                ...classSessionLocationFilter,
-                startTime: { gte: selectedRangeStart, lt: selectedRangeEnd },
-              },
-            },
-            select: {
-              classSession: {
-                select: {
-                  classType: { select: { price: true } },
-                },
-              },
-            },
-          }),
-        () =>
-          db.booking.findMany({
-            where: {
-              studioId,
-              status: { not: "CANCELLED" },
-              paidAmount: null,
-              classSession: {
-                ...classSessionLocationFilter,
-                startTime: { gte: previousPeriodStart, lt: previousPeriodEnd },
-              },
-            },
-            select: {
-              classSession: {
-                select: {
-                  classType: { select: { price: true } },
-                },
-              },
-            },
-          }),
-        () =>
           db.payment.findMany({
             where: {
               studioId,
               createdAt: { gte: selectedRangeStart, lt: selectedRangeEnd },
               status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
-              bookings: { none: {} },
               merchOrder: null,
-              ...standaloneLocationDescriptionFilter,
+              ...paymentLocationFilter,
             },
             select: {
               id: true,
@@ -511,9 +454,8 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
               studioId,
               createdAt: { gte: previousPeriodStart, lt: previousPeriodEnd },
               status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
-              bookings: { none: {} },
               merchOrder: null,
-              ...standaloneLocationDescriptionFilter,
+              ...paymentLocationFilter,
             },
             select: {
               id: true,
@@ -529,10 +471,6 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     ])
 
     const [
-      thisPeriodRevenueAggregate,
-      previousPeriodRevenueAggregate,
-      thisPeriodRevenueFallbackBookings,
-      previousPeriodRevenueFallbackBookings,
       thisPeriodStandalonePayments,
       previousPeriodStandalonePayments,
     ] = revenueInputs
@@ -547,18 +485,9 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       return sum + convertReportCurrency(amount, payment.currency, displayCurrency)
     }, 0)
 
-    const periodRevenue =
-      (thisPeriodRevenueAggregate._sum.paidAmount ?? 0) +
-      thisPeriodRevenueFallbackBookings.reduce((sum, booking) => sum + (booking.classSession.classType.price ?? 0), 0) +
-      standaloneRevenue
+    const periodRevenue = standaloneRevenue
 
-    const previousPeriodRevenue =
-      (previousPeriodRevenueAggregate._sum.paidAmount ?? 0) +
-      previousPeriodRevenueFallbackBookings.reduce(
-        (sum, booking) => sum + (booking.classSession.classType.price ?? 0),
-        0
-      ) +
-      previousStandaloneRevenue
+    const previousPeriodRevenue = previousStandaloneRevenue
 
     const revenuePercentChange =
       previousPeriodRevenue > 0 ? ((periodRevenue - previousPeriodRevenue) / previousPeriodRevenue) * 100 : periodRevenue > 0 ? 100 : 0
