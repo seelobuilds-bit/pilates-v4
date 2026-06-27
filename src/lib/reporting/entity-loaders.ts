@@ -450,7 +450,7 @@ export async function loadClientEntityReport(args: {
     }),
     db.studio.findUnique({
       where: { id: args.studioId },
-      select: { stripeCurrency: true },
+      select: { stripeCurrency: true, locationScopedCreditsEnabled: true },
     }),
   ])
 
@@ -477,6 +477,7 @@ export async function loadClientEntityReport(args: {
       vaultBundleSubscriptions,
       merchOrders,
       payments,
+      locationScopedCreditsEnabled: studio?.locationScopedCreditsEnabled === true,
       locationCreditBalances,
     },
   }

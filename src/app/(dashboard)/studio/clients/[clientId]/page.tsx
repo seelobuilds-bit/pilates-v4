@@ -226,6 +226,7 @@ interface ClientCommerce {
   vaultBundleSubscriptions: VaultBundleSubscriptionSummary[]
   merchOrders: MerchOrderSummary[]
   payments: PaymentSummary[]
+  locationScopedCreditsEnabled?: boolean
   locationCreditBalances?: Array<{
     id: string
     credits: number
@@ -234,6 +235,12 @@ interface ClientCommerce {
       name: string
     }
   }>
+}
+
+interface StudioLocationOption {
+  id: string
+  name: string
+  isActive?: boolean
 }
 
 const DEFAULT_REPORT_PERIOD = "all"
@@ -291,6 +298,7 @@ export default function ClientDetailPage({
   const [notes, setNotes] = useState<ClientNoteRecord[]>([])
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
+  const [studioLocations, setStudioLocations] = useState<StudioLocationOption[]>([])
   const [currency, setCurrency] = useState("usd")
   const [studioColor, setStudioColor] = useState("#e3120b")
   const [formsEnabled, setFormsEnabled] = useState(true)
@@ -356,6 +364,15 @@ export default function ClientDetailPage({
         setStoreEnabled(moduleData?.storeEnabled !== false)
         setStudioColor(resolveStudioPrimaryColor(moduleData?.primaryColor))
       }
+      const locationsRes = await fetch("/api/studio/locations")
+      if (locationsRes.ok) {
+        const locationsData = await locationsRes.json()
+        setStudioLocations(
+          Array.isArray(locationsData)
+            ? locationsData.filter((location: StudioLocationOption) => location.isActive !== false)
+            : []
+        )
+      }
       setError(null)
     } catch (error) {
       console.error("Error fetching client:", error)
@@ -403,15 +420,17 @@ export default function ClientDetailPage({
   }, [messages, activeTab])
 
   useEffect(() => {
-    const balances = commerce?.locationCreditBalances || []
-    if (balances.length === 0) {
+    const locationOptions = studioLocations.length > 0
+      ? studioLocations
+      : (commerce?.locationCreditBalances || []).map((balance) => balance.location)
+    if (locationOptions.length === 0) {
       setLocationCreditAdjustLocationId("")
       return
     }
-    if (!balances.some((balance) => balance.location.id === locationCreditAdjustLocationId)) {
-      setLocationCreditAdjustLocationId(balances[0].location.id)
+    if (!locationOptions.some((location) => location.id === locationCreditAdjustLocationId)) {
+      setLocationCreditAdjustLocationId(locationOptions[0].id)
     }
-  }, [commerce?.locationCreditBalances, locationCreditAdjustLocationId])
+  }, [commerce?.locationCreditBalances, locationCreditAdjustLocationId, studioLocations])
 
   useEffect(() => {
     if (activeTab !== "communications") return
@@ -734,8 +753,19 @@ export default function ClientDetailPage({
   ].sort((first, second) => new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime())
   const visiblePaymentItems = showAllPayments ? paymentItems : paymentItems.slice(0, 4)
   const locationCreditBalances = commerce?.locationCreditBalances || []
-  const hasLocationCreditBalances = locationCreditBalances.length > 0
-  const totalLocationCredits = locationCreditBalances.reduce((sum, balance) => sum + balance.credits, 0)
+  const locationCreditBalanceByLocationId = new Map(
+    locationCreditBalances.map((balance) => [balance.location.id, balance])
+  )
+  const locationCreditRows = studioLocations.length > 0
+    ? studioLocations.map((location) => ({
+        id: locationCreditBalanceByLocationId.get(location.id)?.id || `location-${location.id}`,
+        credits: locationCreditBalanceByLocationId.get(location.id)?.credits || 0,
+        location,
+      }))
+    : locationCreditBalances
+  const locationScopedCreditsEnabled = commerce?.locationScopedCreditsEnabled === true || locationCreditBalances.length > 0
+  const hasLocationCreditBalances = locationScopedCreditsEnabled
+  const totalLocationCredits = locationCreditRows.reduce((sum, balance) => sum + balance.credits, 0)
   const studioShades = buildShades(studioColor)
   const studioAccentStyles = {
     "--client-accent": studioShades[600],
@@ -902,7 +932,7 @@ export default function ClientDetailPage({
               <h2 className="font-semibold text-gray-900">Location Credit Balances</h2>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {locationCreditBalances.map((balance) => (
+              {locationCreditRows.map((balance) => (
                 <div key={balance.id} className="rounded-lg border border-amber-100 bg-amber-50/50 p-3">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-medium text-gray-700">{balance.location.name}</p>
@@ -929,9 +959,9 @@ export default function ClientDetailPage({
                       <SelectValue placeholder="Choose location" />
                     </SelectTrigger>
                     <SelectContent>
-                      {locationCreditBalances.map((balance) => (
+                      {locationCreditRows.map((balance) => (
                         <SelectItem key={balance.location.id} value={balance.location.id}>
-                          {balance.location.name}
+                          {balance.location.name} ({balance.credits} credit{balance.credits === 1 ? "" : "s"})
                         </SelectItem>
                       ))}
                     </SelectContent>
