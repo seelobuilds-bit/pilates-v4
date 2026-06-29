@@ -56,6 +56,12 @@ function normalizeAmount(value: unknown, fallback: number) {
   return parsed
 }
 
+function normalizeSeatQuantity(value: unknown) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return 1
+  return Math.min(20, Math.max(1, Math.trunc(parsed)))
+}
+
 export function serializeStaffBooking(booking: {
   id: string
   status: BookingStatus
@@ -186,9 +192,14 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     locationId: classSession.locationId,
     currency: studio.stripeCurrency,
   })
-  const amountMajor = normalizeAmount(input.body.amount, classSession.classType.price || 0)
+  const seatQuantity = normalizeSeatQuantity(input.body.quantity)
+  const amountMajor = normalizeAmount(input.body.amount, (classSession.classType.price || 0) * seatQuantity)
   const requestedCurrency = typeof input.body.currency === "string" ? input.body.currency : null
-  const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency || requestedCurrency || "usd")
+  const currency = normalizeCurrencyCode(
+    mode === "existing_card"
+      ? paymentAccount.currency || studio.stripeCurrency || requestedCurrency || "usd"
+      : requestedCurrency || paymentAccount.currency || studio.stripeCurrency || "usd"
+  )
   const existingClientId =
     input.fixedClientId || (typeof input.body.clientId === "string" ? input.body.clientId.trim() : "")
   const clientName = splitDisplayName(input.body.clientName || input.body.guestName)
@@ -205,7 +216,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
         status: { in: OCCUPIED_BOOKING_STATUSES },
       },
     })
-    if (activeBookings >= classSession.capacity) {
+    if (activeBookings + seatQuantity > classSession.capacity) {
       return { kind: "FULL" as const }
     }
 
@@ -334,59 +345,78 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
         })
       : null
 
-    const booking = await tx.booking.create({
-      data: {
-        studioId: input.studioId,
-        clientId: client.id,
-        classSessionId: classSession.id,
-        status: mode === "existing_card" ? "PENDING" : "CONFIRMED",
-        paidAmount:
-          mode === "existing_comp"
-            ? 0
-            : mode === "existing_credit"
-              ? classSession.classType.price || 0
-              : amountMajor,
-        paymentId: payment?.id || null,
-        attendeeName: mode === "guest" ? clientName?.displayName || null : null,
-        notes:
-          mode === "existing_credit"
-            ? "Booked by staff using client credit"
-            : mode === "existing_comp"
-              ? "Booked by staff without charge"
-              : null,
-      },
-      include: {
-        client: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-            healthIssues: true,
-            classNotes: true,
-            stripeCustomerId: true,
-            studioId: true,
+    const bookingGroupId = seatQuantity > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
+    const unitPaidAmount =
+      mode === "existing_comp"
+        ? 0
+        : mode === "existing_credit"
+          ? classSession.classType.price || 0
+          : amountMajor / seatQuantity
+    const bookings = []
+    for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
+      const booking = await tx.booking.create({
+        data: {
+          studioId: input.studioId,
+          clientId: client.id,
+          classSessionId: classSession.id,
+          status: mode === "existing_card" ? "PENDING" : "CONFIRMED",
+          paidAmount: unitPaidAmount,
+          paymentId: payment?.id || null,
+          bookingGroupId,
+          seatNumber: seatIndex + 1,
+          attendeeName:
+            mode === "guest"
+              ? seatIndex === 0
+                ? clientName?.displayName || null
+                : `${clientName?.displayName || "Guest"} ${seatIndex + 1}`
+              : seatIndex === 0
+                ? null
+                : `Guest ${seatIndex + 1}`,
+          isPrimarySeat: seatIndex === 0,
+          notes:
+            mode === "existing_credit"
+              ? "Booked by staff using client credit"
+              : mode === "existing_comp"
+                ? "Booked by staff without charge"
+                : null,
+        },
+        include: {
+          client: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+              healthIssues: true,
+              classNotes: true,
+              stripeCustomerId: true,
+              studioId: true,
+            },
           },
         },
-      },
-    })
+      })
+      bookings.push(booking)
+    }
+    const booking = bookings[0]
 
     if (mode === "existing_credit") {
-      const creditDebit = await decrementClientCredit(tx, {
-        studio,
-        studioId: input.studioId,
-        clientId: client.id,
-        locationId: classSession.locationId,
-        ledger: {
-          reason: "staff booking",
-          source: input.source,
-          bookingId: booking.id,
-        },
-      })
+      for (const creditBooking of bookings) {
+        const creditDebit = await decrementClientCredit(tx, {
+          studio,
+          studioId: input.studioId,
+          clientId: client.id,
+          locationId: classSession.locationId,
+          ledger: {
+            reason: "staff booking",
+            source: input.source,
+            bookingId: creditBooking.id,
+          },
+        })
 
-      if (!creditDebit.ok) {
-        throw new Error("NO_CREDITS")
+        if (!creditDebit.ok) {
+          throw new Error("NO_CREDITS")
+        }
       }
     }
 
@@ -394,7 +424,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
       cardPaymentId = payment.id
     }
 
-    return { kind: "BOOKED" as const, booking, payment, client }
+    return { kind: "BOOKED" as const, booking, bookings, payment, client }
   }, {
     maxWait: 10000,
     timeout: 30000,
@@ -454,6 +484,8 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
           metadata: {
             paymentId: decision.payment.id,
             bookingId: decision.booking.id,
+            bookingIds: decision.bookings.map((booking) => booking.id).join(","),
+            quantity: String(seatQuantity),
             studioId: input.studioId,
             clientId: decision.client.id,
             classSessionId: classSession.id,
@@ -483,8 +515,8 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             failureMessage: null,
           },
         }),
-        db.booking.update({
-          where: { id: decision.booking.id },
+        db.booking.updateMany({
+          where: { id: { in: decision.bookings.map((booking) => booking.id) } },
           data: { status: "CONFIRMED" },
         }),
       ])
@@ -499,8 +531,8 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             stripeConnectedAccountId: cardPaymentAccountId,
           },
         }),
-        db.booking.update({
-          where: { id: decision.booking.id },
+        db.booking.updateMany({
+          where: { id: { in: decision.bookings.map((booking) => booking.id) } },
           data: {
             status: "CANCELLED",
             cancelledAt: new Date(),
@@ -512,9 +544,11 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     }
   }
 
-  void scheduleAutomationJobsForBookingCreated(decision.booking.id).catch((automationError) => {
-    console.error("Failed to schedule staff-created booking automations:", automationError)
-  })
+  for (const booking of decision.bookings) {
+    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
+      console.error("Failed to schedule staff-created booking automations:", automationError)
+    })
+  }
 
   const booking = await db.booking.findUnique({
     where: { id: decision.booking.id },

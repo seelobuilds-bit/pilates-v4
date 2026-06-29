@@ -261,6 +261,7 @@ interface UpcomingClassOption {
 
 const DEFAULT_REPORT_PERIOD = "all"
 const CUSTOM_PERIOD_VALUE = "custom"
+const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 
 function formatStoreCollectionMethodLabel(value: string | null | undefined) {
   if (value === "CARD_ON_FILE") return "Charge payment method on file"
@@ -342,6 +343,8 @@ export default function ClientDetailPage({
   const [upcomingClasses, setUpcomingClasses] = useState<UpcomingClassOption[]>([])
   const [selectedClassSessionId, setSelectedClassSessionId] = useState("")
   const [profileBookingAmount, setProfileBookingAmount] = useState("")
+  const [profileBookingSlotQuantity, setProfileBookingSlotQuantity] = useState("1")
+  const [profileBookingCurrency, setProfileBookingCurrency] = useState("gbp")
   const [loadingUpcomingClasses, setLoadingUpcomingClasses] = useState(false)
   const [profileBookingSubmitting, setProfileBookingSubmitting] = useState(false)
   const [profileBookingError, setProfileBookingError] = useState<string | null>(null)
@@ -467,6 +470,8 @@ export default function ClientDetailPage({
     setShowBookClientModal(true)
     setProfileBookingError(null)
     setProfileBookingMode("existing_credit")
+    setProfileBookingSlotQuantity("1")
+    setProfileBookingCurrency(currency || "gbp")
     setLoadingUpcomingClasses(true)
     try {
       const start = new Date()
@@ -512,7 +517,8 @@ export default function ClientDetailPage({
           classSessionId: selectedClassSessionId,
           mode: profileBookingMode,
           amount: Number(profileBookingAmount || selectedUpcomingClass?.classType.price || 0),
-          currency,
+          currency: profileBookingMode === "existing_card" ? currency : profileBookingCurrency,
+          quantity: Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1),
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -904,7 +910,8 @@ export default function ClientDetailPage({
                     onValueChange={(value) => {
                       setSelectedClassSessionId(value)
                       const nextClass = upcomingClasses.find((classOption) => classOption.id === value)
-                      setProfileBookingAmount(nextClass?.classType.price ? String(nextClass.classType.price) : "0")
+                      const nextQuantity = Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1)
+                      setProfileBookingAmount(nextClass?.classType.price ? String(nextClass.classType.price * nextQuantity) : "0")
                     }}
                   >
                     <SelectTrigger className="mt-1">
@@ -924,6 +931,55 @@ export default function ClientDetailPage({
                       ))}
                     </SelectContent>
                   </Select>
+                )}
+              </div>
+
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>Slots to book</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max={selectedUpcomingClass ? Math.max(1, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings) : 20}
+                    value={profileBookingSlotQuantity}
+                    onChange={(event) => {
+                      const nextQuantity = Math.max(1, parseInt(event.target.value, 10) || 1)
+                      setProfileBookingSlotQuantity(String(nextQuantity))
+                      setProfileBookingAmount(String((selectedUpcomingClass?.classType.price || 0) * nextQuantity))
+                    }}
+                    className="mt-1"
+                  />
+                  {selectedUpcomingClass ? (
+                    <p className="mt-1 text-xs text-gray-500">
+                      {Math.max(0, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings)} spot{Math.max(0, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings) === 1 ? "" : "s"} available
+                    </p>
+                  ) : null}
+                </div>
+                {profileBookingMode !== "existing_card" ? (
+                  <div>
+                    <Label>Currency</Label>
+                    <Select value={profileBookingCurrency} onValueChange={setProfileBookingCurrency}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Currency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from(new Set([currency || "gbp", ...MANUAL_PAYMENT_CURRENCIES])).map((currencyOption) => (
+                          <SelectItem key={currencyOption} value={currencyOption}>
+                            {currencyOption.toUpperCase()}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="mt-1 text-xs text-gray-500">Used for paid outside app records.</p>
+                  </div>
+                ) : (
+                  <div>
+                    <Label>Currency</Label>
+                    <div className="mt-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold uppercase text-gray-600">
+                      {currency}
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500">Saved-card charges use the selected class account.</p>
+                  </div>
                 )}
               </div>
 
@@ -985,7 +1041,7 @@ export default function ClientDetailPage({
                   <Label>{profileBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
                   <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
                     <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
-                      {currency}
+                      {profileBookingMode === "existing_card" ? currency : profileBookingCurrency}
                     </div>
                     <Input
                       type="number"

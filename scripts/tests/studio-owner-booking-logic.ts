@@ -12,8 +12,11 @@ const staffBookingHelper = readSource("src/lib/staff-class-booking.ts")
 const studioClassBookingRoute = readSource("src/app/api/studio/schedule/[classId]/bookings/route.ts")
 const clientProfileBookingRoute = readSource("src/app/api/studio/clients/[clientId]/bookings/route.ts")
 const studioClientSearchRoute = readSource("src/app/api/studio/clients/search/route.ts")
+const teacherClientProfileBookingRoute = readSource("src/app/api/teacher/clients/[clientId]/bookings/route.ts")
 const studioClassPage = readSource("src/app/(dashboard)/studio/schedule/[classId]/page.tsx")
 const clientProfilePage = readSource("src/app/(dashboard)/studio/clients/[clientId]/page.tsx")
+const teacherClassPage = readSource("src/app/(dashboard)/teacher/schedule/[classId]/page.tsx")
+const teacherClientProfilePage = readSource("src/app/(dashboard)/teacher/clients/[clientId]/page.tsx")
 
 assert.match(
   staffBookingHelper,
@@ -39,6 +42,26 @@ assert.match(
   staffBookingHelper,
   /if \(existingBooking\) return \{ kind: "DUPLICATE" as const \}/,
   "owner/staff add-booking should reject duplicate active client bookings",
+)
+assert.match(
+  staffBookingHelper,
+  /const seatQuantity = normalizeSeatQuantity\(input\.body\.quantity\)/,
+  "staff booking helper should accept a requested slot quantity",
+)
+assert.match(
+  staffBookingHelper,
+  /activeBookings \+ seatQuantity > classSession\.capacity/,
+  "staff booking helper should reserve capacity for the full requested slot quantity",
+)
+assert.match(
+  staffBookingHelper,
+  /bookingGroupId = seatQuantity > 1/,
+  "staff booking helper should group multi-slot bookings",
+)
+assert.match(
+  staffBookingHelper,
+  /requestedCurrency \|\| paymentAccount\.currency/,
+  "manual/offline staff payments should allow an explicit currency override",
 )
 
 assert.match(
@@ -70,6 +93,21 @@ assert.match(
   studioClientSearchRoute,
   /isGuest: false/,
   "studio owner client search should not return one-off guest records",
+)
+assert.match(
+  teacherClientProfileBookingRoute,
+  /fixedClientId: clientId/,
+  "teacher client profile booking route should pin bookings to the viewed client",
+)
+assert.match(
+  teacherClientProfileBookingRoute,
+  /allowedTeacherId: session\.user\.teacherId/,
+  "teacher client profile booking route should only book into that teacher's classes",
+)
+assert.match(
+  teacherClientProfileBookingRoute,
+  /allowedModes: \["existing_external", "existing_card"\]/,
+  "teacher client profile booking route should keep teacher-safe payment modes",
 )
 
 assert.match(
@@ -106,6 +144,16 @@ assert.match(
   clientProfilePage,
   /existing_credit[\s\S]*existing_card[\s\S]*existing_comp/,
   "client profile modal should include credit, saved-card, and no-charge modes",
+)
+for (const source of [studioClassPage, clientProfilePage, teacherClassPage, teacherClientProfilePage]) {
+  assert.match(source, /Slots to book/, "staff booking UI should expose slot quantity")
+  assert.match(source, /Currency/, "staff booking UI should expose currency context or selection")
+  assert.match(source, /quantity:/, "staff booking UI should send requested quantity to the API")
+}
+assert.match(
+  teacherClientProfilePage,
+  /\/api\/teacher\/clients\/\$\{clientId\}\/bookings/,
+  "teacher client profile should post bookings to the fixed-client teacher route",
 )
 
 console.log("Studio owner booking logic passed")

@@ -19,6 +19,7 @@ const teacherClassDetailRoute = readSource("src/app/api/teacher/schedule/[classI
 const teacherClassDetailPage = readSource("src/app/(dashboard)/teacher/schedule/[classId]/page.tsx")
 const teacherSchedulePage = readSource("src/app/(dashboard)/teacher/schedule/page.tsx")
 const bookingSelectionSteps = readSource("src/components/booking/booking-selection-steps.tsx")
+const staffBookingHelper = readSource("src/lib/staff-class-booking.ts")
 
 assert.match(
   bookingPage,
@@ -83,14 +84,14 @@ for (const source of [cancellationRoute, mobileCancellationRoute]) {
 }
 
 assert.match(
-  teacherAddBookingRoute,
+  staffBookingHelper,
   /resolveStripeAccountFromStudio\(studio,[\s\S]*locationId: classSession\.locationId/,
-  "teacher booking should resolve currency/account from the class location",
+  "staff/teacher booking should resolve currency/account from the class location",
 )
 assert.match(
-  teacherAddBookingRoute,
-  /const currency = normalizeCurrencyCode\(paymentAccount\.currency \|\| studio\.stripeCurrency/,
-  "teacher-created payments should not fall back to USD before location currency",
+  staffBookingHelper,
+  /mode === "existing_card"[\s\S]*paymentAccount\.currency \|\| studio\.stripeCurrency/,
+  "card-on-file staff bookings should not fall back to USD before location currency",
 )
 assert.match(
   teacherClassDetailRoute,
@@ -118,14 +119,24 @@ assert.match(
   "teacher mobile schedule should hide the heavier weekly controls/calendar on phones",
 )
 assert.match(
-  teacherAddBookingRoute,
+  staffBookingHelper,
   /if \(existingBooking\) return \{ kind: "DUPLICATE" as const \}/,
   "teacher add-booking should reject an already-booked existing client",
 )
 assert.match(
-  teacherAddBookingRoute,
-  /decision\.kind === "DUPLICATE"[\s\S]*status: 409/,
+  staffBookingHelper,
+  /DUPLICATE: 409/,
   "duplicate teacher add-booking should return a conflict response",
+)
+assert.match(
+  teacherAddBookingRoute,
+  /allowedModes: \["existing_external", "existing_card", "guest", "create_client"\]/,
+  "teacher schedule add-booking route should keep teacher-safe booking modes",
+)
+assert.match(
+  staffBookingHelper,
+  /bookingGroupId = seatQuantity > 1/,
+  "staff-created multi-slot bookings should be grouped",
 )
 
 console.log("Booking multi-seat regression logic passed")
