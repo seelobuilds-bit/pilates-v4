@@ -11,6 +11,7 @@ function readSource(path: string) {
 const bookingPage = readSource("src/app/(booking)/[subdomain]/book/page.tsx")
 const confirmPaymentRoute = readSource("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
 const creditBookingRoute = readSource("src/app/api/booking/[subdomain]/book/route.ts")
+const stripeWebhookRoute = readSource("src/app/api/webhooks/stripe/route.ts")
 const cancellationRoute = readSource("src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts")
 const mobileCancellationRoute = readSource("src/app/api/mobile/schedule/cancel/route.ts")
 const teacherAddBookingRoute = readSource("src/app/api/teacher/schedule/[classId]/bookings/route.ts")
@@ -41,6 +42,27 @@ for (const source of [confirmPaymentRoute, creditBookingRoute]) {
   assert.match(source, /attendeeName/, "multi-seat bookings should store attendee labels")
   assert.match(source, /availability\.spotsLeft < seatQuantity/, "multi-seat booking should check full requested quantity")
 }
+
+assert.match(
+  confirmPaymentRoute,
+  /Payment succeeded but booking creation failed/,
+  "confirm-payment should handle post-payment booking errors explicitly",
+)
+assert.match(
+  confirmPaymentRoute,
+  /stripe\.refunds\.create/,
+  "confirm-payment should automatically refund if booking creation throws after payment succeeds",
+)
+assert.match(
+  stripeWebhookRoute,
+  /recoverSucceededBookingPaymentIntent/,
+  "Stripe payment_intent.succeeded webhook should recover missing single-class bookings",
+)
+assert.match(
+  stripeWebhookRoute,
+  /existingPaymentBooking/,
+  "Stripe booking recovery must be idempotent when bookings already exist for the payment",
+)
 
 for (const source of [cancellationRoute, mobileCancellationRoute]) {
   assert.match(
