@@ -170,7 +170,9 @@ export async function POST(
       }
     }
 
-    const decision = await db.$transaction(async (tx) => {
+    let decision
+    try {
+      decision = await db.$transaction(async (tx) => {
       await lockClassSession(tx, classSessionId)
 
       const classSession = await tx.classSession.findFirst({
@@ -335,10 +337,47 @@ export async function POST(
       }
 
       return { kind: "BOOKED" as const, booking, bookings, creditGrantId }
-    }, {
-      maxWait: 10000,
-      timeout: 30000,
-    })
+      }, {
+        maxWait: 10000,
+        timeout: 30000,
+      })
+    } catch (bookingError) {
+      console.error("[BOOKING] Payment succeeded but booking creation failed:", bookingError)
+
+      try {
+        const refund = await stripe.refunds.create(
+          { payment_intent: paymentIntentId },
+          { stripeAccount: connectedAccountId }
+        )
+
+        await db.payment.update({
+          where: { id: payment.id },
+          data: {
+            status: "REFUNDED",
+            stripeRefundId: refund.id,
+            refundedAmount: toMajorCurrencyAmount(refund.amount || paymentIntent.amount_received || 0, payment.currency),
+            refundedAt: new Date(),
+            failureMessage: "Payment was automatically refunded because booking creation failed after Stripe confirmed payment.",
+          },
+        })
+      } catch (refundErr) {
+        console.error("[BOOKING] Refund failed after booking creation error:", refundErr)
+        await db.payment.update({
+          where: { id: payment.id },
+          data: {
+            failureMessage: "Stripe payment succeeded but booking creation failed and automatic refund failed; manual intervention required.",
+          },
+        })
+      }
+
+      return NextResponse.json(
+        {
+          error:
+            "Payment completed but the booking could not be created. We have started an automatic refund; please try again in a moment.",
+        },
+        { status: 500 }
+      )
+    }
 
     if (decision.kind === "ALREADY_BOOKED") {
       return NextResponse.json({
@@ -539,4 +578,3 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }
-

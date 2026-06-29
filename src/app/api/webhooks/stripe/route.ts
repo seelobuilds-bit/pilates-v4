@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { headers } from "next/headers"
+import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
@@ -16,6 +17,12 @@ import Stripe from "stripe"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
+
+function normalizeSeatQuantity(value: unknown) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return 1
+  return Math.min(10, Math.max(1, Math.trunc(parsed)))
+}
 
 export async function POST(request: NextRequest) {
   const body = await request.text()
@@ -421,13 +428,175 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conne
   })
 
   if (payment) {
-    await db.payment.update({
+    const updatedPayment = await db.payment.update({
       where: { id: payment.id },
       data: {
         status: "SUCCEEDED",
         netAmount: paymentIntent.amount_received,
         receiptUrl,
         stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
+      },
+    })
+
+    await recoverSucceededBookingPaymentIntent(paymentIntent, updatedPayment)
+  }
+}
+
+async function recoverSucceededBookingPaymentIntent(
+  paymentIntent: Stripe.PaymentIntent,
+  payment: Awaited<ReturnType<typeof db.payment.update>>
+) {
+  if (paymentIntent.metadata?.source === "public_store_checkout") return
+  if (payment.origin !== "BOOKING") return
+
+  const { clientId, studioId, classSessionId } = paymentIntent.metadata || {}
+  if (!clientId || !studioId || !classSessionId) return
+  if (payment.clientId !== clientId || payment.studioId !== studioId) {
+    console.error("[WEBHOOK] Booking recovery skipped due to payment metadata mismatch", {
+      paymentId: payment.id,
+      clientId,
+      studioId,
+      classSessionId,
+    })
+    return
+  }
+
+  const existingPaymentBooking = await db.booking.findFirst({
+    where: { paymentId: payment.id },
+    select: { id: true },
+  })
+  if (existingPaymentBooking) return
+
+  const bookingType = paymentIntent.metadata?.bookingType || "single"
+  if (bookingType !== "single") {
+    console.error("[WEBHOOK] Booking recovery skipped for non-single booking payment", {
+      paymentId: payment.id,
+      bookingType,
+    })
+    return
+  }
+
+  const seatQuantity = normalizeSeatQuantity(paymentIntent.metadata?.quantity)
+  const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
+  const unitBookingAmount = paymentAmount / seatQuantity
+
+  try {
+    const result = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, classSessionId)
+
+      const classSession = await tx.classSession.findFirst({
+        where: { id: classSessionId, studioId },
+        include: {
+          classType: true,
+          teacher: { include: { user: true } },
+          location: true,
+        },
+      })
+
+      if (!classSession) return { kind: "NO_CLASS" as const }
+
+      const activeBookingsCount = await tx.booking.count({
+        where: {
+          classSessionId,
+          status: { in: ["CONFIRMED", "PENDING"] },
+        },
+      })
+      if (activeBookingsCount + seatQuantity > classSession.capacity) return { kind: "FULL" as const }
+
+      const bookingGroupId = seatQuantity > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
+      const bookings = []
+      for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
+        const booking = await tx.booking.create({
+          data: {
+            status: "CONFIRMED",
+            paidAmount: unitBookingAmount,
+            studioId,
+            clientId,
+            classSessionId,
+            paymentId: payment.id,
+            bookingGroupId,
+            seatNumber: seatIndex + 1,
+            attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
+            isPrimarySeat: seatIndex === 0,
+          },
+          include: {
+            client: true,
+            classSession: {
+              include: {
+                classType: true,
+                teacher: { include: { user: true } },
+                location: true,
+              },
+            },
+          },
+        })
+        bookings.push(booking)
+      }
+
+      return { kind: "BOOKED" as const, booking: bookings[0], bookings }
+    }, {
+      maxWait: 10000,
+      timeout: 30000,
+    })
+
+    if (result.kind !== "BOOKED") {
+      await db.payment.update({
+        where: { id: payment.id },
+        data: {
+          failureMessage: `Stripe payment succeeded but automatic booking recovery skipped: ${result.kind}.`,
+        },
+      })
+      console.error("[WEBHOOK] Booking recovery skipped:", result.kind, { paymentId: payment.id })
+      return
+    }
+
+    const studio = await db.studio.findUnique({
+      where: { id: studioId },
+      select: { name: true, subdomain: true },
+    })
+    const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+    const manageBookingUrl = studio?.subdomain
+      ? `${baseUrl}/${studio.subdomain}/account`
+      : `${baseUrl}/account`
+
+    void sendBookingConfirmationEmail({
+      studioId,
+      studioName: studio?.name || "Studio",
+      clientEmail: result.booking.client.email,
+      clientName: result.booking.client.firstName,
+      booking: {
+        bookingId: result.booking.id,
+        className: result.booking.classSession.classType.name,
+        teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
+        locationName: result.booking.classSession.location.name,
+        locationAddress: result.booking.classSession.location.address || undefined,
+        startTime: result.booking.classSession.startTime,
+        endTime: result.booking.classSession.endTime,
+        timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
+        amount: paymentAmount,
+        status: result.booking.status,
+      },
+      manageBookingUrl,
+    }).catch((error) => console.error("[WEBHOOK] Failed to send recovered booking confirmation:", error))
+
+    for (const booking of result.bookings) {
+      void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
+        console.error("[WEBHOOK] Failed to schedule recovered booking automation jobs:", automationError)
+      })
+    }
+
+    console.log("[WEBHOOK] Recovered booking from succeeded payment intent", {
+      paymentId: payment.id,
+      paymentIntentId: paymentIntent.id,
+      bookingIds: result.bookings.map((booking) => booking.id),
+    })
+  } catch (error) {
+    console.error("[WEBHOOK] Booking recovery failed:", error)
+    await db.payment.update({
+      where: { id: payment.id },
+      data: {
+        failureMessage:
+          "Stripe payment succeeded but automatic booking recovery failed; manual intervention required.",
       },
     })
   }
