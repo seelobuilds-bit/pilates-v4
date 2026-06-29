@@ -9,6 +9,7 @@ function readSource(path: string) {
 }
 
 const bookingPage = readSource("src/app/(booking)/[subdomain]/book/page.tsx")
+const embedPage = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
 const confirmPaymentRoute = readSource("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
 const creditBookingRoute = readSource("src/app/api/booking/[subdomain]/book/route.ts")
 const stripeWebhookRoute = readSource("src/app/api/webhooks/stripe/route.ts")
@@ -27,15 +28,56 @@ assert.match(
   "saved-card checkout must finalize through confirm-payment so bookings are created",
 )
 assert.match(
+  embedPage,
+  /await handlePaymentSuccess\(data\.paymentIntentId\)/,
+  "embed saved-card checkout must finalize through confirm-payment so bookings are created",
+)
+assert.match(
   bookingPage,
   /data\.savedPaymentMethod \|\| data\.savedCard/,
   "booking checkout must read the saved-card payload returned by create-payment-intent",
+)
+assert.match(
+  embedPage,
+  /data\.savedPaymentMethod \|\| null/,
+  "embed checkout must keep reading the saved-card payload returned by create-payment-intent",
 )
 assert.doesNotMatch(
   bookingPage,
   /data\.booking\?\.className[\s\S]{0,800}onSuccess\(/,
   "saved-card checkout should not bypass booking creation by calling onSuccess directly",
 )
+assert.doesNotMatch(
+  embedPage,
+  /data\.booking\?\.className[\s\S]{0,800}onSuccess\(/,
+  "embed saved-card checkout should not bypass booking creation by calling onSuccess directly",
+)
+
+for (const [label, source] of [
+  ["booking page", bookingPage],
+  ["embed", embedPage],
+] as const) {
+  assert.match(
+    source,
+    /paymentIntentRequested/,
+    `${label} should gate Stripe PaymentIntent creation behind an explicit checkout confirmation`,
+  )
+  assert.match(
+    source,
+    /if \(!paymentIntentRequested\) return/,
+    `${label} should not initialize Stripe until the client confirms the payment step`,
+  )
+  assert.match(
+    source,
+    /Confirm and continue to payment/,
+    `${label} should show a deliberate confirmation action before preparing Stripe payment`,
+  )
+  assert.match(
+    source,
+    /setPaymentIntentRequested\(false\)/,
+    `${label} should reset payment confirmation when checkout choices change`,
+  )
+}
 
 for (const source of [confirmPaymentRoute, creditBookingRoute]) {
   assert.match(source, /bookingGroupId/, "multi-seat bookings should be grouped")
@@ -53,6 +95,21 @@ assert.match(
   confirmPaymentRoute,
   /stripe\.refunds\.create/,
   "confirm-payment should automatically refund if booking creation throws after payment succeeds",
+)
+assert.match(
+  confirmPaymentRoute,
+  /INTRO_INELIGIBLE/,
+  "confirm-payment should reject intro offers when the client already has bookings",
+)
+assert.match(
+  confirmPaymentRoute,
+  /intro offers are only available for your first booking/i,
+  "confirm-payment should return a clear first-booking-only intro message",
+)
+assert.match(
+  readSource("src/app/api/booking/[subdomain]/create-payment-intent/route.ts"),
+  /previousBooking[\s\S]*intro offers are only available for your first booking/i,
+  "create-payment-intent should block intro offers before charging existing clients",
 )
 assert.match(
   stripeWebhookRoute,

@@ -23,7 +23,7 @@ import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
-  if (value === "single" || value === "recurring" || value === "pack") {
+  if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
     return value
   }
   return fallback
@@ -167,7 +167,7 @@ export async function POST(
       return NextResponse.json({ error: "This class does not have a matching booking offer" }, { status: 400 })
     }
     const packSize =
-      bookingType === "pack" && "packSize" in bookingOffer
+      (bookingType === "pack" || bookingType === "intro") && "packSize" in bookingOffer
         ? bookingOffer.packSize
         : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
     const autoRenew =
@@ -242,6 +242,24 @@ export async function POST(
 
     if (existingBooking && seatQuantity === 1) {
       return NextResponse.json({ error: "You have already booked this class" }, { status: 400 })
+    }
+
+    if (bookingType === "intro") {
+      const previousBooking = await db.booking.findFirst({
+        where: {
+          clientId: client.id,
+          studioId: studio.id,
+          status: { not: "CANCELLED" },
+        },
+        select: { id: true },
+      })
+
+      if (previousBooking) {
+        return NextResponse.json(
+          { error: "Sorry, intro offers are only available for your first booking." },
+          { status: 400 }
+        )
+      }
     }
 
     if (waitlistClaimId && seatQuantity > 1) {
@@ -432,10 +450,13 @@ export async function POST(
     }
 
     let creditsPurchased = seatQuantity
-    if (bookingType === "pack") {
+    if (bookingType === "pack" || bookingType === "intro") {
       creditsPurchased = packSize
       if (packSize < seatQuantity) {
-        return NextResponse.json({ error: "This class pack does not include enough credits for that many spots" }, { status: 400 })
+        return NextResponse.json(
+          { error: bookingType === "intro" ? "This intro offer does not include enough credits for that many spots" : "This class pack does not include enough credits for that many spots" },
+          { status: 400 }
+        )
       }
     }
 
@@ -471,10 +492,10 @@ export async function POST(
           offerLabel: bookingOffer.label,
           creditsPurchased: String(creditsPurchased),
           quantity: String(seatQuantity),
-          packSize: bookingType === "pack" ? String(packSize) : "",
+          packSize: bookingType === "pack" || bookingType === "intro" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
           packExpiresAfterDays:
-            bookingType === "pack" && "expiresAfterDays" in bookingOffer && bookingOffer.expiresAfterDays
+            (bookingType === "pack" || bookingType === "intro") && "expiresAfterDays" in bookingOffer && bookingOffer.expiresAfterDays
               ? String(bookingOffer.expiresAfterDays)
               : "",
           unitClassPriceCents: String(unitClassPriceMinor),

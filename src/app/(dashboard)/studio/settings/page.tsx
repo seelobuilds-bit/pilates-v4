@@ -362,7 +362,7 @@ export default function SettingsPage() {
         : 'https://thecurrent.app'
       setBaseUrl(url)
       
-      const res = await fetch("/api/studio/settings")
+      const res = await fetch("/api/studio/settings", { cache: "no-store" })
       if (res.ok) {
         const data = await res.json()
         const serverBodyFont = data.brandingFoundation?.typography?.bodyFontKey

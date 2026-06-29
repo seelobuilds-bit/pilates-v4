@@ -172,6 +172,10 @@ export async function GET() {
           metadata: studio.timeOffPolicyOverride?.metadata ?? null,
         },
       },
+    }, {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
     })
   } catch (error) {
     console.error("Failed to fetch studio settings:", error)
@@ -619,6 +623,7 @@ export async function PATCH(request: NextRequest) {
     revalidatePath("/studio")
     revalidatePath("/teacher")
     revalidatePath("/studio/settings")
+    revalidatePath("/studio/booking-flow")
     revalidatePath("/teacher/clients")
 
     return NextResponse.json({
@@ -631,6 +636,10 @@ export async function PATCH(request: NextRequest) {
         paidSickDaysPerYear: effectivePolicy.paidSickDaysPerYear,
         workingDaysPerWeek: effectivePolicy.workingDaysPerWeek,
         metadata: effectivePolicy.metadata,
+      },
+    }, {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
       },
     })
   } catch (error) {

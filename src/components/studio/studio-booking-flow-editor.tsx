@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import {
   BOOKING_FLOW_MODES,
+  type BookingFlowIntroOffer,
   type BookingFlowLocationOverride,
   type BookingFlowMode,
   type BookingFlowPackOffer,
@@ -38,6 +39,7 @@ function createId(prefix: string) {
 }
 
 function modeLabel(mode: BookingFlowMode) {
+  if (mode === "intro") return "Intro offer"
   if (mode === "single") return "Single session"
   if (mode === "recurring") return "Membership"
   return "Class pack"
@@ -133,7 +135,9 @@ export function StudioBookingFlowEditor(props: {
         ? normal.defaultSelection.mode
         : safeModes[0]
       const defaultOfferId =
-        defaultMode === "single"
+        defaultMode === "intro"
+          ? normal.introOffers[0]?.id ?? null
+        : defaultMode === "single"
           ? normal.singleOffers[0]?.id ?? null
           : defaultMode === "recurring"
             ? normal.subscriptionOffers[0]?.id ?? null
@@ -155,6 +159,13 @@ export function StudioBookingFlowEditor(props: {
     setNormal((normal) => ({
       ...normal,
       singleOffers: normal.singleOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
+    }))
+  }
+
+  const updateIntroOffer = (offerId: string, patch: Partial<BookingFlowIntroOffer>) => {
+    setNormal((normal) => ({
+      ...normal,
+      introOffers: normal.introOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
     }))
   }
 
@@ -195,6 +206,7 @@ export function StudioBookingFlowEditor(props: {
         enabledModes: normal.enabledModes,
         defaultMode: normal.defaultMode,
         defaultSelection: normal.defaultSelection,
+        introOffers: normal.introOffers,
         singleOffers: normal.singleOffers,
         subscriptionOffers: normal.subscriptionOffers,
         packOffers: normal.packOffers,
@@ -238,6 +250,18 @@ export function StudioBookingFlowEditor(props: {
     }))
   }
 
+  const updateLocationIntroPrice = (location: LocationPriceOption, offer: BookingFlowIntroOffer, rawValue: string) => {
+    const fixedPrice = parseMoneyInput(rawValue)
+    if (fixedPrice === undefined) return
+    setLocationOverride(location, (override) => ({
+      ...override,
+      introOffers: value.normal.introOffers.map((baseOffer) => {
+        const entry = override.introOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
+        return entry.id === offer.id ? { ...entry, fixedPrice } : entry
+      }),
+    }))
+  }
+
   const updateLocationSubscriptionPrice = (location: LocationPriceOption, offer: BookingFlowSubscriptionOffer, rawValue: string) => {
     const fixedPrice = parseMoneyInput(rawValue)
     if (fixedPrice === undefined) return
@@ -265,25 +289,32 @@ export function StudioBookingFlowEditor(props: {
   const removeOffer = (mode: BookingFlowMode, offerId: string) => {
     setNormal((normal) => {
       const nextSingleOffers = mode === "single" ? normal.singleOffers.filter((offer) => offer.id !== offerId) : normal.singleOffers
+      const nextIntroOffers = mode === "intro" ? normal.introOffers.filter((offer) => offer.id !== offerId) : normal.introOffers
       const nextSubscriptionOffers = mode === "recurring" ? normal.subscriptionOffers.filter((offer) => offer.id !== offerId) : normal.subscriptionOffers
       const nextPackOffers = mode === "pack" ? normal.packOffers.filter((offer) => offer.id !== offerId) : normal.packOffers
       const nextDefaultMode =
         normal.defaultSelection.mode === mode && normal.defaultSelection.offerId === offerId
-          ? (mode === "single" && nextSingleOffers[0]
+          ? (mode === "intro" && nextIntroOffers[0]
+              ? "intro"
+              : mode === "single" && nextSingleOffers[0]
               ? "single"
               : mode === "recurring" && nextSubscriptionOffers[0]
                 ? "recurring"
-                : mode === "pack" && nextPackOffers[0]
+                  : mode === "pack" && nextPackOffers[0]
                   ? "pack"
                   : BOOKING_FLOW_MODES.find((entry) => {
+                      if (entry === "intro") return nextIntroOffers.length > 0
                       if (entry === "single") return nextSingleOffers.length > 0
                       if (entry === "recurring") return nextSubscriptionOffers.length > 0
-                      return nextPackOffers.length > 0
+                      if (entry === "pack") return nextPackOffers.length > 0
+                      return false
                     }) || "single")
           : normal.defaultSelection.mode
 
       const nextDefaultOfferId =
-        nextDefaultMode === "single"
+        nextDefaultMode === "intro"
+          ? nextIntroOffers[0]?.id ?? null
+        : nextDefaultMode === "single"
           ? nextSingleOffers[0]?.id ?? null
           : nextDefaultMode === "recurring"
             ? nextSubscriptionOffers[0]?.id ?? null
@@ -293,10 +324,12 @@ export function StudioBookingFlowEditor(props: {
         ...normal,
         enabledModes: normal.enabledModes.filter((entry) => {
           if (entry === "single") return nextSingleOffers.length > 0
+          if (entry === "intro") return nextIntroOffers.length > 0
           if (entry === "recurring") return nextSubscriptionOffers.length > 0
           if (entry === "pack") return nextPackOffers.length > 0
           return true
         }),
+        introOffers: nextIntroOffers,
         singleOffers: nextSingleOffers,
         subscriptionOffers: nextSubscriptionOffers,
         packOffers: nextPackOffers,
@@ -322,6 +355,25 @@ export function StudioBookingFlowEditor(props: {
           pricingMode: "classPrice",
           fixedPrice: null,
           discountPercent: null,
+        },
+      ],
+    }))
+  }
+
+  const addIntroOffer = () => {
+    setNormal((normal) => ({
+      ...normal,
+      enabledModes: Array.from(new Set([...normal.enabledModes, "intro"])),
+      introOffers: [
+        ...normal.introOffers,
+        {
+          id: createId("intro"),
+          label: `Intro Offer ${normal.introOffers.length + 1}`,
+          description: "First-time client starter credits.",
+          packSize: 4,
+          discountPercent: 0,
+          fixedPrice: null,
+          expiresAfterDays: null,
         },
       ],
     }))
@@ -397,9 +449,11 @@ export function StudioBookingFlowEditor(props: {
                 <div>
                   <p className="text-sm font-semibold text-gray-900">{modeLabel(mode)}</p>
                   <p className="mt-1 text-xs text-gray-500">
-                    {mode === "single"
-                      ? "Drop-ins, intro offers, one-off passes."
-                      : mode === "recurring"
+                    {mode === "intro"
+                      ? "First-booking starter credit offers."
+                      : mode === "single"
+                        ? "Drop-ins and one-off passes."
+                        : mode === "recurring"
                         ? "Recurring credit memberships."
                         : "Credit bundles and auto-renew packs."}
                   </p>
@@ -551,7 +605,9 @@ export function StudioBookingFlowEditor(props: {
               onValueChange={(nextMode) => {
                 const mode = nextMode as BookingFlowMode
                 const defaultOfferId =
-                  mode === "single"
+                  mode === "intro"
+                    ? value.normal.introOffers[0]?.id ?? null
+                  : mode === "single"
                     ? value.normal.singleOffers[0]?.id ?? null
                     : mode === "recurring"
                       ? value.normal.subscriptionOffers[0]?.id ?? null
@@ -584,6 +640,8 @@ export function StudioBookingFlowEditor(props: {
                 {(
                   value.normal.defaultSelection.mode === "single"
                     ? value.normal.singleOffers
+                    : value.normal.defaultSelection.mode === "intro"
+                      ? value.normal.introOffers
                     : value.normal.defaultSelection.mode === "recurring"
                       ? value.normal.subscriptionOffers
                       : value.normal.packOffers
@@ -599,8 +657,96 @@ export function StudioBookingFlowEditor(props: {
       <Card className="border-0 shadow-sm">
         <CardHeader className="flex flex-row items-center justify-between gap-4">
           <div>
+            <CardTitle>Intro Offers</CardTitle>
+            <CardDescription>First-booking starter credits. One credit is used on the selected class and the rest go onto the client account.</CardDescription>
+          </div>
+          <Button type="button" variant="outline" onClick={addIntroOffer} disabled={disabled}>
+            <Plus className="mr-2 h-4 w-4" />Add Intro
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {value.normal.introOffers.map((offer) => (
+            <div key={offer.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <div className="mb-4 flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">{offer.label}</p>
+                  <p className="mt-1 text-xs text-gray-500">Only available when the client has no previous bookings at this studio.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant={value.normal.defaultSelection.mode === "intro" && value.normal.defaultSelection.offerId === offer.id ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setDefaultSelection("intro", offer.id)}
+                    disabled={disabled}
+                    className={value.normal.defaultSelection.mode === "intro" && value.normal.defaultSelection.offerId === offer.id ? "border-transparent text-white" : undefined}
+                    style={value.normal.defaultSelection.mode === "intro" && value.normal.defaultSelection.offerId === offer.id ? { backgroundColor: accentColor } : undefined}
+                  >
+                    Default
+                  </Button>
+                  <Button type="button" variant="ghost" size="icon" onClick={() => removeOffer("intro", offer.id)} disabled={disabled || value.normal.introOffers.length === 1}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div className="space-y-2 xl:col-span-2">
+                  <Label>Label</Label>
+                  <Input value={offer.label} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { label: e.target.value })} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Credits included</Label>
+                  <Input type="number" min={1} max={100} step="1" value={offer.packSize} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { packSize: Number(e.target.value || 1) })} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Discount (%)</Label>
+                  <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Fixed price ({defaultCurrency.toUpperCase()})</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={moneyInputValue(offer.fixedPrice)}
+                    disabled={disabled}
+                    placeholder="Use discount"
+                    onChange={(e) => {
+                      const fixedPrice = parseMoneyInput(e.target.value)
+                      if (fixedPrice !== undefined) updateIntroOffer(offer.id, { fixedPrice })
+                    }}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Expires after days</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    step="1"
+                    value={offer.expiresAfterDays ? String(offer.expiresAfterDays) : ""}
+                    disabled={disabled}
+                    placeholder="No expiry"
+                    onChange={(e) => {
+                      const expiresAfterDays = optionalPositiveIntInput(e.target.value)
+                      if (expiresAfterDays !== undefined) updateIntroOffer(offer.id, { expiresAfterDays })
+                    }}
+                  />
+                </div>
+                <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                  <Label>Description</Label>
+                  <Input value={offer.description} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { description: e.target.value })} />
+                </div>
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card className="border-0 shadow-sm">
+        <CardHeader className="flex flex-row items-center justify-between gap-4">
+          <div>
             <CardTitle>Single Session Offers</CardTitle>
-            <CardDescription>Add one-off checkout options like drop-ins or intro passes.</CardDescription>
+            <CardDescription>Add one-off checkout options like drop-ins.</CardDescription>
           </div>
           <Button type="button" variant="outline" onClick={addSingleOffer} disabled={disabled}>
             <Plus className="mr-2 h-4 w-4" />Add Offer
@@ -866,13 +1012,16 @@ export function StudioBookingFlowEditor(props: {
           <CardHeader>
             <CardTitle>Location Pricing</CardTitle>
             <CardDescription>
-              Set fixed prices per location for studios using different currencies or regional pricing.
+              Set exact prices per location and currency. Leave a field blank to inherit the studio default price above.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {locations.map((location) => {
               const override = getLocationOverride(location)
               const currency = (location.currency || defaultCurrency).toUpperCase()
+              const introOffers = override?.introOffers && override.introOffers.length > 0
+                ? override.introOffers
+                : value.normal.introOffers
               const singleOffers = override?.singleOffers && override.singleOffers.length > 0
                 ? override.singleOffers
                 : value.normal.singleOffers
@@ -896,6 +1045,31 @@ export function StudioBookingFlowEditor(props: {
                   </div>
 
                   <div className="space-y-5">
+                    {value.normal.introOffers.length > 0 ? (
+                      <div className="space-y-3">
+                        <p className="text-xs font-semibold uppercase text-gray-500">Intro offers</p>
+                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                          {value.normal.introOffers.map((offer) => {
+                            const locationOffer = introOffers.find((entry) => entry.id === offer.id) || offer
+                            return (
+                              <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+                                <Label>{offer.label} ({currency})</Label>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={moneyInputValue(locationOffer.fixedPrice)}
+                                  disabled={disabled}
+                                  placeholder="Use normal price"
+                                  onChange={(event) => updateLocationIntroPrice(location, offer, event.target.value)}
+                                />
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
                     {value.normal.singleOffers.length > 0 ? (
                       <div className="space-y-3">
                         <p className="text-xs font-semibold uppercase text-gray-500">Single sessions</p>

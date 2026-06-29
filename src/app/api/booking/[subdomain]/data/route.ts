@@ -11,7 +11,7 @@ import { inferLocationCurrency } from "@/lib/location-currency"
 
 export const dynamic = "force-dynamic"
 
-const PUBLIC_BOOKING_DATA_CACHE_CONTROL = "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+const PUBLIC_BOOKING_DATA_CACHE_CONTROL = "no-store, max-age=0"
 
 export async function GET(
   request: NextRequest,

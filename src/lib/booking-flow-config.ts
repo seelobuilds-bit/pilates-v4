@@ -1,4 +1,4 @@
-export const BOOKING_FLOW_MODES = ["single", "recurring", "pack"] as const
+export const BOOKING_FLOW_MODES = ["intro", "single", "recurring", "pack"] as const
 
 export type BookingFlowMode = (typeof BOOKING_FLOW_MODES)[number]
 export type BookingFlowBillingInterval = "week" | "month"
@@ -34,6 +34,16 @@ export type BookingFlowPackOffer = {
   expiresAfterDays?: number | null
 }
 
+export type BookingFlowIntroOffer = {
+  id: string
+  label: string
+  description: string
+  packSize: number
+  discountPercent: number
+  fixedPrice?: number | null
+  expiresAfterDays?: number | null
+}
+
 export type BookingFlowLocationOverride = {
   locationId?: string | null
   locationName?: string | null
@@ -43,6 +53,7 @@ export type BookingFlowLocationOverride = {
   singleOffers?: BookingFlowSingleOffer[] | null
   subscriptionOffers?: BookingFlowSubscriptionOffer[] | null
   packOffers?: BookingFlowPackOffer[] | null
+  introOffers?: BookingFlowIntroOffer[] | null
 }
 
 export type BookingFlowDefaultSelection = {
@@ -68,6 +79,7 @@ export type StudioNormalBookingFlow = {
   singleOffers: BookingFlowSingleOffer[]
   subscriptionOffers: BookingFlowSubscriptionOffer[]
   packOffers: BookingFlowPackOffer[]
+  introOffers: BookingFlowIntroOffer[]
   locationOverrides?: BookingFlowLocationOverride[]
 }
 
@@ -98,6 +110,7 @@ export type ClassBookingFlowOverride = {
   singleOffers?: BookingFlowSingleOffer[] | null
   subscriptionOffers?: BookingFlowSubscriptionOffer[] | null
   packOffers?: BookingFlowPackOffer[] | null
+  introOffers?: BookingFlowIntroOffer[] | null
   locationOverrides?: BookingFlowLocationOverride[] | null
 }
 
@@ -174,6 +187,17 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
         packSize: 20,
         discountPercent: 25,
         autoRenewEnabled: true,
+        fixedPrice: null,
+        expiresAfterDays: null,
+      },
+    ],
+    introOffers: [
+      {
+        id: "intro-4",
+        label: "Intro Offer",
+        description: "First-time clients can try the studio with a starter credit bundle.",
+        packSize: 4,
+        discountPercent: 0,
         fixedPrice: null,
         expiresAfterDays: null,
       },
@@ -469,6 +493,33 @@ function normalizePackOffers(value: unknown, fallbackSource: Record<string, unkn
     : derivePackOffersFromLegacy(fallbackSource)
 }
 
+function normalizeIntroOffers(value: unknown) {
+  if (!Array.isArray(value)) return DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.introOffers
+
+  const next = value
+    .map((entry, index) => {
+      const source = isRecord(entry) ? entry : {}
+      const packSize = inferPackSizeFromMetadata(
+        source,
+        normalizeIntervalCount(source.packSize, index + 1)
+      )
+      return {
+        id: normalizeId(source.id, `intro-${packSize}`),
+        label: normalizeOptionalText(source.label) || `Intro Offer ${index + 1}`,
+        description: normalizeOptionalText(source.description) || "",
+        packSize,
+        discountPercent: clampPercent(source.discountPercent, 0),
+        fixedPrice: clampMoney(source.fixedPrice, null),
+        expiresAfterDays: normalizeOptionalPositiveInt(source.expiresAfterDays, null),
+      } satisfies BookingFlowIntroOffer
+    })
+    .filter((offer) => offer.packSize >= 1)
+
+  return next.length > 0
+    ? next.sort((left, right) => left.packSize - right.packSize)
+    : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.introOffers
+}
+
 function normalizeLocationOverrides(value: unknown): BookingFlowLocationOverride[] {
   if (!Array.isArray(value)) return []
 
@@ -483,6 +534,9 @@ function normalizeLocationOverrides(value: unknown): BookingFlowLocationOverride
         : null
       const packOffers = Array.isArray(source.packOffers)
         ? normalizePackOffers(source.packOffers, source)
+        : null
+      const introOffers = Array.isArray(source.introOffers)
+        ? normalizeIntroOffers(source.introOffers)
         : null
       const enabledModes = Array.isArray(source.enabledModes)
         ? normalizeModeList(source.enabledModes, [])
@@ -503,9 +557,38 @@ function normalizeLocationOverrides(value: unknown): BookingFlowLocationOverride
         singleOffers,
         subscriptionOffers,
         packOffers,
+        introOffers,
       } satisfies BookingFlowLocationOverride
     })
     .filter((override) => override.locationId || override.locationName)
+}
+
+function mergeFixedPriceOverrides<T extends { id: string; fixedPrice?: number | null }>(
+  baseOffers: T[],
+  overrideOffers?: T[] | null
+) {
+  if (!overrideOffers || overrideOffers.length === 0) return baseOffers
+
+  const overrideById = new Map(overrideOffers.map((offer) => [offer.id, offer]))
+  const merged = baseOffers.map((baseOffer) => {
+    const override = overrideById.get(baseOffer.id)
+    if (!override) return baseOffer
+    return {
+      ...baseOffer,
+      ...override,
+      fixedPrice:
+        override.fixedPrice === null || override.fixedPrice === undefined
+          ? baseOffer.fixedPrice ?? null
+          : override.fixedPrice,
+    }
+  })
+
+  const baseIds = new Set(baseOffers.map((offer) => offer.id))
+  for (const override of overrideOffers) {
+    if (!baseIds.has(override.id)) merged.push(override)
+  }
+
+  return merged
 }
 
 function inferEnabledModes(args: {
@@ -513,6 +596,7 @@ function inferEnabledModes(args: {
   singleOffers: BookingFlowSingleOffer[]
   subscriptionOffers: BookingFlowSubscriptionOffer[]
   packOffers: BookingFlowPackOffer[]
+  introOffers: BookingFlowIntroOffer[]
 }) {
   if (Array.isArray(args.explicit)) {
     const normalized = normalizeModeList(args.explicit, [])
@@ -523,6 +607,7 @@ function inferEnabledModes(args: {
   if (args.singleOffers.length > 0) modes.push("single")
   if (args.subscriptionOffers.length > 0) modes.push("recurring")
   if (args.packOffers.length > 0) modes.push("pack")
+  if (args.introOffers.length > 0) modes.push("intro")
   return modes.length > 0 ? modes : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.enabledModes
 }
 
@@ -530,7 +615,9 @@ function getOffersForModeInternal(flow: {
   singleOffers: BookingFlowSingleOffer[]
   subscriptionOffers: BookingFlowSubscriptionOffer[]
   packOffers: BookingFlowPackOffer[]
+  introOffers: BookingFlowIntroOffer[]
 }, mode: BookingFlowMode) {
+  if (mode === "intro") return flow.introOffers
   if (mode === "single") return flow.singleOffers
   if (mode === "recurring") return flow.subscriptionOffers
   return flow.packOffers
@@ -543,6 +630,7 @@ function normalizeDefaultSelection(args: {
   singleOffers: BookingFlowSingleOffer[]
   subscriptionOffers: BookingFlowSubscriptionOffer[]
   packOffers: BookingFlowPackOffer[]
+  introOffers: BookingFlowIntroOffer[]
 }) {
   const source = isRecord(args.source) ? args.source : {}
   const requestedMode = normalizeMode(source.mode)
@@ -557,6 +645,7 @@ function normalizeDefaultSelection(args: {
       singleOffers: args.singleOffers,
       subscriptionOffers: args.subscriptionOffers,
       packOffers: args.packOffers,
+      introOffers: args.introOffers,
     },
     selectedMode
   )
@@ -575,6 +664,7 @@ function deriveLegacyValues(args: {
   singleOffers: BookingFlowSingleOffer[]
   subscriptionOffers: BookingFlowSubscriptionOffer[]
   packOffers: BookingFlowPackOffer[]
+  introOffers: BookingFlowIntroOffer[]
 }) {
   const primarySubscription =
     args.subscriptionOffers.find((offer) => offer.id === args.defaultSelection.offerId) ||
@@ -606,12 +696,14 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
   const singleOffers = normalizeSingleOffers(normalSource.singleOffers)
   const subscriptionOffers = normalizeSubscriptionOffers(normalSource.subscriptionOffers, normalSource)
   const packOffers = normalizePackOffers(normalSource.packOffers, normalSource)
+  const introOffers = normalizeIntroOffers(normalSource.introOffers)
   const locationOverrides = normalizeLocationOverrides(normalSource.locationOverrides)
   const enabledModes = inferEnabledModes({
-    explicit: normalSource.enabledModes,
+    explicit: normalSource.enabledModes ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.enabledModes,
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   })
   const defaultMode =
     normalizeMode(normalSource.defaultMode) && enabledModes.includes(normalSource.defaultMode as BookingFlowMode)
@@ -624,6 +716,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   })
   const legacy = deriveLegacyValues({
     enabledModes,
@@ -631,6 +724,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   })
 
   return {
@@ -663,6 +757,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
       singleOffers,
       subscriptionOffers,
       packOffers,
+      introOffers,
       locationOverrides,
     },
     vault: {
@@ -698,12 +793,9 @@ function mergeLocationOverride(
   const singleOffers = override.singleOffers && override.singleOffers.length > 0
     ? override.singleOffers
     : base.singleOffers
-  const subscriptionOffers = override.subscriptionOffers && override.subscriptionOffers.length > 0
-    ? override.subscriptionOffers
-    : base.subscriptionOffers
-  const packOffers = override.packOffers && override.packOffers.length > 0
-    ? override.packOffers
-    : base.packOffers
+  const subscriptionOffers = mergeFixedPriceOverrides(base.subscriptionOffers, override.subscriptionOffers)
+  const packOffers = mergeFixedPriceOverrides(base.packOffers, override.packOffers)
+  const introOffers = mergeFixedPriceOverrides(base.introOffers, override.introOffers)
   const enabledModes =
     override.enabledModes && override.enabledModes.length > 0
       ? override.enabledModes
@@ -712,6 +804,7 @@ function mergeLocationOverride(
           singleOffers,
           subscriptionOffers,
           packOffers,
+          introOffers,
         })
   const fallbackDefaultMode =
     override.defaultMode && enabledModes.includes(override.defaultMode)
@@ -724,6 +817,7 @@ function mergeLocationOverride(
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   })
   const legacy = deriveLegacyValues({
     enabledModes,
@@ -731,6 +825,7 @@ function mergeLocationOverride(
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   })
 
   return {
@@ -751,6 +846,7 @@ function mergeLocationOverride(
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   }
 }
 
@@ -766,6 +862,9 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
     : null
   const packOffers = Array.isArray(parsed.packOffers)
     ? normalizePackOffers(parsed.packOffers, parsed)
+    : null
+  const introOffers = Array.isArray(parsed.introOffers)
+    ? normalizeIntroOffers(parsed.introOffers)
     : null
   const enabledModes = Array.isArray(parsed.enabledModes)
     ? normalizeModeList(parsed.enabledModes, [])
@@ -801,6 +900,7 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
     locationOverrides: Array.isArray(parsed.locationOverrides)
       ? normalizeLocationOverrides(parsed.locationOverrides)
       : null,
@@ -826,6 +926,9 @@ export function resolveClassBookingFlow(args: {
   const packOffers = classOverride.packOffers && classOverride.packOffers.length > 0
     ? classOverride.packOffers
     : studioConfig.normal.packOffers
+  const introOffers = classOverride.introOffers && classOverride.introOffers.length > 0
+    ? classOverride.introOffers
+    : studioConfig.normal.introOffers
   const enabledModes =
     classOverride.enabledModes && classOverride.enabledModes.length > 0
       ? classOverride.enabledModes
@@ -834,6 +937,7 @@ export function resolveClassBookingFlow(args: {
           singleOffers,
           subscriptionOffers,
           packOffers,
+          introOffers,
         })
   const fallbackDefaultMode =
     classOverride.defaultMode && enabledModes.includes(classOverride.defaultMode)
@@ -846,6 +950,7 @@ export function resolveClassBookingFlow(args: {
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   })
   const legacy = deriveLegacyValues({
     enabledModes,
@@ -853,6 +958,7 @@ export function resolveClassBookingFlow(args: {
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
   })
 
   return {
@@ -883,6 +989,7 @@ export function resolveClassBookingFlow(args: {
     singleOffers,
     subscriptionOffers,
     packOffers,
+    introOffers,
     locationOverrides:
       classOverride.locationOverrides && classOverride.locationOverrides.length > 0
         ? classOverride.locationOverrides
@@ -928,6 +1035,7 @@ export function sanitizeClassBookingFlowOverrideInput(value: unknown) {
 }
 
 export function getBookingFlowOffers(flow: StudioNormalBookingFlow, bookingType: BookingFlowMode) {
+  if (bookingType === "intro") return flow.introOffers
   if (bookingType === "single") return flow.singleOffers
   if (bookingType === "recurring") return flow.subscriptionOffers
   return flow.packOffers
@@ -962,7 +1070,7 @@ export function calculateBookingFlowPrice(args: {
     return basePrice * (1 - discountPercent / 100)
   }
 
-  if (args.bookingType === "pack") {
+  if (args.bookingType === "pack" || args.bookingType === "intro") {
     if (offer && "fixedPrice" in offer && offer.fixedPrice !== null && offer.fixedPrice !== undefined) {
       return offer.fixedPrice
     }

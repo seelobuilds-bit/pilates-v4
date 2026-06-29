@@ -19,7 +19,9 @@ import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey
 import { startEmbedAutoResize } from "@/lib/embed-resize"
 import { formatDateInTimeZone, formatTimeInTimeZone, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
 import {
+  type BookingFlowIntroOffer,
   type BookingFlowMode,
+  type BookingFlowPackOffer,
   type StudioBookingFlowConfig,
   calculateBookingFlowPrice,
   resolveBookingFlowOffer,
@@ -276,19 +278,11 @@ function EmbeddedPaymentForm({
       }
 
       const data = await res.json()
-      const slotTimeZone = resolveSlotTimeZone(selectedSlot, null)
-      onSuccess({
-        className: selectedClass?.name || data.booking?.className || "",
-        date: selectedSlot ? formatDateInTimeZone(selectedSlot.startTime, slotTimeZone, {
-          weekday: "long",
-          month: "long",
-          day: "numeric",
-        }) : "",
-        time: selectedSlot ? formatTimeInTimeZone(selectedSlot.startTime, slotTimeZone) : "",
-        location: selectedLocation?.name || data.booking?.location || "",
-        teacher: selectedSlot ? `${selectedSlot.teacher.user.firstName} ${selectedSlot.teacher.user.lastName}` : data.booking?.teacher || "",
-        price: amount,
-      })
+      if (!data.paymentIntentId) {
+        throw new Error("Saved card payment did not return a payment reference")
+      }
+
+      await handlePaymentSuccess(data.paymentIntentId)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Saved card payment failed")
       setProcessing(false)
@@ -527,35 +521,6 @@ function resolveFutureMembershipCreditPlan(client: ClientInfo | null, slot: Time
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
 const STEPS: Step[] = ["location", "class", "teacher", "time", "checkout"]
-const EMBED_STUDIO_DATA_CACHE_TTL_MS = 120_000
-
-function embedStudioDataCacheKey(subdomain: string) {
-  return `booking_embed_studio_data:${subdomain}`
-}
-
-function readCachedEmbedStudioData(subdomain: string) {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.sessionStorage.getItem(embedStudioDataCacheKey(subdomain))
-    if (!raw) return null
-    const cached = JSON.parse(raw) as { savedAt?: number; data?: StudioData }
-    if (!cached.savedAt || Date.now() - cached.savedAt > EMBED_STUDIO_DATA_CACHE_TTL_MS) return null
-    return cached.data ?? null
-  } catch {
-    return null
-  }
-}
-
-function writeCachedEmbedStudioData(subdomain: string, data: StudioData) {
-  if (typeof window === "undefined") return
-  try {
-    window.sessionStorage.setItem(
-      embedStudioDataCacheKey(subdomain),
-      JSON.stringify({ savedAt: Date.now(), data })
-    )
-  } catch {}
-}
-
 interface BookingDetails {
   className: string
   date: string
@@ -666,6 +631,7 @@ export default function BookingPage() {
   const [savedPaymentMethod, setSavedPaymentMethod] = useState<SavedPaymentMethod | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
+  const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
@@ -743,20 +709,15 @@ export default function BookingPage() {
 
   useEffect(() => {
     async function fetchData() {
-      const cached = readCachedEmbedStudioData(subdomain)
-      if (cached) {
-        setStudioData(cached)
-        setLoading(false)
-      }
-
       try {
-        const res = await fetch(`/api/booking/${subdomain}/data`)
+        const res = await fetch(`/api/booking/${subdomain}/data`, {
+          cache: "no-store",
+        })
         if (!res.ok) throw new Error("Studio not found")
         const data = await res.json() as StudioData
         setStudioData(data)
-        writeCachedEmbedStudioData(subdomain, data)
       } catch {
-        if (!cached) router.push("/")
+        router.push("/")
       } finally {
         setLoading(false)
       }
@@ -835,9 +796,13 @@ export default function BookingPage() {
     bookingType === "recurring" && selectedBookingOffer && "billingInterval" in selectedBookingOffer
       ? selectedBookingOffer
       : null
+  const selectedIntroOffer =
+    bookingType === "intro" && selectedBookingOffer && "packSize" in selectedBookingOffer
+      ? selectedBookingOffer as BookingFlowIntroOffer
+      : null
   const selectedPackOffer =
-    bookingType === "pack" && selectedBookingOffer && "packSize" in selectedBookingOffer
-      ? selectedBookingOffer
+    bookingType === "pack" && selectedBookingOffer && "autoRenewEnabled" in selectedBookingOffer
+      ? selectedBookingOffer as BookingFlowPackOffer
       : null
 
   function getClassSelectionPrice(classType: ClassType) {
@@ -871,7 +836,7 @@ export default function BookingPage() {
     )
     if (defaultOffer && "packSize" in defaultOffer) {
       setPackSize(defaultOffer.packSize)
-      setAutoRenew(Boolean(defaultOffer.autoRenewEnabled))
+      setAutoRenew("autoRenewEnabled" in defaultOffer ? Boolean(defaultOffer.autoRenewEnabled) : false)
     } else {
       setPackSize(flow.packSizes[0] || 1)
       setAutoRenew(false)
@@ -891,7 +856,7 @@ export default function BookingPage() {
       setSelectedOfferId(fallbackOffer?.id ?? null)
     }
     const nextPackSize =
-      bookingType === "pack" && fallbackOffer && "packSize" in fallbackOffer
+      (bookingType === "pack" || bookingType === "intro") && fallbackOffer && "packSize" in fallbackOffer
         ? fallbackOffer.packSize
         : resolvedBookingFlow.packSizes[0] || 1
     if (nextPackSize !== packSize) {
@@ -1183,6 +1148,7 @@ export default function BookingPage() {
   useEffect(() => {
     async function createPaymentIntent() {
       if (step !== "checkout" || !client || !selectedSlot || !studioData?.stripeEnabled || clientSecret) return
+      if (!paymentIntentRequested) return
       if (waitlistIntent) return
       if (bookingType === "single" && useCredit) return
       
@@ -1201,7 +1167,7 @@ export default function BookingPage() {
             trackingCode: activeTrackingCode,
             bookingType,
             offerId: selectedBookingOffer?.id,
-            packSize: bookingType === "pack" ? packSize : undefined,
+            packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
             autoRenew: bookingType === "pack" ? autoRenew : undefined,
             waitlistClaimId: waitlistClaim?.id,
             quantity: seatQuantity,
@@ -1233,6 +1199,7 @@ export default function BookingPage() {
     studioData?.stripeEnabled,
     subdomain,
     clientSecret,
+    paymentIntentRequested,
     activeTrackingCode,
     bookingType,
     selectedBookingOffer?.id,
@@ -1253,6 +1220,7 @@ export default function BookingPage() {
     setPaymentCurrency(null)
     setSavedPaymentMethod(null)
     setPaymentError(null)
+    setPaymentIntentRequested(false)
   }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
 
   // Handle successful payment completion
@@ -1274,7 +1242,7 @@ export default function BookingPage() {
           classSessionId: selectedSlot.id,
           bookingType,
           offerId: selectedBookingOffer?.id,
-          packSize: bookingType === "pack" ? packSize : undefined,
+          packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
           autoRenew: bookingType === "pack" ? autoRenew : undefined,
           useCredit: bookingType === "single" ? useCredit : false,
           trackingCode: activeTrackingCode,
@@ -1339,6 +1307,7 @@ export default function BookingPage() {
   const maxSeatQuantity = (() => {
     if (!selectedSlot || waitlistClaim) return 1
     const spotsLeft = Math.max(1, selectedSlot.spotsLeft || 1)
+    if (bookingType === "intro" && selectedIntroOffer) return Math.max(1, Math.min(spotsLeft, selectedIntroOffer.packSize))
     if (bookingType === "pack" && selectedPackOffer) return Math.max(1, Math.min(spotsLeft, selectedPackOffer.packSize))
     if (bookingType === "recurring" && selectedSubscriptionOffer) {
       return Math.max(1, Math.min(spotsLeft, selectedSubscriptionOffer.creditsPerInterval))
@@ -1811,25 +1780,28 @@ export default function BookingPage() {
                 if (mode !== "single") {
                   setUseCredit(false)
                 }
-                if (mode === "pack") {
-                  const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, "pack", offerId)
+                if (mode === "pack" || mode === "intro") {
+                  const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId)
                   setPackSize(nextPackSize ?? (nextOffer && "packSize" in nextOffer ? nextOffer.packSize : resolvedBookingFlow.packSizes[0] || 1))
                 }
               }}
               selectedSubscriptionOffer={selectedSubscriptionOffer}
               recurringClassSummary={`Same class every ${selectedSlot ? formatSlotDate(selectedSlot, studioData.timezone || "UTC", { weekday: "long" }) : "cycle"} at ${selectedSlot ? formatSlotTime(selectedSlot, studioData.timezone || "UTC") : ""}`}
+              selectedIntroOffer={selectedIntroOffer}
               selectedPackOffer={selectedPackOffer}
               autoRenew={autoRenew}
               onAutoRenewChange={setAutoRenew}
               className={selectedClass?.name}
               locationName={selectedLocation?.name}
-              dateTimeLabel={bookingType === "pack" ? "First Class" : "Date & Time"}
+              dateTimeLabel={bookingType === "pack" || bookingType === "intro" ? "First Class" : "Date & Time"}
               dateTimeValue={`${selectedSlot ? formatSlotDate(selectedSlot, studioData.timezone || "UTC", { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? formatSlotTime(selectedSlot, studioData.timezone || "UTC") : ""}`}
               scheduleValue={bookingType === "recurring" ? `Every ${selectedSlot ? formatSlotDate(selectedSlot, studioData.timezone || "UTC", { weekday: "long" }) : ""}` : null}
               instructorName={`${selectedSlot?.teacher.user.firstName ?? ""} ${selectedSlot?.teacher.user.lastName ?? ""}`.trim()}
               totalLabel={
                 bookingType === "recurring"
                   ? `${selectedSubscriptionOffer?.label ?? "Subscription"} Payment`
+                  : bookingType === "intro"
+                    ? `Total (${selectedIntroOffer?.packSize ?? packSize} intro credits)`
                   : bookingType === "pack"
                     ? `Total (${selectedPackOffer?.packSize ?? packSize} classes)`
                     : "Total"
@@ -2047,7 +2019,24 @@ export default function BookingPage() {
                       <p className="font-medium text-gray-900">Payment Details</p>
                     </div>
                     {studioData?.stripeEnabled && !(bookingType === "single" && useCredit) ? (
-                      creatingPaymentIntent ? (
+                      !paymentIntentRequested ? (
+                        <div className="space-y-4">
+                          <div className="rounded-lg border border-gray-200 bg-white p-4">
+                            <p className="text-sm font-semibold text-gray-900">Review before payment</p>
+                            <p className="mt-1 text-sm text-gray-500">
+                              We will only prepare the secure Stripe payment after you confirm this booking summary.
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            className="w-full h-12 text-base"
+                            style={primaryButtonStyle}
+                            onClick={() => setPaymentIntentRequested(true)}
+                          >
+                            Confirm and continue to payment
+                          </Button>
+                        </div>
+                      ) : creatingPaymentIntent ? (
                         <div className="text-center py-8">
                           <Loader2 className="w-8 h-8 text-violet-600 animate-spin mx-auto mb-3" />
                           <p className="text-gray-500">Initializing secure payment...</p>

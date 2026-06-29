@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { BookingPlanSelector } from "@/components/booking/booking-plan-selector"
 import type {
   BookingFlowMode,
+  BookingFlowIntroOffer,
   BookingFlowPackOffer,
   BookingFlowSubscriptionOffer,
   StudioNormalBookingFlow,
@@ -14,6 +15,7 @@ import type {
 import { describeSubscriptionCadence } from "@/lib/booking-flow-config"
 import {
   calculatePackSavingPercent,
+  calculateIntroSavingPercent,
   calculateSingleBookingPrice,
   calculateSubscriptionSavingPercent,
 } from "@/lib/booking-flow-savings"
@@ -37,6 +39,7 @@ export function BookingCheckoutPanel({
   onChoose,
   selectedSubscriptionOffer,
   recurringClassSummary,
+  selectedIntroOffer,
   selectedPackOffer,
   autoRenew,
   onAutoRenewChange,
@@ -65,6 +68,7 @@ export function BookingCheckoutPanel({
   onChoose: (args: ChooseArgs) => void
   selectedSubscriptionOffer: BookingFlowSubscriptionOffer | null
   recurringClassSummary: string
+  selectedIntroOffer: BookingFlowIntroOffer | null
   selectedPackOffer: BookingFlowPackOffer | null
   autoRenew: boolean
   onAutoRenewChange: (checked: boolean) => void
@@ -99,12 +103,23 @@ export function BookingCheckoutPanel({
         singlePrice: selectedSinglePrice,
       })
     : 0
+  const selectedIntroSaving = selectedIntroOffer
+    ? calculateIntroSavingPercent({
+        basePrice,
+        flow,
+        offer: selectedIntroOffer,
+        singlePrice: selectedSinglePrice,
+      })
+    : 0
   const selectedMembershipCreditLabel = selectedSubscriptionOffer
     ? `${selectedSubscriptionOffer.creditsPerInterval} class credit${selectedSubscriptionOffer.creditsPerInterval === 1 ? "" : "s"} per billing period`
     : recurringClassSummary
   const safeQuantity = Math.max(1, quantity)
   const remainingSubscriptionCredits = selectedSubscriptionOffer
     ? Math.max(selectedSubscriptionOffer.creditsPerInterval - safeQuantity, 0)
+    : 0
+  const remainingIntroCredits = selectedIntroOffer
+    ? Math.max(selectedIntroOffer.packSize - safeQuantity, 0)
     : 0
   const remainingPackCredits = selectedPackOffer
     ? Math.max(selectedPackOffer.packSize - safeQuantity, 0)
@@ -157,6 +172,31 @@ export function BookingCheckoutPanel({
             </div>
             <p className="mt-3 text-xs text-gray-500">
               Your selected class will be booked now for {safeQuantity} spot{safeQuantity === 1 ? "" : "s"}, and the remaining {remainingSubscriptionCredits} credit{remainingSubscriptionCredits === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.
+            </p>
+          </div>
+        ) : null}
+
+        {bookingType === "intro" && selectedIntroOffer ? (
+          <div className="mb-6 rounded-xl bg-white p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <Sparkles className="h-4 w-4" style={accentTextStyle} />
+              <p className="font-medium text-gray-900">{selectedIntroOffer.label}</p>
+            </div>
+            <div className="mb-4 space-y-2 text-sm text-gray-600">
+              <p>{selectedIntroOffer.description}</p>
+              <p>
+                {selectedIntroOffer.packSize} first-time starter credits
+                {selectedIntroSaving > 0
+                  ? ` with a ${selectedIntroSaving}% saving compared with single classes.`
+                  : " at a fixed intro price."}
+              </p>
+              <p>This offer is only available before your first booking.</p>
+            </div>
+            <p className="text-xs text-gray-500">
+              Your selected class will be booked now for {safeQuantity} spot{safeQuantity === 1 ? "" : "s"}, and the remaining {remainingIntroCredits} starter credit{remainingIntroCredits === 1 ? "" : "s"} will be added to your account for future bookings.
+              {selectedIntroOffer.expiresAfterDays
+                ? ` Intro credits expire after ${selectedIntroOffer.expiresAfterDays} day${selectedIntroOffer.expiresAfterDays === 1 ? "" : "s"}.`
+                : ""}
             </p>
           </div>
         ) : null}
@@ -250,6 +290,12 @@ export function BookingCheckoutPanel({
               <div className="flex justify-between">
                 <span className="text-gray-500">Schedule</span>
                 <span className="text-gray-900">{scheduleValue}</span>
+              </div>
+            ) : null}
+            {bookingType === "intro" ? (
+              <div className="flex justify-between">
+                <span className="text-gray-500">Intro Credits</span>
+                <span className="text-gray-900">{selectedIntroOffer?.packSize} classes</span>
               </div>
             ) : null}
             {bookingType === "pack" ? (
