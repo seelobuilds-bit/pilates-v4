@@ -412,6 +412,11 @@ export async function loadClientEntityReport(args: {
       where: {
         studioId: args.studioId,
         clientId: client.id,
+        OR: [
+          { status: { not: "PENDING" } },
+          { origin: { not: "BOOKING" } },
+          { bookings: { some: {} } },
+        ],
       },
       select: {
         id: true,

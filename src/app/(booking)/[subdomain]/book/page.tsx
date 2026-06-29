@@ -621,6 +621,7 @@ export default function BookingPage() {
   const [savedPaymentMethod, setSavedPaymentMethod] = useState<SavedPaymentMethod | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
+  const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
@@ -1089,6 +1090,7 @@ export default function BookingPage() {
   useEffect(() => {
     async function createPaymentIntent() {
       if (step !== "checkout" || !client || !selectedSlot || !studioData?.stripeEnabled || clientSecret) return
+      if (!paymentIntentRequested) return
       if (waitlistIntent) return
       if (bookingType === "single" && useCredit) return
       
@@ -1139,6 +1141,7 @@ export default function BookingPage() {
     studioData?.stripeEnabled,
     subdomain,
     clientSecret,
+    paymentIntentRequested,
     activeTrackingCode,
     bookingType,
     selectedBookingOffer?.id,
@@ -1159,6 +1162,7 @@ export default function BookingPage() {
     setPaymentCurrency(null)
     setSavedPaymentMethod(null)
     setPaymentError(null)
+    setPaymentIntentRequested(false)
   }, [step, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
 
   // Handle successful payment completion
@@ -1885,7 +1889,24 @@ export default function BookingPage() {
                       <p className="font-medium text-gray-900">Payment Details</p>
                     </div>
                     {studioData?.stripeEnabled && !(bookingType === "single" && useCredit) ? (
-                      creatingPaymentIntent ? (
+                      !paymentIntentRequested ? (
+                        <div className="space-y-4">
+                          <div className="rounded-lg border border-gray-200 bg-white p-4">
+                            <p className="text-sm font-semibold text-gray-900">Review before payment</p>
+                            <p className="mt-1 text-sm text-gray-500">
+                              We will only prepare the secure Stripe payment after you confirm this booking summary.
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            className="w-full h-12 text-base"
+                            style={primaryButtonStyle}
+                            onClick={() => setPaymentIntentRequested(true)}
+                          >
+                            Confirm and continue to payment
+                          </Button>
+                        </div>
+                      ) : creatingPaymentIntent ? (
                         <div className="text-center py-8">
                           <Loader2 className="w-8 h-8 text-violet-600 animate-spin mx-auto mb-3" />
                           <p className="text-gray-500">Initializing secure payment...</p>

@@ -72,6 +72,12 @@ assert.match(
 )
 
 assert.match(
+  loaderSource,
+  /OR: \[[\s\S]*\{ status: \{ not: "PENDING" \} \}[\s\S]*\{ origin: \{ not: "BOOKING" \} \}[\s\S]*\{ bookings: \{ some: \{\} \} \}[\s\S]*\]/,
+  "client commerce history should hide abandoned pending booking checkout attempts while keeping real payments",
+)
+
+assert.match(
   pageSource,
   /<TabsTrigger value="commerce"[\s\S]*Bookings & Commerce[\s\S]*<\/TabsTrigger>/,
   "booking and commerce history should live in one consolidated tab",
