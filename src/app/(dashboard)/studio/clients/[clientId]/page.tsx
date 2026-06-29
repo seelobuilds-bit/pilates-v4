@@ -226,6 +226,7 @@ interface ClientCommerce {
   vaultBundleSubscriptions: VaultBundleSubscriptionSummary[]
   merchOrders: MerchOrderSummary[]
   payments: PaymentSummary[]
+  locationScopedCreditsEnabled?: boolean
   locationCreditBalances?: Array<{
     id: string
     credits: number
@@ -234,6 +235,12 @@ interface ClientCommerce {
       name: string
     }
   }>
+}
+
+interface StudioLocationOption {
+  id: string
+  name: string
+  isActive?: boolean
 }
 
 const DEFAULT_REPORT_PERIOD = "all"
@@ -291,6 +298,7 @@ export default function ClientDetailPage({
   const [notes, setNotes] = useState<ClientNoteRecord[]>([])
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
+  const [studioLocations, setStudioLocations] = useState<StudioLocationOption[]>([])
   const [currency, setCurrency] = useState("usd")
   const [studioColor, setStudioColor] = useState("#e3120b")
   const [formsEnabled, setFormsEnabled] = useState(true)
@@ -300,6 +308,9 @@ export default function ClientDetailPage({
   const [showAllPayments, setShowAllPayments] = useState(false)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
+  const [updatingLocationCredits, setUpdatingLocationCredits] = useState(false)
+  const [locationCreditAdjustAmount, setLocationCreditAdjustAmount] = useState("1")
+  const [locationCreditAdjustLocationId, setLocationCreditAdjustLocationId] = useState("")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   const [savingMarketingConsent, setSavingMarketingConsent] = useState(false)
   const [activeTab, setActiveTab] = useState("reports")
@@ -353,6 +364,15 @@ export default function ClientDetailPage({
         setStoreEnabled(moduleData?.storeEnabled !== false)
         setStudioColor(resolveStudioPrimaryColor(moduleData?.primaryColor))
       }
+      const locationsRes = await fetch("/api/studio/locations")
+      if (locationsRes.ok) {
+        const locationsData = await locationsRes.json()
+        setStudioLocations(
+          Array.isArray(locationsData)
+            ? locationsData.filter((location: StudioLocationOption) => location.isActive !== false)
+            : []
+        )
+      }
       setError(null)
     } catch (error) {
       console.error("Error fetching client:", error)
@@ -400,6 +420,19 @@ export default function ClientDetailPage({
   }, [messages, activeTab])
 
   useEffect(() => {
+    const locationOptions = studioLocations.length > 0
+      ? studioLocations
+      : (commerce?.locationCreditBalances || []).map((balance) => balance.location)
+    if (locationOptions.length === 0) {
+      setLocationCreditAdjustLocationId("")
+      return
+    }
+    if (!locationOptions.some((location) => location.id === locationCreditAdjustLocationId)) {
+      setLocationCreditAdjustLocationId(locationOptions[0].id)
+    }
+  }, [commerce?.locationCreditBalances, locationCreditAdjustLocationId, studioLocations])
+
+  useEffect(() => {
     if (activeTab !== "communications") return
     void fetchMessages()
   }, [activeTab, fetchMessages])
@@ -443,6 +476,52 @@ export default function ClientDetailPage({
       console.error("Failed to update credits:", creditError)
     } finally {
       setUpdatingCredits(false)
+    }
+  }
+
+  async function adjustLocationCredits(delta: number) {
+    if (!client || !locationCreditAdjustLocationId) return
+
+    setUpdatingLocationCredits(true)
+    try {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}/credits`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          locationId: locationCreditAdjustLocationId,
+          delta,
+        }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to adjust location credits")
+      }
+
+      setCommerce((prev) =>
+        prev
+          ? {
+              ...prev,
+              locationCreditBalances: data.balances || [],
+            }
+          : prev
+      )
+      setStats((prev) =>
+        prev
+          ? {
+              ...prev,
+              membershipType:
+                data.totalCredits > 0
+                  ? `${data.totalCredits} active credit${data.totalCredits === 1 ? "" : "s"}`
+                  : "No active credits",
+            }
+          : prev
+      )
+    } catch (creditError) {
+      console.error("Failed to update location credits:", creditError)
+      window.alert(creditError instanceof Error ? creditError.message : "Failed to update location credits")
+    } finally {
+      setUpdatingLocationCredits(false)
     }
   }
 
@@ -674,8 +753,19 @@ export default function ClientDetailPage({
   ].sort((first, second) => new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime())
   const visiblePaymentItems = showAllPayments ? paymentItems : paymentItems.slice(0, 4)
   const locationCreditBalances = commerce?.locationCreditBalances || []
-  const hasLocationCreditBalances = locationCreditBalances.length > 0
-  const totalLocationCredits = locationCreditBalances.reduce((sum, balance) => sum + balance.credits, 0)
+  const locationCreditBalanceByLocationId = new Map(
+    locationCreditBalances.map((balance) => [balance.location.id, balance])
+  )
+  const locationCreditRows = studioLocations.length > 0
+    ? studioLocations.map((location) => ({
+        id: locationCreditBalanceByLocationId.get(location.id)?.id || `location-${location.id}`,
+        credits: locationCreditBalanceByLocationId.get(location.id)?.credits || 0,
+        location,
+      }))
+    : locationCreditBalances
+  const locationScopedCreditsEnabled = commerce?.locationScopedCreditsEnabled === true || locationCreditBalances.length > 0
+  const hasLocationCreditBalances = locationScopedCreditsEnabled
+  const totalLocationCredits = locationCreditRows.reduce((sum, balance) => sum + balance.credits, 0)
   const studioShades = buildShades(studioColor)
   const studioAccentStyles = {
     "--client-accent": studioShades[600],
@@ -842,7 +932,7 @@ export default function ClientDetailPage({
               <h2 className="font-semibold text-gray-900">Location Credit Balances</h2>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {locationCreditBalances.map((balance) => (
+              {locationCreditRows.map((balance) => (
                 <div key={balance.id} className="rounded-lg border border-amber-100 bg-amber-50/50 p-3">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-medium text-gray-700">{balance.location.name}</p>
@@ -855,6 +945,57 @@ export default function ClientDetailPage({
                   </p>
                 </div>
               ))}
+            </div>
+            <div className="mt-4 border-t border-amber-100 pt-4">
+              <h3 className="text-sm font-semibold text-gray-900">Adjust location credits</h3>
+              <p className="mt-1 text-xs text-gray-500">
+                Choose the location first so credits stay locked to the correct studio.
+              </p>
+              <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_140px_auto_auto] lg:items-end">
+                <div className="space-y-2">
+                  <Label htmlFor="locationCreditAdjustLocation">Location</Label>
+                  <Select value={locationCreditAdjustLocationId} onValueChange={setLocationCreditAdjustLocationId}>
+                    <SelectTrigger id="locationCreditAdjustLocation">
+                      <SelectValue placeholder="Choose location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locationCreditRows.map((balance) => (
+                        <SelectItem key={balance.location.id} value={balance.location.id}>
+                          {balance.location.name} ({balance.credits} credit{balance.credits === 1 ? "" : "s"})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="locationCreditAdjustAmount">Credits</Label>
+                  <Input
+                    id="locationCreditAdjustAmount"
+                    type="number"
+                    min="1"
+                    value={locationCreditAdjustAmount}
+                    onChange={(event) => setLocationCreditAdjustAmount(event.target.value)}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId}
+                  onClick={() =>
+                    void adjustLocationCredits(Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
+                  }
+                >
+                  Add
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId}
+                  onClick={() =>
+                    void adjustLocationCredits(-Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
+                  }
+                >
+                  Remove
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -1744,9 +1885,9 @@ export default function ClientDetailPage({
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg">
                     <div className="flex items-center gap-3">
                       <CreditCard className="h-5 w-5 text-gray-400" />
-                      <span className="text-gray-600">Credits Balance</span>
+                      <span className="text-gray-600">{hasLocationCreditBalances ? "Total Location Credits" : "Credits Balance"}</span>
                     </div>
-                    <span className="font-bold text-gray-900">{client.credits}</span>
+                    <span className="font-bold text-gray-900">{hasLocationCreditBalances ? totalLocationCredits : client.credits}</span>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg">
                     <div className="flex items-center gap-3">
@@ -1758,6 +1899,7 @@ export default function ClientDetailPage({
                     </Badge>
                   </div>
                 </div>
+                {!hasLocationCreditBalances ? (
                 <div className="mt-4 border-t border-gray-100 pt-4">
                   <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3">
                   <div className="flex w-full flex-col gap-2 sm:max-w-[180px]">
@@ -1797,6 +1939,11 @@ export default function ClientDetailPage({
                   </div>
                   </div>
                 </div>
+                ) : (
+                  <div className="mt-4 rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm text-amber-800">
+                    Credits are location-specific for this studio. Use the Location Credit Balances adjustment above.
+                  </div>
+                )}
               </CardContent>
             </Card>
 
