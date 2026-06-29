@@ -101,7 +101,7 @@ interface ClassSwapRequest {
   }
 }
 
-const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+const dayNames = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 
 const locationColors: Record<number, string> = {
   0: "bg-violet-100 text-violet-700",
@@ -114,9 +114,9 @@ const locationColors: Record<number, string> = {
 
 function getWeekDates(offset: number = 0) {
   const today = new Date()
-  const currentDay = today.getDay()
+  const daysSinceMonday = (today.getDay() + 6) % 7
   const startOfWeek = new Date(today)
-  startOfWeek.setDate(today.getDate() - currentDay + (offset * 7))
+  startOfWeek.setDate(today.getDate() - daysSinceMonday + (offset * 7))
   startOfWeek.setHours(0, 0, 0, 0)
   
   const dates = []
@@ -129,13 +129,17 @@ function getWeekDates(offset: number = 0) {
 }
 
 const WEEKDAY_TO_INDEX: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
+}
+
+function getMondayFirstDayIndex(day: number) {
+  return (day + 6) % 7
 }
 
 function getSessionTimeZone(cls: { startTime: string; timezone?: string | null; location?: { timezone?: string | null } | null }) {
@@ -150,7 +154,7 @@ function getSessionWeekdayIndex(cls: ClassSession) {
     timeZone: getSessionTimeZone(cls),
     weekday: "short",
   })
-  return WEEKDAY_TO_INDEX[weekday] ?? new Date(cls.startTime).getDay()
+  return WEEKDAY_TO_INDEX[weekday] ?? getMondayFirstDayIndex(new Date(cls.startTime).getDay())
 }
 
 function formatSessionDateLabel(cls: ClassSession) {
@@ -528,7 +532,7 @@ export default function SchedulePage() {
   
   if (showBlockedTimes) {
     filteredBlockedTimes.forEach(bt => {
-      const day = new Date(bt.startTime).getDay()
+      const day = getMondayFirstDayIndex(new Date(bt.startTime).getDay())
       blockedByDay[day].push(bt)
     })
   }
