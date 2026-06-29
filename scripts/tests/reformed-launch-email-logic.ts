@@ -11,7 +11,7 @@ function readSource(file: string) {
 const launchHelper = readSource("src/lib/reformed-launch-emails.ts")
 assert.match(launchHelper, /REFORMED_LAUNCH_SUBDOMAIN = "reformed"/, "launch tooling should be scoped to Reformed")
 assert.match(launchHelper, /REFORMED_LAUNCH_EMAILS_PROVIDER_SEND_ENABLED/, "provider sending should be behind an explicit env guard")
-assert.match(launchHelper, /LAUNCH_LINK_TTL_HOURS = 20 \* 24/, "setup links should expire after 20 days")
+assert.match(launchHelper, /LAUNCH_LINK_TTL_HOURS = 30 \* 24/, "setup links should expire after 30 days")
 assert.match(launchHelper, /sendStudioEmail\(args\.studioId/, "launch sends should pass studioId through the studio email lock")
 assert.match(launchHelper, /sendStudioEmailToClient/, "client launch sends should use tracked replies into the Current inbox")
 assert.match(launchHelper, /clientId: args\.audience === "CLIENT"/, "client launch sends should attach the client id for reply threading")
