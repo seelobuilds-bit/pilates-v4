@@ -4,6 +4,7 @@ import { getSession } from "@/lib/session"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import { resolveLocationTimeZone } from "@/lib/timezone"
+import { resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import type { BookingStatus } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
@@ -65,8 +66,45 @@ export async function GET(
     return NextResponse.json({ error: "Class not found" }, { status: 404 })
   }
 
+  const studio = await db.studio.findUnique({
+    where: { id: studioId },
+    select: {
+      id: true,
+      stripeAccountId: true,
+      stripeChargesEnabled: true,
+      stripePayoutsEnabled: true,
+      stripeOnboardingComplete: true,
+      stripeCurrency: true,
+      multiStripeAccountsAllowed: true,
+      multiStripeAccountsEnabled: true,
+      stripeAccounts: {
+        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          label: true,
+          stripeAccountId: true,
+          currency: true,
+          locationId: true,
+          isDefault: true,
+          chargesEnabled: true,
+          payoutsEnabled: true,
+          onboardingComplete: true,
+          disabledAt: true,
+          status: true,
+        },
+      },
+    },
+  })
+  const paymentAccount = studio
+    ? resolveStripeAccountFromStudio(studio, {
+        locationId: classSession.locationId,
+        currency: studio.stripeCurrency,
+      })
+    : null
+
   return NextResponse.json({
     ...classSession,
+    paymentCurrency: paymentAccount?.currency || studio?.stripeCurrency || null,
     ...buildScheduleClientAlertCounts(classSession.bookings),
   })
 }
