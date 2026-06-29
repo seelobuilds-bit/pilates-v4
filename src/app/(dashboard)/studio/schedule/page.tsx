@@ -48,6 +48,15 @@ interface ClassSession {
   classType: ClassType
   teacher: Teacher
   location: Location
+  bookings?: {
+    id: string
+    status: string
+    client: {
+      id: string
+      firstName: string
+      lastName: string
+    }
+  }[]
   _count: { bookings: number }
   healthAlertCount: number
   noteAlertCount: number
@@ -203,6 +212,36 @@ function ClassFillRate({ cls, compact = false }: { cls: ClassSession; compact?: 
       <span>{cls._count.bookings}/{cls.capacity}</span>
       <span className="text-current/70">·</span>
       <span>{fillRate}%</span>
+    </div>
+  )
+}
+
+function getRosterNames(cls: ClassSession) {
+  return (cls.bookings || [])
+    .map((booking) => `${booking.client.firstName} ${booking.client.lastName}`.trim())
+    .filter(Boolean)
+}
+
+function RosterPreview({ cls, compact = false }: { cls: ClassSession; compact?: boolean }) {
+  const names = getRosterNames(cls)
+
+  if (names.length === 0) {
+    return <p className={`mt-2 ${compact ? "text-[11px]" : "text-xs"} text-gray-400`}>No clients booked yet</p>
+  }
+
+  return (
+    <div className={`mt-2 flex flex-wrap ${compact ? "gap-1" : "gap-1.5"}`}>
+      <p className="w-full text-[11px] font-medium uppercase text-gray-400">Booked</p>
+      {names.map((name, index) => (
+        <span
+          key={`${cls.id}-${name}-${index}`}
+          className={`rounded-full bg-gray-50 font-medium text-gray-700 ${
+            compact ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs"
+          }`}
+        >
+          {name}
+        </span>
+      ))}
     </div>
   )
 }
@@ -447,10 +486,12 @@ export default function SchedulePage() {
       .filter((cls) => {
         if (!query) return true
         const instructor = `${cls.teacher.user.firstName} ${cls.teacher.user.lastName}`.toLowerCase()
+        const roster = getRosterNames(cls).join(" ").toLowerCase()
         return (
           cls.classType.name.toLowerCase().includes(query) ||
           instructor.includes(query) ||
-          cls.location.name.toLowerCase().includes(query)
+          cls.location.name.toLowerCase().includes(query) ||
+          roster.includes(query)
         )
       })
       .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
@@ -1126,6 +1167,7 @@ export default function SchedulePage() {
                                       <p className="text-xs text-gray-500">{cls.location.name}</p>
                                       <ClassFillRate cls={cls} compact />
                                     </div>
+                                    <RosterPreview cls={cls} compact />
                                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                                     )}
@@ -1264,6 +1306,7 @@ export default function SchedulePage() {
                                     <div className="mt-1">
                                       <ClassFillRate cls={cls} compact />
                                     </div>
+                                    <RosterPreview cls={cls} compact />
                                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                                     )}
@@ -1296,6 +1339,7 @@ export default function SchedulePage() {
                                     <div className="mt-1">
                                       <ClassFillRate cls={cls} compact />
                                     </div>
+                                    <RosterPreview cls={cls} compact />
                                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                                     )}
@@ -1346,6 +1390,7 @@ export default function SchedulePage() {
                               <p>{cls.teacher.user.firstName} {cls.teacher.user.lastName}</p>
                               <p>{cls.location.name}</p>
                             </div>
+                            <RosterPreview cls={cls} />
                           </div>
                         )
 
@@ -1399,6 +1444,7 @@ export default function SchedulePage() {
                                 </div>
                                 <div className="col-span-3">
                                   <p className="font-medium text-gray-900">{cls.classType.name}</p>
+                                  <RosterPreview cls={cls} compact />
                                 </div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>
@@ -1424,6 +1470,7 @@ export default function SchedulePage() {
                                 </div>
                                 <div className="col-span-3">
                                   <p className="font-medium text-gray-900">{cls.classType.name}</p>
+                                  <RosterPreview cls={cls} compact />
                                 </div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
                                 <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>

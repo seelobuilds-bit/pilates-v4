@@ -93,11 +93,17 @@ export async function fetchStudioScheduleClasses(whereClause: {
       location: true,
       bookings: {
         where: {
-          status: "CONFIRMED",
+          status: { in: OCCUPIED_BOOKING_STATUSES },
         },
+        orderBy: { createdAt: "asc" },
         select: {
+          id: true,
+          status: true,
           client: {
             select: {
+              id: true,
+              firstName: true,
+              lastName: true,
               healthIssues: true,
               classNotes: true,
             },

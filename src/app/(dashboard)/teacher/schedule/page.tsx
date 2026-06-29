@@ -100,14 +100,14 @@ function getRosterNames(cls: ClassSession) {
   return (cls.bookings || []).map((booking) => `${booking.client.firstName} ${booking.client.lastName}`.trim())
 }
 
-function RosterPreview({ cls, limit = 4 }: { cls: ClassSession; limit?: number }) {
+function RosterPreview({ cls, limit }: { cls: ClassSession; limit?: number }) {
   const names = getRosterNames(cls)
 
   if (names.length === 0) {
     return <p className="mt-2 text-xs text-gray-400">No clients booked yet</p>
   }
 
-  const visibleNames = names.slice(0, limit)
+  const visibleNames = typeof limit === "number" ? names.slice(0, limit) : names
   const remainingCount = Math.max(names.length - visibleNames.length, 0)
 
   return (
@@ -686,7 +686,7 @@ export default function TeacherSchedulePage() {
                         {cls._count.bookings}/{cls.capacity}
                       </Badge>
                     </div>
-                    <RosterPreview cls={cls} limit={4} />
+                    <RosterPreview cls={cls} />
                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                     )}
@@ -734,7 +734,7 @@ export default function TeacherSchedulePage() {
                             {cls.location.name}
                           </p>
                           <div className="sm:col-span-2">
-                            <RosterPreview cls={cls} limit={6} />
+                            <RosterPreview cls={cls} />
                           </div>
                           <div className="flex items-center gap-2 justify-self-start sm:justify-self-end">
                             <Badge variant="secondary">
@@ -812,7 +812,7 @@ export default function TeacherSchedulePage() {
                                 {formatSessionTimeRange(cls)}
                               </p>
                               <p className="text-xs text-gray-400 mt-1">{cls.location.name}</p>
-                              <RosterPreview cls={cls} limit={5} />
+                              <RosterPreview cls={cls} />
                               {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                 <div className="mt-1 flex flex-wrap items-center gap-1">{renderAlertBadges(cls)}</div>
                               )}
@@ -903,7 +903,7 @@ export default function TeacherSchedulePage() {
                             <MapPin className="h-3 w-3" />
                             {cls.location.name}
                           </p>
-                          <RosterPreview cls={cls} limit={3} />
+                          <RosterPreview cls={cls} />
                           <div className="flex items-center justify-between mt-2">
                             <div className="flex items-center gap-1">
                               <Users className="h-3 w-3 text-gray-400" />
