@@ -521,35 +521,6 @@ function resolveFutureMembershipCreditPlan(client: ClientInfo | null, slot: Time
 
 type Step = "location" | "class" | "teacher" | "time" | "checkout"
 const STEPS: Step[] = ["location", "class", "teacher", "time", "checkout"]
-const EMBED_STUDIO_DATA_CACHE_TTL_MS = 120_000
-
-function embedStudioDataCacheKey(subdomain: string) {
-  return `booking_embed_studio_data:${subdomain}`
-}
-
-function readCachedEmbedStudioData(subdomain: string) {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.sessionStorage.getItem(embedStudioDataCacheKey(subdomain))
-    if (!raw) return null
-    const cached = JSON.parse(raw) as { savedAt?: number; data?: StudioData }
-    if (!cached.savedAt || Date.now() - cached.savedAt > EMBED_STUDIO_DATA_CACHE_TTL_MS) return null
-    return cached.data ?? null
-  } catch {
-    return null
-  }
-}
-
-function writeCachedEmbedStudioData(subdomain: string, data: StudioData) {
-  if (typeof window === "undefined") return
-  try {
-    window.sessionStorage.setItem(
-      embedStudioDataCacheKey(subdomain),
-      JSON.stringify({ savedAt: Date.now(), data })
-    )
-  } catch {}
-}
-
 interface BookingDetails {
   className: string
   date: string
@@ -738,20 +709,15 @@ export default function BookingPage() {
 
   useEffect(() => {
     async function fetchData() {
-      const cached = readCachedEmbedStudioData(subdomain)
-      if (cached) {
-        setStudioData(cached)
-        setLoading(false)
-      }
-
       try {
-        const res = await fetch(`/api/booking/${subdomain}/data`)
+        const res = await fetch(`/api/booking/${subdomain}/data`, {
+          cache: "no-store",
+        })
         if (!res.ok) throw new Error("Studio not found")
         const data = await res.json() as StudioData
         setStudioData(data)
-        writeCachedEmbedStudioData(subdomain, data)
       } catch {
-        if (!cached) router.push("/")
+        router.push("/")
       } finally {
         setLoading(false)
       }

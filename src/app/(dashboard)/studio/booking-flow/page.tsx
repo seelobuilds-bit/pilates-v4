@@ -67,7 +67,7 @@ export default function StudioBookingFlowPage() {
   async function fetchData() {
     setLoading(true)
     try {
-      const res = await fetch("/api/studio/settings")
+      const res = await fetch("/api/studio/settings", { cache: "no-store" })
       if (!res.ok) {
         setMessage({ type: "error", text: "Failed to load booking flow settings." })
         return
