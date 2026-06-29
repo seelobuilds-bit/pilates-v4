@@ -17,6 +17,8 @@ export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams
   const weekOffset = parseInt(searchParams.get("weekOffset") || "0")
   const selectedDateParam = searchParams.get("date")
+  const startDate = searchParams.get("start")
+  const endDate = searchParams.get("end")
 
   try {
     const teacherId = session.user.teacherId
@@ -36,11 +38,18 @@ export async function GET(request: NextRequest) {
       country: teacher?.studio.country,
     })
 
+    const customRange =
+      startDate && endDate && isDateOnly(startDate) && isDateOnly(endDate)
+        ? {
+            start: new Date(`${startDate}T00:00:00.000Z`),
+            end: new Date(`${endDate}T23:59:59.999Z`),
+          }
+        : null
     const hasSelectedDate = selectedDateParam && isDateOnly(selectedDateParam)
     const anchorDate = hasSelectedDate
       ? selectedDateParam
       : getDatePartsInTimeZone(new Date(), studioTimeZone).date
-    const weekRange = getZonedWeekRangeUtc({
+    const weekRange = customRange || getZonedWeekRangeUtc({
       date: anchorDate,
       timeZone: studioTimeZone,
       weekOffset: hasSelectedDate ? 0 : weekOffset,
@@ -97,7 +106,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
 
 
 

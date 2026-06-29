@@ -40,7 +40,10 @@ import {
   Send,
   Ban,
   Trash2,
-  ExternalLink
+  ExternalLink,
+  UserPlus,
+  Banknote,
+  X
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -243,8 +246,22 @@ interface StudioLocationOption {
   isActive?: boolean
 }
 
+type ClientProfileBookingMode = "existing_external" | "existing_card" | "existing_credit" | "existing_comp"
+
+interface UpcomingClassOption {
+  id: string
+  startTime: string
+  endTime: string
+  capacity: number
+  classType: { id: string; name: string; price: number }
+  teacher: { user: { firstName: string; lastName: string } }
+  location: { id: string; name: string }
+  _count: { bookings: number }
+}
+
 const DEFAULT_REPORT_PERIOD = "all"
 const CUSTOM_PERIOD_VALUE = "custom"
+const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 
 function formatStoreCollectionMethodLabel(value: string | null | undefined) {
   if (value === "CARD_ON_FILE") return "Charge payment method on file"
@@ -321,6 +338,16 @@ export default function ClientDetailPage({
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
+  const [showBookClientModal, setShowBookClientModal] = useState(false)
+  const [profileBookingMode, setProfileBookingMode] = useState<ClientProfileBookingMode>("existing_credit")
+  const [upcomingClasses, setUpcomingClasses] = useState<UpcomingClassOption[]>([])
+  const [selectedClassSessionId, setSelectedClassSessionId] = useState("")
+  const [profileBookingAmount, setProfileBookingAmount] = useState("")
+  const [profileBookingSlotQuantity, setProfileBookingSlotQuantity] = useState("1")
+  const [profileBookingCurrency, setProfileBookingCurrency] = useState("gbp")
+  const [loadingUpcomingClasses, setLoadingUpcomingClasses] = useState(false)
+  const [profileBookingSubmitting, setProfileBookingSubmitting] = useState(false)
+  const [profileBookingError, setProfileBookingError] = useState<string | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const fetchClient = useCallback(async () => {
@@ -436,6 +463,77 @@ export default function ClientDetailPage({
     if (activeTab !== "communications") return
     void fetchMessages()
   }, [activeTab, fetchMessages])
+
+  const selectedUpcomingClass = upcomingClasses.find((classOption) => classOption.id === selectedClassSessionId) || null
+
+  async function openBookClientModal() {
+    setShowBookClientModal(true)
+    setProfileBookingError(null)
+    setProfileBookingMode("existing_credit")
+    setProfileBookingSlotQuantity("1")
+    setProfileBookingCurrency(currency || "gbp")
+    setLoadingUpcomingClasses(true)
+    try {
+      const start = new Date()
+      const end = new Date()
+      end.setDate(end.getDate() + 60)
+      const res = await fetch(
+        `/api/studio/schedule?start=${start.toISOString().slice(0, 10)}&end=${end.toISOString().slice(0, 10)}`
+      )
+      const data = await res.json().catch(() => [])
+      const classes = Array.isArray(data) ? data : []
+      setUpcomingClasses(classes)
+      const firstClass = classes[0] as UpcomingClassOption | undefined
+      setSelectedClassSessionId(firstClass?.id || "")
+      setProfileBookingAmount(firstClass?.classType?.price ? String(firstClass.classType.price) : "0")
+    } catch (error) {
+      console.error("Failed to fetch upcoming classes:", error)
+      setUpcomingClasses([])
+      setProfileBookingError("Could not load upcoming classes")
+    } finally {
+      setLoadingUpcomingClasses(false)
+    }
+  }
+
+  function closeBookClientModal() {
+    if (profileBookingSubmitting) return
+    setShowBookClientModal(false)
+  }
+
+  async function handleProfileBookingSubmit() {
+    if (!selectedClassSessionId) {
+      setProfileBookingError("Select a class")
+      return
+    }
+
+    setProfileBookingSubmitting(true)
+    setProfileBookingError(null)
+
+    try {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}/bookings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          classSessionId: selectedClassSessionId,
+          mode: profileBookingMode,
+          amount: Number(profileBookingAmount || selectedUpcomingClass?.classType.price || 0),
+          currency: profileBookingMode === "existing_card" ? currency : profileBookingCurrency,
+          quantity: Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to book client")
+      }
+
+      setShowBookClientModal(false)
+      await fetchClient()
+    } catch (error) {
+      setProfileBookingError(error instanceof Error ? error.message : "Failed to book client")
+    } finally {
+      setProfileBookingSubmitting(false)
+    }
+  }
 
   async function adjustCredits(delta: number) {
     if (!client) return
@@ -775,6 +873,218 @@ export default function ClientDetailPage({
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
+      {showBookClientModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="max-h-[calc(100vh-2rem)] w-full max-w-[680px] overflow-y-auto shadow-xl">
+            <CardContent className="p-4 sm:p-6">
+              <div className="mb-5 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className="flex h-10 w-10 items-center justify-center rounded-lg"
+                    style={{ backgroundColor: studioShades[100], color: studioShades[700] }}
+                  >
+                    <UserPlus className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-semibold text-gray-900">Book Client Into Class</h2>
+                    <p className="text-sm text-gray-500">
+                      {client.firstName} {client.lastName}
+                    </p>
+                  </div>
+                </div>
+                <Button variant="ghost" size="sm" onClick={closeBookClientModal} disabled={profileBookingSubmitting}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <div className="mb-4">
+                <Label>Class</Label>
+                {loadingUpcomingClasses ? (
+                  <div className="mt-1 flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading upcoming classes...
+                  </div>
+                ) : (
+                  <Select
+                    value={selectedClassSessionId}
+                    onValueChange={(value) => {
+                      setSelectedClassSessionId(value)
+                      const nextClass = upcomingClasses.find((classOption) => classOption.id === value)
+                      const nextQuantity = Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1)
+                      setProfileBookingAmount(nextClass?.classType.price ? String(nextClass.classType.price * nextQuantity) : "0")
+                    }}
+                  >
+                    <SelectTrigger className="mt-1">
+                      <SelectValue placeholder="Select an upcoming class" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {upcomingClasses.map((classOption) => (
+                        <SelectItem key={classOption.id} value={classOption.id}>
+                          {new Date(classOption.startTime).toLocaleDateString()}{" "}
+                          {new Date(classOption.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          {" - "}
+                          {classOption.classType.name} at {classOption.location.name}
+                          {" ("}
+                          {classOption._count.bookings}/{classOption.capacity}
+                          {")"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>Slots to book</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max={selectedUpcomingClass ? Math.max(1, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings) : 20}
+                    value={profileBookingSlotQuantity}
+                    onChange={(event) => {
+                      const nextQuantity = Math.max(1, parseInt(event.target.value, 10) || 1)
+                      setProfileBookingSlotQuantity(String(nextQuantity))
+                      setProfileBookingAmount(String((selectedUpcomingClass?.classType.price || 0) * nextQuantity))
+                    }}
+                    className="mt-1"
+                  />
+                  {selectedUpcomingClass ? (
+                    <p className="mt-1 text-xs text-gray-500">
+                      {Math.max(0, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings)} spot{Math.max(0, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings) === 1 ? "" : "s"} available
+                    </p>
+                  ) : null}
+                </div>
+                {profileBookingMode !== "existing_card" ? (
+                  <div>
+                    <Label>Currency</Label>
+                    <Select value={profileBookingCurrency} onValueChange={setProfileBookingCurrency}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Currency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from(new Set([currency || "gbp", ...MANUAL_PAYMENT_CURRENCIES])).map((currencyOption) => (
+                          <SelectItem key={currencyOption} value={currencyOption}>
+                            {currencyOption.toUpperCase()}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="mt-1 text-xs text-gray-500">Used for paid outside app records.</p>
+                  </div>
+                ) : (
+                  <div>
+                    <Label>Currency</Label>
+                    <div className="mt-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold uppercase text-gray-600">
+                      {currency}
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500">Saved-card charges use the selected class account.</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="mb-4 grid gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    mode: "existing_credit" as const,
+                    title: "Use credit",
+                    text: "Debit one class credit",
+                    icon: Gift,
+                  },
+                  {
+                    mode: "existing_card" as const,
+                    title: "Charge saved card",
+                    text: "Use the saved Stripe card",
+                    icon: CreditCard,
+                  },
+                  {
+                    mode: "existing_comp" as const,
+                    title: "No charge",
+                    text: "Book without payment or credit",
+                    icon: UserPlus,
+                  },
+                  {
+                    mode: "existing_external" as const,
+                    title: "Paid outside app",
+                    text: "Record external payment",
+                    icon: Banknote,
+                  },
+                ].map((option) => {
+                  const Icon = option.icon
+                  const isSelected = profileBookingMode === option.mode
+                  return (
+                    <button
+                      key={option.mode}
+                      type="button"
+                      className={`rounded-lg border p-3 text-left transition ${
+                        isSelected
+                          ? "border-violet-300 bg-violet-50 text-violet-900"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                      }`}
+                      onClick={() => {
+                        setProfileBookingMode(option.mode)
+                        setProfileBookingError(null)
+                      }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Icon className="h-4 w-4" />
+                        <span className="font-medium">{option.title}</span>
+                      </div>
+                      <p className="mt-1 text-xs opacity-80">{option.text}</p>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {(profileBookingMode === "existing_external" || profileBookingMode === "existing_card") && (
+                <div className="mb-4">
+                  <Label>{profileBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
+                  <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+                    <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
+                      {profileBookingMode === "existing_card" ? currency : profileBookingCurrency}
+                    </div>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={profileBookingAmount}
+                      onChange={(event) => setProfileBookingAmount(event.target.value)}
+                      className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {profileBookingError ? (
+                <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {profileBookingError}
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button variant="outline" className="w-full flex-1" onClick={closeBookClientModal} disabled={profileBookingSubmitting}>
+                  Cancel
+                </Button>
+                <Button
+                  className="w-full flex-1 bg-violet-600 hover:bg-violet-700"
+                  onClick={handleProfileBookingSubmit}
+                  disabled={profileBookingSubmitting || loadingUpcomingClasses || !selectedClassSessionId}
+                >
+                  {profileBookingSubmitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <>
+                      <UserPlus className="mr-2 h-4 w-4" />
+                      Book client
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Header */}
       <div className="mb-8">
         <Link href="/studio/clients" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
@@ -808,6 +1118,14 @@ export default function ClientDetailPage({
             >
               <Mail className="h-4 w-4 mr-2" />
               Send Message
+            </Button>
+            <Button
+              size="sm"
+              className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+              onClick={() => void openBookClientModal()}
+            >
+              <UserPlus className="h-4 w-4 mr-2" />
+              Book Into Class
             </Button>
             <Button
               variant="outline"

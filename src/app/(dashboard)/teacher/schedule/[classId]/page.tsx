@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { formatDateInTimeZone, formatTimeRangeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 import { 
   ArrowLeft, 
@@ -32,6 +33,7 @@ import {
 
 type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
 type TeacherAddBookingMode = "existing_external" | "existing_card" | "guest" | "create_client"
+const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 
 type TeacherClientSearchResult = {
   id: string
@@ -139,6 +141,8 @@ export default function TeacherClassDetailPage({
   const [newClientEmail, setNewClientEmail] = useState("")
   const [newClientPhone, setNewClientPhone] = useState("")
   const [paymentAmount, setPaymentAmount] = useState("")
+  const [bookingSlotQuantity, setBookingSlotQuantity] = useState("1")
+  const [manualPaymentCurrency, setManualPaymentCurrency] = useState("gbp")
   const [addBookingSubmitting, setAddBookingSubmitting] = useState(false)
   const [addBookingError, setAddBookingError] = useState<string | null>(null)
   const [swapTeacherId, setSwapTeacherId] = useState("")
@@ -212,6 +216,8 @@ export default function TeacherClassDetailPage({
     setNewClientEmail("")
     setNewClientPhone("")
     setPaymentAmount(classSession?.classType.price ? String(classSession.classType.price) : "0")
+    setBookingSlotQuantity("1")
+    setManualPaymentCurrency(classSession?.paymentCurrency || "gbp")
     setAddBookingError(null)
   }
 
@@ -235,7 +241,8 @@ export default function TeacherClassDetailPage({
       const body: Record<string, unknown> = {
         mode: addBookingMode,
         amount: Number(paymentAmount || classSession.classType.price || 0),
-        currency: classSession.paymentCurrency,
+        currency: addBookingMode === "existing_card" ? classSession.paymentCurrency : manualPaymentCurrency,
+        quantity: Math.max(1, parseInt(bookingSlotQuantity, 10) || 1),
       }
 
       if (addBookingMode === "existing_external" || addBookingMode === "existing_card") {
@@ -745,11 +752,62 @@ export default function TeacherClassDetailPage({
                 </div>
               )}
 
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>Slots to book</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max={Math.max(1, classSession.capacity - classSession._count.bookings)}
+                    value={bookingSlotQuantity}
+                    onChange={(event) => {
+                      const nextQuantity = Math.max(1, parseInt(event.target.value, 10) || 1)
+                      setBookingSlotQuantity(String(nextQuantity))
+                      setPaymentAmount(String((classSession.classType.price || 0) * nextQuantity))
+                    }}
+                    className="mt-1"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">
+                    {Math.max(0, classSession.capacity - classSession._count.bookings)} spot{Math.max(0, classSession.capacity - classSession._count.bookings) === 1 ? "" : "s"} available
+                  </p>
+                </div>
+                {addBookingMode !== "existing_card" ? (
+                  <div>
+                    <Label>Currency</Label>
+                    <Select value={manualPaymentCurrency} onValueChange={setManualPaymentCurrency}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Currency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from(new Set([classSession.paymentCurrency || "gbp", ...MANUAL_PAYMENT_CURRENCIES])).map((currencyOption) => (
+                          <SelectItem key={currencyOption} value={currencyOption}>
+                            {currencyOption.toUpperCase()}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Used for paid outside app records.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <Label>Currency</Label>
+                    <div className="mt-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold uppercase text-gray-600">
+                      {classSession.paymentCurrency || "usd"}
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Saved-card charges use the class location account.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div className="mb-4">
                 <Label>{addBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
                 <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
                   <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
-                    {classSession.paymentCurrency || "usd"}
+                    {addBookingMode === "existing_card" ? classSession.paymentCurrency || "usd" : manualPaymentCurrency}
                   </div>
                   <Input
                     type="number"
