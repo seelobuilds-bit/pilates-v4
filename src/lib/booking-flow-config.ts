@@ -563,6 +563,34 @@ function normalizeLocationOverrides(value: unknown): BookingFlowLocationOverride
     .filter((override) => override.locationId || override.locationName)
 }
 
+function mergeFixedPriceOverrides<T extends { id: string; fixedPrice?: number | null }>(
+  baseOffers: T[],
+  overrideOffers?: T[] | null
+) {
+  if (!overrideOffers || overrideOffers.length === 0) return baseOffers
+
+  const overrideById = new Map(overrideOffers.map((offer) => [offer.id, offer]))
+  const merged = baseOffers.map((baseOffer) => {
+    const override = overrideById.get(baseOffer.id)
+    if (!override) return baseOffer
+    return {
+      ...baseOffer,
+      ...override,
+      fixedPrice:
+        override.fixedPrice === null || override.fixedPrice === undefined
+          ? baseOffer.fixedPrice ?? null
+          : override.fixedPrice,
+    }
+  })
+
+  const baseIds = new Set(baseOffers.map((offer) => offer.id))
+  for (const override of overrideOffers) {
+    if (!baseIds.has(override.id)) merged.push(override)
+  }
+
+  return merged
+}
+
 function inferEnabledModes(args: {
   explicit: unknown
   singleOffers: BookingFlowSingleOffer[]
@@ -765,15 +793,9 @@ function mergeLocationOverride(
   const singleOffers = override.singleOffers && override.singleOffers.length > 0
     ? override.singleOffers
     : base.singleOffers
-  const subscriptionOffers = override.subscriptionOffers && override.subscriptionOffers.length > 0
-    ? override.subscriptionOffers
-    : base.subscriptionOffers
-  const packOffers = override.packOffers && override.packOffers.length > 0
-    ? override.packOffers
-    : base.packOffers
-  const introOffers = override.introOffers && override.introOffers.length > 0
-    ? override.introOffers
-    : base.introOffers
+  const subscriptionOffers = mergeFixedPriceOverrides(base.subscriptionOffers, override.subscriptionOffers)
+  const packOffers = mergeFixedPriceOverrides(base.packOffers, override.packOffers)
+  const introOffers = mergeFixedPriceOverrides(base.introOffers, override.introOffers)
   const enabledModes =
     override.enabledModes && override.enabledModes.length > 0
       ? override.enabledModes

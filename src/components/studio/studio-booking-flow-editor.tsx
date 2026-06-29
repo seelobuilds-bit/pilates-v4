@@ -703,7 +703,7 @@ export function StudioBookingFlowEditor(props: {
                   <Input type="number" min={0} max={100} step="0.5" value={offer.discountPercent} disabled={disabled} onChange={(e) => updateIntroOffer(offer.id, { discountPercent: Number(e.target.value || 0) })} />
                 </div>
                 <div className="space-y-2">
-                  <Label>Fixed price</Label>
+                  <Label>Fixed price ({defaultCurrency.toUpperCase()})</Label>
                   <Input
                     type="number"
                     min={0}
@@ -1012,7 +1012,7 @@ export function StudioBookingFlowEditor(props: {
           <CardHeader>
             <CardTitle>Location Pricing</CardTitle>
             <CardDescription>
-              Set fixed prices per location for studios using different currencies or regional pricing.
+              Set exact prices per location and currency. Leave a field blank to inherit the studio default price above.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -1053,7 +1053,7 @@ export function StudioBookingFlowEditor(props: {
                             const locationOffer = introOffers.find((entry) => entry.id === offer.id) || offer
                             return (
                               <div key={offer.id} className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
-                                <Label>{offer.label}</Label>
+                                <Label>{offer.label} ({currency})</Label>
                                 <Input
                                   type="number"
                                   min={0}

@@ -218,6 +218,71 @@ assert.equal(calculateBookingFlowPrice({
 }), 49)
 assert.equal(isBookingTypeAllowed(introFlow.normal, "intro"), true)
 
+const multiCurrencyIntroFlow = parseStudioBookingFlowConfig({
+  normal: {
+    enabledModes: ["intro", "single"],
+    defaultSelection: { mode: "intro", offerId: "intro-4" },
+    introOffers: [
+      {
+        id: "intro-4",
+        label: "Intro 4",
+        description: "Four starter credits",
+        packSize: 4,
+        fixedPrice: 45,
+        discountPercent: 0,
+      },
+    ],
+    locationOverrides: [
+      {
+        locationName: "Enniskillen",
+        introOffers: [
+          {
+            id: "intro-4",
+            label: "Intro 4",
+            description: "Stale blank override should inherit fixed price",
+            packSize: 4,
+            fixedPrice: null,
+            discountPercent: 0,
+          },
+        ],
+      },
+      {
+        locationName: "Donegal Town",
+        introOffers: [
+          {
+            id: "intro-4",
+            label: "Intro 4",
+            description: "Location-specific EUR intro price",
+            packSize: 4,
+            fixedPrice: 50,
+            discountPercent: 0,
+          },
+        ],
+      },
+    ],
+  },
+})
+const enniskillenIntroFlow = resolveClassBookingFlowForLocation({
+  studioConfig: multiCurrencyIntroFlow,
+  locationName: "Enniskillen",
+})
+assert.equal(calculateBookingFlowPrice({
+  basePrice: 32,
+  bookingType: "intro",
+  flow: enniskillenIntroFlow,
+  offerId: "intro-4",
+}), 45)
+const donegalIntroFlow = resolveClassBookingFlowForLocation({
+  studioConfig: multiCurrencyIntroFlow,
+  locationName: "Donegal Town",
+})
+assert.equal(calculateBookingFlowPrice({
+  basePrice: 21,
+  bookingType: "intro",
+  flow: donegalIntroFlow,
+  offerId: "intro-4",
+}), 50)
+
 const donegalFlow = resolveClassBookingFlowForLocation({
   studioConfig: studioFlow,
   locationName: "Donegal Town",
