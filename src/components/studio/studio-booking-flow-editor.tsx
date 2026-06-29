@@ -122,6 +122,11 @@ export function StudioBookingFlowEditor(props: {
       ...normal,
       defaultSelection: { mode, offerId },
       defaultMode: mode,
+      locationOverrides: normal.locationOverrides?.map((override) => ({
+        ...override,
+        defaultSelection: { mode, offerId },
+        defaultMode: mode,
+      })),
     }))
   }
 
