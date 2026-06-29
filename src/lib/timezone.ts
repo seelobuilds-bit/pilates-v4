@@ -292,6 +292,7 @@ export function getZonedWeekRangeUtc(params: {
   date: string
   timeZone: string
   weekOffset?: number
+  weekStartsOn?: 0 | 1
 }) {
   if (!isDateOnly(params.date)) {
     throw new Error(`Expected YYYY-MM-DD date, received: ${params.date}`)
@@ -299,7 +300,9 @@ export function getZonedWeekRangeUtc(params: {
 
   const [year, month, day] = params.date.split("-").map(Number)
   const dayOfWeek = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0)).getUTCDay()
-  const offsetDays = -dayOfWeek + (params.weekOffset || 0) * 7
+  const weekStartsOn = params.weekStartsOn ?? 0
+  const daysSinceWeekStart = (dayOfWeek - weekStartsOn + 7) % 7
+  const offsetDays = -daysSinceWeekStart + (params.weekOffset || 0) * 7
   const weekStartDate = shiftDateOnly(params.date, offsetDays)
   const weekEndDate = shiftDateOnly(weekStartDate, 6)
   const start = getZonedDayRangeUtc(weekStartDate, params.timeZone).start

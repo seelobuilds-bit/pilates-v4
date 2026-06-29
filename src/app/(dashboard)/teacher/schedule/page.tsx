@@ -57,17 +57,21 @@ interface BlockedTime {
 }
 
 const WEEKDAY_TO_INDEX: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
 }
 
 const SHORT_WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 const SHORT_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+function getMondayFirstDayIndex(day: number) {
+  return (day + 6) % 7
+}
 
 function formatShortMonthDay(date: Date) {
   return `${date.getDate()} ${SHORT_MONTH_LABELS[date.getMonth()]}`
@@ -132,7 +136,7 @@ function getSessionWeekdayIndex(cls: ClassSession) {
     timeZone: getSessionTimeZone(cls),
     weekday: "short",
   })
-  return WEEKDAY_TO_INDEX[weekday] ?? new Date(cls.startTime).getDay()
+  return WEEKDAY_TO_INDEX[weekday] ?? getMondayFirstDayIndex(new Date(cls.startTime).getDay())
 }
 
 export default function TeacherSchedulePage() {
@@ -188,9 +192,9 @@ export default function TeacherSchedulePage() {
   const getWeekDates = (anchorDateValue: string) => {
     const anchorDate = new Date(`${anchorDateValue}T12:00:00`)
     const safeAnchorDate = Number.isNaN(anchorDate.getTime()) ? new Date() : anchorDate
-    const currentDay = safeAnchorDate.getDay()
+    const daysSinceMonday = getMondayFirstDayIndex(safeAnchorDate.getDay())
     const startOfWeek = new Date(safeAnchorDate)
-    startOfWeek.setDate(safeAnchorDate.getDate() - currentDay)
+    startOfWeek.setDate(safeAnchorDate.getDate() - daysSinceMonday)
     startOfWeek.setHours(0, 0, 0, 0)
 
     const dates = []
@@ -236,7 +240,7 @@ export default function TeacherSchedulePage() {
   }, [selectedDate])
 
   const weekDates = getWeekDates(selectedDate)
-  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   const dateCarouselDates = useMemo(() => {
     const firstVisibleDate = new Date(weekDates[0])
     firstVisibleDate.setDate(firstVisibleDate.getDate() - 7)
@@ -280,7 +284,7 @@ export default function TeacherSchedulePage() {
   // Group blocked times by day
   const blockedByDay: Record<number, BlockedTime[]> = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }
   blockedTimes.forEach((bt) => {
-    const day = new Date(bt.startTime).getDay()
+    const day = getMondayFirstDayIndex(new Date(bt.startTime).getDay())
     blockedByDay[day].push(bt)
   })
 
@@ -325,7 +329,7 @@ export default function TeacherSchedulePage() {
   }, [selectedDate])
 
   const todayDate = formatInputDate(new Date())
-  const selectedDateIndex = new Date(`${selectedDate}T12:00:00`).getDay()
+  const selectedDateIndex = getMondayFirstDayIndex(new Date(`${selectedDate}T12:00:00`).getDay())
   const selectedDateClasses = [...(classesByDay[selectedDateIndex] || [])].sort(
     (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
   )

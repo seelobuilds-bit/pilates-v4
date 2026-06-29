@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
       date: anchorDate,
       timeZone: studioTimeZone,
       weekOffset: hasSelectedDate ? 0 : weekOffset,
+      weekStartsOn: 1,
     })
 
     const classes = await db.classSession.findMany({
@@ -106,7 +107,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch schedule" }, { status: 500 })
   }
 }
-
 
 
 
