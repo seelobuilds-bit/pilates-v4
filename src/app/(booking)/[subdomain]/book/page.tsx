@@ -18,7 +18,9 @@ import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { formatDateInTimeZone, formatTimeInTimeZone, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
 import {
+  type BookingFlowIntroOffer,
   type BookingFlowMode,
+  type BookingFlowPackOffer,
   type StudioBookingFlowConfig,
   calculateBookingFlowPrice,
   resolveBookingFlowOffer,
@@ -775,9 +777,13 @@ export default function BookingPage() {
     bookingType === "recurring" && selectedBookingOffer && "billingInterval" in selectedBookingOffer
       ? selectedBookingOffer
       : null
+  const selectedIntroOffer =
+    bookingType === "intro" && selectedBookingOffer && "packSize" in selectedBookingOffer
+      ? selectedBookingOffer as BookingFlowIntroOffer
+      : null
   const selectedPackOffer =
-    bookingType === "pack" && selectedBookingOffer && "packSize" in selectedBookingOffer
-      ? selectedBookingOffer
+    bookingType === "pack" && selectedBookingOffer && "autoRenewEnabled" in selectedBookingOffer
+      ? selectedBookingOffer as BookingFlowPackOffer
       : null
 
   function getClassSelectionPrice(classType: ClassType) {
@@ -811,7 +817,7 @@ export default function BookingPage() {
     )
     if (defaultOffer && "packSize" in defaultOffer) {
       setPackSize(defaultOffer.packSize)
-      setAutoRenew(Boolean(defaultOffer.autoRenewEnabled))
+      setAutoRenew("autoRenewEnabled" in defaultOffer ? Boolean(defaultOffer.autoRenewEnabled) : false)
     } else {
       setPackSize(flow.packSizes[0] || 1)
       setAutoRenew(false)
@@ -831,7 +837,7 @@ export default function BookingPage() {
       setSelectedOfferId(fallbackOffer?.id ?? null)
     }
     const nextPackSize =
-      bookingType === "pack" && fallbackOffer && "packSize" in fallbackOffer
+      (bookingType === "pack" || bookingType === "intro") && fallbackOffer && "packSize" in fallbackOffer
         ? fallbackOffer.packSize
         : resolvedBookingFlow.packSizes[0] || 1
     if (nextPackSize !== packSize) {
@@ -1109,7 +1115,7 @@ export default function BookingPage() {
             trackingCode: activeTrackingCode,
             bookingType,
             offerId: selectedBookingOffer?.id,
-            packSize: bookingType === "pack" ? packSize : undefined,
+            packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
             autoRenew: bookingType === "pack" ? autoRenew : undefined,
             waitlistClaimId: waitlistClaim?.id,
             quantity: seatQuantity,
@@ -1184,7 +1190,7 @@ export default function BookingPage() {
           classSessionId: selectedSlot.id,
           bookingType,
           offerId: selectedBookingOffer?.id,
-          packSize: bookingType === "pack" ? packSize : undefined,
+          packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
           autoRenew: bookingType === "pack" ? autoRenew : undefined,
           useCredit: bookingType === "single" ? useCredit : false,
           trackingCode: activeTrackingCode,
@@ -1249,6 +1255,7 @@ export default function BookingPage() {
   const maxSeatQuantity = (() => {
     if (!selectedSlot || waitlistClaim) return 1
     const spotsLeft = Math.max(1, selectedSlot.spotsLeft || 1)
+    if (bookingType === "intro" && selectedIntroOffer) return Math.max(1, Math.min(spotsLeft, selectedIntroOffer.packSize))
     if (bookingType === "pack" && selectedPackOffer) return Math.max(1, Math.min(spotsLeft, selectedPackOffer.packSize))
     if (bookingType === "recurring" && selectedSubscriptionOffer) {
       return Math.max(1, Math.min(spotsLeft, selectedSubscriptionOffer.creditsPerInterval))
@@ -1697,25 +1704,28 @@ export default function BookingPage() {
                 if (mode !== "single") {
                   setUseCredit(false)
                 }
-                if (mode === "pack") {
-                  const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, "pack", offerId)
+                if (mode === "pack" || mode === "intro") {
+                  const nextOffer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId)
                   setPackSize(nextPackSize ?? (nextOffer && "packSize" in nextOffer ? nextOffer.packSize : resolvedBookingFlow.packSizes[0] || 1))
                 }
               }}
               selectedSubscriptionOffer={selectedSubscriptionOffer}
               recurringClassSummary={`Same class every ${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { weekday: "long" }) : "cycle"} at ${selectedSlot ? formatSlotTime(selectedSlot, studioTimeZone) : ""}`}
+              selectedIntroOffer={selectedIntroOffer}
               selectedPackOffer={selectedPackOffer}
               autoRenew={autoRenew}
               onAutoRenewChange={setAutoRenew}
               className={selectedClass?.name}
               locationName={selectedLocation?.name}
-              dateTimeLabel={bookingType === "pack" ? "First Class" : "Date & Time"}
+              dateTimeLabel={bookingType === "pack" || bookingType === "intro" ? "First Class" : "Date & Time"}
               dateTimeValue={`${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? formatSlotTime(selectedSlot, studioTimeZone) : ""}`}
               scheduleValue={bookingType === "recurring" ? `Every ${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { weekday: "long" }) : ""}` : null}
               instructorName={`${selectedSlot?.teacher.user.firstName ?? ""} ${selectedSlot?.teacher.user.lastName ?? ""}`.trim()}
               totalLabel={
                 bookingType === "recurring"
                   ? `${selectedSubscriptionOffer?.label ?? "Subscription"} Payment`
+                  : bookingType === "intro"
+                    ? `Total (${selectedIntroOffer?.packSize ?? packSize} intro credits)`
                   : bookingType === "pack"
                     ? `Total (${selectedPackOffer?.packSize ?? packSize} classes)`
                     : "Total"

@@ -63,6 +63,7 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       packSizes: [5, 10, 20],
       packDiscountPercentBySize: { "5": 0, "10": 0, "20": 0 },
       autoRenewPackEnabled: true,
+      introOffers: [],
       singleOffers: [singleOffer(null)],
       subscriptionOffers,
       packOffers,

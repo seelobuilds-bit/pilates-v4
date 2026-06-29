@@ -21,6 +21,7 @@ function cloneStudioDefaults(flow: StudioBookingFlowConfig): ClassBookingFlowOve
   return {
     enabledModes: [...flow.normal.enabledModes],
     defaultMode: flow.normal.defaultMode,
+    introOffers: [...flow.normal.introOffers],
     subscriptionDiscountPercent: flow.normal.subscriptionDiscountPercent,
     subscriptionLabel: flow.normal.subscriptionLabel,
     subscriptionDescription: flow.normal.subscriptionDescription,
@@ -181,6 +182,7 @@ export function ClassBookingFlowOverrideEditor(props: {
         <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-3">
             {([
+              ["intro", "Intro offer", "First-booking starter credits"],
               ["single", "Single session", "One-off drop-ins"],
               ["recurring", "Membership", "Recurring credit allowance"],
               ["pack", "Class packs", "Buy credits in bulk"],
@@ -215,7 +217,7 @@ export function ClassBookingFlowOverrideEditor(props: {
                 <SelectContent>
                   {enabledModes.map((mode) => (
                     <SelectItem key={mode} value={mode}>
-                      {mode === "single" ? "Single session" : mode === "recurring" ? "Membership" : "Class pack"}
+                      {mode === "intro" ? "Intro offer" : mode === "single" ? "Single session" : mode === "recurring" ? "Membership" : "Class pack"}
                     </SelectItem>
                   ))}
                 </SelectContent>

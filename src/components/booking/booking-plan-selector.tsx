@@ -5,6 +5,7 @@ import type React from "react"
 import { Badge } from "@/components/ui/badge"
 import {
   type BookingFlowMode,
+  type BookingFlowIntroOffer,
   type BookingFlowPackOffer,
   type BookingFlowSubscriptionOffer,
   type StudioNormalBookingFlow,
@@ -13,6 +14,7 @@ import {
   resolveBookingFlowOffer,
 } from "@/lib/booking-flow-config"
 import {
+  calculateIntroSavingPercent,
   calculatePackSavingPercent,
   calculateSingleBookingPrice,
   calculateSubscriptionSavingPercent,
@@ -49,8 +51,17 @@ export function BookingPlanSelector({
   const singleOffers = flow.singleOffers
   const subscriptionOffers = flow.subscriptionOffers
   const packOffers = flow.packOffers
+  const introOffers = flow.introOffers
 
   useEffect(() => {
+    if (
+      bookingType === "intro" &&
+      flow.enabledModes.includes("intro") &&
+      introOffers.length > 1
+    ) {
+      setExpandedMode("intro")
+      return
+    }
     if (
       bookingType === "single" &&
       flow.enabledModes.includes("single") &&
@@ -79,6 +90,10 @@ export function BookingPlanSelector({
       setExpandedMode(null)
       return
     }
+    if (expandedMode === "intro" && (!flow.enabledModes.includes("intro") || introOffers.length <= 1)) {
+      setExpandedMode(null)
+      return
+    }
     if (expandedMode === "recurring" && (!flow.enabledModes.includes("recurring") || subscriptionOffers.length <= 1)) {
       setExpandedMode(null)
       return
@@ -93,7 +108,16 @@ export function BookingPlanSelector({
     singleOffers.length,
     subscriptionOffers.length,
     packOffers.length,
+    introOffers.length,
   ])
+
+  const selectedIntroOfferRaw = resolveBookingFlowOffer(
+    flow,
+    "intro",
+    bookingType === "intro" ? selectedOfferId : flow.defaultSelection.mode === "intro" ? flow.defaultSelection.offerId : null
+  )
+  const selectedIntroOffer: BookingFlowIntroOffer | null =
+    selectedIntroOfferRaw && "packSize" in selectedIntroOfferRaw ? selectedIntroOfferRaw as BookingFlowIntroOffer : null
 
   const selectedSingleOffer = resolveBookingFlowOffer(
     flow,
@@ -115,7 +139,7 @@ export function BookingPlanSelector({
     bookingType === "pack" ? selectedOfferId : flow.defaultSelection.mode === "pack" ? flow.defaultSelection.offerId : null
   )
   const selectedPackOffer: BookingFlowPackOffer | null =
-    selectedPackOfferRaw && "packSize" in selectedPackOfferRaw ? selectedPackOfferRaw : null
+    selectedPackOfferRaw && "autoRenewEnabled" in selectedPackOfferRaw ? selectedPackOfferRaw as BookingFlowPackOffer : null
 
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow, offerId: selectedSingleOffer?.id })
   const subscriptionSavings = subscriptionOffers.map((offer) =>
@@ -124,8 +148,12 @@ export function BookingPlanSelector({
   const packSavings = packOffers.map((offer) =>
     calculatePackSavingPercent({ basePrice, flow, offer, singlePrice: selectedSinglePrice })
   )
+  const introSavings = introOffers.map((offer) =>
+    calculateIntroSavingPercent({ basePrice, flow, offer, singlePrice: selectedSinglePrice })
+  )
   const maxSubscriptionSaving = subscriptionSavings.reduce((max, value) => Math.max(max, value), 0)
   const maxPackSaving = packSavings.reduce((max, value) => Math.max(max, value), 0)
+  const maxIntroSaving = introSavings.reduce((max, value) => Math.max(max, value), 0)
   const singleHeadline =
     normalizedSingleOffer?.pricingMode === "classPrice" &&
     !normalizedSingleOffer.fixedPrice &&
@@ -143,6 +171,132 @@ export function BookingPlanSelector({
     <div className="mb-6">
       <p className="text-sm font-medium text-gray-700 mb-3">Choose Your Plan</p>
       <div className="space-y-3">
+        {flow.enabledModes.includes("intro") && introOffers.length > 0 ? (
+          <div className="space-y-3">
+            <button
+              onClick={() => {
+                onChoose({
+                  mode: "intro",
+                  offerId: selectedIntroOffer?.id ?? introOffers[0]?.id ?? null,
+                  packSize: selectedIntroOffer?.packSize ?? introOffers[0]?.packSize,
+                })
+                setExpandedMode(introOffers.length > 1 ? (expandedMode === "intro" ? null : "intro") : null)
+              }}
+              className={`w-full p-4 border rounded-xl transition-all ${
+                bookingType === "intro" ? "border-2 shadow-sm" : "border-gray-300 bg-white hover:border-gray-500 hover:shadow-sm"
+              }`}
+              style={
+                bookingType === "intro"
+                  ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` }
+                  : undefined
+              }
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+                      bookingType === "intro" ? "text-white" : "bg-gray-100 text-gray-600"
+                    }`}
+                    style={bookingType === "intro" ? { backgroundColor: primaryColor } : undefined}
+                  >
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div className="text-left">
+                    <div className="flex items-center gap-2">
+                      <p className="font-medium text-gray-900">{introOffers.length > 1 ? "Intro Offer" : selectedIntroOffer?.label ?? introOffers[0]?.label}</p>
+                      <Badge className="border-0" style={accentBadgeStyle}>
+                        {introOffers.length > 1
+                          ? formatSavingLabel(maxIntroSaving, "Save up to")
+                          : selectedIntroOffer
+                            ? formatSavingLabel(
+                                calculateIntroSavingPercent({
+                                  basePrice,
+                                  flow,
+                                  offer: selectedIntroOffer,
+                                  singlePrice: selectedSinglePrice,
+                                })
+                              )
+                            : "First booking"}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-gray-500">
+                      {introOffers.length > 1 ? "First booking only starter credits" : selectedIntroOffer?.description ?? introOffers[0]?.description}
+                    </p>
+                  </div>
+                </div>
+                {introOffers.length > 1 ? (
+                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose intro →</p>
+                ) : (
+                  <p className="font-semibold text-gray-900">
+                    {formatPrice(
+                      calculateBookingFlowPrice({
+                        basePrice,
+                        bookingType: "intro",
+                        flow,
+                        offerId: selectedIntroOffer?.id ?? introOffers[0]?.id ?? null,
+                      })
+                    )}
+                  </p>
+                )}
+              </div>
+            </button>
+
+            {expandedMode === "intro" ? (
+              <div className="space-y-2 rounded-xl bg-white p-3">
+                {introOffers.map((offer) => {
+                  const selected = selectedOfferId === offer.id
+                  const offerPrice = calculateBookingFlowPrice({
+                    basePrice,
+                    bookingType: "intro",
+                    flow,
+                    offerId: offer.id,
+                  })
+                  return (
+                    <button
+                      key={offer.id}
+                      onClick={() =>
+                        {
+                          onChoose({
+                            mode: "intro",
+                            offerId: offer.id,
+                            packSize: offer.packSize,
+                          })
+                          setExpandedMode("intro")
+                        }
+                      }
+                      className={`w-full rounded-xl border bg-white p-4 text-left transition-all ${
+                        selected ? "" : "hover:border-gray-300"
+                      }`}
+                      style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="font-medium text-gray-900">{offer.label}</p>
+                            <Badge className="border-0" style={accentBadgeStyle}>
+                              {formatSavingLabel(
+                                calculateIntroSavingPercent({
+                                  basePrice,
+                                  flow,
+                                  offer,
+                                  singlePrice: selectedSinglePrice,
+                                })
+                              )}
+                            </Badge>
+                          </div>
+                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-xs text-gray-400 mt-1">{offer.packSize} starter credits - first booking only</p>
+                        </div>
+                        <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {flow.enabledModes.includes("single") && selectedSingleOffer ? (
           <div className="space-y-3">
             <button

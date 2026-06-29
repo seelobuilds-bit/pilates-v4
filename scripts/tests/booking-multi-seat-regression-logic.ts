@@ -97,6 +97,21 @@ assert.match(
   "confirm-payment should automatically refund if booking creation throws after payment succeeds",
 )
 assert.match(
+  confirmPaymentRoute,
+  /INTRO_INELIGIBLE/,
+  "confirm-payment should reject intro offers when the client already has bookings",
+)
+assert.match(
+  confirmPaymentRoute,
+  /intro offers are only available for your first booking/i,
+  "confirm-payment should return a clear first-booking-only intro message",
+)
+assert.match(
+  readSource("src/app/api/booking/[subdomain]/create-payment-intent/route.ts"),
+  /previousBooking[\s\S]*intro offers are only available for your first booking/i,
+  "create-payment-intent should block intro offers before charging existing clients",
+)
+assert.match(
   stripeWebhookRoute,
   /recoverSucceededBookingPaymentIntent/,
   "Stripe payment_intent.succeeded webhook should recover missing single-class bookings",

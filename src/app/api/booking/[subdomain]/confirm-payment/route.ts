@@ -124,7 +124,7 @@ export async function POST(
     const seatQuantity = normalizeSeatQuantity(paymentIntent.metadata?.quantity)
     const autoRenewRequested = paymentIntent.metadata?.autoRenew === "true"
     const offerLabel =
-      paymentIntent.metadata?.offerLabel || (bookingType === "recurring" ? "Membership" : "Class pack")
+      paymentIntent.metadata?.offerLabel || (bookingType === "recurring" ? "Membership" : bookingType === "intro" ? "Intro offer" : "Class pack")
     const recurringInterval = paymentIntent.metadata?.recurringInterval || null
     const recurringIntervalCount = Number.parseInt(paymentIntent.metadata?.recurringIntervalCount || "1", 10)
     const packExpiresAfterDays = Number.parseInt(paymentIntent.metadata?.packExpiresAfterDays || "", 10)
@@ -235,6 +235,21 @@ export async function POST(
         }
       }
 
+      if (bookingType === "intro") {
+        const previousBooking = await tx.booking.findFirst({
+          where: {
+            clientId,
+            studioId: studio.id,
+            status: { not: "CANCELLED" },
+          },
+          select: { id: true },
+        })
+
+        if (previousBooking) {
+          return { kind: "INTRO_INELIGIBLE" as const }
+        }
+      }
+
       const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
         ignoreWaitlistId: validWaitlistClaim?.id || null,
       })
@@ -243,7 +258,7 @@ export async function POST(
         return { kind: "FULL" as const }
       }
 
-      if ((bookingType === "pack" || bookingType === "recurring") && creditsPurchased < seatQuantity) {
+      if ((bookingType === "pack" || bookingType === "recurring" || bookingType === "intro") && creditsPurchased < seatQuantity) {
         throw new Error("Purchased credits do not cover requested seats")
       }
 
@@ -279,9 +294,9 @@ export async function POST(
       const booking = bookings[0]
 
       let creditGrantId: string | null = null
-      if (bookingType === "pack" || bookingType === "recurring") {
+      if (bookingType === "pack" || bookingType === "recurring" || bookingType === "intro") {
         const packExpiresAt =
-          bookingType === "pack" && Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0
+          (bookingType === "pack" || bookingType === "intro") && Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0
             ? new Date(Date.now() + packExpiresAfterDays * 24 * 60 * 60 * 1000)
             : null
         const grantResult = await grantClientCredits(tx, {
@@ -432,6 +447,13 @@ export async function POST(
       if (decision.kind === "CLAIM_INVALID") {
         return NextResponse.json(
           { error: "Waitlist claim is no longer available" },
+          { status: 400 }
+        )
+      }
+
+      if (decision.kind === "INTRO_INELIGIBLE") {
+        return NextResponse.json(
+          { error: "Sorry, intro offers are only available for your first booking." },
           { status: 400 }
         )
       }

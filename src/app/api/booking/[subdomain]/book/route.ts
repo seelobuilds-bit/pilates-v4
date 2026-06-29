@@ -108,7 +108,7 @@ export async function POST(
         locationName: classSession.location.name,
       })
       const resolvedBookingType =
-        bookingType === "single" || bookingType === "recurring" || bookingType === "pack"
+        bookingType === "intro" || bookingType === "single" || bookingType === "recurring" || bookingType === "pack"
           ? bookingType
           : bookingFlow.defaultMode
 
@@ -123,6 +123,10 @@ export async function POST(
       )
       if (!bookingOffer) {
         throw new Error("This class does not have a matching booking option")
+      }
+
+      if (resolvedBookingType === "intro") {
+        throw new Error("Payment required")
       }
 
       const resolvedPackSize =

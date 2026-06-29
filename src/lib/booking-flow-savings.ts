@@ -1,4 +1,5 @@
 import {
+  type BookingFlowIntroOffer,
   type BookingFlowPackOffer,
   type BookingFlowSubscriptionOffer,
   type StudioNormalBookingFlow,
@@ -61,6 +62,22 @@ export function calculatePackSavingPercent(args: {
   const offerPrice = calculateBookingFlowPrice({
     basePrice: args.basePrice,
     bookingType: "pack",
+    flow: args.flow,
+    offerId: args.offer.id,
+  })
+  return calculatePercentSaving(singlePrice * args.offer.packSize, offerPrice)
+}
+
+export function calculateIntroSavingPercent(args: {
+  basePrice: number
+  flow: StudioNormalBookingFlow
+  offer: BookingFlowIntroOffer
+  singlePrice?: number
+}) {
+  const singlePrice = args.singlePrice ?? calculateSingleBookingPrice(args)
+  const offerPrice = calculateBookingFlowPrice({
+    basePrice: args.basePrice,
+    bookingType: "intro",
     flow: args.flow,
     offerId: args.offer.id,
   })

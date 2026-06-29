@@ -131,6 +131,7 @@ const studioFlow = parseStudioBookingFlowConfig({
 })
 
 assert.deepEqual(studioFlow.normal.enabledModes, ["single", "recurring", "pack"])
+assert.equal(isBookingTypeAllowed(studioFlow.normal, "intro"), false)
 assert.equal(studioFlow.normal.defaultMode, "recurring")
 assert.deepEqual(studioFlow.normal.defaultSelection, {
   mode: "recurring",
@@ -189,6 +190,33 @@ assert.equal(calculateBookingFlowPrice({
   flow: studioFlow.normal,
   offerId: "pack-3",
 }), 99.75)
+
+const introFlow = parseStudioBookingFlowConfig({
+  normal: {
+    enabledModes: ["intro", "single"],
+    defaultSelection: { mode: "intro", offerId: "intro-4" },
+    introOffers: [
+      {
+        id: "intro-4",
+        label: "Intro 4",
+        description: "Four starter credits",
+        packSize: 4,
+        fixedPrice: 49,
+        discountPercent: 0,
+        expiresAfterDays: 60,
+      },
+    ],
+  },
+})
+assert.deepEqual(introFlow.normal.enabledModes, ["intro", "single"])
+assert.equal(resolveBookingFlowOffer(introFlow.normal, "intro", "intro-4")?.id, "intro-4")
+assert.equal(calculateBookingFlowPrice({
+  basePrice: 20,
+  bookingType: "intro",
+  flow: introFlow.normal,
+  offerId: "intro-4",
+}), 49)
+assert.equal(isBookingTypeAllowed(introFlow.normal, "intro"), true)
 
 const donegalFlow = resolveClassBookingFlowForLocation({
   studioConfig: studioFlow,

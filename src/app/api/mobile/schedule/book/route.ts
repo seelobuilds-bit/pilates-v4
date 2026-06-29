@@ -155,6 +155,10 @@ function resolveMobileBookingSelection({
     throw new Error("This class does not allow that booking option")
   }
 
+  if (bookingType === "intro") {
+    throw new Error("Intro offers are only available in the web booking flow")
+  }
+
   const bookingOffer = resolveBookingFlowOffer(
     bookingFlow,
     bookingType,
@@ -168,9 +172,9 @@ function resolveMobileBookingSelection({
     bookingType === "pack" && "packSize" in bookingOffer
       ? bookingOffer.packSize
       : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
-  const autoRenew =
+  const autoRenew: boolean =
     bookingType === "pack" && "autoRenewEnabled" in bookingOffer
-      ? bookingOffer.autoRenewEnabled && rawAutoRenew === true
+      ? Boolean(bookingOffer.autoRenewEnabled) && rawAutoRenew === true
       : bookingType === "pack"
         ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
         : false
