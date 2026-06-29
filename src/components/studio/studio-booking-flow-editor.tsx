@@ -151,6 +151,20 @@ export function StudioBookingFlowEditor(props: {
           mode: defaultMode,
           offerId: defaultOfferId,
         },
+        locationOverrides: normal.locationOverrides?.map((override) => ({
+          ...override,
+          enabledModes: checked
+            ? Array.from(new Set([...(override.enabledModes || normal.enabledModes), mode]))
+            : (override.enabledModes || normal.enabledModes).filter((entry) => entry !== mode),
+          defaultMode:
+            override.defaultMode && safeModes.includes(override.defaultMode)
+              ? override.defaultMode
+              : defaultMode,
+          defaultSelection:
+            override.defaultSelection && safeModes.includes(override.defaultSelection.mode)
+              ? override.defaultSelection
+              : { mode: defaultMode, offerId: defaultOfferId },
+        })),
       }
     })
   }
