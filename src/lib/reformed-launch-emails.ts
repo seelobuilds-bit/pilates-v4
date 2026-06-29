@@ -8,7 +8,7 @@ import { db } from "@/lib/db"
 import { sendStudioEmail, sendStudioEmailToClient } from "@/lib/email"
 
 export const REFORMED_LAUNCH_SUBDOMAIN = "reformed"
-export const LAUNCH_LINK_TTL_HOURS = 72
+export const LAUNCH_LINK_TTL_HOURS = 20 * 24
 export const PROVIDER_SEND_ENV = "REFORMED_LAUNCH_EMAILS_PROVIDER_SEND_ENABLED"
 
 export type LaunchAudience = "CLIENT" | "TEACHER"
@@ -50,7 +50,7 @@ export function defaultLaunchMessage(audience: LaunchAudience, studioName = "Ref
         "",
         "Your Reformed teacher dashboard is ready on Current.",
         "",
-        "Set your password using this secure link within 72 hours:",
+        "Set your password using this secure link within 20 days:",
         "{{setupUrl}}",
         "",
         "Once complete, you will be taken straight to your teacher dashboard.",
@@ -67,7 +67,7 @@ export function defaultLaunchMessage(audience: LaunchAudience, studioName = "Ref
       "",
       "Your Reformed account is ready on Current.",
       "",
-      "Set your password using this secure link within 72 hours:",
+      "Set your password using this secure link within 20 days:",
       "{{setupUrl}}",
       "",
       "Once complete, you will be taken straight to your account dashboard.",
