@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/utils"
-import { Loader2, Plus, ShoppingBag, ShoppingCart } from "lucide-react"
+import { Plus, ShoppingBag, ShoppingCart } from "lucide-react"
 
 type StoreProductVariant = {
   variantId: string
@@ -164,18 +164,7 @@ export function BookingAddOnsPanel({
     refreshCartCount()
   }
 
-  if (loading) {
-    return (
-      <Card className="border-0 shadow-none bg-transparent">
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 text-sm text-gray-500">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading add-ons...
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
+  if (loading) return null
 
   if (addOns.length === 0) return null
 

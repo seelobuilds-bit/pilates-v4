@@ -65,6 +65,7 @@ export type StudioNormalBookingFlow = {
   enabledModes: BookingFlowMode[]
   defaultMode: BookingFlowMode
   defaultSelection: BookingFlowDefaultSelection
+  defaultPublicView: "guided" | "schedule"
   maxAdvanceBookingDays: number
   hideClassTypeNames: boolean
   hideTeacherNames: boolean
@@ -122,6 +123,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
       mode: "single",
       offerId: "single-drop-in",
     },
+    defaultPublicView: "guided",
     maxAdvanceBookingDays: 14,
     hideClassTypeNames: false,
     hideTeacherNames: false,
@@ -732,6 +734,10 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
       enabledModes,
       defaultMode: legacy.defaultMode,
       defaultSelection,
+      defaultPublicView:
+        normalSource.defaultPublicView === "schedule" || normalSource.defaultPublicView === "guided"
+          ? normalSource.defaultPublicView
+          : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.defaultPublicView,
       maxAdvanceBookingDays: normalizePositiveIntInRange(
         normalSource.maxAdvanceBookingDays,
         DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.maxAdvanceBookingDays,
@@ -833,6 +839,7 @@ function mergeLocationOverride(
     enabledModes,
     defaultMode: legacy.defaultMode,
     defaultSelection,
+    defaultPublicView: base.defaultPublicView,
     hideClassTypeNames: base.hideClassTypeNames,
     hideTeacherNames: base.hideTeacherNames,
     hiddenClassTypeIds: base.hiddenClassTypeIds,
@@ -965,6 +972,7 @@ export function resolveClassBookingFlow(args: {
     enabledModes,
     defaultMode: legacy.defaultMode,
     defaultSelection,
+    defaultPublicView: studioConfig.normal.defaultPublicView,
     maxAdvanceBookingDays: studioConfig.normal.maxAdvanceBookingDays,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
     hideTeacherNames: studioConfig.normal.hideTeacherNames,

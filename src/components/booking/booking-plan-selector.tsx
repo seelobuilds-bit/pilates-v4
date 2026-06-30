@@ -37,6 +37,7 @@ export function BookingPlanSelector({
   onChoose,
   accentBadgeStyle,
   primaryColor,
+  creditsOnly = false,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -46,6 +47,7 @@ export function BookingPlanSelector({
   onChoose: (args: ChooseArgs) => void
   accentBadgeStyle: React.CSSProperties
   primaryColor: string
+  creditsOnly?: boolean
 }) {
   const [expandedMode, setExpandedMode] = useState<BookingFlowMode | null>(null)
   const singleOffers = flow.singleOffers
@@ -155,21 +157,24 @@ export function BookingPlanSelector({
   const maxPackSaving = packSavings.reduce((max, value) => Math.max(max, value), 0)
   const maxIntroSaving = introSavings.reduce((max, value) => Math.max(max, value), 0)
   const singleHeadline =
-    normalizedSingleOffer?.pricingMode === "classPrice" &&
-    !normalizedSingleOffer.fixedPrice &&
-    (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
-      ? "Drop-in Class"
-      : normalizedSingleOffer?.label ?? "Single Session"
+    creditsOnly
+      ? normalizedSingleOffer?.label ?? "Single Credit"
+      : normalizedSingleOffer?.pricingMode === "classPrice" &&
+        !normalizedSingleOffer.fixedPrice &&
+        (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
+        ? "Drop-in Class"
+        : normalizedSingleOffer?.label ?? "Single Session"
   const singleDescription =
-    normalizedSingleOffer?.pricingMode === "classPrice" &&
-    !normalizedSingleOffer.fixedPrice &&
-    (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
-      ? "Pay for just this class"
-      : normalizedSingleOffer?.description ?? "Book this class as a one-off drop-in."
-
+    creditsOnly
+      ? normalizedSingleOffer?.description || "Buy one class credit to use later."
+      : normalizedSingleOffer?.pricingMode === "classPrice" &&
+        !normalizedSingleOffer.fixedPrice &&
+        (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
+        ? "Pay for just this class"
+        : normalizedSingleOffer?.description ?? "Book this class as a one-off drop-in."
   return (
     <div className="mb-6">
-      <p className="text-sm font-medium text-gray-700 mb-3">Choose Your Plan</p>
+      <p className="text-sm font-medium text-gray-700 mb-3">{creditsOnly ? "Choose What To Buy" : "Choose Your Plan"}</p>
       <div className="space-y-3">
         {flow.enabledModes.includes("intro") && introOffers.length > 0 ? (
           <div className="space-y-3">

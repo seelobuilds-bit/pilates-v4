@@ -596,6 +596,7 @@ export default function BookingPage() {
 
   const [step, setStep] = useState<Step>("location")
   const [bookingView, setBookingView] = useState<BookingView>("guided")
+  const [bookingViewInitialized, setBookingViewInitialized] = useState(false)
   const [checkoutIntent, setCheckoutIntent] = useState<CheckoutIntent>("booking")
   const [studioData, setStudioData] = useState<StudioData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -617,6 +618,8 @@ export default function BookingPage() {
   const [scheduleLocationId, setScheduleLocationId] = useState<string>("all")
   const [scheduleClassTypeId, setScheduleClassTypeId] = useState<string>("all")
   const [scheduleTeacherId, setScheduleTeacherId] = useState<string>("all")
+  const [scheduleFiltersOpen, setScheduleFiltersOpen] = useState(false)
+  const [selectedScheduleSlots, setSelectedScheduleSlots] = useState<TimeSlot[]>([])
   const [dateOffset, setDateOffset] = useState(0)
   const [isCompactMobile, setIsCompactMobile] = useState(false)
   const [waitlistIntent, setWaitlistIntent] = useState(false)
@@ -734,6 +737,13 @@ export default function BookingPage() {
     window.addEventListener("resize", syncMobileState)
     return () => window.removeEventListener("resize", syncMobileState)
   }, [])
+
+  useEffect(() => {
+    if (!studioData?.bookingFlowConfig || bookingViewInitialized || classSessionIdFromUrl || waitlistClaimIdFromUrl) return
+    const defaultPublicView = studioData.bookingFlowConfig.normal.defaultPublicView
+    setBookingView(defaultPublicView === "schedule" ? "schedule" : "guided")
+    setBookingViewInitialized(true)
+  }, [bookingViewInitialized, classSessionIdFromUrl, studioData?.bookingFlowConfig, waitlistClaimIdFromUrl])
 
   useEffect(() => {
     if ((!bookingComplete && !paymentSuccess) || typeof window === "undefined") return
@@ -901,13 +911,17 @@ export default function BookingPage() {
   }, [autoRenew, bookingType, packSize, resolvedBookingFlow, selectedOfferId])
 
   useEffect(() => {
+    if (selectedScheduleSlots.length > 1) {
+      setUseCredit(false)
+      return
+    }
     if (bookingType !== "single") return
     if (canUseAnyMembershipCredit) {
       setUseCredit(true)
       return
     }
     setUseCredit(false)
-  }, [bookingType, canUseAnyMembershipCredit])
+  }, [bookingType, canUseAnyMembershipCredit, selectedScheduleSlots.length])
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return
@@ -1096,6 +1110,7 @@ export default function BookingPage() {
 
   function selectLocationAndContinue(loc: Location) {
     setCheckoutIntent("booking")
+    setSelectedScheduleSlots([])
     setSelectedLocation(loc)
     setSelectedClass(null)
     setSelectedTeacher(null)
@@ -1110,6 +1125,7 @@ export default function BookingPage() {
 
   function selectClassAndContinue(ct: ClassType) {
     setCheckoutIntent("booking")
+    setSelectedScheduleSlots([])
     setSelectedClass(ct)
     applyBookingFlowDefaultsForClass(ct)
     setSelectedTeacher(null)
@@ -1124,6 +1140,7 @@ export default function BookingPage() {
 
   function selectTeacherAndContinue(t: Teacher | null) {
     setCheckoutIntent("booking")
+    setSelectedScheduleSlots([])
     setSelectedTeacher(t)
     setSelectedSlot(null)
     setSelectedDate((prev) => prev || tomorrowDate)
@@ -1137,6 +1154,7 @@ export default function BookingPage() {
 
   function selectSlotAndContinue(slot: TimeSlot) {
     setCheckoutIntent("booking")
+    setSelectedScheduleSlots([])
     setSelectedSlot(slot)
     setWaitlistIntent(Boolean(slot.isFull && slot.canJoinWaitlist))
     setWaitlistClaim(null)
@@ -1147,6 +1165,7 @@ export default function BookingPage() {
 
   function selectScheduleSlotAndContinue(slot: TimeSlot) {
     setCheckoutIntent("booking")
+    setSelectedScheduleSlots([slot])
     setSelectedLocation(slot.location)
     setSelectedClass(slot.classType)
     applyBookingFlowDefaultsForClass(slot.classType, slot.location)
@@ -1154,6 +1173,45 @@ export default function BookingPage() {
     setSelectedDate(slot.startTime.split("T")[0] || scheduleDate)
     setSelectedSlot(slot)
     setWaitlistIntent(Boolean(slot.isFull && slot.canJoinWaitlist))
+    setWaitlistClaim(null)
+    setWaitlistClaimError(null)
+    setSeatQuantity(1)
+    setStep("checkout")
+  }
+
+  function canAddScheduleSlot(slot: TimeSlot, current = selectedScheduleSlots) {
+    if (current.length === 0) return true
+    const firstSlot = current[0]
+    return firstSlot.location.id === slot.location.id && firstSlot.classType.id === slot.classType.id
+  }
+
+  function toggleScheduleSlot(slot: TimeSlot) {
+    if (slot.isFull) {
+      selectScheduleSlotAndContinue(slot)
+      return
+    }
+    setSelectedScheduleSlots((current) => {
+      if (current.some((entry) => entry.id === slot.id)) {
+        return current.filter((entry) => entry.id !== slot.id)
+      }
+      if (!canAddScheduleSlot(slot, current)) {
+        return current
+      }
+      return [...current, slot].sort((left, right) => new Date(left.startTime).getTime() - new Date(right.startTime).getTime())
+    })
+  }
+
+  function continueWithScheduleSelection() {
+    const firstSlot = selectedScheduleSlots[0]
+    if (!firstSlot) return
+    setCheckoutIntent("booking")
+    setSelectedLocation(firstSlot.location)
+    setSelectedClass(firstSlot.classType)
+    applyBookingFlowDefaultsForClass(firstSlot.classType, firstSlot.location)
+    setSelectedTeacher(firstSlot.teacher)
+    setSelectedDate(firstSlot.startTime.split("T")[0] || scheduleDate)
+    setSelectedSlot(firstSlot)
+    setWaitlistIntent(false)
     setWaitlistClaim(null)
     setWaitlistClaimError(null)
     setSeatQuantity(1)
@@ -1175,6 +1233,7 @@ export default function BookingPage() {
     if (!nextLocation || !nextClass) return
 
     setCheckoutIntent("credits")
+    setSelectedScheduleSlots([])
     setSelectedLocation(nextLocation)
     setSelectedClass(nextClass)
     applyBookingFlowDefaultsForClass(nextClass, nextLocation)
@@ -1244,6 +1303,11 @@ export default function BookingPage() {
     async function createPaymentIntent() {
       if (step !== "checkout" || !client || !studioData?.stripeEnabled || clientSecret) return
       if (!paymentIntentRequested) return
+      const selectedClassSessionIds = selectedScheduleSlots.length > 1
+        ? selectedScheduleSlots.map((slot) => slot.id)
+        : selectedSlot
+          ? [selectedSlot.id]
+          : []
       if (checkoutIntent === "booking") {
         if (!selectedSlot) return
         if (waitlistIntent) return
@@ -1274,6 +1338,7 @@ export default function BookingPage() {
                 }
               : {
                   classSessionId: selectedSlot!.id,
+                  classSessionIds: selectedClassSessionIds,
                   clientEmail: client.email,
                   clientFirstName: client.firstName,
                   clientLastName: client.lastName,
@@ -1283,7 +1348,7 @@ export default function BookingPage() {
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
                   waitlistClaimId: waitlistClaim?.id,
-                  quantity: seatQuantity,
+                  quantity: selectedScheduleSlots.length > 1 ? 1 : seatQuantity,
                 }
           )
           }
@@ -1314,6 +1379,7 @@ export default function BookingPage() {
     selectedSlot,
     selectedLocation,
     selectedClass,
+    selectedScheduleSlots,
     studioData?.stripeEnabled,
     subdomain,
     clientSecret,
@@ -1339,7 +1405,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
-  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
+  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -1349,6 +1415,9 @@ export default function BookingPage() {
 
   async function handleConfirmBooking() {
     if (!selectedSlot || !client) return
+    const classSessionIds = selectedScheduleSlots.length > 1
+      ? selectedScheduleSlots.map((slot) => slot.id)
+      : [selectedSlot.id]
     setBookingLoading(true)
 
     try {
@@ -1358,6 +1427,7 @@ export default function BookingPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           classSessionId: selectedSlot.id,
+          classSessionIds,
           bookingType,
           offerId: selectedBookingOffer?.id,
           packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
@@ -1365,7 +1435,7 @@ export default function BookingPage() {
           useCredit: bookingType === "single" ? useCredit : false,
           trackingCode: activeTrackingCode,
           waitlistClaimId: waitlistClaim?.id,
-          quantity: seatQuantity,
+          quantity: selectedScheduleSlots.length > 1 ? 1 : seatQuantity,
         })
       })
 
@@ -1412,6 +1482,7 @@ export default function BookingPage() {
 
   function calculatePrice() {
     if (!selectedClass) return 0
+    const sessionCount = selectedScheduleSlots.length > 1 ? selectedScheduleSlots.length : 1
     const basePrice = calculateBookingFlowPrice({
       basePrice: selectedClass.price,
       bookingType,
@@ -1419,10 +1490,11 @@ export default function BookingPage() {
       packSize,
       offerId: selectedBookingOffer?.id,
     })
-    return bookingType === "single" ? basePrice * seatQuantity : basePrice
+    return bookingType === "single" ? basePrice * seatQuantity * sessionCount : basePrice
   }
 
   const maxSeatQuantity = (() => {
+    if (selectedScheduleSlots.length > 1) return 1
     if (!selectedSlot || waitlistClaim) return 1
     const spotsLeft = Math.max(1, selectedSlot.spotsLeft || 1)
     if (bookingType === "intro" && selectedIntroOffer) return Math.max(1, Math.min(spotsLeft, selectedIntroOffer.packSize))
@@ -1821,6 +1893,9 @@ export default function BookingPage() {
     borderColor: `${primaryColor}55`,
   } satisfies React.CSSProperties
   const isCreditCheckout = checkoutIntent === "credits"
+  const selectedBookingSlots = !isCreditCheckout && selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
+  const isMultiClassCheckout = selectedBookingSlots.length > 1
+  const bookedClassCount = Math.max(1, selectedBookingSlots.length)
   const totalPrice = !isCreditCheckout && bookingType === "single" && useCredit ? 0 : calculatePrice()
   const scheduleDateOptions = availableDates
 
@@ -1838,7 +1913,7 @@ export default function BookingPage() {
           }`}
           style={bookingView === "guided" ? primaryButtonStyle : undefined}
         >
-          Guided
+          Guided Flow
         </button>
         <button
           type="button"
@@ -1882,45 +1957,118 @@ export default function BookingPage() {
         </div>
 
         <div className="mb-4 space-y-3 rounded-2xl border border-gray-200 bg-white p-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-gray-700">
-            <SlidersHorizontal className="h-4 w-4" />
-            Filters
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <select
+              value={scheduleDate}
+              onChange={(event) => setScheduleDate(event.target.value)}
+              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
+            >
+              {scheduleDateOptions.map((dateOption) => (
+                <option key={dateOption.date} value={dateOption.date}>{dateOption.label}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setScheduleFiltersOpen((open) => !open)}
+              className="flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Filters
+            </button>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <select
-              value={scheduleLocationId}
-              onChange={(event) => setScheduleLocationId(event.target.value)}
-              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
-            >
-              <option value="all">All locations</option>
-              {studioData.locations.map((location) => (
-                <option key={location.id} value={location.id}>{location.name}</option>
-              ))}
-            </select>
-            <select
-              value={scheduleClassTypeId}
-              onChange={(event) => setScheduleClassTypeId(event.target.value)}
-              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
-            >
-              <option value="all">All classes</option>
-              {studioData.classTypes.map((classType) => (
-                <option key={classType.id} value={classType.id}>{classType.name}</option>
-              ))}
-            </select>
-            <select
-              value={scheduleTeacherId}
-              onChange={(event) => setScheduleTeacherId(event.target.value)}
-              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
-            >
-              <option value="all">All teachers</option>
-              {studioData.teachers.map((teacher) => (
-                <option key={teacher.id} value={teacher.id}>
-                  {teacher.user.firstName} {teacher.user.lastName}
-                </option>
-              ))}
-            </select>
-          </div>
+          {scheduleFiltersOpen ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <select
+                value={scheduleLocationId}
+                onChange={(event) => {
+                  setScheduleLocationId(event.target.value)
+                  setSelectedScheduleSlots([])
+                }}
+                className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
+              >
+                <option value="all">All locations</option>
+                {studioData.locations.map((location) => (
+                  <option key={location.id} value={location.id}>{location.name}</option>
+                ))}
+              </select>
+              <select
+                value={scheduleClassTypeId}
+                onChange={(event) => {
+                  setScheduleClassTypeId(event.target.value)
+                  setSelectedScheduleSlots([])
+                }}
+                className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
+              >
+                <option value="all">All classes</option>
+                {studioData.classTypes.map((classType) => (
+                  <option key={classType.id} value={classType.id}>{classType.name}</option>
+                ))}
+              </select>
+              <select
+                value={scheduleTeacherId}
+                onChange={(event) => {
+                  setScheduleTeacherId(event.target.value)
+                  setSelectedScheduleSlots([])
+                }}
+                className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
+              >
+                <option value="all">All teachers</option>
+                {studioData.teachers.map((teacher) => (
+                  <option key={teacher.id} value={teacher.id}>
+                    {teacher.user.firstName} {teacher.user.lastName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
         </div>
+
+        {selectedScheduleSlots.length > 0 ? (
+          <div className="mb-4 rounded-2xl border border-gray-200 bg-white p-3">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">
+                  {selectedScheduleSlots.length} class{selectedScheduleSlots.length === 1 ? "" : "es"} selected
+                </p>
+                <p className="text-xs text-gray-500">Select more matching classes or continue to choose your plan.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedScheduleSlots([])}
+                className="text-xs font-medium text-gray-500 hover:text-gray-900"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="space-y-2">
+              {selectedScheduleSlots.map((slot) => (
+                <div key={slot.id} className="flex items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-gray-900">{slot.classType.name}</p>
+                    <p className="text-xs text-gray-500">
+                      {formatDateInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), { weekday: "short", month: "short", day: "numeric" })} at {formatTimeInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone))} · {slot.location.name}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedScheduleSlots((current) => current.filter((entry) => entry.id !== slot.id))}
+                    className="text-xs font-medium text-gray-500 hover:text-gray-900"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={continueWithScheduleSelection}
+              className="mt-3 w-full rounded-xl px-4 py-3 text-sm font-semibold text-white"
+              style={primaryButtonStyle}
+            >
+              Continue With Selection
+            </button>
+          </div>
+        ) : null}
 
         <div className="mb-5 overflow-x-auto app-scrollbar">
           <div className="flex min-w-max gap-2">
@@ -1952,14 +2100,21 @@ export default function BookingPage() {
           <div className="space-y-3">
             {scheduleSlots.map((slot) => {
               const slotTimeZone = resolveSlotTimeZone(slot, studioTimeZone)
+              const isSelected = selectedScheduleSlots.some((entry) => entry.id === slot.id)
+              const canAdd = canAddScheduleSlot(slot)
               return (
                 <button
                   key={slot.id}
                   type="button"
-                  onClick={() => selectScheduleSlotAndContinue(slot)}
+                  onClick={() => toggleScheduleSlot(slot)}
+                  disabled={!slot.isFull && !isSelected && !canAdd}
                   className={`w-full rounded-2xl border p-4 text-left transition ${
-                    slot.isFull
+                    isSelected
+                      ? "border-gray-900 bg-gray-50"
+                    : slot.isFull
                       ? "border-amber-200 bg-amber-50 hover:border-amber-300"
+                      : !canAdd
+                        ? "border-gray-100 bg-gray-50 opacity-50"
                       : "border-gray-200 bg-white hover:border-gray-300"
                   }`}
                 >
@@ -1983,7 +2138,7 @@ export default function BookingPage() {
                       </p>
                     </div>
                     <span className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={primaryButtonStyle}>
-                      {slot.isFull ? "Join waitlist" : "Select"}
+                      {slot.isFull ? "Join waitlist" : isSelected ? "Selected" : "Add"}
                     </span>
                   </div>
                 </button>
@@ -2063,7 +2218,7 @@ export default function BookingPage() {
                   <p className="text-sm text-gray-500">
                     Choose where these credits can be used. No class will be booked right now.
                   </p>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3">
                     <div>
                       <Label>Location</Label>
                       <select
@@ -2071,28 +2226,16 @@ export default function BookingPage() {
                         onChange={(event) => {
                           const nextLocation = studioData.locations.find((location) => location.id === event.target.value) || null
                           setSelectedLocation(nextLocation)
-                          if (selectedClass) applyBookingFlowDefaultsForClass(selectedClass, nextLocation)
+                          const fallbackClass = selectedClass || studioData.classTypes[0] || null
+                          if (fallbackClass) {
+                            setSelectedClass(fallbackClass)
+                            applyBookingFlowDefaultsForClass(fallbackClass, nextLocation)
+                          }
                         }}
                         className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm"
                       >
                         {studioData.locations.map((location) => (
                           <option key={location.id} value={location.id}>{location.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <Label>Credit type</Label>
-                      <select
-                        value={selectedClass?.id || ""}
-                        onChange={(event) => {
-                          const nextClass = studioData.classTypes.find((classType) => classType.id === event.target.value) || null
-                          setSelectedClass(nextClass)
-                          applyBookingFlowDefaultsForClass(nextClass, selectedLocation)
-                        }}
-                        className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm"
-                      >
-                        {studioData.classTypes.map((classType) => (
-                          <option key={classType.id} value={classType.id}>{classType.name}</option>
                         ))}
                       </select>
                     </div>
@@ -2127,11 +2270,25 @@ export default function BookingPage() {
               selectedPackOffer={selectedPackOffer}
               autoRenew={autoRenew}
               onAutoRenewChange={setAutoRenew}
-              className={selectedClass?.name}
+              className={isMultiClassCheckout ? `${bookedClassCount} ${selectedClass?.name || "classes"}` : selectedClass?.name}
               locationName={selectedLocation?.name}
-              dateTimeLabel={isCreditCheckout ? "Use" : bookingType === "pack" || bookingType === "intro" ? "First Class" : "Date & Time"}
-              dateTimeValue={isCreditCheckout ? "Book classes later" : `${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? formatSlotTime(selectedSlot, studioTimeZone) : ""}`}
-              scheduleValue={isCreditCheckout ? null : bookingType === "recurring" ? `Every ${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { weekday: "long" }) : ""}` : null}
+              dateTimeLabel={isCreditCheckout ? "Use" : isMultiClassCheckout ? "Selected" : bookingType === "pack" || bookingType === "intro" ? "First Class" : "Date & Time"}
+              dateTimeValue={
+                isCreditCheckout
+                  ? "Book classes later"
+                  : isMultiClassCheckout
+                    ? `${bookedClassCount} class${bookedClassCount === 1 ? "" : "es"}`
+                    : `${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? formatSlotTime(selectedSlot, studioTimeZone) : ""}`
+              }
+              scheduleValue={
+                isCreditCheckout
+                  ? null
+                  : isMultiClassCheckout
+                    ? selectedBookingSlots
+                        .map((slot) => `${formatDateInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), { weekday: "short", month: "short", day: "numeric" })} ${formatTimeInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone))}`)
+                        .join(", ")
+                    : bookingType === "recurring" ? `Every ${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { weekday: "long" }) : ""}` : null
+              }
               instructorName={isCreditCheckout ? "" : `${selectedSlot?.teacher.user.firstName ?? ""} ${selectedSlot?.teacher.user.lastName ?? ""}`.trim()}
               totalLabel={
                 bookingType === "recurring"
@@ -2155,6 +2312,8 @@ export default function BookingPage() {
               maxQuantity={maxSeatQuantity}
               onQuantityChange={setSeatQuantity}
               creditsOnly={isCreditCheckout}
+              hideQuantitySelector={isMultiClassCheckout}
+              reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
             />
 
             <BookingAddOnsPanel
@@ -2285,7 +2444,7 @@ export default function BookingPage() {
                   </CardContent>
                 </Card>
 
-                {bookingType === "single" && canUseAnyMembershipCredit && (
+                {bookingType === "single" && canUseAnyMembershipCredit && !isMultiClassCheckout && (
                   <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="flex items-center justify-between gap-4 p-4">
                       <div>
@@ -2308,7 +2467,7 @@ export default function BookingPage() {
                   </Card>
                 )}
 
-                {bookingType !== "single" && canUseAnyMembershipCredit && (
+                {bookingType !== "single" && canUseAnyMembershipCredit && !isMultiClassCheckout && (
                   <Card className="border-0 bg-emerald-50 shadow-none">
                     <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div>

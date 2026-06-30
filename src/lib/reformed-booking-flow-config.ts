@@ -52,6 +52,7 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       enabledModes: [...enabledModes],
       defaultMode: "single",
       defaultSelection: { mode: "single", offerId: "single-drop-in" },
+      defaultPublicView: "guided",
       maxAdvanceBookingDays: 14,
       hideClassTypeNames: false,
       hideTeacherNames: false,

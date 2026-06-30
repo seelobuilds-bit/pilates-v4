@@ -491,9 +491,32 @@ export function StudioBookingFlowEditor(props: {
       <Card className="border-0 shadow-sm">
         <CardHeader>
           <CardTitle>Booking Availability</CardTitle>
-          <CardDescription>Set how far ahead clients can choose class dates in the live booking flow.</CardDescription>
+          <CardDescription>Set how clients first enter the live booking flow and how far ahead they can book.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <Label>Default public view</Label>
+            <Select
+              value={value.normal.defaultPublicView || "guided"}
+              onValueChange={(defaultPublicView) => {
+                if (defaultPublicView !== "guided" && defaultPublicView !== "schedule") return
+                setNormal((normal) => ({
+                  ...normal,
+                  defaultPublicView,
+                }))
+              }}
+              disabled={disabled}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="guided">Guided Flow</SelectItem>
+                <SelectItem value="schedule">Schedule</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-gray-500">Clients can still toggle between both views while booking.</p>
+          </div>
           <div className="space-y-2">
             <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
             <div className="flex items-center gap-3">

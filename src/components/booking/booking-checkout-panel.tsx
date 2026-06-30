@@ -57,6 +57,8 @@ export function BookingCheckoutPanel({
   maxQuantity,
   onQuantityChange,
   creditsOnly = false,
+  hideQuantitySelector = false,
+  reservedClassCount,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -87,6 +89,8 @@ export function BookingCheckoutPanel({
   maxQuantity: number
   onQuantityChange: (quantity: number) => void
   creditsOnly?: boolean
+  hideQuantitySelector?: boolean
+  reservedClassCount?: number
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -117,14 +121,15 @@ export function BookingCheckoutPanel({
     ? `${selectedSubscriptionOffer.creditsPerInterval} class credit${selectedSubscriptionOffer.creditsPerInterval === 1 ? "" : "s"} per billing period`
     : recurringClassSummary
   const safeQuantity = Math.max(1, quantity)
+  const bookedCreditCount = creditsOnly ? 0 : Math.max(1, reservedClassCount ?? safeQuantity)
   const remainingSubscriptionCredits = selectedSubscriptionOffer
-    ? Math.max(selectedSubscriptionOffer.creditsPerInterval - (creditsOnly ? 0 : safeQuantity), 0)
+    ? Math.max(selectedSubscriptionOffer.creditsPerInterval - bookedCreditCount, 0)
     : 0
   const remainingIntroCredits = selectedIntroOffer
-    ? Math.max(selectedIntroOffer.packSize - (creditsOnly ? 0 : safeQuantity), 0)
+    ? Math.max(selectedIntroOffer.packSize - bookedCreditCount, 0)
     : 0
   const remainingPackCredits = selectedPackOffer
-    ? Math.max(selectedPackOffer.packSize - (creditsOnly ? 0 : safeQuantity), 0)
+    ? Math.max(selectedPackOffer.packSize - bookedCreditCount, 0)
     : 0
 
   return (
@@ -144,6 +149,7 @@ export function BookingCheckoutPanel({
           accentBadgeStyle={accentBadgeStyle}
           primaryColor={primaryColor}
           onChoose={onChoose}
+          creditsOnly={creditsOnly}
         />
 
         {bookingType === "recurring" && selectedSubscriptionOffer ? (
@@ -175,7 +181,7 @@ export function BookingCheckoutPanel({
             <p className="mt-3 text-xs text-gray-500">
               {creditsOnly
                 ? `${selectedSubscriptionOffer.creditsPerInterval} credit${selectedSubscriptionOffer.creditsPerInterval === 1 ? "" : "s"} will be added to your account for this billing period.`
-                : `Your selected class will be booked now for ${safeQuantity} spot${safeQuantity === 1 ? "" : "s"}, and the remaining ${remainingSubscriptionCredits} credit${remainingSubscriptionCredits === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.`}
+                : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingSubscriptionCredits} credit${remainingSubscriptionCredits === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.`}
             </p>
           </div>
         ) : null}
@@ -199,7 +205,7 @@ export function BookingCheckoutPanel({
             <p className="text-xs text-gray-500">
               {creditsOnly
                 ? `All ${selectedIntroOffer.packSize} starter credit${selectedIntroOffer.packSize === 1 ? "" : "s"} will be added to your account for future bookings.`
-                : `Your selected class will be booked now for ${safeQuantity} spot${safeQuantity === 1 ? "" : "s"}, and the remaining ${remainingIntroCredits} starter credit${remainingIntroCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
+                : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingIntroCredits} starter credit${remainingIntroCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
               {selectedIntroOffer.expiresAfterDays
                 ? ` Intro credits expire after ${selectedIntroOffer.expiresAfterDays} day${selectedIntroOffer.expiresAfterDays === 1 ? "" : "s"}.`
                 : ""}
@@ -246,7 +252,7 @@ export function BookingCheckoutPanel({
             <p className="mt-3 text-xs text-gray-500">
               {creditsOnly
                 ? `All ${selectedPackOffer.packSize} credit${selectedPackOffer.packSize === 1 ? "" : "s"} will be added to your account for future bookings.`
-                : `Your selected class will be booked now for ${safeQuantity} spot${safeQuantity === 1 ? "" : "s"}, and the remaining ${remainingPackCredits} credit${remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
+                : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingPackCredits} credit${remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
               {selectedPackOffer.expiresAfterDays
                 ? ` Pack credits expire after ${selectedPackOffer.expiresAfterDays} day${selectedPackOffer.expiresAfterDays === 1 ? "" : "s"}.`
                 : ""}
@@ -258,7 +264,7 @@ export function BookingCheckoutPanel({
         <div className="border-t pt-4">
           <p className="mb-3 font-medium text-gray-900">Order Summary</p>
           <div className="space-y-2 text-sm">
-            {!creditsOnly ? (
+            {!creditsOnly && !hideQuantitySelector ? (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-gray-500">Spots</span>
                 <div className="flex items-center gap-2">
