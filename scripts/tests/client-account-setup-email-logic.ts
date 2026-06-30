@@ -46,5 +46,28 @@ assert.match(searchRoute, /hasPassword: Boolean\(password\)/, "client search sho
 
 const clientAccountPage = readSource("src/app/(booking)/[subdomain]/account/page.tsx")
 assert.match(clientAccountPage, /sm:hidden[\s\S]*Forgot password\?/, "mobile account login should show a visible forgot-password link below the password field")
+assert.match(clientAccountPage, /requiresPasswordReset[\s\S]*router\.push\(data\.redirectTo\)/, "client login should route temporary passwords into the password setup flow")
+
+const oneTimePasswordHelper = readSource("src/lib/client-one-time-password.ts")
+assert.match(oneTimePasswordHelper, /TEMPORARY_CLIENT_PASSWORD_PREFIX/, "one-time passwords should be explicitly marked as temporary")
+assert.match(oneTimePasswordHelper, /CLIENT_ONE_TIME_PASSWORD_TTL_HOURS = 24/, "one-time passwords should expire quickly")
+
+const oneTimePasswordRoute = readSource("src/app/api/studio/clients/[clientId]/one-time-password/route.ts")
+assert.match(oneTimePasswordRoute, /session\.user\.role !== "OWNER"/, "one-time password route should be owner-only")
+assert.match(oneTimePasswordRoute, /markClientPasswordTemporary\(passwordHash\)/, "one-time password route should not store a permanent client password")
+assert.match(oneTimePasswordRoute, /resetTokenExpiry: expiresAt/, "one-time password route should set a reset expiry")
+assert.match(oneTimePasswordRoute, /oneTimePassword/, "one-time password route should return the generated password once")
+
+const bookingLoginRoute = readSource("src/app/api/booking/[subdomain]/login/route.ts")
+assert.match(bookingLoginRoute, /isTemporaryClientPasswordHash/, "booking login should detect temporary client passwords")
+assert.match(bookingLoginRoute, /requiresPasswordReset: true/, "booking login should force temporary password users to set a new password")
+assert.match(bookingLoginRoute, /encodeURIComponent\(client\.resetToken\)/, "booking login should redirect with the temporary reset token")
+
+const mobileLoginRoute = readSource("src/app/api/mobile/auth/login/route.ts")
+assert.match(mobileLoginRoute, /requiresPasswordReset: true/, "mobile login should reject temporary passwords until a new password is set")
+
+const clientProfilePage = readSource("src/app/(dashboard)/studio/clients/[clientId]/page.tsx")
+assert.match(clientProfilePage, /One-time password/, "client profile should expose the one-time password control")
+assert.match(clientProfilePage, /\/one-time-password/, "client profile should call the one-time password API")
 
 console.log("Client account setup email logic passed")

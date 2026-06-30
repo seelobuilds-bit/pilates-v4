@@ -5,6 +5,10 @@ import { cookies } from "next/headers"
 import { createClientToken, isJWTConfigured } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { getMembershipIntervalEnd } from "@/lib/client-booking-plans"
+import {
+  isTemporaryClientPasswordHash,
+  unwrapTemporaryClientPasswordHash,
+} from "@/lib/client-one-time-password"
 
 async function getActiveMemberships(studioId: string, clientId: string) {
   const memberships = await db.clientBookingPlan.findMany({
@@ -120,10 +124,27 @@ export async function POST(
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
     }
 
-    const isValid = await bcrypt.compare(password, client.password)
+    const hasTemporaryPassword = isTemporaryClientPasswordHash(client.password)
+    const passwordHash = hasTemporaryPassword ? unwrapTemporaryClientPasswordHash(client.password) : client.password
+    const isValid = await bcrypt.compare(password, passwordHash)
 
     if (!isValid) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
+    }
+
+    if (hasTemporaryPassword) {
+      if (!client.resetToken || !client.resetTokenExpiry || client.resetTokenExpiry <= new Date()) {
+        return NextResponse.json(
+          { error: "This one-time password has expired. Please ask the studio for a new one." },
+          { status: 401 }
+        )
+      }
+
+      return NextResponse.json({
+        requiresPasswordReset: true,
+        message: "Please create a new password to finish signing in.",
+        redirectTo: `/${subdomain}/reset-password?token=${encodeURIComponent(client.resetToken)}&mode=setup`,
+      })
     }
 
     const token = createClientToken({
