@@ -738,7 +738,19 @@ export default function ClassSessionDetailPage({
         throw new Error(data?.error || "Failed to cancel booking")
       }
 
-      await fetchData()
+      setClassSession((current) =>
+        current
+          ? {
+              ...current,
+              bookings: current.bookings.filter((booking) => booking.id !== bookingId),
+              _count: {
+                ...current._count,
+                bookings: Math.max(0, current._count.bookings - 1),
+              },
+            }
+          : current
+      )
+      void fetchData()
       if (data?.restoredCredit) {
         alert("Booking cancelled and the client credit was restored.")
       }

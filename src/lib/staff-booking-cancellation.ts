@@ -108,7 +108,7 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
     !isUnsettledFutureReservation &&
     !booking.paymentId &&
     !booking.payment &&
-    (hasSpentCreditLedger || hasRestorableUntrackedCreditBooking || (booking.paidAmount || 0) > 0)
+    (hasSpentCreditLedger || hasRestorableUntrackedCreditBooking)
 
   const cancellationReason = [
     "Staff removed client from class",
