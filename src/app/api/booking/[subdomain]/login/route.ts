@@ -140,6 +140,11 @@ export async function POST(
         )
       }
 
+      await db.client.update({
+        where: { id: client.id },
+        data: { password: null },
+      })
+
       return NextResponse.json({
         requiresPasswordReset: true,
         message: "Please create a new password to finish signing in.",
