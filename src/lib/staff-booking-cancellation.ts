@@ -74,7 +74,12 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
   }
 
   if (booking.status === "CANCELLED") {
-    return { kind: "ALREADY_CANCELLED", message: "Booking is already cancelled" }
+    return {
+      kind: "CANCELLED",
+      restoredCredit: false,
+      bookingId: booking.id,
+      clientId: booking.clientId,
+    }
   }
 
   if (!CANCELLABLE_BOOKING_STATUSES.includes(booking.status)) {
@@ -89,11 +94,13 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
   const hasFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking")
   const hasSettledFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
   const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
+  const isStaffCompBooking = booking.notes?.includes("Booked by staff without charge") === true
   const hasRestorableUntrackedCreditBooking =
     !booking.paymentId &&
     !booking.payment &&
     !hasSpentCreditLedger &&
     !isUnsettledFutureReservation &&
+    !isStaffCompBooking &&
     (booking.paidAmount || 0) <= 0
       ? await hasRestorableCreditForUntrackedBooking(db, {
           studio,
