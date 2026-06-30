@@ -208,7 +208,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "intro" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -245,9 +245,9 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {introOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose intro →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose intro →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
                     {displayPrice(
                       "intro",
                       selectedIntroOffer?.id ?? introOffers[0]?.id ?? null,
@@ -293,7 +293,7 @@ export function BookingPlanSelector({
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-gray-900">{offer.label}</p>
                             <Badge className="border-0" style={accentBadgeStyle}>
@@ -312,7 +312,7 @@ export function BookingPlanSelector({
                           </p>
                           <p className="text-xs text-gray-400 mt-1">{offer.packSize} starter credits - first booking only</p>
                         </div>
-                        <p className="font-semibold text-gray-900">{displayPrice("intro", offer.id, offerPrice, offer.packSize)}</p>
+                        <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">{displayPrice("intro", offer.id, offerPrice, offer.packSize)}</p>
                       </div>
                     </button>
                   )
@@ -342,7 +342,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "single" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -357,9 +357,9 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {singleOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
                     {displayPrice(
                       "single",
                       selectedSingleOffer.id,
@@ -403,13 +403,13 @@ export function BookingPlanSelector({
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="font-medium text-gray-900">{offer.label}</p>
                           <p className="text-sm text-gray-500">
                             {creditsOnly ? "Buy one class credit to use later." : offer.description}
                           </p>
                         </div>
-                        <p className="font-semibold text-gray-900">{displayPrice("single", offer.id, offerPrice)}</p>
+                        <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">{displayPrice("single", offer.id, offerPrice)}</p>
                       </div>
                     </button>
                   )
@@ -439,7 +439,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "recurring" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -472,9 +472,9 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {subscriptionOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
                     {displayPrice(
                       "recurring",
                       selectedRecurringOffer.id,
@@ -523,7 +523,7 @@ export function BookingPlanSelector({
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-gray-900">{offer.label}</p>
                             <Badge className="border-0" style={accentBadgeStyle}>
@@ -544,7 +544,7 @@ export function BookingPlanSelector({
                           </p>
                           <p className="text-xs text-gray-400 mt-1">{describeSubscriptionCadence(offer)}</p>
                         </div>
-                        <p className="font-semibold text-gray-900">
+                        <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
                           {displayPrice("recurring", offer.id, offerPrice)}
                           <span className="text-sm font-normal text-gray-500">
                             /{offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}
@@ -582,7 +582,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "pack" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -619,9 +619,9 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {packOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose size →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose size →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
                     {displayPrice(
                       "pack",
                       selectedPackOffer?.id ?? packOffers[0]?.id ?? null,

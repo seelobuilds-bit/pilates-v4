@@ -28,7 +28,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import { 
-  MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle, CalendarDays, ShoppingBag, SlidersHorizontal, Minus, Plus
+  MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle, CalendarDays, ShoppingBag, SlidersHorizontal, Minus, Plus, ChevronLeft, ChevronRight
 } from "lucide-react"
 
 const TRACKING_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{5,127}$/
@@ -2086,7 +2086,7 @@ export default function BookingPage() {
   const isMultiClassCheckout = bookedClassCount > 1
   const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
   const totalPrice = !isCreditCheckout && bookingType === "single" && useCredit ? 0 : calculatePrice()
-  const scheduleDateOptions = availableDates
+  const scheduleDateOptions = visibleDates
 
   const viewToolbar = step !== "checkout" ? (
     <div className="mb-5 space-y-3">
@@ -2287,24 +2287,59 @@ export default function BookingPage() {
           </div>
         ) : null}
 
-        <div className="mb-5 overflow-x-auto app-scrollbar">
-          <div className="flex min-w-max gap-2">
-            {scheduleDateOptions.map((dateOption) => {
-              const isSelected = scheduleDate === dateOption.date
-              return (
-                <button
-                  key={dateOption.date}
-                  type="button"
-                  onClick={() => setScheduleDate(dateOption.date)}
-                  className={`min-h-[58px] min-w-[92px] rounded-xl px-3 py-2 text-center text-sm transition ${
-                    isSelected ? "text-white" : "bg-white text-gray-700 hover:bg-gray-50"
-                  }`}
-                  style={isSelected ? primaryButtonStyle : undefined}
-                >
-                  <span className="block font-semibold">{dateOption.label}</span>
-                </button>
-              )
-            })}
+        <div className="mb-5">
+          <p className="mb-3 text-sm font-medium text-gray-700">Select Date</p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDateOffset(Math.max(0, dateOffset - 1))}
+              disabled={dateOffset === 0}
+              className="p-1 transition-opacity disabled:opacity-20"
+              aria-label="Previous dates"
+            >
+              <ChevronLeft className="h-5 w-5 text-gray-400" />
+            </button>
+            <div className="app-scrollbar flex-1 overflow-x-auto">
+              <div className="flex gap-2 justify-center">
+                {scheduleDateOptions.map((dateOption) => {
+                  const isSelected = scheduleDate === dateOption.date
+                  const dateParts = dateOption.label.split(", ")
+                  const weekday = dateParts[0]
+                  const monthDay = dateParts[1] || ""
+                  const month = monthDay.split(" ")[0]
+                  const day = monthDay.split(" ")[1]
+                  return (
+                    <button
+                      key={dateOption.date}
+                      type="button"
+                      onClick={() => setScheduleDate(dateOption.date)}
+                      className={`min-h-[64px] min-w-0 flex-1 rounded-xl px-2 py-2 text-center transition-all ${
+                        isSelected ? "text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                      }`}
+                      style={isSelected ? primaryButtonStyle : undefined}
+                    >
+                      {dateOption.isToday || dateOption.isTomorrow ? (
+                        <p className={`font-medium whitespace-nowrap ${isCompactMobile ? "text-xs" : "text-sm"}`}>{dateOption.label}</p>
+                      ) : (
+                        <>
+                          <p className="text-xs font-medium">{weekday}, {month}</p>
+                          <p className={`${isCompactMobile ? "text-xs" : "text-sm"} font-semibold`}>{day}</p>
+                        </>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
+              disabled={dateOffset >= maxDateOffset}
+              className="p-1 transition-opacity disabled:opacity-20"
+              aria-label="Next dates"
+            >
+              <ChevronRight className="h-5 w-5 text-gray-400" />
+            </button>
           </div>
         </div>
 
