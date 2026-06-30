@@ -62,6 +62,7 @@ const bookingLoginRoute = readSource("src/app/api/booking/[subdomain]/login/rout
 assert.match(bookingLoginRoute, /isTemporaryClientPasswordHash/, "booking login should detect temporary client passwords")
 assert.match(bookingLoginRoute, /requiresPasswordReset: true/, "booking login should force temporary password users to set a new password")
 assert.match(bookingLoginRoute, /encodeURIComponent\(client\.resetToken\)/, "booking login should redirect with the temporary reset token")
+assert.match(bookingLoginRoute, /data: \{ password: null \}/, "booking login should consume the one-time password after a valid use")
 
 const mobileLoginRoute = readSource("src/app/api/mobile/auth/login/route.ts")
 assert.match(mobileLoginRoute, /requiresPasswordReset: true/, "mobile login should reject temporary passwords until a new password is set")

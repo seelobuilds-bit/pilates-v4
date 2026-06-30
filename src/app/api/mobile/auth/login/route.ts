@@ -135,6 +135,11 @@ export async function POST(request: NextRequest) {
         return unauthorized()
       }
 
+      await db.client.update({
+        where: { id: client.id },
+        data: { password: null },
+      })
+
       return NextResponse.json(
         {
           error: "Please create a new password before signing in.",
