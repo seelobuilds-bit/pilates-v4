@@ -95,6 +95,13 @@ type StudioLocationOption = {
   isActive?: boolean
 }
 
+type ClientAccountSetupOption = {
+  id: string
+  email: string
+  name: string
+  resetTokenExpiry: string | null
+}
+
 type StripeAccountDraft = {
   label: string
   locationId: string
@@ -295,6 +302,11 @@ export default function SettingsPage() {
     country: "GB",
     isDefault: false,
   })
+  const [clientAccountSetupClients, setClientAccountSetupClients] = useState<ClientAccountSetupOption[]>([])
+  const [clientAccountSetupEmail, setClientAccountSetupEmail] = useState("")
+  const [loadingClientAccountSetup, setLoadingClientAccountSetup] = useState(false)
+  const [sendingClientAccountSetup, setSendingClientAccountSetup] = useState(false)
+  const [clientAccountSetupMessage, setClientAccountSetupMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const [ownerAccount, setOwnerAccount] = useState({
     firstName: "",
     lastName: "",
@@ -307,6 +319,7 @@ export default function SettingsPage() {
     fetchMultiStripeAccounts()
     fetchLocations()
     fetchActiveTemplates()
+    fetchClientAccountSetupClients()
   }, [])
   
   const fetchActiveTemplates = async () => {
@@ -319,6 +332,20 @@ export default function SettingsPage() {
       }
     } catch (error) {
       console.error("Error fetching templates:", error)
+    }
+  }
+
+  const fetchClientAccountSetupClients = async () => {
+    setLoadingClientAccountSetup(true)
+    try {
+      const res = await fetch("/api/studio/clients/account-setup", { cache: "no-store" })
+      if (!res.ok) return
+      const data = await res.json()
+      setClientAccountSetupClients(Array.isArray(data.clients) ? data.clients : [])
+    } catch (error) {
+      console.error("Error fetching account setup clients:", error)
+    } finally {
+      setLoadingClientAccountSetup(false)
     }
   }
 
@@ -832,6 +859,48 @@ export default function SettingsPage() {
       setOwnerMessage({ type: "error", text: "Failed to save owner account" })
     } finally {
       setSavingOwner(false)
+    }
+  }
+
+  const handleSendClientAccountSetup = async () => {
+    if (isDemoSession) {
+      setClientAccountSetupMessage({ type: "error", text: "Demo account is read-only." })
+      return
+    }
+
+    const email = clientAccountSetupEmail.trim().toLowerCase()
+    if (!email) {
+      setClientAccountSetupMessage({ type: "error", text: "Enter the client's email address" })
+      return
+    }
+
+    setSendingClientAccountSetup(true)
+    setClientAccountSetupMessage(null)
+
+    try {
+      const res = await fetch("/api/studio/clients/account-setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      })
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok) {
+        setClientAccountSetupMessage({ type: "error", text: data?.error || "Failed to send setup email" })
+        return
+      }
+
+      setClientAccountSetupMessage({
+        type: "success",
+        text: `Setup email sent to ${data?.client?.email || email}.`,
+      })
+      setClientAccountSetupEmail("")
+      await fetchClientAccountSetupClients()
+    } catch (error) {
+      console.error("Error sending client account setup:", error)
+      setClientAccountSetupMessage({ type: "error", text: "Failed to send setup email" })
+    } finally {
+      setSendingClientAccountSetup(false)
     }
   }
 
@@ -2653,6 +2722,85 @@ export default function SettingsPage() {
             </div>
         </CardContent>
       </Card>
+
+        {/* Client Account Access */}
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Mail className="h-5 w-5 text-gray-400" />
+              Client Account Access
+            </CardTitle>
+            <CardDescription>
+              Send a fresh 30-day password setup link to a client who has not activated their account.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {clientAccountSetupMessage ? (
+              <div
+                className={`rounded-lg border p-3 text-sm ${
+                  clientAccountSetupMessage.type === "success"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : "border-red-200 bg-red-50 text-red-700"
+                }`}
+              >
+                {clientAccountSetupMessage.text}
+              </div>
+            ) : null}
+
+            <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
+              {loadingClientAccountSetup ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Checking client activation status...
+                </span>
+              ) : (
+                <>
+                  <span className="font-semibold text-gray-900">{clientAccountSetupClients.length}</span>{" "}
+                  active clients have not set a password yet.
+                </>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="client-account-setup-email">Client email</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="client-account-setup-email"
+                  type="email"
+                  list="client-account-setup-options"
+                  placeholder="client@example.com"
+                  value={clientAccountSetupEmail}
+                  onChange={(event) => setClientAccountSetupEmail(event.target.value)}
+                  disabled={isDemoSession || sendingClientAccountSetup}
+                  className="bg-white"
+                />
+                <Button
+                  type="button"
+                  onClick={handleSendClientAccountSetup}
+                  disabled={isDemoSession || sendingClientAccountSetup || !clientAccountSetupEmail.trim()}
+                  className="bg-violet-600 hover:bg-violet-700 sm:min-w-40"
+                >
+                  {sendingClientAccountSetup ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Mail className="mr-2 h-4 w-4" />
+                  )}
+                  Send Link
+                </Button>
+              </div>
+              <datalist id="client-account-setup-options">
+                {clientAccountSetupClients.map((client) => (
+                  <option key={client.id} value={client.email}>
+                    {client.name ? `${client.name} (${client.email})` : client.email}
+                  </option>
+                ))}
+              </datalist>
+              <p className="text-xs text-gray-500">
+                The link opens the client account password setup page and expires after 30 days.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Forms & Waivers */}
         <Card className="border-0 shadow-sm">
