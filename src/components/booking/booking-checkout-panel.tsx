@@ -59,6 +59,7 @@ export function BookingCheckoutPanel({
   creditsOnly = false,
   hideQuantitySelector = false,
   reservedClassCount,
+  getTotalPrice,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -91,6 +92,7 @@ export function BookingCheckoutPanel({
   creditsOnly?: boolean
   hideQuantitySelector?: boolean
   reservedClassCount?: number
+  getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -151,6 +153,7 @@ export function BookingCheckoutPanel({
           onChoose={onChoose}
           creditsOnly={creditsOnly}
           reservedClassCount={reservedClassCount}
+          getTotalPrice={getTotalPrice}
         />
 
         {bookingType === "recurring" && selectedSubscriptionOffer ? (

@@ -40,6 +40,11 @@ function parseClassSessionIds(metadata: Record<string, string>, fallback: string
   return Array.from(new Set(ids.map((entry) => entry.trim()))).slice(0, 12)
 }
 
+function parsePositiveMoney(value: unknown, fallback: number) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
+}
+
 // POST - Confirm payment succeeded and create booking
 export async function POST(
   request: NextRequest,
@@ -169,7 +174,8 @@ export async function POST(
         : paymentIntent.customer?.id || null
     const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
     const totalBookedSeats = Math.max(1, Number.parseInt(paymentIntent.metadata?.totalBookedSeats || "", 10) || (classSessionIds.length * seatQuantity))
-    const unitBookingAmount = bookingType === "single" ? paymentAmount / totalBookedSeats : paymentAmount / creditsPurchased
+    const offerBaseAmount = parsePositiveMoney(paymentIntent.metadata?.offerBaseAmountMajor, paymentAmount)
+    const unitBookingAmount = paymentAmount / totalBookedSeats
 
     if (!classSessionId || classSessionIds.length === 0 || !clientId) {
       return NextResponse.json({ error: "Missing booking information" }, { status: 400 })
@@ -283,10 +289,6 @@ export async function POST(
         }
       }
 
-      if ((bookingType === "pack" || bookingType === "recurring" || bookingType === "intro") && creditsPurchased < totalBookedSeats) {
-        throw new Error("Purchased credits do not cover requested seats")
-      }
-
       const bookingGroupId = totalBookedSeats > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
       const bookings = []
       let globalSeatIndex = 0
@@ -345,13 +347,13 @@ export async function POST(
             title: offerLabel,
             startsAt: bookingType === "recurring" ? currentIntervalStart : new Date(),
             expiresAt: bookingType === "recurring" ? currentIntervalEnd : packExpiresAt,
-            amountPaid: paymentAmount,
+            amountPaid: offerBaseAmount,
             currency: payment.currency,
           },
         })
         creditGrantId = grantResult.grantId
 
-        for (const bookedSeat of bookings) {
+        for (const bookedSeat of bookings.slice(0, creditsPurchased)) {
           const creditDebit = await decrementClientCredit(tx, {
             studio,
             studioId: studio.id,
@@ -510,7 +512,7 @@ export async function POST(
           locationName: booking.classSession.location.name,
           locationId: booking.classSession.location.id,
           creditsPerRenewal: creditsPurchased,
-          pricePerCycle: paymentAmount,
+          pricePerCycle: offerBaseAmount,
           currency: payment.currency,
           stripePaymentMethodId,
           stripeConnectedAccountId: connectedAccountId,
@@ -535,7 +537,7 @@ export async function POST(
           teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
           locationName: booking.classSession.location.name,
           locationId: booking.classSession.location.id,
-          pricePerCycle: paymentAmount,
+          pricePerCycle: offerBaseAmount,
           currency: payment.currency,
           stripePaymentMethodId,
           stripeConnectedAccountId: connectedAccountId,

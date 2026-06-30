@@ -361,20 +361,40 @@ export async function POST(
 
     const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
     const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
+    const singleSeatPrices = orderedClassSessions.flatMap((session) => {
+      const sessionFlow = resolveClassBookingFlowForLocation({
+        studioConfig: studio.appConfig?.bookingFlowConfig,
+        classOverride: session.classType.bookingFlowConfig,
+        locationId: session.location.id,
+        locationName: session.location.name,
+      })
+      const sessionOffer = resolveBookingFlowOffer(
+        sessionFlow,
+        "single",
+        sessionFlow.defaultSelection.mode === "single" ? sessionFlow.defaultSelection.offerId : null
+      )
+      const price = calculateBookingFlowPrice({
+        basePrice: session.classType.price,
+        bookingType: "single",
+        flow: sessionFlow,
+        offerId: sessionOffer?.id,
+      })
+      return Array.from({ length: seatQuantity }, () => price)
+    })
+    const extraDropInAmount = (includedCredits: number) =>
+      singleSeatPrices.slice(Math.max(0, includedCredits)).reduce((sum, price) => sum + price, 0)
+    const singleCheckoutAmount = singleSeatPrices.reduce((sum, price) => sum + price, 0)
 
     if (bookingType === "recurring") {
       if (!("billingInterval" in bookingOffer)) {
         return NextResponse.json({ error: "This class does not have a matching membership offer" }, { status: 400 })
       }
-      const recurringAmountMinor = toMinorCurrencyAmount(
-        calculateBookingFlowPrice({
-          basePrice: classSession.classType.price,
-          bookingType,
-          flow: bookingFlow,
-          offerId: bookingOffer.id,
-        }),
-        currency
-      )
+      const recurringBaseAmount = calculateBookingFlowPrice({
+        basePrice: classSession.classType.price,
+        bookingType,
+        flow: bookingFlow,
+        offerId: bookingOffer.id,
+      })
       const existingMembership = await db.clientBookingPlan.findFirst({
         where: {
           studioId: studio.id,
@@ -403,9 +423,8 @@ export async function POST(
       }
       const recurringLabel = bookingOffer.label
       const creditsPerInterval = bookingOffer.creditsPerInterval || 1
-      if (creditsPerInterval < totalBookedSeats) {
-        return NextResponse.json({ error: "This membership does not include enough credits for that many spots" }, { status: 400 })
-      }
+      const recurringTotalAmount = recurringBaseAmount + extraDropInAmount(creditsPerInterval)
+      const recurringAmountMinor = toMinorCurrencyAmount(recurringTotalAmount, currency)
       const paymentIntent = await stripe.paymentIntents.create(
         {
           amount: recurringAmountMinor,
@@ -429,6 +448,9 @@ export async function POST(
             offerId: bookingOffer.id,
             offerLabel: recurringLabel,
             creditsPurchased: String(creditsPerInterval),
+            includedCredits: String(creditsPerInterval),
+            offerBaseAmountMajor: String(recurringBaseAmount),
+            extraDropInAmountMajor: String(recurringTotalAmount - recurringBaseAmount),
             quantity: String(seatQuantity),
             totalBookedSeats: String(totalBookedSeats),
             packSize: "",
@@ -482,12 +504,6 @@ export async function POST(
     let creditsPurchased = totalBookedSeats
     if (bookingType === "pack" || bookingType === "intro") {
       creditsPurchased = packSize
-      if (packSize < totalBookedSeats) {
-        return NextResponse.json(
-          { error: bookingType === "intro" ? "This intro offer does not include enough credits for that many spots" : "This class pack does not include enough credits for that many spots" },
-          { status: 400 }
-        )
-      }
     }
 
     const baseTotalAmount = calculateBookingFlowPrice({
@@ -498,26 +514,8 @@ export async function POST(
       offerId: bookingOffer.id,
     })
     const totalAmount = bookingType === "single"
-      ? orderedClassSessions.reduce((sum, session) => {
-          const sessionFlow = resolveClassBookingFlowForLocation({
-            studioConfig: studio.appConfig?.bookingFlowConfig,
-            classOverride: session.classType.bookingFlowConfig,
-            locationId: session.location.id,
-            locationName: session.location.name,
-          })
-          const sessionOffer = resolveBookingFlowOffer(
-            sessionFlow,
-            "single",
-            typeof rawOfferId === "string" ? rawOfferId : sessionFlow.defaultSelection.mode === "single" ? sessionFlow.defaultSelection.offerId : null
-          )
-          return sum + calculateBookingFlowPrice({
-            basePrice: session.classType.price,
-            bookingType: "single",
-            flow: sessionFlow,
-            offerId: sessionOffer?.id,
-          }) * seatQuantity
-        }, 0)
-      : baseTotalAmount
+      ? singleCheckoutAmount
+      : baseTotalAmount + extraDropInAmount(creditsPurchased)
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
 
     const paymentIntent = await stripe.paymentIntents.create(
@@ -543,6 +541,9 @@ export async function POST(
           offerId: bookingOffer.id,
           offerLabel: bookingOffer.label,
           creditsPurchased: String(creditsPurchased),
+          includedCredits: String(creditsPurchased),
+          offerBaseAmountMajor: String(baseTotalAmount),
+          extraDropInAmountMajor: String(totalAmount - baseTotalAmount),
           quantity: String(seatQuantity),
           totalBookedSeats: String(totalBookedSeats),
           packSize: bookingType === "pack" || bookingType === "intro" ? String(packSize) : "",

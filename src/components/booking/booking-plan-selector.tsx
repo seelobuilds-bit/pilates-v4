@@ -39,6 +39,7 @@ export function BookingPlanSelector({
   primaryColor,
   creditsOnly = false,
   reservedClassCount = 1,
+  getTotalPrice,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -50,6 +51,7 @@ export function BookingPlanSelector({
   primaryColor: string
   creditsOnly?: boolean
   reservedClassCount?: number
+  getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
 }) {
   const [expandedMode, setExpandedMode] = useState<BookingFlowMode | null>(null)
   const singleOffers = flow.singleOffers
@@ -159,6 +161,8 @@ export function BookingPlanSelector({
   const maxPackSaving = packSavings.reduce((max, value) => Math.max(max, value), 0)
   const maxIntroSaving = introSavings.reduce((max, value) => Math.max(max, value), 0)
   const isMultiClassSelection = !creditsOnly && reservedClassCount > 1
+  const displayPrice = (mode: BookingFlowMode, offerId: string | null, fallback: number, packSize?: number) =>
+    formatPrice(getTotalPrice ? getTotalPrice(mode, offerId, packSize) : fallback)
   const singleHeadline =
     creditsOnly
       ? normalizedSingleOffer?.label ?? "Single Credit"
@@ -244,13 +248,16 @@ export function BookingPlanSelector({
                   <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose intro →</p>
                 ) : (
                   <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                    {displayPrice(
+                      "intro",
+                      selectedIntroOffer?.id ?? introOffers[0]?.id ?? null,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "intro",
                         flow,
                         offerId: selectedIntroOffer?.id ?? introOffers[0]?.id ?? null,
-                      })
+                      }),
+                      selectedIntroOffer?.packSize ?? introOffers[0]?.packSize
                     )}
                   </p>
                 )}
@@ -305,7 +312,7 @@ export function BookingPlanSelector({
                           </p>
                           <p className="text-xs text-gray-400 mt-1">{offer.packSize} starter credits - first booking only</p>
                         </div>
-                        <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
+                        <p className="font-semibold text-gray-900">{displayPrice("intro", offer.id, offerPrice, offer.packSize)}</p>
                       </div>
                     </button>
                   )
@@ -353,7 +360,9 @@ export function BookingPlanSelector({
                   <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
                   <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                    {displayPrice(
+                      "single",
+                      selectedSingleOffer.id,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "single",
@@ -400,7 +409,7 @@ export function BookingPlanSelector({
                             {creditsOnly ? "Buy one class credit to use later." : offer.description}
                           </p>
                         </div>
-                        <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
+                        <p className="font-semibold text-gray-900">{displayPrice("single", offer.id, offerPrice)}</p>
                       </div>
                     </button>
                   )
@@ -466,7 +475,9 @@ export function BookingPlanSelector({
                   <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
                   <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                    {displayPrice(
+                      "recurring",
+                      selectedRecurringOffer.id,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "recurring",
@@ -534,7 +545,7 @@ export function BookingPlanSelector({
                           <p className="text-xs text-gray-400 mt-1">{describeSubscriptionCadence(offer)}</p>
                         </div>
                         <p className="font-semibold text-gray-900">
-                          {formatPrice(offerPrice)}
+                          {displayPrice("recurring", offer.id, offerPrice)}
                           <span className="text-sm font-normal text-gray-500">
                             /{offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}
                             {offer.billingInterval}
@@ -611,13 +622,16 @@ export function BookingPlanSelector({
                   <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose size →</p>
                 ) : (
                   <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                    {displayPrice(
+                      "pack",
+                      selectedPackOffer?.id ?? packOffers[0]?.id ?? null,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "pack",
                         flow,
                         offerId: selectedPackOffer?.id ?? packOffers[0]?.id ?? null,
-                      })
+                      }),
+                      selectedPackOffer?.packSize ?? packOffers[0]?.packSize
                     )}
                   </p>
                 )}

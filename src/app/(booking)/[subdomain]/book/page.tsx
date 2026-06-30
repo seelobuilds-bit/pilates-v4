@@ -1480,38 +1480,63 @@ export default function BookingPage() {
     }
   }
 
-  function calculatePrice() {
+  function getSelectedScheduleSinglePrices() {
+    const slots = selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
+    return slots.flatMap((slot) => {
+      const slotFlow = resolveClassBookingFlowForLocation({
+        studioConfig: studioData?.bookingFlowConfig,
+        classOverride: slot.classType.bookingFlowConfig,
+        locationId: slot.location.id,
+        locationName: slot.location.name,
+      })
+      const slotOffer = resolveBookingFlowOffer(
+        slotFlow,
+        "single",
+        slotFlow.defaultSelection.mode === "single" ? slotFlow.defaultSelection.offerId : null
+      )
+      const price = calculateBookingFlowPrice({
+        basePrice: slot.classType.price,
+        bookingType: "single",
+        flow: slotFlow,
+        offerId: slotOffer?.id,
+      })
+      return Array.from({ length: selectedScheduleSlots.length > 1 ? 1 : seatQuantity }, () => price)
+    })
+  }
+
+  function calculateCheckoutPriceFor(mode: BookingFlowMode, offerId?: string | null, packSizeOverride?: number) {
     if (!selectedClass) return 0
-    if (bookingType === "single" && selectedScheduleSlots.length > 1) {
-      return selectedScheduleSlots.reduce((sum, slot) => {
-        const slotFlow = resolveClassBookingFlowForLocation({
-          studioConfig: studioData?.bookingFlowConfig,
-          classOverride: slot.classType.bookingFlowConfig,
-          locationId: slot.location.id,
-          locationName: slot.location.name,
-        })
-        const slotOffer = resolveBookingFlowOffer(
-          slotFlow,
-          "single",
-          selectedOfferId || (slotFlow.defaultSelection.mode === "single" ? slotFlow.defaultSelection.offerId : null)
-        )
-        return sum + calculateBookingFlowPrice({
-          basePrice: slot.classType.price,
-          bookingType: "single",
-          flow: slotFlow,
-          offerId: slotOffer?.id,
-        })
-      }, 0)
+    const singlePrices = getSelectedScheduleSinglePrices()
+    if (mode === "single" && selectedScheduleSlots.length > 1) {
+      return singlePrices.reduce((sum, price) => sum + price, 0)
     }
     const sessionCount = selectedScheduleSlots.length > 1 ? selectedScheduleSlots.length : 1
+    const offer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId ?? selectedOfferId)
+    const resolvedPackSize =
+      (mode === "pack" || mode === "intro") && offer && "packSize" in offer
+        ? offer.packSize
+        : packSizeOverride ?? packSize
     const basePrice = calculateBookingFlowPrice({
       basePrice: selectedClass.price,
-      bookingType,
+      bookingType: mode,
       flow: resolvedBookingFlow,
-      packSize,
-      offerId: selectedBookingOffer?.id,
+      packSize: resolvedPackSize,
+      offerId: offer?.id ?? offerId ?? selectedBookingOffer?.id,
     })
-    return bookingType === "single" ? basePrice * seatQuantity * sessionCount : basePrice
+    if (mode === "single") return basePrice * seatQuantity * sessionCount
+    if (selectedScheduleSlots.length <= 1) return basePrice
+    const includedCredits =
+      mode === "recurring" && offer && "creditsPerInterval" in offer
+        ? offer.creditsPerInterval
+        : (mode === "pack" || mode === "intro") && offer && "packSize" in offer
+          ? offer.packSize
+          : 0
+    const extraDropIns = singlePrices.slice(Math.max(0, includedCredits)).reduce((sum, price) => sum + price, 0)
+    return basePrice + extraDropIns
+  }
+
+  function calculatePrice() {
+    return calculateCheckoutPriceFor(bookingType, selectedBookingOffer?.id, packSize)
   }
 
   const maxSeatQuantity = (() => {
@@ -2328,6 +2353,7 @@ export default function BookingPage() {
               creditsOnly={isCreditCheckout}
               hideQuantitySelector={isMultiClassCheckout}
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
+              getTotalPrice={(mode, offerId, nextPackSize) => calculateCheckoutPriceFor(mode, offerId, nextPackSize)}
             />
 
             <BookingAddOnsPanel
