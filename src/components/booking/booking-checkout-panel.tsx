@@ -27,6 +27,12 @@ type ChooseArgs = {
   packSize?: number
 }
 
+type PricingBreakdownItem = {
+  label: string
+  detail?: string
+  amount?: string
+}
+
 export function BookingCheckoutPanel({
   flow,
   bookingType,
@@ -60,6 +66,7 @@ export function BookingCheckoutPanel({
   hideQuantitySelector = false,
   reservedClassCount,
   getTotalPrice,
+  pricingBreakdown,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -93,6 +100,7 @@ export function BookingCheckoutPanel({
   hideQuantitySelector?: boolean
   reservedClassCount?: number
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
+  pricingBreakdown?: PricingBreakdownItem[]
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -336,6 +344,20 @@ export function BookingCheckoutPanel({
               <div className="flex justify-between">
                 <span className="text-gray-500">Instructor</span>
                 <span className="text-gray-900">{instructorName}</span>
+              </div>
+            ) : null}
+            {pricingBreakdown && pricingBreakdown.length > 0 ? (
+              <div className="space-y-2 rounded-xl bg-gray-50 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Pricing breakdown</p>
+                {pricingBreakdown.map((item, index) => (
+                  <div key={`${item.label}-${index}`} className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 text-gray-600">
+                      <span className="block text-gray-900">{item.label}</span>
+                      {item.detail ? <span className="block text-xs text-gray-500">{item.detail}</span> : null}
+                    </span>
+                    {item.amount ? <span className="shrink-0 font-medium text-gray-900">{item.amount}</span> : null}
+                  </div>
+                ))}
               </div>
             ) : null}
             <div className="flex justify-between border-t pt-2">

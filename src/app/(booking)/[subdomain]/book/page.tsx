@@ -1604,6 +1604,71 @@ export default function BookingPage() {
     return Math.min(selectedLocationCredits, Math.max(0, singlePrices.length - includedCredits))
   }
 
+  function getCheckoutPricingBreakdown() {
+    if (isCreditCheckout || selectedScheduleSlots.length === 0) return []
+
+    const singlePrices = getSelectedScheduleSinglePrices()
+    const selectedSeatCount = singlePrices.length
+    if (selectedSeatCount <= 1) return []
+
+    if (bookingType === "single") {
+      return [{
+        label: "Drop-in classes",
+        detail: `${selectedSeatCount} selected spot${selectedSeatCount === 1 ? "" : "s"}`,
+        amount: formatPrice(singlePrices.reduce((sum, price) => sum + price, 0)),
+      }]
+    }
+
+    const offer = selectedBookingOffer
+    const includedCredits =
+      bookingType === "recurring" && selectedSubscriptionOffer
+        ? selectedSubscriptionOffer.creditsPerInterval
+        : bookingType === "intro" && selectedIntroOffer
+          ? selectedIntroOffer.packSize
+          : bookingType === "pack" && selectedPackOffer
+            ? selectedPackOffer.packSize
+            : 0
+    const basePrice = calculateBookingFlowPrice({
+      basePrice: selectedClass?.price || 0,
+      bookingType,
+      flow: resolvedBookingFlow,
+      packSize,
+      offerId: offer?.id,
+    })
+    const includedApplied = Math.min(includedCredits, selectedSeatCount)
+    const existingCreditsApplied = Math.min(selectedLocationCredits, Math.max(0, selectedSeatCount - includedCredits))
+    const extraStartIndex = includedCredits + existingCreditsApplied
+    const extraPrices = singlePrices.slice(Math.max(0, extraStartIndex))
+    const extraAmount = extraPrices.reduce((sum, price) => sum + price, 0)
+    const breakdown = [{
+      label: offer?.label || (bookingType === "recurring" ? "Membership" : bookingType === "intro" ? "Intro offer" : "Class pack"),
+      detail: `${includedApplied} selected spot${includedApplied === 1 ? "" : "s"} covered${includedCredits > includedApplied ? `, ${includedCredits - includedApplied} credit${includedCredits - includedApplied === 1 ? "" : "s"} added for later` : ""}`,
+      amount: formatPrice(basePrice),
+    }]
+
+    if (existingCreditsApplied > 0) {
+      breakdown.push({
+        label: "Existing credits used",
+        detail: `${existingCreditsApplied} extra selected spot${existingCreditsApplied === 1 ? "" : "s"} covered from your balance`,
+        amount: formatPrice(0),
+      })
+    }
+
+    if (extraPrices.length > 0) {
+      const uniquePrices = Array.from(new Set(extraPrices))
+      breakdown.push({
+        label: "Extra drop-in classes",
+        detail:
+          uniquePrices.length === 1
+            ? `${extraPrices.length} x ${formatPrice(uniquePrices[0])}`
+            : `${extraPrices.length} selected spot${extraPrices.length === 1 ? "" : "s"} at single-class prices`,
+        amount: formatPrice(extraAmount),
+      })
+    }
+
+    return breakdown
+  }
+
   function calculatePrice() {
     return calculateCheckoutPriceFor(bookingType, selectedBookingOffer?.id, packSize)
   }
@@ -2468,6 +2533,7 @@ export default function BookingPage() {
               hideQuantitySelector={isMultiClassCheckout}
               reservedClassCount={isMultiClassCheckout ? bookedClassCount : seatQuantity}
               getTotalPrice={(mode, offerId, nextPackSize) => calculateCheckoutPriceFor(mode, offerId, nextPackSize)}
+              pricingBreakdown={getCheckoutPricingBreakdown()}
             />
 
             <BookingAddOnsPanel
@@ -2617,31 +2683,6 @@ export default function BookingPage() {
                         className="data-[state=checked]:bg-[var(--studio-primary)] focus-visible:ring-[var(--studio-primary)]"
                         style={{ "--studio-primary": primaryColor } as React.CSSProperties}
                       />
-                    </CardContent>
-                  </Card>
-                )}
-
-                {bookingType !== "single" && canUseAnyMembershipCredit && !isMultiClassCheckout && (
-                  <Card className="border-0 bg-emerald-50 shadow-none">
-                    <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-emerald-900">Credits available for this class</p>
-                        <p className="text-xs text-emerald-700">
-                          Switch to single class to book with your existing {selectedLocation?.name ? `${selectedLocation.name} ` : ""}credits.
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="bg-emerald-700 hover:bg-emerald-800"
-                        onClick={() => {
-                          setBookingType("single")
-                          setSelectedOfferId(null)
-                          setUseCredit(true)
-                        }}
-                      >
-                        Use credits
-                      </Button>
                     </CardContent>
                   </Card>
                 )}
