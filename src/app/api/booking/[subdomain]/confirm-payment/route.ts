@@ -550,31 +550,32 @@ export async function POST(
       })
     }
 
-    // Send booking confirmation email
+    // Send booking confirmation email before returning so serverless teardown cannot drop it.
     console.log(`[BOOKING] Sending confirmation email to ${booking.client.email}`)
-    sendBookingConfirmationEmail({
-      studioId: studio.id,
-      studioName: studio.name,
-      clientEmail: booking.client.email,
-      clientName: booking.client.firstName,
-      booking: {
-        bookingId: booking.id,
-        className: booking.classSession.classType.name,
-        teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
-        locationName: booking.classSession.location.name,
-        locationAddress: booking.classSession.location.address || undefined,
-        startTime: booking.classSession.startTime,
-        endTime: booking.classSession.endTime,
-        timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
-        amount: paymentAmount,
-        status: booking.status
-      },
-      manageBookingUrl: buildStudioAccountUrl({ subdomain, requestOrigin: request.nextUrl.origin })
-    }).then(result => {
-      console.log(`[BOOKING] Email result:`, result)
-    }).catch(err => {
+    try {
+      const emailResult = await sendBookingConfirmationEmail({
+        studioId: studio.id,
+        studioName: studio.name,
+        clientEmail: booking.client.email,
+        clientName: booking.client.firstName,
+        booking: {
+          bookingId: booking.id,
+          className: booking.classSession.classType.name,
+          teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+          locationName: booking.classSession.location.name,
+          locationAddress: booking.classSession.location.address || undefined,
+          startTime: booking.classSession.startTime,
+          endTime: booking.classSession.endTime,
+          timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
+          amount: paymentAmount,
+          status: booking.status
+        },
+        manageBookingUrl: buildStudioAccountUrl({ subdomain, requestOrigin: request.nextUrl.origin })
+      })
+      console.log(`[BOOKING] Email result:`, emailResult)
+    } catch (err) {
       console.error('[BOOKING] Failed to send booking confirmation:', err)
-    })
+    }
 
     for (const bookedSeat of decision.bookings || [booking]) {
       void scheduleAutomationJobsForBookingCreated(bookedSeat.id).catch((automationError) => {
