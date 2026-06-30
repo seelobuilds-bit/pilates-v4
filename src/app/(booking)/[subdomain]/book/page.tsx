@@ -1640,16 +1640,21 @@ export default function BookingPage() {
     const extraStartIndex = includedCredits + existingCreditsApplied
     const extraPrices = singlePrices.slice(Math.max(0, extraStartIndex))
     const extraAmount = extraPrices.reduce((sum, price) => sum + price, 0)
+    const includedRemaining = Math.max(0, includedCredits - includedApplied)
+    const uncoveredAfterOffer = Math.max(0, selectedSeatCount - includedCredits)
     const breakdown = [{
       label: offer?.label || (bookingType === "recurring" ? "Membership" : bookingType === "intro" ? "Intro offer" : "Class pack"),
-      detail: `${includedApplied} selected spot${includedApplied === 1 ? "" : "s"} covered${includedCredits > includedApplied ? `, ${includedCredits - includedApplied} credit${includedCredits - includedApplied === 1 ? "" : "s"} added for later` : ""}`,
+      detail:
+        `${includedApplied} of ${selectedSeatCount} selected spot${selectedSeatCount === 1 ? "" : "s"} covered by this ${bookingType === "recurring" ? "membership" : bookingType === "intro" ? "intro offer" : "pack"}` +
+        (includedRemaining > 0 ? `, ${includedRemaining} credit${includedRemaining === 1 ? "" : "s"} added for later` : "") +
+        (uncoveredAfterOffer > 0 ? `, ${uncoveredAfterOffer} extra spot${uncoveredAfterOffer === 1 ? "" : "s"} still need${uncoveredAfterOffer === 1 ? "s" : ""} covering` : ""),
       amount: formatPrice(basePrice),
     }]
 
     if (existingCreditsApplied > 0) {
       breakdown.push({
         label: "Existing credits used",
-        detail: `${existingCreditsApplied} extra selected spot${existingCreditsApplied === 1 ? "" : "s"} covered from your balance`,
+        detail: `${existingCreditsApplied} extra selected spot${existingCreditsApplied === 1 ? "" : "s"} covered from your current balance before charging card`,
         amount: formatPrice(0),
       })
     }
@@ -1660,8 +1665,8 @@ export default function BookingPage() {
         label: "Extra drop-in classes",
         detail:
           uniquePrices.length === 1
-            ? `${extraPrices.length} x ${formatPrice(uniquePrices[0])}`
-            : `${extraPrices.length} selected spot${extraPrices.length === 1 ? "" : "s"} at single-class prices`,
+            ? `${extraPrices.length} extra spot${extraPrices.length === 1 ? "" : "s"} x ${formatPrice(uniquePrices[0])}`
+            : `${extraPrices.length} extra selected spot${extraPrices.length === 1 ? "" : "s"} at single-class prices`,
         amount: formatPrice(extraAmount),
       })
     }

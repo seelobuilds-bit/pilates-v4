@@ -87,7 +87,7 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
           enabledModes: [...enabledModes],
           defaultMode: "single",
           defaultSelection: { mode: "single", offerId: "single-drop-in" },
-          singleOffers: [singleOffer(14)],
+          singleOffers: [singleOffer(17)],
           subscriptionOffers: [
             membershipOffer("membership-4", 4, 55),
             membershipOffer("membership-8", 8, 110),
