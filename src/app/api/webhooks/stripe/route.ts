@@ -235,26 +235,29 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
         ? `${baseUrl}/${studioRecord.subdomain}/account`
         : `${baseUrl}/account`
 
-      // Send confirmation email (best effort)
-      void sendBookingConfirmationEmail({
-        studioId,
-        studioName: studioRecord?.name || "Studio",
-        clientEmail: result.booking.client.email,
-        clientName: result.booking.client.firstName,
-        booking: {
-          bookingId: result.booking.id,
-          className: result.booking.classSession.classType.name,
-          teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
-          locationName: result.booking.classSession.location.name,
-          locationAddress: result.booking.classSession.location.address || undefined,
-          startTime: result.booking.classSession.startTime,
-          endTime: result.booking.classSession.endTime,
-          timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
-          amount: sessionAmount,
-          status: result.booking.status,
-        },
-        manageBookingUrl,
-      }).catch((e) => console.error("Failed to send booking confirmation email:", e))
+      try {
+        await sendBookingConfirmationEmail({
+          studioId,
+          studioName: studioRecord?.name || "Studio",
+          clientEmail: result.booking.client.email,
+          clientName: result.booking.client.firstName,
+          booking: {
+            bookingId: result.booking.id,
+            className: result.booking.classSession.classType.name,
+            teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
+            locationName: result.booking.classSession.location.name,
+            locationAddress: result.booking.classSession.location.address || undefined,
+            startTime: result.booking.classSession.startTime,
+            endTime: result.booking.classSession.endTime,
+            timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
+            amount: sessionAmount,
+            status: result.booking.status,
+          },
+          manageBookingUrl,
+        })
+      } catch (e) {
+        console.error("Failed to send booking confirmation email:", e)
+      }
 
       void scheduleAutomationJobsForBookingCreated(result.booking.id).catch((automationError) => {
         console.error("[WEBHOOK] Failed to schedule automation jobs:", automationError)
@@ -559,25 +562,29 @@ async function recoverSucceededBookingPaymentIntent(
       ? `${baseUrl}/${studio.subdomain}/account`
       : `${baseUrl}/account`
 
-    void sendBookingConfirmationEmail({
-      studioId,
-      studioName: studio?.name || "Studio",
-      clientEmail: result.booking.client.email,
-      clientName: result.booking.client.firstName,
-      booking: {
-        bookingId: result.booking.id,
-        className: result.booking.classSession.classType.name,
-        teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
-        locationName: result.booking.classSession.location.name,
-        locationAddress: result.booking.classSession.location.address || undefined,
-        startTime: result.booking.classSession.startTime,
-        endTime: result.booking.classSession.endTime,
-        timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
-        amount: paymentAmount,
-        status: result.booking.status,
-      },
-      manageBookingUrl,
-    }).catch((error) => console.error("[WEBHOOK] Failed to send recovered booking confirmation:", error))
+    try {
+      await sendBookingConfirmationEmail({
+        studioId,
+        studioName: studio?.name || "Studio",
+        clientEmail: result.booking.client.email,
+        clientName: result.booking.client.firstName,
+        booking: {
+          bookingId: result.booking.id,
+          className: result.booking.classSession.classType.name,
+          teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
+          locationName: result.booking.classSession.location.name,
+          locationAddress: result.booking.classSession.location.address || undefined,
+          startTime: result.booking.classSession.startTime,
+          endTime: result.booking.classSession.endTime,
+          timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
+          amount: paymentAmount,
+          status: result.booking.status,
+        },
+        manageBookingUrl,
+      })
+    } catch (error) {
+      console.error("[WEBHOOK] Failed to send recovered booking confirmation:", error)
+    }
 
     for (const booking of result.bookings) {
       void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
@@ -999,27 +1006,29 @@ async function handleClassBookingSubscriptionInvoicePayment(
     ? `${baseUrl}/${studio.subdomain}/account`
     : `${baseUrl}/account`
 
-  void sendBookingConfirmationEmail({
-    studioId,
-    studioName: studio?.name || "Studio",
-    clientEmail: bookingResult.booking.client.email,
-    clientName: bookingResult.booking.client.firstName,
-    booking: {
-      bookingId: bookingResult.booking.id,
-      className: targetSession.classType.name,
-      teacherName: `${targetSession.teacher.user.firstName} ${targetSession.teacher.user.lastName}`,
-      locationName: targetSession.location.name,
-      locationAddress: targetSession.location.address || undefined,
-      startTime: targetSession.startTime,
-      endTime: targetSession.endTime,
-      timeZone: targetSession.timezone || targetSession.location.timezone || undefined,
-      amount: paidAmount,
-      status: bookingResult.booking.status,
-    },
-    manageBookingUrl,
-  }).catch((error) => {
+  try {
+    await sendBookingConfirmationEmail({
+      studioId,
+      studioName: studio?.name || "Studio",
+      clientEmail: bookingResult.booking.client.email,
+      clientName: bookingResult.booking.client.firstName,
+      booking: {
+        bookingId: bookingResult.booking.id,
+        className: targetSession.classType.name,
+        teacherName: `${targetSession.teacher.user.firstName} ${targetSession.teacher.user.lastName}`,
+        locationName: targetSession.location.name,
+        locationAddress: targetSession.location.address || undefined,
+        startTime: targetSession.startTime,
+        endTime: targetSession.endTime,
+        timeZone: targetSession.timezone || targetSession.location.timezone || undefined,
+        amount: paidAmount,
+        status: bookingResult.booking.status,
+      },
+      manageBookingUrl,
+    })
+  } catch (error) {
     console.error("[WEBHOOK] Failed sending weekly booking email:", error)
-  })
+  }
 
   void scheduleAutomationJobsForBookingCreated(bookingResult.booking.id).catch((automationError) => {
     console.error("[WEBHOOK] Failed to schedule weekly automation jobs:", automationError)
