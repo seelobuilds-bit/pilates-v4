@@ -1485,7 +1485,7 @@ export default function AccountPage() {
                   <div className="flex items-center justify-between">
                     <Label htmlFor="password">Password</Label>
                     {authMode === "login" && (
-                      <a href={`/${subdomain}/forgot-password`} className="text-xs hover:underline" style={{ color: primaryColor }}>
+                      <a href={`/${subdomain}/forgot-password`} className="hidden text-xs hover:underline sm:inline" style={{ color: primaryColor }}>
                         Forgot password?
                       </a>
                     )}
@@ -1499,6 +1499,15 @@ export default function AccountPage() {
                     className="h-11"
                     placeholder="••••••••"
                   />
+                  {authMode === "login" && (
+                    <a
+                      href={`/${subdomain}/forgot-password`}
+                      className="block py-1 text-sm font-medium hover:underline sm:hidden"
+                      style={{ color: primaryColor }}
+                    >
+                      Forgot password?
+                    </a>
+                  )}
                 </div>
                 <Button
                   type="submit"

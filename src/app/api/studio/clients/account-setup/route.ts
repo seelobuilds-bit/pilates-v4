@@ -114,9 +114,6 @@ export async function POST(request: NextRequest) {
     if (!client.isActive) {
       return NextResponse.json({ error: "This client is inactive" }, { status: 400 })
     }
-    if (client.password) {
-      return NextResponse.json({ error: "This client has already activated their account" }, { status: 409 })
-    }
     const existingEmailOwner = await db.client.findFirst({
       where: {
         studioId: studio.id,
