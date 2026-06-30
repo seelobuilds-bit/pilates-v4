@@ -302,18 +302,25 @@ export function BookingCheckoutPanel({
                 </div>
               </div>
             ) : null}
-            <div className="flex justify-between">
-              <span className="text-gray-500">{creditsOnly ? "Credit type" : "Class"}</span>
-              <span className="text-gray-900">{className}</span>
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-500">{creditsOnly ? "Credit purchase" : "Class"}</span>
+              <span className="text-right text-gray-900">{creditsOnly ? totalLabel : className}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500">Location</span>
               <span className="text-gray-900">{locationName}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">{dateTimeLabel}</span>
-              <span className="text-gray-900">{dateTimeValue}</span>
-            </div>
+            {!creditsOnly ? (
+              <div className="flex justify-between">
+                <span className="text-gray-500">{dateTimeLabel}</span>
+                <span className="text-gray-900">{dateTimeValue}</span>
+              </div>
+            ) : (
+              <div className="flex justify-between gap-3">
+                <span className="text-gray-500">Use</span>
+                <span className="text-right text-gray-900">Credits added to your account for later bookings</span>
+              </div>
+            )}
             {scheduleValue ? (
               <div className="flex justify-between">
                 <span className="text-gray-500">Schedule</span>
