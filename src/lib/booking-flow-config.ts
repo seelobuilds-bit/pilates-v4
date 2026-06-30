@@ -66,6 +66,8 @@ export type StudioNormalBookingFlow = {
   defaultMode: BookingFlowMode
   defaultSelection: BookingFlowDefaultSelection
   defaultPublicView: "guided" | "schedule"
+  publicViewToggleEnabled: boolean
+  buyCreditsOnlyEnabled: boolean
   maxAdvanceBookingDays: number
   hideClassTypeNames: boolean
   hideTeacherNames: boolean
@@ -124,6 +126,8 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
       offerId: "single-drop-in",
     },
     defaultPublicView: "guided",
+    publicViewToggleEnabled: true,
+    buyCreditsOnlyEnabled: true,
     maxAdvanceBookingDays: 14,
     hideClassTypeNames: false,
     hideTeacherNames: false,
@@ -738,6 +742,14 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
         normalSource.defaultPublicView === "schedule" || normalSource.defaultPublicView === "guided"
           ? normalSource.defaultPublicView
           : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.defaultPublicView,
+      publicViewToggleEnabled:
+        typeof normalSource.publicViewToggleEnabled === "boolean"
+          ? normalSource.publicViewToggleEnabled
+          : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.publicViewToggleEnabled,
+      buyCreditsOnlyEnabled:
+        typeof normalSource.buyCreditsOnlyEnabled === "boolean"
+          ? normalSource.buyCreditsOnlyEnabled
+          : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.buyCreditsOnlyEnabled,
       maxAdvanceBookingDays: normalizePositiveIntInRange(
         normalSource.maxAdvanceBookingDays,
         DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.maxAdvanceBookingDays,
@@ -840,6 +852,8 @@ function mergeLocationOverride(
     defaultMode: legacy.defaultMode,
     defaultSelection,
     defaultPublicView: base.defaultPublicView,
+    publicViewToggleEnabled: base.publicViewToggleEnabled,
+    buyCreditsOnlyEnabled: base.buyCreditsOnlyEnabled,
     hideClassTypeNames: base.hideClassTypeNames,
     hideTeacherNames: base.hideTeacherNames,
     hiddenClassTypeIds: base.hiddenClassTypeIds,
@@ -973,6 +987,8 @@ export function resolveClassBookingFlow(args: {
     defaultMode: legacy.defaultMode,
     defaultSelection,
     defaultPublicView: studioConfig.normal.defaultPublicView,
+    publicViewToggleEnabled: studioConfig.normal.publicViewToggleEnabled,
+    buyCreditsOnlyEnabled: studioConfig.normal.buyCreditsOnlyEnabled,
     maxAdvanceBookingDays: studioConfig.normal.maxAdvanceBookingDays,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
     hideTeacherNames: studioConfig.normal.hideTeacherNames,

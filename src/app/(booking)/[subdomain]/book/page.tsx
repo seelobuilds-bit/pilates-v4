@@ -2087,38 +2087,43 @@ export default function BookingPage() {
   const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
   const totalPrice = !isCreditCheckout && bookingType === "single" && useCredit ? 0 : calculatePrice()
   const scheduleDateOptions = visibleDates
+  const bookingFlowSettings = studioData.bookingFlowConfig?.normal
+  const publicViewToggleEnabled = bookingFlowSettings?.publicViewToggleEnabled !== false
+  const buyCreditsOnlyEnabled = bookingFlowSettings?.buyCreditsOnlyEnabled !== false
 
   const viewToolbar = step !== "checkout" ? (
     <div className="mb-5 space-y-3">
-      <div className="grid grid-cols-2 rounded-xl border border-gray-200 bg-white p-1">
-        <button
-          type="button"
-          onClick={() => {
-            setBookingView("guided")
-            setStep("location")
-          }}
-          className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-            bookingView === "guided" ? "text-white" : "text-gray-600 hover:text-gray-900"
-          }`}
-          style={bookingView === "guided" ? primaryButtonStyle : undefined}
-        >
-          Guided Flow
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setBookingView("schedule")
-            setStep("location")
-          }}
-          className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-            bookingView === "schedule" ? "text-white" : "text-gray-600 hover:text-gray-900"
-          }`}
-          style={bookingView === "schedule" ? primaryButtonStyle : undefined}
-        >
-          Schedule
-        </button>
-      </div>
-      {step === "location" ? (
+      {publicViewToggleEnabled ? (
+        <div className="grid grid-cols-2 rounded-xl border border-gray-200 bg-white p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setBookingView("guided")
+              setStep("location")
+            }}
+            className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+              bookingView === "guided" ? "text-white" : "text-gray-600 hover:text-gray-900"
+            }`}
+            style={bookingView === "guided" ? primaryButtonStyle : undefined}
+          >
+            Guided Flow
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBookingView("schedule")
+              setStep("location")
+            }}
+            className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+              bookingView === "schedule" ? "text-white" : "text-gray-600 hover:text-gray-900"
+            }`}
+            style={bookingView === "schedule" ? primaryButtonStyle : undefined}
+          >
+            Schedule
+          </button>
+        </div>
+      ) : null}
+      {step === "location" && buyCreditsOnlyEnabled ? (
         <button
           type="button"
           onClick={startCreditPurchase}

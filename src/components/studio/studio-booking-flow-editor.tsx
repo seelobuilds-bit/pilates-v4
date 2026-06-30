@@ -515,7 +515,51 @@ export function StudioBookingFlowEditor(props: {
                 <SelectItem value="schedule">Schedule</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-xs text-gray-500">Clients can still toggle between both views while booking.</p>
+            <p className="text-xs text-gray-500">
+              {value.normal.publicViewToggleEnabled
+                ? "Clients can toggle between both views while booking."
+                : "Clients will only see this selected view."}
+            </p>
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Show guided/schedule toggle</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Turn this off to force clients into the default public view above.
+                </p>
+              </div>
+              <Switch
+                checked={value.normal.publicViewToggleEnabled}
+                disabled={disabled}
+                onCheckedChange={(publicViewToggleEnabled) => {
+                  setNormal((normal) => ({
+                    ...normal,
+                    publicViewToggleEnabled,
+                  }))
+                }}
+              />
+            </div>
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Show Buy Credits Only</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Let clients purchase credits, packs, or memberships without selecting a class.
+                </p>
+              </div>
+              <Switch
+                checked={value.normal.buyCreditsOnlyEnabled}
+                disabled={disabled}
+                onCheckedChange={(buyCreditsOnlyEnabled) => {
+                  setNormal((normal) => ({
+                    ...normal,
+                    buyCreditsOnlyEnabled,
+                  }))
+                }}
+              />
+            </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
