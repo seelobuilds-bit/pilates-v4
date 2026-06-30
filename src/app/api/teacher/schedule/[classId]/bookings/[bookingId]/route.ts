@@ -101,7 +101,11 @@ export async function DELETE(
       return NextResponse.json({ error: response.error }, { status: response.status })
     }
 
-    return NextResponse.json({ success: true, restoredCredit: result.restoredCredit })
+    return NextResponse.json({
+      success: true,
+      bookingId: result.bookingId,
+      restoredCredit: result.restoredCredit,
+    })
   } catch (error) {
     console.error("Failed to cancel teacher booking:", error)
     return NextResponse.json({ error: "Failed to cancel booking" }, { status: 500 })
