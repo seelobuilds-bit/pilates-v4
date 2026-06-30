@@ -167,6 +167,9 @@ export async function buildFastStudioReportResponse(args: {
   const refundSql = refundMode === "gross"
     ? Prisma.sql`0`
     : Prisma.sql`COALESCE(p."refundedAmount", 0)`
+  const paymentRefundSql = refundMode === "gross"
+    ? Prisma.sql`0`
+    : Prisma.sql`COALESCE(p."refundedAmount", 0)`
   const paidBookingAmountSql = Prisma.sql`
     CASE
       WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
@@ -175,6 +178,22 @@ export async function buildFastStudioReportResponse(args: {
     END
   `
   const bookingRevenueSql = Prisma.sql`GREATEST(0, ${paidBookingAmountSql} - ${refundSql})`
+  const paymentRevenueSql = refundMode === "gross"
+    ? Prisma.sql`
+        CASE
+          WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+          THEN GREATEST(0, COALESCE(p."amount", 0) / 100.0)
+          ELSE 0
+        END
+      `
+    : Prisma.sql`
+        CASE
+          WHEN p."status" = 'REFUNDED' THEN 0
+          WHEN p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED')
+          THEN GREATEST(0, (COALESCE(p."amount", 0) - ${paymentRefundSql}) / 100.0)
+          ELSE 0
+        END
+      `
 
   const [studio, locations, paymentCurrencyRows, stripeAccountCurrencyRows] = await Promise.all([
     db.studio.findUnique({
@@ -205,6 +224,30 @@ export async function buildFastStudioReportResponse(args: {
       ...stripeAccountCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
     ])
   ).sort()
+  const selectedLocationName = locationId
+    ? locations.find((location) => location.id === locationId)?.name || null
+    : null
+  const selectedLocationPaymentDescription = selectedLocationName ? `%(${selectedLocationName})%` : null
+  const linkedPaymentLocationExistsSql = Prisma.sql`
+    EXISTS (
+      SELECT 1
+      FROM "Booking" bp
+      JOIN "ClassSession" csp ON csp."id" = bp."classSessionId"
+      WHERE bp."paymentId" = p."id"
+        AND csp."locationId" = ${locationId}
+    )
+  `
+  const paymentLocationClause = locationId
+    ? selectedLocationPaymentDescription
+      ? Prisma.sql`AND (
+          ${linkedPaymentLocationExistsSql}
+          OR (
+            NOT EXISTS (SELECT 1 FROM "Booking" bp WHERE bp."paymentId" = p."id")
+            AND p."description" ILIKE ${selectedLocationPaymentDescription}
+          )
+        )`
+      : Prisma.sql`AND ${linkedPaymentLocationExistsSql}`
+    : Prisma.empty
 
   const [
     bookingRevenueRows,
@@ -229,55 +272,57 @@ export async function buildFastStudioReportResponse(args: {
   ] = await Promise.all([
     db.$queryRaw<RevenueRow[]>`
       SELECT
-        COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
-        SUM(${bookingRevenueSql})::float AS amount
-      FROM "Booking" b
-      JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
-      JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
-      LEFT JOIN "Payment" p ON p."id" = b."paymentId"
-      WHERE b."studioId" = ${studioId}
-        AND b."status" <> 'CANCELLED'
-        AND cs."startTime" >= ${startDate}
-        AND cs."startTime" < ${reportEndDate}
-        ${locationClause}
-      GROUP BY COALESCE(p."currency", ${reportDisplayCurrency})
+        p."currency" AS currency,
+        SUM(${paymentRevenueSql})::float AS amount
+      FROM "Payment" p
+      WHERE p."studioId" = ${studioId}
+        AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+        AND p."createdAt" >= ${startDate}
+        AND p."createdAt" < ${reportEndDate}
+        AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
+        ${paymentLocationClause}
+      GROUP BY p."currency"
     `,
     db.$queryRaw<RevenueRow[]>`
       SELECT
-        COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
-        SUM(${bookingRevenueSql})::float AS amount
-      FROM "Booking" b
-      JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
-      JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
-      LEFT JOIN "Payment" p ON p."id" = b."paymentId"
-      WHERE b."studioId" = ${studioId}
-        AND b."status" <> 'CANCELLED'
-        AND cs."startTime" >= ${previousStartDate}
-        AND cs."startTime" < ${startDate}
-        ${locationClause}
-      GROUP BY COALESCE(p."currency", ${reportDisplayCurrency})
+        p."currency" AS currency,
+        SUM(${paymentRevenueSql})::float AS amount
+      FROM "Payment" p
+      WHERE p."studioId" = ${studioId}
+        AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+        AND p."createdAt" >= ${previousStartDate}
+        AND p."createdAt" < ${startDate}
+        AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
+        ${paymentLocationClause}
+      GROUP BY p."currency"
     `,
     db.$queryRaw<NamedAmountRow[]>`
       SELECT
-        l."name",
-        COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
-        SUM(${bookingRevenueSql})::float AS amount
-      FROM "Booking" b
-      JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
-      JOIN "ClassType" ct ON ct."id" = cs."classTypeId"
-      JOIN "Location" l ON l."id" = cs."locationId"
-      LEFT JOIN "Payment" p ON p."id" = b."paymentId"
-      WHERE b."studioId" = ${studioId}
-        AND b."status" <> 'CANCELLED'
-        AND cs."startTime" >= ${startDate}
-        AND cs."startTime" < ${reportEndDate}
-        ${locationClause}
-      GROUP BY l."name", COALESCE(p."currency", ${reportDisplayCurrency})
+        COALESCE(linked_location."name", 'Imported payments') AS name,
+        p."currency",
+        SUM(${paymentRevenueSql})::float AS amount
+      FROM "Payment" p
+      LEFT JOIN LATERAL (
+        SELECT l."name"
+        FROM "Booking" b
+        JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
+        JOIN "Location" l ON l."id" = cs."locationId"
+        WHERE b."paymentId" = p."id"
+        ORDER BY cs."startTime" ASC
+        LIMIT 1
+      ) linked_location ON true
+      WHERE p."studioId" = ${studioId}
+        AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+        AND p."createdAt" >= ${startDate}
+        AND p."createdAt" < ${reportEndDate}
+        AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
+        ${paymentLocationClause}
+      GROUP BY COALESCE(linked_location."name", 'Imported payments'), p."currency"
     `,
     db.$queryRaw<NamedAmountRow[]>`
       SELECT
         ct."name",
-        COALESCE(p."currency", ${reportDisplayCurrency}) AS currency,
+        p."currency" AS currency,
         SUM(${bookingRevenueSql})::float AS amount
       FROM "Booking" b
       JOIN "ClassSession" cs ON cs."id" = b."classSessionId"
@@ -288,7 +333,7 @@ export async function buildFastStudioReportResponse(args: {
         AND cs."startTime" >= ${startDate}
         AND cs."startTime" < ${reportEndDate}
         ${locationClause}
-      GROUP BY ct."name", COALESCE(p."currency", ${reportDisplayCurrency})
+      GROUP BY ct."name", p."currency"
     `,
     db.$queryRaw<BookingStatusRow[]>`
       SELECT b."status", COUNT(*) AS count
@@ -534,10 +579,22 @@ export async function buildFastStudioReportResponse(args: {
       LIMIT 20
     `,
     db.$queryRaw<SeriesRow[]>`
-      WITH booking_days AS (
+      WITH payment_days AS (
+        SELECT
+          DATE_TRUNC('day', p."createdAt") AS date,
+          SUM(${paymentRevenueSql})::float AS revenue
+        FROM "Payment" p
+        WHERE p."studioId" = ${studioId}
+          AND p."status" IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+          AND p."createdAt" >= ${startDate}
+          AND p."createdAt" < ${reportEndDate}
+          AND NOT EXISTS (SELECT 1 FROM "MerchOrder" mo WHERE mo."paymentId" = p."id")
+          ${paymentLocationClause}
+        GROUP BY DATE_TRUNC('day', p."createdAt")
+      ),
+      booking_days AS (
         SELECT
           DATE_TRUNC('day', cs."startTime") AS date,
-          SUM(${bookingRevenueSql})::float AS revenue,
           COUNT(b."id") FILTER (WHERE b."status" <> 'CANCELLED') AS bookings,
           COUNT(DISTINCT b."clientId") FILTER (WHERE b."status" <> 'CANCELLED') AS "uniqueClients"
         FROM "Booking" b
@@ -581,17 +638,18 @@ export async function buildFastStudioReportResponse(args: {
         GROUP BY DATE_TRUNC('day', c."createdAt")
       )
       SELECT
-        COALESCE(bd.date, cd.date, nd.date) AS date,
-        COALESCE(bd.revenue, 0)::float AS revenue,
+        COALESCE(pd.date, bd.date, cd.date, nd.date) AS date,
+        COALESCE(pd.revenue, 0)::float AS revenue,
         COALESCE(bd.bookings, 0) AS bookings,
         COALESCE(cd.classes, 0) AS classes,
         COALESCE(cd.attendance, 0) AS attendance,
         COALESCE(cd.capacity, 0)::float AS capacity,
         COALESCE(bd."uniqueClients", 0) AS "uniqueClients",
         COALESCE(nd."newClients", 0) AS "newClients"
-      FROM booking_days bd
-      FULL OUTER JOIN class_days cd ON cd.date = bd.date
-      FULL OUTER JOIN client_days nd ON nd.date = COALESCE(bd.date, cd.date)
+      FROM payment_days pd
+      FULL OUTER JOIN booking_days bd ON bd.date = pd.date
+      FULL OUTER JOIN class_days cd ON cd.date = COALESCE(pd.date, bd.date)
+      FULL OUTER JOIN client_days nd ON nd.date = COALESCE(pd.date, bd.date, cd.date)
       ORDER BY date ASC
     `,
   ])

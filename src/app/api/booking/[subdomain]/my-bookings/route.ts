@@ -6,6 +6,7 @@ import {
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
+import { hasRestorableCreditForUntrackedBooking } from "@/lib/location-scoped-credits"
 
 export async function GET(
   request: NextRequest,
@@ -19,6 +20,7 @@ export async function GET(
       select: {
         id: true,
         nonRefundableCancellationHours: true,
+        locationScopedCreditsEnabled: true,
       },
     })
 
@@ -71,7 +73,7 @@ export async function GET(
     })
 
     // Add cancellation policy info to each booking
-    const bookingsWithPolicy = bookings.map(booking => {
+    const bookingsWithPolicy = await Promise.all(bookings.map(async (booking) => {
       const { payment, creditLedger, ...bookingResponse } = booking
       const classStartTime = new Date(booking.classSession.startTime)
       const now = new Date()
@@ -97,8 +99,25 @@ export async function GET(
       } else {
         const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
         const hasSpentCreditLedger = creditLedger.some((entry) => entry.delta < 0)
+        const hasRestorableUntrackedCreditBooking =
+          !booking.paymentId &&
+          !payment &&
+          !hasSpentCreditLedger &&
+          !isUnsettledFutureReservation &&
+          (booking.paidAmount || 0) <= 0
+            ? await hasRestorableCreditForUntrackedBooking(db, {
+                studio,
+                studioId: studio.id,
+                clientId: decoded.clientId,
+                locationId: booking.classSession.location.id,
+                classStartTime: booking.classSession.startTime,
+                bookingCreatedAt: booking.createdAt,
+              })
+            : false
         const isCreditBooking =
-          !booking.paymentId && !payment && ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation)
+          !booking.paymentId &&
+          !payment &&
+          ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation || hasRestorableUntrackedCreditBooking)
         const isSpentCreditBooking = isCreditBooking && !isUnsettledFutureReservation
         const previewRefundAmount = (booking.paidAmount || 0) * 0.5
         const outcome = resolveBookingCancellationOutcome({
@@ -130,7 +149,7 @@ export async function GET(
         cancellationPolicy,
         hoursUntilClass: Math.round(hoursUntilClass * 10) / 10
       }
-    })
+    }))
 
     return NextResponse.json(bookingsWithPolicy)
   } catch {

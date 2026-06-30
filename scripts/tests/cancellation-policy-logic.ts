@@ -21,9 +21,9 @@ function run() {
     lateFeePercent: 0,
   })
   assert.deepEqual(resolveCancellationPolicy(18, 12), {
-    type: "LATE",
-    refundMultiplier: 0.5,
-    lateFeePercent: 50,
+    type: "FREE",
+    refundMultiplier: 1,
+    lateFeePercent: 0,
   })
   assert.deepEqual(resolveCancellationPolicy(3, 12), {
     type: "NO_REFUND",
@@ -43,30 +43,29 @@ function run() {
   assert.equal(freeCredit.refundAmount, 0)
   assert.match(freeCredit.message, /class credit has been restored/)
 
-  const lateCredit = resolveBookingCancellationOutcome({
+  const windowCredit = resolveBookingCancellationOutcome({
     hoursUntilClass: 18,
     nonRefundableCancellationHours: 12,
     paidAmount: 24,
     isCreditBooking: true,
   })
-  assert.equal(lateCredit.cancellationType, "LATE")
-  assert.equal(lateCredit.shouldRestoreCredit, false)
-  assert.equal(lateCredit.refundStatus, "CREDIT_FORFEITED")
-  assert.equal(lateCredit.refundAmount, 0)
-  assert.match(lateCredit.message, /class credit used for this booking will not be restored/)
+  assert.equal(windowCredit.cancellationType, "FREE")
+  assert.equal(windowCredit.shouldRestoreCredit, true)
+  assert.equal(windowCredit.refundStatus, "CREDIT_RESTORED")
+  assert.equal(windowCredit.refundAmount, 0)
+  assert.match(windowCredit.message, /class credit has been restored/)
 
-  const lateCard = resolveBookingCancellationOutcome({
+  const windowCard = resolveBookingCancellationOutcome({
     hoursUntilClass: 18,
     nonRefundableCancellationHours: 12,
     paidAmount: 24,
     isCreditBooking: false,
-    formattedRefundAmount: "$12.00",
   })
-  assert.equal(lateCard.cancellationType, "LATE")
-  assert.equal(lateCard.shouldRestoreCredit, false)
-  assert.equal(lateCard.refundStatus, "NONE")
-  assert.equal(lateCard.refundAmount, 12)
-  assert.match(lateCard.message, /\$12\.00/)
+  assert.equal(windowCard.cancellationType, "FREE")
+  assert.equal(windowCard.shouldRestoreCredit, false)
+  assert.equal(windowCard.refundStatus, "NONE")
+  assert.equal(windowCard.refundAmount, 24)
+  assert.match(windowCard.message, /Full refund/)
 
   const freeNoPayment = resolveBookingCancellationOutcome({
     hoursUntilClass: 30,

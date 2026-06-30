@@ -810,7 +810,7 @@ export async function sendBookingConfirmationEmail(params: {
 
     <div style="background: #fef3c7; border-radius: 8px; padding: 15px; margin-top: 20px;">
       <p style="color: #92400e; font-size: 14px; margin: 0;">
-        <strong>Cancellation Policy:</strong> Free cancellation up to 24 hours before class. Late cancellations (12-24 hours) incur a 50% fee. No refunds within 12 hours of class time.
+        <strong>Cancellation Policy:</strong> Cancel outside the studio cancellation window to have your credit or payment returned. Cancellations inside the window are non-refundable.
       </p>
     </div>
 
@@ -1142,9 +1142,9 @@ export async function sendBookingCancellationEmail(params: {
   if (cancellationType === 'FREE' && refundAmount && refundAmount > 0) {
     refundMessage = `<p style="color: #059669; font-size: 16px; font-weight: 600;">A full refund of ${formattedRefundAmount} will be processed within 5-10 business days.</p>`
   } else if (cancellationType === 'LATE' && refundAmount && refundAmount > 0) {
-    refundMessage = `<p style="color: #d97706; font-size: 16px;">Due to late cancellation (within 24 hours), a 50% fee applies. You will be refunded ${formattedRefundAmount}.</p>`
+    refundMessage = `<p style="color: #d97706; font-size: 16px;">Due to late cancellation, a partial refund of ${formattedRefundAmount} will be processed.</p>`
   } else if (cancellationType === 'NO_REFUND') {
-    refundMessage = `<p style="color: #dc2626; font-size: 16px;">Due to cancellation within 12 hours of class time, no refund is available per our cancellation policy.</p>`
+    refundMessage = `<p style="color: #dc2626; font-size: 16px;">This cancellation is inside the studio cancellation window, so no refund is available per policy.</p>`
   }
 
   const html = `

@@ -1121,6 +1121,18 @@ export async function cancelClientBookingPlan(input: {
     }
   }
 
+  if (!bookingPlan.autoRenew) {
+    return {
+      ok: true as const,
+      alreadyCancelled: true as const,
+      accessUntil: bookingPlan.currentIntervalEnd || bookingPlan.nextChargeAt,
+      message:
+        bookingPlan.kind === "PACK"
+          ? "This class pack does not auto-renew."
+          : "This membership is not set to rebill.",
+    }
+  }
+
   const accessUntil = bookingPlan.currentIntervalEnd || bookingPlan.nextChargeAt
   await db.clientBookingPlan.update({
     where: { id: bookingPlan.id },

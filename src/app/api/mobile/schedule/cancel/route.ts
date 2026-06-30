@@ -15,7 +15,7 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
-import { grantClientCredits } from "@/lib/location-scoped-credits"
+import { grantClientCredits, hasRestorableCreditForUntrackedBooking } from "@/lib/location-scoped-credits"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -83,6 +83,7 @@ export async function POST(request: NextRequest) {
         notes: true,
         paidAmount: true,
         paymentId: true,
+        createdAt: true,
         payment: true,
         creditLedger: {
           where: {
@@ -157,8 +158,25 @@ export async function POST(request: NextRequest) {
     const hasSettledFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
     const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
     const hasSpentCreditLedger = booking.creditLedger.some((entry) => entry.delta < 0)
+    const hasRestorableUntrackedCreditBooking =
+      !booking.paymentId &&
+      !booking.payment &&
+      !hasSpentCreditLedger &&
+      !isUnsettledFutureReservation &&
+      (booking.paidAmount || 0) <= 0
+        ? await hasRestorableCreditForUntrackedBooking(db, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: booking.classSession.location.id,
+            classStartTime: booking.classSession.startTime,
+            bookingCreatedAt: booking.createdAt,
+          })
+        : false
     const isCreditBooking =
-      !booking.paymentId && !booking.payment && ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation)
+      !booking.paymentId &&
+      !booking.payment &&
+      ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation || hasRestorableUntrackedCreditBooking)
     const isSpentCreditBooking = isCreditBooking && !isUnsettledFutureReservation
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
@@ -274,6 +292,7 @@ export async function POST(request: NextRequest) {
       `refundStatus=${refundStatus}`,
       `refundAmount=${refundAmount.toFixed(2)}`,
       isCreditBooking ? "creditBooking=true" : null,
+      hasRestorableUntrackedCreditBooking ? "untrackedImportedCreditBooking=true" : null,
       isUnsettledFutureReservation ? "membershipFutureReservation=true" : null,
       refundReference ? `stripeRefundId=${refundReference}` : null,
     ]

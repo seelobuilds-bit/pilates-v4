@@ -290,14 +290,31 @@ async function fetchStandalonePaymentsWindow(args: {
         gte: startDate,
         lt: endDate,
       },
-      bookings: { none: {} },
       merchOrder: null,
-      ...(location?.name
+      ...(locationId
         ? {
-            description: {
-              contains: `(${location.name})`,
-              mode: "insensitive",
-            },
+            OR: [
+              {
+                bookings: {
+                  some: {
+                    classSession: {
+                      locationId,
+                    },
+                  },
+                },
+              },
+              ...(location?.name
+                ? [
+                    {
+                      bookings: { none: {} },
+                      description: {
+                        contains: `(${location.name})`,
+                        mode: "insensitive" as const,
+                      },
+                    },
+                  ]
+                : []),
+            ],
           }
         : {}),
     },

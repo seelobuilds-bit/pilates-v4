@@ -1,4 +1,3 @@
-export const DEFAULT_FREE_CANCELLATION_WINDOW_HOURS = 24
 export const DEFAULT_NON_REFUNDABLE_CANCELLATION_HOURS = 12
 
 export type CancellationPolicyType = "FREE" | "LATE" | "NO_REFUND"
@@ -20,19 +19,11 @@ export function getNonRefundableCancellationHours(
 }
 
 export function resolveCancellationPolicy(hoursUntilClass: number, nonRefundableCancellationHours: number) {
-  if (hoursUntilClass >= DEFAULT_FREE_CANCELLATION_WINDOW_HOURS) {
+  if (hoursUntilClass >= nonRefundableCancellationHours) {
     return {
       type: "FREE" as CancellationPolicyType,
       refundMultiplier: 1,
       lateFeePercent: 0,
-    }
-  }
-
-  if (hoursUntilClass >= nonRefundableCancellationHours) {
-    return {
-      type: "LATE" as CancellationPolicyType,
-      refundMultiplier: 0.5,
-      lateFeePercent: 50,
     }
   }
 
