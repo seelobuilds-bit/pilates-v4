@@ -21,7 +21,14 @@ export async function POST(
       classSessionId: classId,
       allowedTeacherId: session.user.teacherId,
       body,
-      allowedModes: ["existing_external", "existing_card", "guest", "create_client"],
+      allowedModes: [
+        "existing_external",
+        "existing_card",
+        "existing_credit",
+        "existing_comp",
+        "guest",
+        "create_client",
+      ],
       source: "teacher_schedule",
     })
 

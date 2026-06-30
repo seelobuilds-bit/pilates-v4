@@ -641,6 +641,12 @@ export default function BookingPage() {
     client?.locationScopedCreditsEnabled && selectedCreditLocationId
       ? client.creditBalances?.find((balance) => balance.locationId === selectedCreditLocationId)?.credits || 0
       : client?.credits || 0
+  const otherLocationCreditBalances =
+    client?.locationScopedCreditsEnabled && selectedCreditLocationId
+      ? client.creditBalances?.filter(
+          (balance) => balance.locationId !== selectedCreditLocationId && balance.credits > 0
+        ) || []
+      : []
   const selectedFutureMembershipPlan = resolveFutureMembershipCreditPlan(client, selectedSlot, selectedCreditLocationId)
   const canUseAnyMembershipCredit = selectedLocationCredits > 0 || Boolean(selectedFutureMembershipPlan)
 
@@ -2007,6 +2013,43 @@ export default function BookingPage() {
                         className="data-[state=checked]:bg-[var(--studio-primary)] focus-visible:ring-[var(--studio-primary)]"
                         style={{ "--studio-primary": primaryColor } as React.CSSProperties}
                       />
+                    </CardContent>
+                  </Card>
+                )}
+
+                {bookingType !== "single" && canUseAnyMembershipCredit && (
+                  <Card className="border-0 bg-emerald-50 shadow-none">
+                    <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p className="text-sm font-medium text-emerald-900">Credits available for this class</p>
+                        <p className="text-xs text-emerald-700">
+                          Switch to single class to book with your existing {selectedLocation?.name ? `${selectedLocation.name} ` : ""}credits.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-emerald-700 hover:bg-emerald-800"
+                        onClick={() => {
+                          setBookingType("single")
+                          setSelectedOfferId(null)
+                          setUseCredit(true)
+                        }}
+                      >
+                        Use credits
+                      </Button>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {bookingType === "single" && selectedLocationCredits === 0 && otherLocationCreditBalances.length > 0 && (
+                  <Card className="border-0 bg-amber-50 shadow-none">
+                    <CardContent className="p-4">
+                      <p className="text-sm font-medium text-amber-900">Credits are location specific</p>
+                      <p className="mt-1 text-xs text-amber-800">
+                        You have {otherLocationCreditBalances.map((balance) => `${balance.credits} at ${balance.locationName}`).join(", ")}.
+                        Select that location to use those credits.
+                      </p>
                     </CardContent>
                   </Card>
                 )}
