@@ -1182,7 +1182,7 @@ export default function BookingPage() {
   function canAddScheduleSlot(slot: TimeSlot, current = selectedScheduleSlots) {
     if (current.length === 0) return true
     const firstSlot = current[0]
-    return firstSlot.location.id === slot.location.id && firstSlot.classType.id === slot.classType.id
+    return firstSlot.location.id === slot.location.id
   }
 
   function toggleScheduleSlot(slot: TimeSlot) {
@@ -1482,6 +1482,27 @@ export default function BookingPage() {
 
   function calculatePrice() {
     if (!selectedClass) return 0
+    if (bookingType === "single" && selectedScheduleSlots.length > 1) {
+      return selectedScheduleSlots.reduce((sum, slot) => {
+        const slotFlow = resolveClassBookingFlowForLocation({
+          studioConfig: studioData?.bookingFlowConfig,
+          classOverride: slot.classType.bookingFlowConfig,
+          locationId: slot.location.id,
+          locationName: slot.location.name,
+        })
+        const slotOffer = resolveBookingFlowOffer(
+          slotFlow,
+          "single",
+          selectedOfferId || (slotFlow.defaultSelection.mode === "single" ? slotFlow.defaultSelection.offerId : null)
+        )
+        return sum + calculateBookingFlowPrice({
+          basePrice: slot.classType.price,
+          bookingType: "single",
+          flow: slotFlow,
+          offerId: slotOffer?.id,
+        })
+      }, 0)
+    }
     const sessionCount = selectedScheduleSlots.length > 1 ? selectedScheduleSlots.length : 1
     const basePrice = calculateBookingFlowPrice({
       basePrice: selectedClass.price,
@@ -1929,22 +1950,24 @@ export default function BookingPage() {
           Schedule
         </button>
       </div>
-      <button
-        type="button"
-        onClick={startCreditPurchase}
-        className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3 text-left transition hover:border-gray-300"
-      >
-        <span className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={primarySurfaceStyle}>
-            <ShoppingBag className="h-4 w-4" style={accentTextStyle} />
+      {step === "location" ? (
+        <button
+          type="button"
+          onClick={startCreditPurchase}
+          className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3 text-left transition hover:border-gray-300"
+        >
+          <span className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={primarySurfaceStyle}>
+              <ShoppingBag className="h-4 w-4" style={accentTextStyle} />
+            </span>
+            <span>
+              <span className="block text-sm font-semibold text-gray-900">Buy credits only</span>
+              <span className="block text-xs text-gray-500">Purchase a single credit, class pack, or membership to use later.</span>
+            </span>
           </span>
-          <span>
-            <span className="block text-sm font-semibold text-gray-900">Buy credits only</span>
-            <span className="block text-xs text-gray-500">Purchase a single credit, class pack, or membership to use later.</span>
-          </span>
-        </span>
-        <span className="text-sm font-medium" style={accentTextStyle}>Buy</span>
-      </button>
+          <span className="text-sm font-medium" style={accentTextStyle}>Buy</span>
+        </button>
+      ) : null}
     </div>
   ) : null
 
@@ -1957,16 +1980,7 @@ export default function BookingPage() {
         </div>
 
         <div className="mb-4 space-y-3 rounded-2xl border border-gray-200 bg-white p-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <select
-              value={scheduleDate}
-              onChange={(event) => setScheduleDate(event.target.value)}
-              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
-            >
-              {scheduleDateOptions.map((dateOption) => (
-                <option key={dateOption.date} value={dateOption.date}>{dateOption.label}</option>
-              ))}
-            </select>
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => setScheduleFiltersOpen((open) => !open)}
@@ -2030,7 +2044,7 @@ export default function BookingPage() {
                 <p className="text-sm font-semibold text-gray-900">
                   {selectedScheduleSlots.length} class{selectedScheduleSlots.length === 1 ? "" : "es"} selected
                 </p>
-                <p className="text-xs text-gray-500">Select more matching classes or continue to choose your plan.</p>
+                <p className="text-xs text-gray-500">Select more classes at {selectedScheduleSlots[0]?.location.name} or continue to choose your plan.</p>
               </div>
               <button
                 type="button"
@@ -2138,7 +2152,7 @@ export default function BookingPage() {
                       </p>
                     </div>
                     <span className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={primaryButtonStyle}>
-                      {slot.isFull ? "Join waitlist" : isSelected ? "Selected" : "Add"}
+                      {slot.isFull ? "Join waitlist" : isSelected ? "Selected" : "Select"}
                     </span>
                   </div>
                 </button>

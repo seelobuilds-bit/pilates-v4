@@ -160,12 +160,10 @@ export async function POST(
     }
 
     const orderedClassSessions = classSessionIds.map((id) => classSessions.find((session) => session.id === id)!).filter(Boolean)
-    const incompatibleSession = orderedClassSessions.find(
-      (session) => session.location.id !== classSession.location.id || session.classType.id !== classSession.classType.id
-    )
+    const incompatibleSession = orderedClassSessions.find((session) => session.location.id !== classSession.location.id)
     if (incompatibleSession) {
       return NextResponse.json(
-        { error: "Please choose classes from the same location and class type for one checkout" },
+        { error: "Please choose classes from the same location for one checkout" },
         { status: 400 }
       )
     }
@@ -499,7 +497,27 @@ export async function POST(
       packSize,
       offerId: bookingOffer.id,
     })
-    const totalAmount = bookingType === "single" ? baseTotalAmount * totalBookedSeats : baseTotalAmount
+    const totalAmount = bookingType === "single"
+      ? orderedClassSessions.reduce((sum, session) => {
+          const sessionFlow = resolveClassBookingFlowForLocation({
+            studioConfig: studio.appConfig?.bookingFlowConfig,
+            classOverride: session.classType.bookingFlowConfig,
+            locationId: session.location.id,
+            locationName: session.location.name,
+          })
+          const sessionOffer = resolveBookingFlowOffer(
+            sessionFlow,
+            "single",
+            typeof rawOfferId === "string" ? rawOfferId : sessionFlow.defaultSelection.mode === "single" ? sessionFlow.defaultSelection.offerId : null
+          )
+          return sum + calculateBookingFlowPrice({
+            basePrice: session.classType.price,
+            bookingType: "single",
+            flow: sessionFlow,
+            offerId: sessionOffer?.id,
+          }) * seatQuantity
+        }, 0)
+      : baseTotalAmount
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
 
     const paymentIntent = await stripe.paymentIntents.create(

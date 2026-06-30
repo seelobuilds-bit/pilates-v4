@@ -38,6 +38,7 @@ export function BookingPlanSelector({
   accentBadgeStyle,
   primaryColor,
   creditsOnly = false,
+  reservedClassCount = 1,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -48,6 +49,7 @@ export function BookingPlanSelector({
   accentBadgeStyle: React.CSSProperties
   primaryColor: string
   creditsOnly?: boolean
+  reservedClassCount?: number
 }) {
   const [expandedMode, setExpandedMode] = useState<BookingFlowMode | null>(null)
   const singleOffers = flow.singleOffers
@@ -156,9 +158,12 @@ export function BookingPlanSelector({
   const maxSubscriptionSaving = subscriptionSavings.reduce((max, value) => Math.max(max, value), 0)
   const maxPackSaving = packSavings.reduce((max, value) => Math.max(max, value), 0)
   const maxIntroSaving = introSavings.reduce((max, value) => Math.max(max, value), 0)
+  const isMultiClassSelection = !creditsOnly && reservedClassCount > 1
   const singleHeadline =
     creditsOnly
       ? normalizedSingleOffer?.label ?? "Single Credit"
+      : isMultiClassSelection
+        ? "Drop-in Classes"
       : normalizedSingleOffer?.pricingMode === "classPrice" &&
         !normalizedSingleOffer.fixedPrice &&
         (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
@@ -166,7 +171,9 @@ export function BookingPlanSelector({
         : normalizedSingleOffer?.label ?? "Single Session"
   const singleDescription =
     creditsOnly
-      ? normalizedSingleOffer?.description || "Buy one class credit to use later."
+      ? "Buy one class credit to use later."
+      : isMultiClassSelection
+        ? "Pay for just these classes"
       : normalizedSingleOffer?.pricingMode === "classPrice" &&
         !normalizedSingleOffer.fixedPrice &&
         (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
@@ -225,7 +232,11 @@ export function BookingPlanSelector({
                       </Badge>
                     </div>
                     <p className="text-sm text-gray-500">
-                      {introOffers.length > 1 ? "First booking only starter credits" : selectedIntroOffer?.description ?? introOffers[0]?.description}
+                      {creditsOnly
+                        ? introOffers.length > 1
+                          ? "Buy first-booking starter credits to use later."
+                          : `Buy ${selectedIntroOffer?.packSize ?? introOffers[0]?.packSize ?? 1} starter credits to use later.`
+                        : introOffers.length > 1 ? "First booking only starter credits" : selectedIntroOffer?.description ?? introOffers[0]?.description}
                     </p>
                   </div>
                 </div>
@@ -289,7 +300,9 @@ export function BookingPlanSelector({
                               )}
                             </Badge>
                           </div>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-sm text-gray-500">
+                            {creditsOnly ? `Buy ${offer.packSize} starter credits to use later.` : offer.description}
+                          </p>
                           <p className="text-xs text-gray-400 mt-1">{offer.packSize} starter credits - first booking only</p>
                         </div>
                         <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
@@ -383,7 +396,9 @@ export function BookingPlanSelector({
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <p className="font-medium text-gray-900">{offer.label}</p>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-sm text-gray-500">
+                            {creditsOnly ? "Buy one class credit to use later." : offer.description}
+                          </p>
                         </div>
                         <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
                       </div>
@@ -440,7 +455,11 @@ export function BookingPlanSelector({
                             )}
                       </Badge>
                     </div>
-                    <p className="text-sm text-gray-500">{selectedRecurringOffer.description}</p>
+                    <p className="text-sm text-gray-500">
+                      {creditsOnly
+                        ? `Buy ${selectedRecurringOffer.creditsPerInterval} credit${selectedRecurringOffer.creditsPerInterval === 1 ? "" : "s"} every ${selectedRecurringOffer.intervalCount > 1 ? `${selectedRecurringOffer.intervalCount} ` : ""}${selectedRecurringOffer.billingInterval}${selectedRecurringOffer.intervalCount > 1 ? "s" : ""}.`
+                        : selectedRecurringOffer.description}
+                    </p>
                   </div>
                 </div>
                 {subscriptionOffers.length > 1 ? (
@@ -507,7 +526,11 @@ export function BookingPlanSelector({
                               )}
                             </Badge>
                           </div>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-sm text-gray-500">
+                            {creditsOnly
+                              ? `Buy ${offer.creditsPerInterval} credit${offer.creditsPerInterval === 1 ? "" : "s"} every ${offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}${offer.billingInterval}${offer.intervalCount > 1 ? "s" : ""}.`
+                              : offer.description}
+                          </p>
                           <p className="text-xs text-gray-400 mt-1">{describeSubscriptionCadence(offer)}</p>
                         </div>
                         <p className="font-semibold text-gray-900">
@@ -576,7 +599,11 @@ export function BookingPlanSelector({
                       </Badge>
                     </div>
                     <p className="text-sm text-gray-500">
-                      {packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
+                      {creditsOnly
+                        ? packOffers.length > 1
+                          ? "Buy a bundle of credits to use later."
+                          : `Buy ${selectedPackOffer?.packSize ?? packOffers[0]?.packSize ?? 1} credits to use later.`
+                        : packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
                     </p>
                   </div>
                 </div>

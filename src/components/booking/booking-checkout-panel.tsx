@@ -150,6 +150,7 @@ export function BookingCheckoutPanel({
           primaryColor={primaryColor}
           onChoose={onChoose}
           creditsOnly={creditsOnly}
+          reservedClassCount={reservedClassCount}
         />
 
         {bookingType === "recurring" && selectedSubscriptionOffer ? (
