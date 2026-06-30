@@ -733,7 +733,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return
-    const syncMobileState = () => setIsCompactMobile(window.innerWidth < 430)
+    const syncMobileState = () => setIsCompactMobile(window.innerWidth < 640)
     syncMobileState()
     window.addEventListener("resize", syncMobileState)
     return () => window.removeEventListener("resize", syncMobileState)
