@@ -21,6 +21,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
+import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -40,12 +41,36 @@ function normalizeSeatQuantity(value: unknown) {
   return Math.min(10, Math.max(1, Math.trunc(parsed)))
 }
 
-function normalizeClassSessionIds(primaryId: unknown, value: unknown) {
-  const ids = Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
-    : []
-  if (typeof primaryId === "string" && primaryId.trim()) ids.unshift(primaryId)
-  return Array.from(new Set(ids.map((entry) => entry.trim()))).slice(0, 12)
+function normalizeClassSessionQuantities(
+  primaryId: unknown,
+  idsValue: unknown,
+  quantitiesValue: unknown,
+  fallbackQuantity: number
+) {
+  const ids: string[] = []
+  const quantities = new Map<string, number>()
+
+  if (typeof primaryId === "string" && primaryId.trim()) ids.push(primaryId.trim())
+  if (Array.isArray(idsValue)) {
+    ids.push(...idsValue.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0).map((entry) => entry.trim()))
+  }
+  if (Array.isArray(quantitiesValue)) {
+    for (const entry of quantitiesValue) {
+      if (!entry || typeof entry !== "object") continue
+      const classSessionId = "classSessionId" in entry && typeof entry.classSessionId === "string" ? entry.classSessionId.trim() : ""
+      if (!classSessionId) continue
+      const quantity = normalizeSeatQuantity("quantity" in entry ? entry.quantity : fallbackQuantity)
+      ids.push(classSessionId)
+      quantities.set(classSessionId, quantity)
+    }
+  }
+
+  return Array.from(new Set(ids))
+    .slice(0, 12)
+    .map((classSessionId) => ({
+      classSessionId,
+      quantity: quantities.get(classSessionId) || fallbackQuantity,
+    }))
 }
 
 // POST - Create payment setup for booking flow.
@@ -71,7 +96,13 @@ export async function POST(
       waitlistClaimId,
     } = body
     const seatQuantity = normalizeSeatQuantity(body?.quantity)
-    const classSessionIds = normalizeClassSessionIds(classSessionId, body?.classSessionIds)
+    const classSessionQuantities = normalizeClassSessionQuantities(
+      classSessionId,
+      body?.classSessionIds,
+      body?.classSessionQuantities,
+      seatQuantity
+    )
+    const classSessionIds = classSessionQuantities.map((entry) => entry.classSessionId)
     const isMultiSessionCheckout = classSessionIds.length > 1
 
     if (
@@ -101,6 +132,7 @@ export async function POST(
         stripeCurrency: true,
         country: true,
         timezone: true,
+        locationScopedCreditsEnabled: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         stripeAccounts: {
@@ -167,7 +199,9 @@ export async function POST(
         { status: 400 }
       )
     }
-    const totalBookedSeats = orderedClassSessions.length * seatQuantity
+    const quantityForSession = (sessionId: string) =>
+      classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
+    const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
 
     const paymentAccount = resolveStripeAccountFromStudio(studio, {
       locationId: classSession.location.id,
@@ -286,7 +320,7 @@ export async function POST(
       }
     }
 
-    if (waitlistClaimId && (seatQuantity > 1 || isMultiSessionCheckout)) {
+    if (waitlistClaimId && (totalBookedSeats > 1 || isMultiSessionCheckout)) {
       return NextResponse.json({ error: "Waitlist claims can only book one spot" }, { status: 400 })
     }
 
@@ -313,7 +347,7 @@ export async function POST(
         const availability = await getClassAvailabilityWithWaitlist(tx, session.id, {
           ignoreWaitlistId: validWaitlistClaim?.id || null,
         })
-        if (!availability || availability.spotsLeft < seatQuantity) {
+        if (!availability || availability.spotsLeft < quantityForSession(session.id)) {
           throw new Error("Class is full")
         }
       }
@@ -379,10 +413,26 @@ export async function POST(
         flow: sessionFlow,
         offerId: sessionOffer?.id,
       })
-      return Array.from({ length: seatQuantity }, () => price)
+      return Array.from({ length: quantityForSession(session.id) }, () => price)
     })
-    const extraDropInAmount = (includedCredits: number) =>
-      singleSeatPrices.slice(Math.max(0, includedCredits)).reduce((sum, price) => sum + price, 0)
+    const existingCreditBalance = bookingType === "single"
+      ? 0
+      : await db.$transaction((tx) =>
+          getClientCreditBalance(tx, {
+            studio,
+            studioId: studio.id,
+            clientId: client.id,
+            locationId: classSession.location.id,
+          })
+        )
+    const existingCreditsAppliedFor = (includedCredits: number) =>
+      Math.min(existingCreditBalance, Math.max(0, singleSeatPrices.length - includedCredits))
+    const extraDropInAmountAfterExistingCredits = (includedCredits: number) => {
+      const existingCreditsApplied = existingCreditsAppliedFor(includedCredits)
+      return singleSeatPrices
+        .slice(Math.max(0, includedCredits + existingCreditsApplied))
+        .reduce((sum, price) => sum + price, 0)
+    }
     const singleCheckoutAmount = singleSeatPrices.reduce((sum, price) => sum + price, 0)
 
     if (bookingType === "recurring") {
@@ -423,7 +473,8 @@ export async function POST(
       }
       const recurringLabel = bookingOffer.label
       const creditsPerInterval = bookingOffer.creditsPerInterval || 1
-      const recurringTotalAmount = recurringBaseAmount + extraDropInAmount(creditsPerInterval)
+      const existingCreditsApplied = existingCreditsAppliedFor(creditsPerInterval)
+      const recurringTotalAmount = recurringBaseAmount + extraDropInAmountAfterExistingCredits(creditsPerInterval)
       const recurringAmountMinor = toMinorCurrencyAmount(recurringTotalAmount, currency)
       const paymentIntent = await stripe.paymentIntents.create(
         {
@@ -439,6 +490,7 @@ export async function POST(
             studioId: studio.id,
             classSessionId: classSession.id,
             classSessionIds: JSON.stringify(classSessionIds),
+            classSessionQuantities: JSON.stringify(classSessionQuantities),
             sessionCount: String(orderedClassSessions.length),
             className: classSession.classType.name,
             classDate: new Date(classSession.startTime).toISOString(),
@@ -449,6 +501,7 @@ export async function POST(
             offerLabel: recurringLabel,
             creditsPurchased: String(creditsPerInterval),
             includedCredits: String(creditsPerInterval),
+            existingCreditsApplied: String(existingCreditsApplied),
             offerBaseAmountMajor: String(recurringBaseAmount),
             extraDropInAmountMajor: String(recurringTotalAmount - recurringBaseAmount),
             quantity: String(seatQuantity),
@@ -515,7 +568,8 @@ export async function POST(
     })
     const totalAmount = bookingType === "single"
       ? singleCheckoutAmount
-      : baseTotalAmount + extraDropInAmount(creditsPurchased)
+      : baseTotalAmount + extraDropInAmountAfterExistingCredits(creditsPurchased)
+    const existingCreditsApplied = bookingType === "single" ? 0 : existingCreditsAppliedFor(creditsPurchased)
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
 
     const paymentIntent = await stripe.paymentIntents.create(
@@ -532,6 +586,7 @@ export async function POST(
           studioId: studio.id,
           classSessionId: classSession.id,
           classSessionIds: JSON.stringify(classSessionIds),
+          classSessionQuantities: JSON.stringify(classSessionQuantities),
           sessionCount: String(orderedClassSessions.length),
           className: classSession.classType.name,
           classDate: new Date(classSession.startTime).toISOString(),
@@ -542,6 +597,7 @@ export async function POST(
           offerLabel: bookingOffer.label,
           creditsPurchased: String(creditsPurchased),
           includedCredits: String(creditsPurchased),
+          existingCreditsApplied: String(existingCreditsApplied),
           offerBaseAmountMajor: String(baseTotalAmount),
           extraDropInAmountMajor: String(totalAmount - baseTotalAmount),
           quantity: String(seatQuantity),

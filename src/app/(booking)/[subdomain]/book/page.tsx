@@ -28,7 +28,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { formatCurrency } from "@/lib/utils"
 import { 
-  MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle, CalendarDays, ShoppingBag, SlidersHorizontal
+  MapPin, CreditCard, Clock, Lock, LogOut, CheckCircle, Mail, CalendarCheck, Loader2, AlertCircle, CalendarDays, ShoppingBag, SlidersHorizontal, Minus, Plus
 } from "lucide-react"
 
 const TRACKING_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{5,127}$/
@@ -620,6 +620,7 @@ export default function BookingPage() {
   const [scheduleTeacherId, setScheduleTeacherId] = useState<string>("all")
   const [scheduleFiltersOpen, setScheduleFiltersOpen] = useState(false)
   const [selectedScheduleSlots, setSelectedScheduleSlots] = useState<TimeSlot[]>([])
+  const [selectedScheduleQuantities, setSelectedScheduleQuantities] = useState<Record<string, number>>({})
   const [dateOffset, setDateOffset] = useState(0)
   const [isCompactMobile, setIsCompactMobile] = useState(false)
   const [waitlistIntent, setWaitlistIntent] = useState(false)
@@ -911,7 +912,8 @@ export default function BookingPage() {
   }, [autoRenew, bookingType, packSize, resolvedBookingFlow, selectedOfferId])
 
   useEffect(() => {
-    if (selectedScheduleSlots.length > 1) {
+    const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
+    if (selectedScheduleSlots.length > 0 && selectedSeatCount > 1) {
       setUseCredit(false)
       return
     }
@@ -921,7 +923,7 @@ export default function BookingPage() {
       return
     }
     setUseCredit(false)
-  }, [bookingType, canUseAnyMembershipCredit, selectedScheduleSlots.length])
+  }, [bookingType, canUseAnyMembershipCredit, selectedScheduleSlots.length, selectedScheduleQuantities, seatQuantity])
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return
@@ -1166,6 +1168,7 @@ export default function BookingPage() {
   function selectScheduleSlotAndContinue(slot: TimeSlot) {
     setCheckoutIntent("booking")
     setSelectedScheduleSlots([slot])
+    setSelectedScheduleQuantities({ [slot.id]: 1 })
     setSelectedLocation(slot.location)
     setSelectedClass(slot.classType)
     applyBookingFlowDefaultsForClass(slot.classType, slot.location)
@@ -1185,6 +1188,23 @@ export default function BookingPage() {
     return firstSlot.location.id === slot.location.id
   }
 
+  function getScheduleSlotQuantity(slotId: string) {
+    return Math.max(1, selectedScheduleQuantities[slotId] || 1)
+  }
+
+  function getScheduleSlotMaxQuantity(slot: TimeSlot) {
+    return Math.max(1, Math.min(10, slot.spotsLeft || 1))
+  }
+
+  function getSelectedScheduleSeatCount(slots = selectedScheduleSlots) {
+    return slots.reduce((sum, slot) => sum + getScheduleSlotQuantity(slot.id), 0)
+  }
+
+  function clearScheduleSelection() {
+    setSelectedScheduleSlots([])
+    setSelectedScheduleQuantities({})
+  }
+
   function toggleScheduleSlot(slot: TimeSlot) {
     if (slot.isFull) {
       selectScheduleSlotAndContinue(slot)
@@ -1192,12 +1212,26 @@ export default function BookingPage() {
     }
     setSelectedScheduleSlots((current) => {
       if (current.some((entry) => entry.id === slot.id)) {
+        setSelectedScheduleQuantities((quantities) => {
+          const next = { ...quantities }
+          delete next[slot.id]
+          return next
+        })
         return current.filter((entry) => entry.id !== slot.id)
       }
       if (!canAddScheduleSlot(slot, current)) {
         return current
       }
+      setSelectedScheduleQuantities((quantities) => ({ ...quantities, [slot.id]: quantities[slot.id] || 1 }))
       return [...current, slot].sort((left, right) => new Date(left.startTime).getTime() - new Date(right.startTime).getTime())
+    })
+  }
+
+  function adjustScheduleSlotQuantity(slot: TimeSlot, delta: number) {
+    setSelectedScheduleQuantities((current) => {
+      const currentQuantity = Math.max(1, current[slot.id] || 1)
+      const nextQuantity = Math.max(1, Math.min(getScheduleSlotMaxQuantity(slot), currentQuantity + delta))
+      return { ...current, [slot.id]: nextQuantity }
     })
   }
 
@@ -1233,7 +1267,7 @@ export default function BookingPage() {
     if (!nextLocation || !nextClass) return
 
     setCheckoutIntent("credits")
-    setSelectedScheduleSlots([])
+    clearScheduleSelection()
     setSelectedLocation(nextLocation)
     setSelectedClass(nextClass)
     applyBookingFlowDefaultsForClass(nextClass, nextLocation)
@@ -1303,10 +1337,18 @@ export default function BookingPage() {
     async function createPaymentIntent() {
       if (step !== "checkout" || !client || !studioData?.stripeEnabled || clientSecret) return
       if (!paymentIntentRequested) return
-      const selectedClassSessionIds = selectedScheduleSlots.length > 1
+      const selectedClassSessionIds = selectedScheduleSlots.length > 0
         ? selectedScheduleSlots.map((slot) => slot.id)
         : selectedSlot
           ? [selectedSlot.id]
+          : []
+      const selectedClassSessionQuantities = selectedScheduleSlots.length > 0
+        ? selectedScheduleSlots.map((slot) => ({
+            classSessionId: slot.id,
+            quantity: getScheduleSlotQuantity(slot.id),
+          }))
+        : selectedSlot
+          ? [{ classSessionId: selectedSlot.id, quantity: seatQuantity }]
           : []
       if (checkoutIntent === "booking") {
         if (!selectedSlot) return
@@ -1339,6 +1381,7 @@ export default function BookingPage() {
               : {
                   classSessionId: selectedSlot!.id,
                   classSessionIds: selectedClassSessionIds,
+                  classSessionQuantities: selectedClassSessionQuantities,
                   clientEmail: client.email,
                   clientFirstName: client.firstName,
                   clientLastName: client.lastName,
@@ -1348,7 +1391,7 @@ export default function BookingPage() {
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
                   waitlistClaimId: waitlistClaim?.id,
-                  quantity: selectedScheduleSlots.length > 1 ? 1 : seatQuantity,
+                  quantity: selectedScheduleSlots.length > 0 ? 1 : seatQuantity,
                 }
           )
           }
@@ -1394,6 +1437,7 @@ export default function BookingPage() {
     waitlistIntent,
     waitlistClaim?.id,
     seatQuantity,
+    selectedScheduleQuantities,
   ])
 
   useEffect(() => {
@@ -1405,7 +1449,7 @@ export default function BookingPage() {
     setSavedPaymentMethod(null)
     setPaymentError(null)
     setPaymentIntentRequested(false)
-  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
+  }, [step, checkoutIntent, bookingType, selectedBookingOffer?.id, packSize, autoRenew, useCredit, selectedSlot?.id, selectedScheduleSlots.map((slot) => slot.id).join("|"), JSON.stringify(selectedScheduleQuantities), selectedLocation?.id, selectedClass?.id, waitlistIntent, waitlistClaim?.id, seatQuantity])
 
   // Handle successful payment completion
   function handlePaymentSuccess(bookingData: BookingDetails) {
@@ -1415,9 +1459,15 @@ export default function BookingPage() {
 
   async function handleConfirmBooking() {
     if (!selectedSlot || !client) return
-    const classSessionIds = selectedScheduleSlots.length > 1
+    const classSessionIds = selectedScheduleSlots.length > 0
       ? selectedScheduleSlots.map((slot) => slot.id)
       : [selectedSlot.id]
+    const classSessionQuantities = selectedScheduleSlots.length > 0
+      ? selectedScheduleSlots.map((slot) => ({
+          classSessionId: slot.id,
+          quantity: getScheduleSlotQuantity(slot.id),
+        }))
+      : [{ classSessionId: selectedSlot.id, quantity: seatQuantity }]
     setBookingLoading(true)
 
     try {
@@ -1428,6 +1478,7 @@ export default function BookingPage() {
         body: JSON.stringify({
           classSessionId: selectedSlot.id,
           classSessionIds,
+          classSessionQuantities,
           bookingType,
           offerId: selectedBookingOffer?.id,
           packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
@@ -1435,7 +1486,7 @@ export default function BookingPage() {
           useCredit: bookingType === "single" ? useCredit : false,
           trackingCode: activeTrackingCode,
           waitlistClaimId: waitlistClaim?.id,
-          quantity: selectedScheduleSlots.length > 1 ? 1 : seatQuantity,
+          quantity: selectedScheduleSlots.length > 0 ? 1 : seatQuantity,
         })
       })
 
@@ -1500,17 +1551,19 @@ export default function BookingPage() {
         flow: slotFlow,
         offerId: slotOffer?.id,
       })
-      return Array.from({ length: selectedScheduleSlots.length > 1 ? 1 : seatQuantity }, () => price)
+      const quantity = selectedScheduleSlots.length > 0 ? getScheduleSlotQuantity(slot.id) : seatQuantity
+      return Array.from({ length: quantity }, () => price)
     })
   }
 
   function calculateCheckoutPriceFor(mode: BookingFlowMode, offerId?: string | null, packSizeOverride?: number) {
     if (!selectedClass) return 0
     const singlePrices = getSelectedScheduleSinglePrices()
-    if (mode === "single" && selectedScheduleSlots.length > 1) {
+    const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
+    if (mode === "single" && selectedScheduleSlots.length > 0) {
       return singlePrices.reduce((sum, price) => sum + price, 0)
     }
-    const sessionCount = selectedScheduleSlots.length > 1 ? selectedScheduleSlots.length : 1
+    const sessionCount = selectedScheduleSlots.length > 0 ? selectedSeatCount : 1
     const offer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId ?? selectedOfferId)
     const resolvedPackSize =
       (mode === "pack" || mode === "intro") && offer && "packSize" in offer
@@ -1524,15 +1577,31 @@ export default function BookingPage() {
       offerId: offer?.id ?? offerId ?? selectedBookingOffer?.id,
     })
     if (mode === "single") return basePrice * seatQuantity * sessionCount
-    if (selectedScheduleSlots.length <= 1) return basePrice
+    if (selectedScheduleSlots.length === 0 || selectedSeatCount <= 1) return basePrice
     const includedCredits =
       mode === "recurring" && offer && "creditsPerInterval" in offer
         ? offer.creditsPerInterval
         : (mode === "pack" || mode === "intro") && offer && "packSize" in offer
           ? offer.packSize
           : 0
-    const extraDropIns = singlePrices.slice(Math.max(0, includedCredits)).reduce((sum, price) => sum + price, 0)
+    const existingCreditsApplied = Math.min(selectedLocationCredits, Math.max(0, singlePrices.length - includedCredits))
+    const extraDropIns = singlePrices
+      .slice(Math.max(0, includedCredits + existingCreditsApplied))
+      .reduce((sum, price) => sum + price, 0)
     return basePrice + extraDropIns
+  }
+
+  function getExistingCreditsAppliedForCheckout(mode: BookingFlowMode, offerId?: string | null, packSizeOverride?: number) {
+    if (selectedScheduleSlots.length === 0 || mode === "single") return 0
+    const singlePrices = getSelectedScheduleSinglePrices()
+    const offer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId ?? selectedOfferId)
+    const includedCredits =
+      mode === "recurring" && offer && "creditsPerInterval" in offer
+        ? offer.creditsPerInterval
+        : (mode === "pack" || mode === "intro") && offer && "packSize" in offer
+          ? offer.packSize
+          : (mode === "pack" || mode === "intro" ? packSizeOverride ?? packSize : 0)
+    return Math.min(selectedLocationCredits, Math.max(0, singlePrices.length - includedCredits))
   }
 
   function calculatePrice() {
@@ -1540,7 +1609,7 @@ export default function BookingPage() {
   }
 
   const maxSeatQuantity = (() => {
-    if (selectedScheduleSlots.length > 1) return 1
+    if (selectedScheduleSlots.length > 0) return 1
     if (!selectedSlot || waitlistClaim) return 1
     const spotsLeft = Math.max(1, selectedSlot.spotsLeft || 1)
     if (bookingType === "intro" && selectedIntroOffer) return Math.max(1, Math.min(spotsLeft, selectedIntroOffer.packSize))
@@ -1940,8 +2009,12 @@ export default function BookingPage() {
   } satisfies React.CSSProperties
   const isCreditCheckout = checkoutIntent === "credits"
   const selectedBookingSlots = !isCreditCheckout && selectedScheduleSlots.length > 0 ? selectedScheduleSlots : selectedSlot ? [selectedSlot] : []
-  const isMultiClassCheckout = selectedBookingSlots.length > 1
-  const bookedClassCount = Math.max(1, selectedBookingSlots.length)
+  const bookedClassCount = Math.max(
+    1,
+    !isCreditCheckout && selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : selectedBookingSlots.length
+  )
+  const isMultiClassCheckout = bookedClassCount > 1
+  const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
   const totalPrice = !isCreditCheckout && bookingType === "single" && useCredit ? 0 : calculatePrice()
   const scheduleDateOptions = availableDates
 
@@ -2005,7 +2078,7 @@ export default function BookingPage() {
         </div>
 
         <div className="mb-4 space-y-3 rounded-2xl border border-gray-200 bg-white p-3">
-          <div className="flex justify-end">
+          <div className="flex justify-start">
             <button
               type="button"
               onClick={() => setScheduleFiltersOpen((open) => !open)}
@@ -2021,7 +2094,7 @@ export default function BookingPage() {
                 value={scheduleLocationId}
                 onChange={(event) => {
                   setScheduleLocationId(event.target.value)
-                  setSelectedScheduleSlots([])
+                  clearScheduleSelection()
                 }}
                 className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
               >
@@ -2034,7 +2107,7 @@ export default function BookingPage() {
                 value={scheduleClassTypeId}
                 onChange={(event) => {
                   setScheduleClassTypeId(event.target.value)
-                  setSelectedScheduleSlots([])
+                  clearScheduleSelection()
                 }}
                 className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
               >
@@ -2047,7 +2120,7 @@ export default function BookingPage() {
                 value={scheduleTeacherId}
                 onChange={(event) => {
                   setScheduleTeacherId(event.target.value)
-                  setSelectedScheduleSlots([])
+                  clearScheduleSelection()
                 }}
                 className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700"
               >
@@ -2067,20 +2140,23 @@ export default function BookingPage() {
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-gray-900">
-                  {selectedScheduleSlots.length} class{selectedScheduleSlots.length === 1 ? "" : "es"} selected
+                  {bookedClassCount} spot{bookedClassCount === 1 ? "" : "s"} selected
                 </p>
                 <p className="text-xs text-gray-500">Select more classes at {selectedScheduleSlots[0]?.location.name} or continue to choose your plan.</p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedScheduleSlots([])}
+                onClick={clearScheduleSelection}
                 className="text-xs font-medium text-gray-500 hover:text-gray-900"
               >
                 Clear
               </button>
             </div>
             <div className="space-y-2">
-              {selectedScheduleSlots.map((slot) => (
+              {selectedScheduleSlots.map((slot) => {
+                const quantity = getScheduleSlotQuantity(slot.id)
+                const maxQuantity = getScheduleSlotMaxQuantity(slot)
+                return (
                 <div key={slot.id} className="flex items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-gray-900">{slot.classType.name}</p>
@@ -2088,15 +2164,47 @@ export default function BookingPage() {
                       {formatDateInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), { weekday: "short", month: "short", day: "numeric" })} at {formatTimeInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone))} · {slot.location.name}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedScheduleSlots((current) => current.filter((entry) => entry.id !== slot.id))}
-                    className="text-xs font-medium text-gray-500 hover:text-gray-900"
-                  >
-                    Remove
-                  </button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex h-9 items-center overflow-hidden rounded-lg border border-gray-200 bg-white">
+                      <button
+                        type="button"
+                        onClick={() => adjustScheduleSlotQuantity(slot, -1)}
+                        disabled={quantity <= 1}
+                        className="flex h-9 w-9 items-center justify-center text-gray-500 transition hover:bg-gray-50 disabled:opacity-35"
+                        aria-label="Reduce spots"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="min-w-12 px-2 text-center text-xs font-semibold text-gray-900">
+                        {quantity} spot{quantity === 1 ? "" : "s"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => adjustScheduleSlotQuantity(slot, 1)}
+                        disabled={quantity >= maxQuantity}
+                        className="flex h-9 w-9 items-center justify-center text-gray-500 transition hover:bg-gray-50 disabled:opacity-35"
+                        aria-label="Add spots"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedScheduleSlots((current) => current.filter((entry) => entry.id !== slot.id))
+                        setSelectedScheduleQuantities((quantities) => {
+                          const next = { ...quantities }
+                          delete next[slot.id]
+                          return next
+                        })
+                      }}
+                      className="text-xs font-medium text-gray-500 hover:text-gray-900"
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </div>
-              ))}
+              )})}
             </div>
             <button
               type="button"
@@ -2316,7 +2424,7 @@ export default function BookingPage() {
                 isCreditCheckout
                   ? "Book classes later"
                   : isMultiClassCheckout
-                    ? `${bookedClassCount} class${bookedClassCount === 1 ? "" : "es"}`
+                    ? `${bookedClassCount} spot${bookedClassCount === 1 ? "" : "s"}`
                     : `${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { month: "short", day: "numeric" }) : ""} at ${selectedSlot ? formatSlotTime(selectedSlot, studioTimeZone) : ""}`
               }
               scheduleValue={
@@ -2324,7 +2432,11 @@ export default function BookingPage() {
                   ? null
                   : isMultiClassCheckout
                     ? selectedBookingSlots
-                        .map((slot) => `${formatDateInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), { weekday: "short", month: "short", day: "numeric" })} ${formatTimeInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone))}`)
+                        .map((slot) => {
+                          const quantity = getScheduleSlotQuantity(slot.id)
+                          const suffix = quantity > 1 ? ` x ${quantity}` : ""
+                          return `${formatDateInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone), { weekday: "short", month: "short", day: "numeric" })} ${formatTimeInTimeZone(slot.startTime, resolveSlotTimeZone(slot, studioTimeZone))}${suffix}`
+                        })
                         .join(", ")
                     : bookingType === "recurring" ? `Every ${selectedSlot ? formatSlotDate(selectedSlot, studioTimeZone, { weekday: "long" }) : ""}` : null
               }
@@ -2345,6 +2457,8 @@ export default function BookingPage() {
                   ? selectedLocationCredits > 0
                     ? `Using ${seatQuantity} class credit${seatQuantity === 1 ? "" : "s"} for this booking.`
                     : `Reserving ${seatQuantity} credit${seatQuantity === 1 ? "" : "s"} from your next membership period.`
+                  : !isCreditCheckout && bookingType !== "single" && existingCreditsAppliedForCheckout > 0
+                    ? `Using ${existingCreditsAppliedForCheckout} existing credit${existingCreditsAppliedForCheckout === 1 ? "" : "s"} for the extra selected spot${existingCreditsAppliedForCheckout === 1 ? "" : "s"}.`
                   : null
               }
               quantity={seatQuantity}

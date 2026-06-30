@@ -40,6 +40,30 @@ function parseClassSessionIds(metadata: Record<string, string>, fallback: string
   return Array.from(new Set(ids.map((entry) => entry.trim()))).slice(0, 12)
 }
 
+function parseClassSessionQuantities(metadata: Record<string, string>, fallbackIds: string[], fallbackQuantity: number) {
+  const parsedQuantities = new Map<string, number>()
+  if (metadata.classSessionQuantities) {
+    try {
+      const parsed = JSON.parse(metadata.classSessionQuantities)
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (!entry || typeof entry !== "object") continue
+          const classSessionId = "classSessionId" in entry && typeof entry.classSessionId === "string" ? entry.classSessionId.trim() : ""
+          if (!classSessionId) continue
+          parsedQuantities.set(classSessionId, normalizeSeatQuantity("quantity" in entry ? entry.quantity : fallbackQuantity))
+        }
+      }
+    } catch {
+      // Fall back to classSessionIds + quantity metadata below.
+    }
+  }
+
+  return fallbackIds.map((classSessionId) => ({
+    classSessionId,
+    quantity: parsedQuantities.get(classSessionId) || fallbackQuantity,
+  }))
+}
+
 function parsePositiveMoney(value: unknown, fallback: number) {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
@@ -144,6 +168,9 @@ export async function POST(
       : 1
     const bookingType = paymentIntent.metadata?.bookingType || "single"
     const seatQuantity = normalizeSeatQuantity(paymentIntent.metadata?.quantity)
+    const classSessionQuantities = parseClassSessionQuantities(paymentIntent.metadata, classSessionIds, seatQuantity)
+    const quantityForSession = (sessionId: string) =>
+      classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
     const autoRenewRequested = paymentIntent.metadata?.autoRenew === "true"
     const offerLabel =
       paymentIntent.metadata?.offerLabel || (bookingType === "recurring" ? "Membership" : bookingType === "intro" ? "Intro offer" : "Class pack")
@@ -173,7 +200,14 @@ export async function POST(
         ? paymentIntent.customer
         : paymentIntent.customer?.id || null
     const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
-    const totalBookedSeats = Math.max(1, Number.parseInt(paymentIntent.metadata?.totalBookedSeats || "", 10) || (classSessionIds.length * seatQuantity))
+    const metadataBookedSeats = Number.parseInt(paymentIntent.metadata?.totalBookedSeats || "", 10)
+    const totalBookedSeats = Math.max(
+      1,
+      Number.isFinite(metadataBookedSeats) && metadataBookedSeats > 0
+        ? metadataBookedSeats
+        : classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
+    )
+    const existingCreditsApplied = Math.max(0, Number.parseInt(paymentIntent.metadata?.existingCreditsApplied || "0", 10) || 0)
     const offerBaseAmount = parsePositiveMoney(paymentIntent.metadata?.offerBaseAmountMajor, paymentAmount)
     const unitBookingAmount = paymentAmount / totalBookedSeats
 
@@ -260,7 +294,7 @@ export async function POST(
         if (existingActiveBooking.paymentId === payment.id) {
           return { kind: "ALREADY_BOOKED" as const, booking: existingActiveBooking }
         }
-        if (classSessionIds.length > 1 || seatQuantity === 1) {
+        if (classSessionIds.length > 1 || totalBookedSeats === 1) {
           return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
         }
       }
@@ -284,7 +318,7 @@ export async function POST(
         const availability = await getClassAvailabilityWithWaitlist(tx, session.id, {
           ignoreWaitlistId: validWaitlistClaim?.id || null,
         })
-        if (!availability || availability.spotsLeft < seatQuantity) {
+        if (!availability || availability.spotsLeft < quantityForSession(session.id)) {
           return { kind: "FULL" as const }
         }
       }
@@ -293,7 +327,8 @@ export async function POST(
       const bookings = []
       let globalSeatIndex = 0
       for (const session of orderedClassSessions) {
-        for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
+        const sessionQuantity = quantityForSession(session.id)
+        for (let seatIndex = 0; seatIndex < sessionQuantity; seatIndex += 1) {
           globalSeatIndex += 1
           const booking = await tx.booking.create({
             data: {
@@ -368,6 +403,24 @@ export async function POST(
           })
           if (!creditDebit.ok) {
             throw new Error("Unable to apply purchased credit to selected class")
+          }
+        }
+
+        for (const bookedSeat of bookings.slice(creditsPurchased, creditsPurchased + existingCreditsApplied)) {
+          const creditDebit = await decrementClientCredit(tx, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: classSession.location.id,
+            ledger: {
+              reason: bookingType === "recurring" ? "membership_booking" : "pack_booking",
+              source: "existing_credit",
+              bookingId: bookedSeat.id,
+              paymentId: payment.id,
+            },
+          })
+          if (!creditDebit.ok) {
+            throw new Error("Unable to apply existing credit to selected class")
           }
         }
       }
