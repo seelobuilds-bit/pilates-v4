@@ -32,12 +32,18 @@ export async function GET(request: NextRequest) {
         lastName: true,
         email: true,
         phone: true,
+        password: true,
       },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       take: 12,
     })
 
-    return NextResponse.json({ clients })
+    return NextResponse.json({
+      clients: clients.map(({ password, ...client }) => ({
+        ...client,
+        hasPassword: Boolean(password),
+      })),
+    })
   } catch (error) {
     console.error("Failed to search studio clients:", error)
     return NextResponse.json({ error: "Failed to search clients" }, { status: 500 })

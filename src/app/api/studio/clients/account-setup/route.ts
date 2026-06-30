@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto"
 import { NextRequest, NextResponse } from "next/server"
-import { LaunchEmailRecipientStatus } from "@prisma/client"
+import { LaunchEmailRecipientStatus, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { normalizePublicEmail } from "@/lib/public-request-security"
@@ -77,8 +77,14 @@ export async function POST(request: NextRequest) {
     const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : ""
     const email = normalizePublicEmail(body?.email)
 
-    if (!clientId && !email) {
-      return NextResponse.json({ error: "Choose a client or enter their email address" }, { status: 400 })
+    if (!clientId) {
+      return NextResponse.json({ error: "Select the client profile before sending a setup link" }, { status: 400 })
+    }
+    if (!email) {
+      return NextResponse.json({ error: "Enter the email address to send the setup link to" }, { status: 400 })
+    }
+    if (!email.includes("@")) {
+      return NextResponse.json({ error: "Enter a valid email address" }, { status: 400 })
     }
 
     const studio = await db.studio.findUnique({
@@ -90,14 +96,7 @@ export async function POST(request: NextRequest) {
     const client = await db.client.findFirst({
       where: {
         studioId: studio.id,
-        ...(clientId
-          ? { id: clientId }
-          : {
-              email: {
-                equals: email,
-                mode: "insensitive",
-              },
-            }),
+        id: clientId,
       },
       select: {
         id: true,
@@ -110,22 +109,39 @@ export async function POST(request: NextRequest) {
     })
 
     if (!client) {
-      return NextResponse.json({ error: "No client with that email was found in your studio" }, { status: 404 })
+      return NextResponse.json({ error: "Client profile not found in your studio" }, { status: 404 })
     }
     if (!client.isActive) {
       return NextResponse.json({ error: "This client is inactive" }, { status: 400 })
     }
-    if (!client.email.trim()) {
-      return NextResponse.json({ error: "This client does not have an email address" }, { status: 400 })
-    }
     if (client.password) {
       return NextResponse.json({ error: "This client has already activated their account" }, { status: 409 })
+    }
+    const existingEmailOwner = await db.client.findFirst({
+      where: {
+        studioId: studio.id,
+        email: {
+          equals: email,
+          mode: "insensitive",
+        },
+        id: { not: client.id },
+      },
+      select: { firstName: true, lastName: true },
+    })
+    if (existingEmailOwner) {
+      const existingName = `${existingEmailOwner.firstName} ${existingEmailOwner.lastName}`.trim() || "another client"
+      return NextResponse.json(
+        { error: `That email is already attached to ${existingName}. Select that profile or use another email.` },
+        { status: 409 }
+      )
     }
 
     const token = randomBytes(32).toString("hex")
     const expiresAt = new Date(Date.now() + CLIENT_ACCOUNT_SETUP_LINK_TTL_HOURS * 60 * 60 * 1000)
     const clientName = `${client.firstName} ${client.lastName}`.trim()
     const message = defaultClientAccountSetupMessage(studio.name)
+    const previousEmail = client.email
+    const emailChanged = previousEmail.trim().toLowerCase() !== email
 
     const run = await db.launchEmailAuditRun.create({
       data: {
@@ -143,12 +159,15 @@ export async function POST(request: NextRequest) {
         metadata: {
           ownerTriggeredClientSetup: true,
           linkTtlHours: CLIENT_ACCOUNT_SETUP_LINK_TTL_HOURS,
+          previousEmail,
+          sendEmail: email,
+          emailUpdated: emailChanged,
         },
         recipients: {
           create: {
             audience: "CLIENT",
             targetId: client.id,
-            email: client.email,
+            email,
             name: clientName,
             status: "PENDING",
             setupTokenExpiry: expiresAt,
@@ -159,17 +178,27 @@ export async function POST(request: NextRequest) {
       include: { recipients: true },
     })
 
-    await db.client.update({
-      where: { id: client.id },
-      data: { resetToken: token, resetTokenExpiry: expiresAt },
-    })
+    try {
+      await db.client.update({
+        where: { id: client.id },
+        data: { email, resetToken: token, resetTokenExpiry: expiresAt },
+      })
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return NextResponse.json(
+          { error: "That email is already attached to another client profile." },
+          { status: 409 }
+        )
+      }
+      throw error
+    }
 
     const result = await sendClientAccountSetupEmail({
       studioId: studio.id,
       studioName: studio.name,
       studioSubdomain: studio.subdomain,
       clientId: client.id,
-      clientEmail: client.email,
+      clientEmail: email,
       clientName,
       clientFirstName: client.firstName,
       token,
@@ -188,6 +217,9 @@ export async function POST(request: NextRequest) {
         metadata: {
           ownerTriggeredClientSetup: true,
           dbMessageId: result.dbMessageId || null,
+          previousEmail,
+          sendEmail: email,
+          emailUpdated: emailChanged,
           lastAttemptAt: new Date().toISOString(),
         },
       },
@@ -220,8 +252,10 @@ export async function POST(request: NextRequest) {
       runId: run.id,
       client: {
         id: client.id,
-        email: client.email,
+        email,
         name: clientName,
+        previousEmail,
+        emailUpdated: emailChanged,
       },
       expiresAt,
       messageId: result.messageId || null,

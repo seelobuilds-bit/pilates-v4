@@ -102,6 +102,15 @@ type ClientAccountSetupOption = {
   resetTokenExpiry: string | null
 }
 
+type ClientAccountSetupSearchResult = {
+  id: string
+  email: string
+  firstName: string
+  lastName: string
+  phone: string | null
+  hasPassword: boolean
+}
+
 type StripeAccountDraft = {
   label: string
   locationId: string
@@ -303,8 +312,12 @@ export default function SettingsPage() {
     isDefault: false,
   })
   const [clientAccountSetupClients, setClientAccountSetupClients] = useState<ClientAccountSetupOption[]>([])
+  const [clientAccountSetupSearch, setClientAccountSetupSearch] = useState("")
+  const [clientAccountSetupSearchResults, setClientAccountSetupSearchResults] = useState<ClientAccountSetupSearchResult[]>([])
+  const [selectedClientAccountSetupClient, setSelectedClientAccountSetupClient] = useState<ClientAccountSetupSearchResult | null>(null)
   const [clientAccountSetupEmail, setClientAccountSetupEmail] = useState("")
   const [loadingClientAccountSetup, setLoadingClientAccountSetup] = useState(false)
+  const [searchingClientAccountSetup, setSearchingClientAccountSetup] = useState(false)
   const [sendingClientAccountSetup, setSendingClientAccountSetup] = useState(false)
   const [clientAccountSetupMessage, setClientAccountSetupMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const [ownerAccount, setOwnerAccount] = useState({
@@ -347,6 +360,37 @@ export default function SettingsPage() {
     } finally {
       setLoadingClientAccountSetup(false)
     }
+  }
+
+  const handleClientAccountSetupSearch = async () => {
+    const search = clientAccountSetupSearch.trim()
+    if (search.length < 2) {
+      setClientAccountSetupMessage({ type: "error", text: "Search by at least 2 characters of a client name or email" })
+      return
+    }
+
+    setSearchingClientAccountSetup(true)
+    setClientAccountSetupMessage(null)
+    try {
+      const res = await fetch(`/api/studio/clients/search?search=${encodeURIComponent(search)}`, { cache: "no-store" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        setClientAccountSetupMessage({ type: "error", text: data?.error || "Failed to search clients" })
+        return
+      }
+      setClientAccountSetupSearchResults(Array.isArray(data?.clients) ? data.clients : [])
+    } catch (error) {
+      console.error("Error searching account setup clients:", error)
+      setClientAccountSetupMessage({ type: "error", text: "Failed to search clients" })
+    } finally {
+      setSearchingClientAccountSetup(false)
+    }
+  }
+
+  const selectClientAccountSetupClient = (client: ClientAccountSetupSearchResult) => {
+    setSelectedClientAccountSetupClient(client)
+    setClientAccountSetupEmail(client.email || "")
+    setClientAccountSetupMessage(null)
   }
 
   useEffect(() => {
@@ -868,9 +912,14 @@ export default function SettingsPage() {
       return
     }
 
+    if (!selectedClientAccountSetupClient) {
+      setClientAccountSetupMessage({ type: "error", text: "Select the client profile first" })
+      return
+    }
+
     const email = clientAccountSetupEmail.trim().toLowerCase()
     if (!email) {
-      setClientAccountSetupMessage({ type: "error", text: "Enter the client's email address" })
+      setClientAccountSetupMessage({ type: "error", text: "Enter the email address to send the setup link to" })
       return
     }
 
@@ -881,7 +930,7 @@ export default function SettingsPage() {
       const res = await fetch("/api/studio/clients/account-setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ clientId: selectedClientAccountSetupClient.id, email }),
       })
       const data = await res.json().catch(() => null)
 
@@ -892,9 +941,21 @@ export default function SettingsPage() {
 
       setClientAccountSetupMessage({
         type: "success",
-        text: `Setup email sent to ${data?.client?.email || email}.`,
+        text: data?.client?.emailUpdated
+          ? `Updated ${data.client.name || "client"} to ${data.client.email} and sent the setup link.`
+          : `Setup email sent to ${data?.client?.email || email}.`,
       })
+      if (data?.client?.email) {
+        setSelectedClientAccountSetupClient((current) =>
+          current && current.id === selectedClientAccountSetupClient.id
+            ? { ...current, email: data.client.email }
+            : current
+        )
+      }
       setClientAccountSetupEmail("")
+      setClientAccountSetupSearch("")
+      setClientAccountSetupSearchResults([])
+      setSelectedClientAccountSetupClient(null)
       await fetchClientAccountSetupClients()
     } catch (error) {
       console.error("Error sending client account setup:", error)
@@ -2761,23 +2822,112 @@ export default function SettingsPage() {
               )}
             </div>
 
+            <div className="space-y-3">
+              <Label htmlFor="client-account-setup-search">Find client profile</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="client-account-setup-search"
+                  type="search"
+                  placeholder="Search by client name or email"
+                  value={clientAccountSetupSearch}
+                  onChange={(event) => setClientAccountSetupSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      void handleClientAccountSetupSearch()
+                    }
+                  }}
+                  disabled={isDemoSession || searchingClientAccountSetup || sendingClientAccountSetup}
+                  className="bg-white"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleClientAccountSetupSearch}
+                  disabled={isDemoSession || searchingClientAccountSetup || sendingClientAccountSetup || clientAccountSetupSearch.trim().length < 2}
+                  className="bg-white sm:min-w-32"
+                >
+                  {searchingClientAccountSetup ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Search className="mr-2 h-4 w-4" />
+                  )}
+                  Search
+                </Button>
+              </div>
+
+              {clientAccountSetupSearchResults.length > 0 ? (
+                <div className="max-h-72 overflow-y-auto rounded-lg border border-gray-200 bg-white">
+                  {clientAccountSetupSearchResults.map((client) => {
+                    const name = `${client.firstName} ${client.lastName}`.trim() || "Unnamed client"
+                    const isSelected = selectedClientAccountSetupClient?.id === client.id
+                    return (
+                      <button
+                        key={client.id}
+                        type="button"
+                        onClick={() => selectClientAccountSetupClient(client)}
+                        className={`flex w-full items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 text-left last:border-b-0 hover:bg-gray-50 ${
+                          isSelected ? "bg-violet-50" : ""
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-gray-900">{name}</span>
+                          <span className="block truncate text-xs text-gray-500">{client.email || "No email on profile"}</span>
+                          {client.phone ? (
+                            <span className="block truncate text-xs text-gray-400">{client.phone}</span>
+                          ) : null}
+                        </span>
+                        <Badge variant={client.hasPassword ? "outline" : "secondary"} className="shrink-0">
+                          {client.hasPassword ? "Activated" : "Needs setup"}
+                        </Badge>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : clientAccountSetupSearch.trim().length >= 2 && !searchingClientAccountSetup ? (
+                <p className="text-xs text-gray-500">No matching clients loaded yet. Search to find a profile.</p>
+              ) : null}
+            </div>
+
             <div className="space-y-2">
-              <Label htmlFor="client-account-setup-email">Client email</Label>
+              <Label htmlFor="client-account-setup-email">Send setup link to</Label>
+              {selectedClientAccountSetupClient ? (
+                <div className="rounded-lg border border-violet-100 bg-violet-50 px-4 py-3 text-sm">
+                  <p className="font-medium text-violet-950">
+                    {`${selectedClientAccountSetupClient.firstName} ${selectedClientAccountSetupClient.lastName}`.trim() || "Selected client"}
+                  </p>
+                  <p className="mt-1 text-violet-700">
+                    Current profile email: {selectedClientAccountSetupClient.email || "No email on profile"}
+                  </p>
+                  {selectedClientAccountSetupClient.hasPassword ? (
+                    <p className="mt-2 text-red-700">This client has already activated their account.</p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-gray-200 px-4 py-3 text-sm text-gray-500">
+                  Select the client profile first so the email and setup token attach to the right account.
+                </p>
+              )}
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   id="client-account-setup-email"
                   type="email"
-                  list="client-account-setup-options"
                   placeholder="client@example.com"
                   value={clientAccountSetupEmail}
                   onChange={(event) => setClientAccountSetupEmail(event.target.value)}
-                  disabled={isDemoSession || sendingClientAccountSetup}
+                  disabled={isDemoSession || sendingClientAccountSetup || !selectedClientAccountSetupClient}
                   className="bg-white"
                 />
                 <Button
                   type="button"
                   onClick={handleSendClientAccountSetup}
-                  disabled={isDemoSession || sendingClientAccountSetup || !clientAccountSetupEmail.trim()}
+                  disabled={
+                    isDemoSession ||
+                    sendingClientAccountSetup ||
+                    !selectedClientAccountSetupClient ||
+                    selectedClientAccountSetupClient.hasPassword ||
+                    !clientAccountSetupEmail.trim()
+                  }
                   className="bg-violet-600 hover:bg-violet-700 sm:min-w-40"
                 >
                   {sendingClientAccountSetup ? (
@@ -2788,15 +2938,9 @@ export default function SettingsPage() {
                   Send Link
                 </Button>
               </div>
-              <datalist id="client-account-setup-options">
-                {clientAccountSetupClients.map((client) => (
-                  <option key={client.id} value={client.email}>
-                    {client.name ? `${client.name} (${client.email})` : client.email}
-                  </option>
-                ))}
-              </datalist>
               <p className="text-xs text-gray-500">
-                The link opens the client account password setup page and expires after 30 days.
+                If this email is different from the selected profile, Current updates the profile email before sending.
+                The setup link expires after 30 days.
               </p>
             </div>
           </CardContent>

@@ -52,6 +52,7 @@ export interface SendEmailParams {
   html: string
   text?: string
   replyTo?: string
+  bypassOutboundCommunicationLock?: boolean
   // For studio emails - pass studioId to use their config
   studioId?: string
 }
@@ -85,9 +86,9 @@ export async function getStudioFromAddress(studioId: string): Promise<{
  * - If no studioId: sends from platform email
  */
 export async function sendEmail(params: SendEmailParams): Promise<SendEmailResult> {
-  const { to, subject, html, text, replyTo, studioId } = params
+  const { to, subject, html, text, replyTo, studioId, bypassOutboundCommunicationLock } = params
 
-  if (studioId) {
+  if (studioId && !bypassOutboundCommunicationLock) {
     const communicationLock = await getStudioOutboundCommunicationLock(studioId)
 
     if (communicationLock.locked && !isLockedStudioEmailRecipientAllowed(to)) {
@@ -179,8 +180,9 @@ export async function sendStudioEmailToClient(params: {
   subject: string
   body: string
   htmlBody?: string
+  bypassOutboundCommunicationLock?: boolean
 }): Promise<SendEmailResult & { messageId?: string; dbMessageId?: string }> {
-  const { studioId, clientId, clientEmail, clientName, subject, body, htmlBody } = params
+  const { studioId, clientId, clientEmail, clientName, subject, body, htmlBody, bypassOutboundCommunicationLock } = params
 
   // Get studio config for from address
   const studioFrom = await getStudioFromAddress(studioId)
@@ -211,7 +213,8 @@ export async function sendStudioEmailToClient(params: {
     subject,
     html: htmlBody || `<p>${body.replace(/\n/g, "<br>")}</p>`,
     text: body,
-    replyTo
+    replyTo,
+    bypassOutboundCommunicationLock
   })
 
   if (!result.success) {

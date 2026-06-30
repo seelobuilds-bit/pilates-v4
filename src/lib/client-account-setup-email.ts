@@ -64,5 +64,6 @@ export async function sendClientAccountSetupEmail(args: {
     subject: rendered.subject,
     body: rendered.text,
     htmlBody: rendered.html,
+    bypassOutboundCommunicationLock: true,
   })
 }
