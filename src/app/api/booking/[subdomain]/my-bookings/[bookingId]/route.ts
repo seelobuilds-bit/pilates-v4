@@ -14,7 +14,7 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
-import { grantClientCredits } from "@/lib/location-scoped-credits"
+import { grantClientCredits, hasRestorableCreditForUntrackedBooking } from "@/lib/location-scoped-credits"
 
 export async function DELETE(
   request: NextRequest,
@@ -67,7 +67,8 @@ export async function DELETE(
         },
         classSession: {
           include: {
-            classType: true
+            classType: true,
+            location: true,
           }
         }
       }
@@ -105,8 +106,25 @@ export async function DELETE(
     const hasSettledFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
     const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
     const hasSpentCreditLedger = booking.creditLedger.some((entry) => entry.delta < 0)
+    const hasRestorableUntrackedCreditBooking =
+      !booking.paymentId &&
+      !booking.payment &&
+      !hasSpentCreditLedger &&
+      !isUnsettledFutureReservation &&
+      (booking.paidAmount || 0) <= 0
+        ? await hasRestorableCreditForUntrackedBooking(db, {
+            studio,
+            studioId: studio.id,
+            clientId: booking.clientId,
+            locationId: booking.classSession.location.id,
+            classStartTime: booking.classSession.startTime,
+            bookingCreatedAt: booking.createdAt,
+          })
+        : false
     const isCreditBooking =
-      !booking.paymentId && !booking.payment && ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation)
+      !booking.paymentId &&
+      !booking.payment &&
+      ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation || hasRestorableUntrackedCreditBooking)
     const isSpentCreditBooking = isCreditBooking && !isUnsettledFutureReservation
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
@@ -222,6 +240,7 @@ export async function DELETE(
       `refundStatus=${refundStatus}`,
       `refundAmount=${refundAmount.toFixed(2)}`,
       isCreditBooking ? "creditBooking=true" : null,
+      hasRestorableUntrackedCreditBooking ? "untrackedImportedCreditBooking=true" : null,
       isUnsettledFutureReservation ? "membershipFutureReservation=true" : null,
       refundReference ? `stripeRefundId=${refundReference}` : null,
     ]

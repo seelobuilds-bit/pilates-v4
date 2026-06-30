@@ -239,6 +239,20 @@ export async function GET(
     const bookingPlansWithReservations = await Promise.all(
       bookingPlans.map(async (plan) => {
         const creditsPerInterval = plan.creditsPerInterval || 0
+        const packRemainingCredits =
+          plan.kind === "PACK"
+            ? await db.clientCreditGrant.aggregate({
+                where: {
+                  studioId: studio.id,
+                  clientId: client.id,
+                  clientBookingPlanId: plan.id,
+                  status: "ACTIVE",
+                },
+                _sum: {
+                  remainingCredits: true,
+                },
+              })
+            : null
         const nextIntervalStart = plan.autoRenew ? plan.nextChargeAt || plan.currentIntervalEnd : null
         const nextIntervalEnd =
           plan.kind === "MEMBERSHIP" && nextIntervalStart && plan.billingInterval && plan.billingIntervalCount
@@ -272,6 +286,10 @@ export async function GET(
 
         return {
           ...plan,
+          remainingCredits:
+            plan.kind === "PACK"
+              ? packRemainingCredits?._sum.remainingCredits ?? 0
+              : null,
           nextIntervalStart,
           nextIntervalEnd,
           nextIntervalReservedCredits,
@@ -286,4 +304,3 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })
   }
 }
-

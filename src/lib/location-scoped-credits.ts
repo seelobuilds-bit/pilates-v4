@@ -626,6 +626,36 @@ export async function incrementClientCredit(
   })
 }
 
+export async function hasRestorableCreditForUntrackedBooking(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    locationId?: string | null
+    classStartTime: Date
+    bookingCreatedAt: Date
+  }
+) {
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  if (locationScoped && !input.locationId) return false
+
+  const grant = await tx.clientCreditGrant.findFirst({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      status: "ACTIVE",
+      startsAt: { lte: input.classStartTime },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: input.classStartTime } }],
+      createdAt: { gt: input.bookingCreatedAt },
+      ...(locationScoped ? { locationId: input.locationId || null } : {}),
+    },
+    select: { id: true },
+  })
+
+  return Boolean(grant)
+}
+
 export async function expireClientCreditGrants(
   tx: CreditTx,
   input: {

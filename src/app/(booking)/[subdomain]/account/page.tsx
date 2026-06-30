@@ -794,6 +794,7 @@ interface BookingPlan {
   description?: string | null
   autoRenew: boolean
   creditsPerRenewal?: number | null
+  remainingCredits?: number | null
   creditsPerInterval?: number | null
   creditsUsedInInterval?: number
   pricePerCycle?: number | null
@@ -1583,7 +1584,11 @@ export default function AccountPage() {
 
   const activeSubscriptions = subscriptions.filter(hasSubscriptionAccess)
   const hasActiveSubscription = activeSubscriptions.length > 0
-  const visibleBookingPlans = bookingPlans.filter((plan) => plan.status === "active" || plan.status === "cancelled")
+  const visibleBookingPlans = bookingPlans.filter((plan) =>
+    plan.status === "active" ||
+    plan.status === "ending" ||
+    (plan.status === "cancelled" && plan.kind === "MEMBERSHIP")
+  )
   const reservedNextMembershipBookings = upcomingBookings.filter(
     (booking) => booking.membershipCreditStatus === "RESERVED_NEXT_INTERVAL"
   )
@@ -2114,8 +2119,11 @@ export default function AccountPage() {
                             }).format(plan.pricePerCycle)}
                           </span>
                         ) : null}
-                        {plan.kind === "PACK" && typeof plan.creditsPerRenewal === "number" ? (
-                          <span><span className="font-medium">Credits per renew:</span> {plan.creditsPerRenewal}</span>
+                        {plan.kind === "PACK" ? (
+                          <span>
+                            <span className="font-medium">{plan.autoRenew ? "Credits per renew:" : "Credits remaining:"}</span>{" "}
+                            {plan.autoRenew ? plan.creditsPerRenewal ?? 0 : plan.remainingCredits ?? plan.creditsPerRenewal ?? 0}
+                          </span>
                         ) : null}
                         {plan.kind === "MEMBERSHIP" && typeof plan.creditsPerInterval === "number" ? (
                           <span>
@@ -2136,21 +2144,22 @@ export default function AccountPage() {
                         ) : null}
                       </div>
 
-                      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
-                          disabled={plan.status === "cancelled"}
-                          onClick={() => {
-                            setBookingPlanToCancel(plan)
-                            setSubscriptionToCancel(null)
-                            setShowCancelModal(true)
-                          }}
-                        >
-                          {plan.kind === "PACK" ? "Cancel Auto-Renew" : "Cancel Subscription"}
-                        </Button>
-                      </div>
+                      {plan.autoRenew && plan.status === "active" ? (
+                        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
+                            onClick={() => {
+                              setBookingPlanToCancel(plan)
+                              setSubscriptionToCancel(null)
+                              setShowCancelModal(true)
+                            }}
+                          >
+                            {plan.kind === "PACK" ? "Cancel Auto-Renew" : "Cancel Subscription"}
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   </Card>
                 ))}
