@@ -723,6 +723,32 @@ export default function ClassSessionDetailPage({
     }
   }
 
+  const handleCancelBooking = async (bookingId: string, clientName: string) => {
+    if (!classSession) return
+    if (!confirm(`Cancel ${clientName}'s booking for this class?`)) return
+
+    setUpdatingBookingId(bookingId)
+    try {
+      const res = await fetch(`/api/studio/schedule/${classSession.id}/bookings/${bookingId}`, {
+        method: "DELETE",
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to cancel booking")
+      }
+
+      await fetchData()
+      if (data?.restoredCredit) {
+        alert("Booking cancelled and the client credit was restored.")
+      }
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to cancel booking")
+    } finally {
+      setUpdatingBookingId(null)
+    }
+  }
+
   if (loading) {
     return (
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen flex items-center justify-center">
@@ -1718,6 +1744,17 @@ export default function ClassSessionDetailPage({
                               Reset
                             </Button>
                           ) : null}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="border-red-200 text-red-600 hover:bg-red-50"
+                            disabled={updatingBookingId === booking.id}
+                            onClick={() => handleCancelBooking(booking.id, `${booking.client.firstName} ${booking.client.lastName}`)}
+                          >
+                            <Trash2 className="h-4 w-4 mr-1" />
+                            Cancel
+                          </Button>
                         </div>
                       </div>
                     </div>
