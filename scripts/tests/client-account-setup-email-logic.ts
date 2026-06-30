@@ -22,7 +22,7 @@ const route = readSource("src/app/api/studio/clients/account-setup/route.ts")
 assert.match(route, /requireOwnerStudioAccess/, "route should be owner-only")
 assert.match(route, /OR: \[\{ password: null \}, \{ password: "" \}\]/, "list should only include unactivated clients")
 assert.match(route, /Select the client profile before sending/, "send should require an explicit client profile selection")
-assert.match(route, /client\.password/, "send should refuse clients who already activated")
+assert.doesNotMatch(route, /This client has already activated their account/, "send should allow setup links for profiles with passwords")
 assert.match(route, /id: clientId/, "send should target the selected client id")
 assert.match(route, /id: \{ not: client\.id \}/, "send should reject emails already attached to another profile")
 assert.match(route, /data: \{ email, resetToken: token, resetTokenExpiry: expiresAt \}/, "send should update the selected profile email before sending")
@@ -37,9 +37,14 @@ assert.match(settingsPage, /\/api\/studio\/clients\/search\?search=/, "settings 
 assert.match(settingsPage, /\/api\/studio\/clients\/account-setup/, "settings page should call the setup API")
 assert.match(settingsPage, /selectedClientAccountSetupClient\.id/, "settings page should send the selected profile id")
 assert.match(settingsPage, /Current profile email/, "settings page should show which profile email will be updated")
+assert.match(settingsPage, /Password on file/, "settings page should avoid treating password presence as confirmed activation")
+assert.match(settingsPage, /You can still send a fresh setup link/, "settings page should allow overriding password-on-file state")
 assert.match(settingsPage, /Send Link/, "settings page should provide an explicit send action")
 
 const searchRoute = readSource("src/app/api/studio/clients/search/route.ts")
 assert.match(searchRoute, /hasPassword: Boolean\(password\)/, "client search should return activation status without exposing hashes")
+
+const clientAccountPage = readSource("src/app/(booking)/[subdomain]/account/page.tsx")
+assert.match(clientAccountPage, /sm:hidden[\s\S]*Forgot password\?/, "mobile account login should show a visible forgot-password link below the password field")
 
 console.log("Client account setup email logic passed")

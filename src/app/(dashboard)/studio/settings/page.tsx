@@ -2878,7 +2878,7 @@ export default function SettingsPage() {
                           ) : null}
                         </span>
                         <Badge variant={client.hasPassword ? "outline" : "secondary"} className="shrink-0">
-                          {client.hasPassword ? "Activated" : "Needs setup"}
+                          {client.hasPassword ? "Password on file" : "Needs setup"}
                         </Badge>
                       </button>
                     )
@@ -2900,7 +2900,9 @@ export default function SettingsPage() {
                     Current profile email: {selectedClientAccountSetupClient.email || "No email on profile"}
                   </p>
                   {selectedClientAccountSetupClient.hasPassword ? (
-                    <p className="mt-2 text-red-700">This client has already activated their account.</p>
+                    <p className="mt-2 text-violet-700">
+                      A password is already on this profile. You can still send a fresh setup link.
+                    </p>
                   ) : null}
                 </div>
               ) : (
@@ -2925,7 +2927,6 @@ export default function SettingsPage() {
                     isDemoSession ||
                     sendingClientAccountSetup ||
                     !selectedClientAccountSetupClient ||
-                    selectedClientAccountSetupClient.hasPassword ||
                     !clientAccountSetupEmail.trim()
                   }
                   className="bg-violet-600 hover:bg-violet-700 sm:min-w-40"
