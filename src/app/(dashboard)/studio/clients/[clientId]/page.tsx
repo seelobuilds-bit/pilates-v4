@@ -43,7 +43,9 @@ import {
   ExternalLink,
   UserPlus,
   Banknote,
-  X
+  X,
+  KeyRound,
+  Copy,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -348,6 +350,9 @@ export default function ClientDetailPage({
   const [loadingUpcomingClasses, setLoadingUpcomingClasses] = useState(false)
   const [profileBookingSubmitting, setProfileBookingSubmitting] = useState(false)
   const [profileBookingError, setProfileBookingError] = useState<string | null>(null)
+  const [settingOneTimePassword, setSettingOneTimePassword] = useState(false)
+  const [oneTimePassword, setOneTimePassword] = useState("")
+  const [oneTimePasswordMessage, setOneTimePasswordMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const fetchClient = useCallback(async () => {
@@ -574,6 +579,42 @@ export default function ClientDetailPage({
       console.error("Failed to update credits:", creditError)
     } finally {
       setUpdatingCredits(false)
+    }
+  }
+
+  async function handleSetOneTimePassword() {
+    if (!client) return
+    if (!confirm(`Set a new one-time password for ${client.firstName} ${client.lastName}? Their current password will be replaced until they create a new one.`)) {
+      return
+    }
+
+    setSettingOneTimePassword(true)
+    setOneTimePassword("")
+    setOneTimePasswordMessage(null)
+
+    try {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}/one-time-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      })
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok) {
+        setOneTimePasswordMessage({ type: "error", text: data?.error || "Failed to set one-time password" })
+        return
+      }
+
+      setOneTimePassword(data.oneTimePassword || "")
+      setOneTimePasswordMessage({
+        type: "success",
+        text: `One-time password set. It expires in ${data.expiresInHours || 24} hours and the client must create a new password after using it.`,
+      })
+    } catch (error) {
+      console.error("Failed to set one-time password:", error)
+      setOneTimePasswordMessage({ type: "error", text: "Failed to set one-time password" })
+    } finally {
+      setSettingOneTimePassword(false)
     }
   }
 
@@ -2215,6 +2256,62 @@ export default function ClientDetailPage({
                     <Badge variant={client.isActive ? "success" : "secondary"}>
                       {client.isActive ? "Active" : "Inactive"}
                     </Badge>
+                  </div>
+                  <div className="space-y-3 rounded-lg bg-gray-50 p-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex items-start gap-3">
+                        <KeyRound className="mt-0.5 h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="font-medium text-gray-900">One-time password</p>
+                          <p className="text-sm text-gray-500">
+                            Generate a temporary password if the client cannot find their setup email.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleSetOneTimePassword}
+                        disabled={settingOneTimePassword || !client.isActive}
+                        className="w-full bg-white sm:w-auto"
+                      >
+                        {settingOneTimePassword ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <KeyRound className="mr-2 h-4 w-4" />
+                        )}
+                        Set Password
+                      </Button>
+                    </div>
+                    {oneTimePasswordMessage ? (
+                      <div
+                        className={`rounded-md border px-3 py-2 text-sm ${
+                          oneTimePasswordMessage.type === "success"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-red-200 bg-red-50 text-red-700"
+                        }`}
+                      >
+                        {oneTimePasswordMessage.text}
+                      </div>
+                    ) : null}
+                    {oneTimePassword ? (
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input value={oneTimePassword} readOnly className="bg-white font-mono" />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="bg-white sm:min-w-28"
+                          onClick={() => void navigator.clipboard?.writeText(oneTimePassword)}
+                        >
+                          <Copy className="mr-2 h-4 w-4" />
+                          Copy
+                        </Button>
+                      </div>
+                    ) : null}
+                    <p className="text-xs text-gray-500">
+                      After using it, the client is sent to create a new password before account access opens.
+                    </p>
                   </div>
                 </div>
                 {!hasLocationCreditBalances ? (

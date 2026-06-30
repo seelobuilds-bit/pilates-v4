@@ -3,6 +3,10 @@ import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
 import { getMobileTokenTtlSeconds, isMobileAuthConfigured, signMobileToken } from "@/lib/mobile-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import {
+  isTemporaryClientPasswordHash,
+  unwrapTemporaryClientPasswordHash,
+} from "@/lib/client-one-time-password"
 
 function unauthorized() {
   return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
@@ -110,6 +114,8 @@ export async function POST(request: NextRequest) {
         firstName: true,
         lastName: true,
         credits: true,
+        resetToken: true,
+        resetTokenExpiry: true,
       },
     })
 
@@ -117,9 +123,26 @@ export async function POST(request: NextRequest) {
       return unauthorized()
     }
 
-    const isClientPasswordValid = await bcrypt.compare(password, client.password)
+    const hasTemporaryPassword = isTemporaryClientPasswordHash(client.password)
+    const clientPasswordHash = hasTemporaryPassword ? unwrapTemporaryClientPasswordHash(client.password) : client.password
+    const isClientPasswordValid = await bcrypt.compare(password, clientPasswordHash)
     if (!isClientPasswordValid) {
       return unauthorized()
+    }
+
+    if (hasTemporaryPassword) {
+      if (!client.resetToken || !client.resetTokenExpiry || client.resetTokenExpiry <= new Date()) {
+        return unauthorized()
+      }
+
+      return NextResponse.json(
+        {
+          error: "Please create a new password before signing in.",
+          requiresPasswordReset: true,
+          redirectTo: `/${studio.subdomain}/reset-password?token=${encodeURIComponent(client.resetToken)}&mode=setup`,
+        },
+        { status: 403 }
+      )
     }
 
     const token = signMobileToken({

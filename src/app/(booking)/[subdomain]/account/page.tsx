@@ -1092,10 +1092,15 @@ export default function AccountPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(authForm)
       })
+      const data = await res.json().catch(() => null)
 
       if (!res.ok) {
-        const data = await res.json()
         throw new Error(data.error || "Authentication failed")
+      }
+
+      if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
+        router.push(data.redirectTo)
+        return
       }
 
       // Reload data after login
