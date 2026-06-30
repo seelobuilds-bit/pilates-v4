@@ -1,0 +1,354 @@
+import { NextRequest, NextResponse } from "next/server"
+import { ClientCreditGrantKind } from "@prisma/client"
+import { db } from "@/lib/db"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
+import { getStripe } from "@/lib/stripe"
+import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { resolveCustomerCardOnFile } from "@/lib/stripe-card-on-file"
+import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
+import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import {
+  type BookingFlowMode,
+  calculateBookingFlowPrice,
+  isBookingTypeAllowed,
+  resolveBookingFlowOffer,
+  resolveClassBookingFlowForLocation,
+} from "@/lib/booking-flow-config"
+
+function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
+  if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
+    return value
+  }
+  return fallback
+}
+
+function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) {
+  const parsed = Number(value)
+  return allowedPackSizes.includes(parsed) ? parsed : allowedPackSizes[0] || 1
+}
+
+function addBillingInterval(start: Date, interval: "week" | "month", count: number) {
+  const next = new Date(start)
+  if (interval === "month") {
+    next.setMonth(next.getMonth() + count)
+  } else {
+    next.setDate(next.getDate() + count * 7)
+  }
+  return next
+}
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ subdomain: string }> }
+) {
+  try {
+    const { subdomain } = await params
+    const body = await request.json()
+    const locationId = typeof body?.locationId === "string" ? body.locationId : null
+    const classTypeId = typeof body?.classTypeId === "string" ? body.classTypeId : null
+    const rawBookingType = body?.bookingType
+    const rawOfferId = typeof body?.offerId === "string" ? body.offerId : null
+    const rawPackSize = body?.packSize
+    const rawAutoRenew = body?.autoRenew
+
+    if (!locationId || !classTypeId) {
+      return NextResponse.json({ error: "Location and credit type are required" }, { status: 400 })
+    }
+
+    const studio = await db.studio.findUnique({
+      where: { subdomain },
+      select: {
+        id: true,
+        name: true,
+        stripeAccountId: true,
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+        stripeOnboardingComplete: true,
+        stripeCurrency: true,
+        locationScopedCreditsEnabled: true,
+        multiStripeAccountsAllowed: true,
+        multiStripeAccountsEnabled: true,
+        stripeAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            label: true,
+            stripeAccountId: true,
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+            status: true,
+          },
+        },
+        appConfig: {
+          select: {
+            bookingFlowConfig: true,
+          },
+        },
+      },
+    })
+
+    if (!studio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
+    if (!decoded || decoded.studioId !== studio.id) {
+      return NextResponse.json({ error: "Please sign in before buying credits" }, { status: 401 })
+    }
+
+    const [client, location, classType] = await Promise.all([
+      db.client.findFirst({
+        where: { id: decoded.clientId, studioId: studio.id },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          stripeCustomerId: true,
+        },
+      }),
+      db.location.findFirst({
+        where: { id: locationId, studioId: studio.id, isActive: true },
+        select: { id: true, name: true },
+      }),
+      db.classType.findFirst({
+        where: { id: classTypeId, studioId: studio.id, isActive: true },
+        select: {
+          id: true,
+          name: true,
+          price: true,
+          bookingFlowConfig: true,
+        },
+      }),
+    ])
+
+    if (!client) {
+      return NextResponse.json({ error: "Client not found" }, { status: 404 })
+    }
+    if (!location) {
+      return NextResponse.json({ error: "Location not found" }, { status: 404 })
+    }
+    if (!classType) {
+      return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
+    }
+
+    const paymentAccount = resolveStripeAccountFromStudio(studio, {
+      locationId: location.id,
+      currency: studio.stripeCurrency,
+    })
+    try {
+      assertStripeAccountCanCharge(paymentAccount)
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "This studio has not set up payments for the selected location yet" },
+        { status: 400 }
+      )
+    }
+
+    const bookingFlow = resolveClassBookingFlowForLocation({
+      studioConfig: studio.appConfig?.bookingFlowConfig,
+      classOverride: classType.bookingFlowConfig,
+      locationId: location.id,
+      locationName: location.name,
+    })
+    const bookingType = normalizeRequestedBookingType(rawBookingType, bookingFlow.defaultMode)
+    if (!isBookingTypeAllowed(bookingFlow, bookingType)) {
+      return NextResponse.json({ error: "This credit option is not available" }, { status: 400 })
+    }
+
+    const bookingOffer = resolveBookingFlowOffer(bookingFlow, bookingType, rawOfferId)
+    if (!bookingOffer) {
+      return NextResponse.json({ error: "This credit offer is not available" }, { status: 400 })
+    }
+
+    const packSize =
+      (bookingType === "pack" || bookingType === "intro") && "packSize" in bookingOffer
+        ? bookingOffer.packSize
+        : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
+    const autoRenew =
+      bookingType === "pack" && "autoRenewEnabled" in bookingOffer
+        ? bookingOffer.autoRenewEnabled && rawAutoRenew === true
+        : bookingType === "pack"
+          ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
+          : false
+
+    if (bookingType === "intro") {
+      const [previousBooking, previousIntroGrant] = await Promise.all([
+        db.booking.findFirst({
+          where: {
+            clientId: client.id,
+            studioId: studio.id,
+            status: { not: "CANCELLED" },
+          },
+          select: { id: true },
+        }),
+        db.clientCreditGrant.findFirst({
+          where: {
+            clientId: client.id,
+            studioId: studio.id,
+            kind: ClientCreditGrantKind.PACK,
+            metadata: {
+              path: ["bookingType"],
+              equals: "intro",
+            },
+          },
+          select: { id: true },
+        }).catch(() => null),
+      ])
+
+      if (previousBooking || previousIntroGrant) {
+        return NextResponse.json(
+          { error: "Sorry, intro offers are only available before your first booking." },
+          { status: 400 }
+        )
+      }
+    }
+
+    if (bookingType === "recurring") {
+      if (!("billingInterval" in bookingOffer)) {
+        return NextResponse.json({ error: "This membership offer is not available" }, { status: 400 })
+      }
+      const existingMembership = await db.clientBookingPlan.findFirst({
+        where: {
+          studioId: studio.id,
+          clientId: client.id,
+          kind: "MEMBERSHIP",
+          title: bookingOffer.label,
+          locationId: location.id,
+          status: { in: ["active", "pending_payment", "ending"] },
+        },
+        select: { id: true },
+      })
+      if (existingMembership) {
+        return NextResponse.json(
+          { error: "You already have this membership on your account" },
+          { status: 400 }
+        )
+      }
+    }
+
+    const stripe = getStripe()
+    const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
+      stripe,
+      stripeAccountId: paymentAccount.accountId!,
+      legacyStudioStripeAccountId: studio.stripeAccountId,
+      client: {
+        id: client.id,
+        email: client.email,
+        firstName: client.firstName,
+        lastName: client.lastName,
+        studioId: studio.id,
+        stripeCustomerId: client.stripeCustomerId,
+      },
+    })
+    const savedCard = await resolveCustomerCardOnFile({
+      stripe,
+      stripeAccountId: paymentAccount.accountId!,
+      customerId: stripeCustomerId,
+    }).catch((error) => {
+      console.error("Failed to resolve saved card for credit checkout:", error)
+      return null
+    })
+
+    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    let creditsPurchased = 1
+    if (bookingType === "pack" || bookingType === "intro") {
+      creditsPurchased = packSize
+    } else if (bookingType === "recurring" && "creditsPerInterval" in bookingOffer) {
+      creditsPurchased = bookingOffer.creditsPerInterval || 1
+    }
+
+    const totalAmount = calculateBookingFlowPrice({
+      basePrice: classType.price,
+      bookingType,
+      flow: bookingFlow,
+      packSize,
+      offerId: bookingOffer.id,
+    })
+    const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+    const intervalStart = new Date()
+    const intervalEnd =
+      bookingType === "recurring" && "billingInterval" in bookingOffer
+        ? addBillingInterval(intervalStart, bookingOffer.billingInterval, bookingOffer.intervalCount)
+        : null
+    const expiresAfterDays =
+      (bookingType === "pack" || bookingType === "intro") &&
+      "expiresAfterDays" in bookingOffer &&
+      bookingOffer.expiresAfterDays
+        ? bookingOffer.expiresAfterDays
+        : null
+
+    const paymentIntent = await stripe.paymentIntents.create(
+      {
+        amount: amountMinor,
+        currency,
+        customer: stripeCustomerId,
+        automatic_payment_methods: {
+          enabled: true,
+        },
+        setup_future_usage: "off_session",
+        metadata: {
+          purchaseKind: "credits_only",
+          clientId: client.id,
+          studioId: studio.id,
+          locationId: location.id,
+          locationName: location.name,
+          classTypeId: classType.id,
+          classTypeName: classType.name,
+          bookingType,
+          offerId: bookingOffer.id,
+          offerLabel: bookingOffer.label,
+          creditsPurchased: String(creditsPurchased),
+          packSize: bookingType === "pack" || bookingType === "intro" ? String(packSize) : "",
+          autoRenew: bookingType === "pack" ? String(autoRenew) : "",
+          packExpiresAfterDays: expiresAfterDays ? String(expiresAfterDays) : "",
+          recurringInterval: bookingType === "recurring" && "billingInterval" in bookingOffer ? bookingOffer.billingInterval : "",
+          recurringIntervalCount: bookingType === "recurring" && "intervalCount" in bookingOffer ? String(bookingOffer.intervalCount) : "",
+          currentIntervalStart: intervalStart.toISOString(),
+          currentIntervalEnd: intervalEnd ? intervalEnd.toISOString() : "",
+          nextChargeAt: intervalEnd ? intervalEnd.toISOString() : "",
+        },
+      },
+      {
+        stripeAccount: paymentAccount.accountId!,
+      }
+    )
+
+    const payment = await db.payment.create({
+      data: {
+        amount: amountMinor,
+        currency,
+        status: "PENDING",
+        stripePaymentIntentId: paymentIntent.id,
+        stripeConnectedAccountId: paymentAccount.accountId,
+        description: `${bookingOffer.label} credits - ${location.name}`,
+        studioId: studio.id,
+        clientId: client.id,
+      },
+    })
+
+    return NextResponse.json({
+      clientSecret: paymentIntent.client_secret,
+      paymentIntentId: paymentIntent.id,
+      paymentId: payment.id,
+      connectedAccountId: paymentAccount.accountId,
+      amount: amountMinor,
+      currency,
+      savedCard,
+      bookingType,
+      offerId: bookingOffer.id,
+      creditsPurchased,
+      autoRenew: bookingType === "pack" ? autoRenew : bookingType === "recurring",
+      locationName: location.name,
+      classTypeName: classType.name,
+    })
+  } catch (error) {
+    console.error("Error creating credit purchase intent:", error)
+    return NextResponse.json({ error: "Failed to create credit purchase" }, { status: 500 })
+  }
+}
