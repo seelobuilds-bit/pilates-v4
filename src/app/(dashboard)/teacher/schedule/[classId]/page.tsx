@@ -20,6 +20,7 @@ import {
   Search,
   CreditCard,
   Banknote,
+  Gift,
   Loader2,
   Mail,
   MessageSquare,
@@ -28,11 +29,18 @@ import {
   CheckCircle,
   AlertTriangle,
   RotateCcw,
+  User,
   UserX
 } from "lucide-react"
 
 type BookingStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW"
-type TeacherAddBookingMode = "existing_external" | "existing_card" | "guest" | "create_client"
+type TeacherAddBookingMode =
+  | "existing_external"
+  | "existing_card"
+  | "existing_credit"
+  | "existing_comp"
+  | "guest"
+  | "create_client"
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 
 type TeacherClientSearchResult = {
@@ -171,7 +179,12 @@ export default function TeacherClassDetailPage({
 
   useEffect(() => {
     if (!showAddBookingModal) return
-    if (addBookingMode !== "existing_external" && addBookingMode !== "existing_card") return
+    if (
+      addBookingMode !== "existing_external" &&
+      addBookingMode !== "existing_card" &&
+      addBookingMode !== "existing_credit" &&
+      addBookingMode !== "existing_comp"
+    ) return
 
     const search = clientSearch.trim()
     if (search.length < 2) {
@@ -245,7 +258,12 @@ export default function TeacherClassDetailPage({
         quantity: Math.max(1, parseInt(bookingSlotQuantity, 10) || 1),
       }
 
-      if (addBookingMode === "existing_external" || addBookingMode === "existing_card") {
+      if (
+        addBookingMode === "existing_external" ||
+        addBookingMode === "existing_card" ||
+        addBookingMode === "existing_credit" ||
+        addBookingMode === "existing_comp"
+      ) {
         if (!selectedClient) {
           throw new Error("Select a client first")
         }
@@ -576,8 +594,8 @@ export default function TeacherClassDetailPage({
       )}
 
       {showAddBookingModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <Card className="max-h-[calc(100vh-2rem)] w-full max-w-[640px] overflow-y-auto shadow-xl">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4">
+          <Card className="mx-auto my-4 w-full max-w-[640px] shadow-xl sm:my-8">
             <CardContent className="p-4 sm:p-6">
               <div className="mb-5 flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -609,6 +627,18 @@ export default function TeacherClassDetailPage({
                     title: "Existing client",
                     text: "Charge saved card",
                     icon: CreditCard,
+                  },
+                  {
+                    mode: "existing_credit" as const,
+                    title: "Use credit",
+                    text: "Debit class credits",
+                    icon: Gift,
+                  },
+                  {
+                    mode: "existing_comp" as const,
+                    title: "No charge",
+                    text: "Book without payment or credit",
+                    icon: User,
                   },
                   {
                     mode: "guest" as const,
@@ -652,7 +682,10 @@ export default function TeacherClassDetailPage({
                 })}
               </div>
 
-              {(addBookingMode === "existing_external" || addBookingMode === "existing_card") && (
+              {(addBookingMode === "existing_external" ||
+                addBookingMode === "existing_card" ||
+                addBookingMode === "existing_credit" ||
+                addBookingMode === "existing_comp") && (
                 <div className="mb-4 space-y-3">
                   <div>
                     <Label>Find client</Label>
@@ -786,9 +819,11 @@ export default function TeacherClassDetailPage({
                         ))}
                       </SelectContent>
                     </Select>
-                    <p className="mt-1 text-xs text-gray-500">
-                      Used for paid outside app records.
-                    </p>
+                    {addBookingMode === "existing_external" ? (
+                      <p className="mt-1 text-xs text-gray-500">
+                        Used for paid outside app records.
+                      </p>
+                    ) : null}
                   </div>
                 ) : (
                   <div>
@@ -803,25 +838,27 @@ export default function TeacherClassDetailPage({
                 )}
               </div>
 
-              <div className="mb-4">
-                <Label>{addBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
-                <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
-                  <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
-                    {addBookingMode === "existing_card" ? classSession.paymentCurrency || "usd" : manualPaymentCurrency}
+              {(addBookingMode === "existing_external" || addBookingMode === "existing_card" || addBookingMode === "guest" || addBookingMode === "create_client") && (
+                <div className="mb-4">
+                  <Label>{addBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
+                  <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+                    <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
+                      {addBookingMode === "existing_card" ? classSession.paymentCurrency || "usd" : manualPaymentCurrency}
+                    </div>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={paymentAmount}
+                      onChange={(event) => setPaymentAmount(event.target.value)}
+                      className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
                   </div>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={paymentAmount}
-                    onChange={(event) => setPaymentAmount(event.target.value)}
-                    className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
-                  />
+                  <p className="mt-1 text-xs text-gray-500">
+                    Currency follows this class&apos;s location/payment account.
+                  </p>
                 </div>
-                <p className="mt-1 text-xs text-gray-500">
-                  Currency follows this class&apos;s location/payment account.
-                </p>
-              </div>
+              )}
 
               {addBookingError ? (
                 <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">

@@ -30,11 +30,12 @@ import {
   UserPlus,
   CreditCard,
   Banknote,
+  Gift,
   X,
 } from "lucide-react"
 
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
-type TeacherProfileBookingMode = "existing_external" | "existing_card"
+type TeacherProfileBookingMode = "existing_external" | "existing_card" | "existing_credit" | "existing_comp"
 
 interface ClientDetail {
   id: string
@@ -253,7 +254,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   async function openBookClientModal() {
     setShowBookClientModal(true)
     setProfileBookingError(null)
-    setProfileBookingMode("existing_external")
+    setProfileBookingMode("existing_credit")
     setProfileBookingSlotQuantity("1")
     setProfileBookingCurrency("gbp")
     setLoadingUpcomingClasses(true)
@@ -341,8 +342,8 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   return (
     <div className="h-full min-h-0 flex flex-col">
       {showBookClientModal && client && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <Card className="max-h-[calc(100vh-2rem)] w-full max-w-[680px] overflow-y-auto shadow-xl">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4">
+          <Card className="mx-auto my-4 w-full max-w-[680px] shadow-xl sm:my-8">
             <CardContent className="p-4 sm:p-6">
               <div className="mb-5 flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -442,6 +443,18 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
               <div className="mb-4 grid gap-2 sm:grid-cols-2">
                 {[
                   {
+                    mode: "existing_credit" as const,
+                    title: "Use credit",
+                    text: "Debit class credits",
+                    icon: Gift,
+                  },
+                  {
+                    mode: "existing_comp" as const,
+                    title: "No charge",
+                    text: "Book without payment or credit",
+                    icon: UserPlus,
+                  },
+                  {
                     mode: "existing_external" as const,
                     title: "Paid outside app",
                     text: "Record external payment",
@@ -480,22 +493,24 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 })}
               </div>
 
-              <div className="mb-4">
-                <Label>{profileBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
-                <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
-                  <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
-                    {profileBookingCurrency}
+              {(profileBookingMode === "existing_external" || profileBookingMode === "existing_card") && (
+                <div className="mb-4">
+                  <Label>{profileBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
+                  <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+                    <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
+                      {profileBookingCurrency}
+                    </div>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={profileBookingAmount}
+                      onChange={(event) => setProfileBookingAmount(event.target.value)}
+                      className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
                   </div>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={profileBookingAmount}
-                    onChange={(event) => setProfileBookingAmount(event.target.value)}
-                    className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
-                  />
                 </div>
-              </div>
+              )}
 
               {profileBookingError ? (
                 <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">

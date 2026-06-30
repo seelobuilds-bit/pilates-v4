@@ -915,8 +915,8 @@ export default function ClientDetailPage({
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
       {showBookClientModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <Card className="max-h-[calc(100vh-2rem)] w-full max-w-[680px] overflow-y-auto shadow-xl">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4">
+          <Card className="mx-auto my-4 w-full max-w-[680px] shadow-xl sm:my-8">
             <CardContent className="p-4 sm:p-6">
               <div className="mb-5 flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
