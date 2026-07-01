@@ -37,6 +37,9 @@ export function BookingPlanSelector({
   onChoose,
   accentBadgeStyle,
   primaryColor,
+  creditsOnly = false,
+  reservedClassCount = 1,
+  getTotalPrice,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -46,6 +49,9 @@ export function BookingPlanSelector({
   onChoose: (args: ChooseArgs) => void
   accentBadgeStyle: React.CSSProperties
   primaryColor: string
+  creditsOnly?: boolean
+  reservedClassCount?: number
+  getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
 }) {
   const [expandedMode, setExpandedMode] = useState<BookingFlowMode | null>(null)
   const singleOffers = flow.singleOffers
@@ -154,22 +160,32 @@ export function BookingPlanSelector({
   const maxSubscriptionSaving = subscriptionSavings.reduce((max, value) => Math.max(max, value), 0)
   const maxPackSaving = packSavings.reduce((max, value) => Math.max(max, value), 0)
   const maxIntroSaving = introSavings.reduce((max, value) => Math.max(max, value), 0)
+  const isMultiClassSelection = !creditsOnly && reservedClassCount > 1
+  const displayPrice = (mode: BookingFlowMode, offerId: string | null, fallback: number, packSize?: number) =>
+    formatPrice(getTotalPrice ? getTotalPrice(mode, offerId, packSize) : fallback)
   const singleHeadline =
-    normalizedSingleOffer?.pricingMode === "classPrice" &&
-    !normalizedSingleOffer.fixedPrice &&
-    (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
-      ? "Drop-in Class"
-      : normalizedSingleOffer?.label ?? "Single Session"
+    creditsOnly
+      ? normalizedSingleOffer?.label ?? "Single Credit"
+      : isMultiClassSelection
+        ? "Drop-in Classes"
+      : normalizedSingleOffer?.pricingMode === "classPrice" &&
+        !normalizedSingleOffer.fixedPrice &&
+        (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
+        ? "Drop-in Class"
+        : normalizedSingleOffer?.label ?? "Single Session"
   const singleDescription =
-    normalizedSingleOffer?.pricingMode === "classPrice" &&
-    !normalizedSingleOffer.fixedPrice &&
-    (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
-      ? "Pay for just this class"
-      : normalizedSingleOffer?.description ?? "Book this class as a one-off drop-in."
-
+    creditsOnly
+      ? "Buy one class credit to use later."
+      : isMultiClassSelection
+        ? "Pay for just these classes"
+      : normalizedSingleOffer?.pricingMode === "classPrice" &&
+        !normalizedSingleOffer.fixedPrice &&
+        (!normalizedSingleOffer.discountPercent || normalizedSingleOffer.discountPercent === 0)
+        ? "Pay for just this class"
+        : normalizedSingleOffer?.description ?? "Book this class as a one-off drop-in."
   return (
     <div className="mb-6">
-      <p className="text-sm font-medium text-gray-700 mb-3">Choose Your Plan</p>
+      <p className="text-sm font-medium text-gray-700 mb-3">{creditsOnly ? "Choose What To Buy" : "Choose Your Plan"}</p>
       <div className="space-y-3">
         {flow.enabledModes.includes("intro") && introOffers.length > 0 ? (
           <div className="space-y-3">
@@ -192,7 +208,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "intro" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -220,21 +236,28 @@ export function BookingPlanSelector({
                       </Badge>
                     </div>
                     <p className="text-sm text-gray-500">
-                      {introOffers.length > 1 ? "First booking only starter credits" : selectedIntroOffer?.description ?? introOffers[0]?.description}
+                      {creditsOnly
+                        ? introOffers.length > 1
+                          ? "Buy first-booking starter credits to use later."
+                          : `Buy ${selectedIntroOffer?.packSize ?? introOffers[0]?.packSize ?? 1} starter credits to use later.`
+                        : introOffers.length > 1 ? "First booking only starter credits" : selectedIntroOffer?.description ?? introOffers[0]?.description}
                     </p>
                   </div>
                 </div>
                 {introOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose intro →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose intro →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
+                    {displayPrice(
+                      "intro",
+                      selectedIntroOffer?.id ?? introOffers[0]?.id ?? null,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "intro",
                         flow,
                         offerId: selectedIntroOffer?.id ?? introOffers[0]?.id ?? null,
-                      })
+                      }),
+                      selectedIntroOffer?.packSize ?? introOffers[0]?.packSize
                     )}
                   </p>
                 )}
@@ -270,7 +293,7 @@ export function BookingPlanSelector({
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-gray-900">{offer.label}</p>
                             <Badge className="border-0" style={accentBadgeStyle}>
@@ -284,10 +307,12 @@ export function BookingPlanSelector({
                               )}
                             </Badge>
                           </div>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-sm text-gray-500">
+                            {creditsOnly ? `Buy ${offer.packSize} starter credits to use later.` : offer.description}
+                          </p>
                           <p className="text-xs text-gray-400 mt-1">{offer.packSize} starter credits - first booking only</p>
                         </div>
-                        <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
+                        <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">{displayPrice("intro", offer.id, offerPrice, offer.packSize)}</p>
                       </div>
                     </button>
                   )
@@ -317,7 +342,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "single" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -332,10 +357,12 @@ export function BookingPlanSelector({
                   </div>
                 </div>
                 {singleOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
+                    {displayPrice(
+                      "single",
+                      selectedSingleOffer.id,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "single",
@@ -376,11 +403,13 @@ export function BookingPlanSelector({
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="font-medium text-gray-900">{offer.label}</p>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-sm text-gray-500">
+                            {creditsOnly ? "Buy one class credit to use later." : offer.description}
+                          </p>
                         </div>
-                        <p className="font-semibold text-gray-900">{formatPrice(offerPrice)}</p>
+                        <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">{displayPrice("single", offer.id, offerPrice)}</p>
                       </div>
                     </button>
                   )
@@ -410,7 +439,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "recurring" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -435,14 +464,20 @@ export function BookingPlanSelector({
                             )}
                       </Badge>
                     </div>
-                    <p className="text-sm text-gray-500">{selectedRecurringOffer.description}</p>
+                    <p className="text-sm text-gray-500">
+                      {creditsOnly
+                        ? `Buy ${selectedRecurringOffer.creditsPerInterval} credit${selectedRecurringOffer.creditsPerInterval === 1 ? "" : "s"} every ${selectedRecurringOffer.intervalCount > 1 ? `${selectedRecurringOffer.intervalCount} ` : ""}${selectedRecurringOffer.billingInterval}${selectedRecurringOffer.intervalCount > 1 ? "s" : ""}.`
+                        : selectedRecurringOffer.description}
+                    </p>
                   </div>
                 </div>
                 {subscriptionOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose option →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose option →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
+                    {displayPrice(
+                      "recurring",
+                      selectedRecurringOffer.id,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "recurring",
@@ -488,7 +523,7 @@ export function BookingPlanSelector({
                       style={selected ? { borderColor: primaryColor, backgroundColor: `${primaryColor}14` } : undefined}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-gray-900">{offer.label}</p>
                             <Badge className="border-0" style={accentBadgeStyle}>
@@ -502,11 +537,15 @@ export function BookingPlanSelector({
                               )}
                             </Badge>
                           </div>
-                          <p className="text-sm text-gray-500">{offer.description}</p>
+                          <p className="text-sm text-gray-500">
+                            {creditsOnly
+                              ? `Buy ${offer.creditsPerInterval} credit${offer.creditsPerInterval === 1 ? "" : "s"} every ${offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}${offer.billingInterval}${offer.intervalCount > 1 ? "s" : ""}.`
+                              : offer.description}
+                          </p>
                           <p className="text-xs text-gray-400 mt-1">{describeSubscriptionCadence(offer)}</p>
                         </div>
-                        <p className="font-semibold text-gray-900">
-                          {formatPrice(offerPrice)}
+                        <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
+                          {displayPrice("recurring", offer.id, offerPrice)}
                           <span className="text-sm font-normal text-gray-500">
                             /{offer.intervalCount > 1 ? `${offer.intervalCount} ` : ""}
                             {offer.billingInterval}
@@ -543,7 +582,7 @@ export function BookingPlanSelector({
               }
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       bookingType === "pack" ? "text-white" : "bg-gray-100 text-gray-600"
@@ -571,21 +610,28 @@ export function BookingPlanSelector({
                       </Badge>
                     </div>
                     <p className="text-sm text-gray-500">
-                      {packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
+                      {creditsOnly
+                        ? packOffers.length > 1
+                          ? "Buy a bundle of credits to use later."
+                          : `Buy ${selectedPackOffer?.packSize ?? packOffers[0]?.packSize ?? 1} credits to use later.`
+                        : packOffers.length > 1 ? "Buy classes in bulk & save" : selectedPackOffer?.description ?? packOffers[0]?.description}
                     </p>
                   </div>
                 </div>
                 {packOffers.length > 1 ? (
-                  <p className="text-sm font-medium" style={{ color: primaryColor }}>Choose size →</p>
+                  <p className="shrink-0 self-end text-right text-sm font-medium sm:self-auto" style={{ color: primaryColor }}>Choose size →</p>
                 ) : (
-                  <p className="font-semibold text-gray-900">
-                    {formatPrice(
+                  <p className="shrink-0 self-end text-right font-semibold text-gray-900 sm:self-auto">
+                    {displayPrice(
+                      "pack",
+                      selectedPackOffer?.id ?? packOffers[0]?.id ?? null,
                       calculateBookingFlowPrice({
                         basePrice,
                         bookingType: "pack",
                         flow,
                         offerId: selectedPackOffer?.id ?? packOffers[0]?.id ?? null,
-                      })
+                      }),
+                      selectedPackOffer?.packSize ?? packOffers[0]?.packSize
                     )}
                   </p>
                 )}

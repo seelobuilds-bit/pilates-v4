@@ -19,8 +19,13 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
-import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import {
+  clientHasActiveMembershipForBookingWindow,
+  getEffectiveMaxAdvanceBookingDays,
+  isInstantWithinAdvanceBookingWindow,
+} from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
+import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -38,6 +43,38 @@ function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return 1
   return Math.min(10, Math.max(1, Math.trunc(parsed)))
+}
+
+function normalizeClassSessionQuantities(
+  primaryId: unknown,
+  idsValue: unknown,
+  quantitiesValue: unknown,
+  fallbackQuantity: number
+) {
+  const ids: string[] = []
+  const quantities = new Map<string, number>()
+
+  if (typeof primaryId === "string" && primaryId.trim()) ids.push(primaryId.trim())
+  if (Array.isArray(idsValue)) {
+    ids.push(...idsValue.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0).map((entry) => entry.trim()))
+  }
+  if (Array.isArray(quantitiesValue)) {
+    for (const entry of quantitiesValue) {
+      if (!entry || typeof entry !== "object") continue
+      const classSessionId = "classSessionId" in entry && typeof entry.classSessionId === "string" ? entry.classSessionId.trim() : ""
+      if (!classSessionId) continue
+      const quantity = normalizeSeatQuantity("quantity" in entry ? entry.quantity : fallbackQuantity)
+      ids.push(classSessionId)
+      quantities.set(classSessionId, quantity)
+    }
+  }
+
+  return Array.from(new Set(ids))
+    .slice(0, 12)
+    .map((classSessionId) => ({
+      classSessionId,
+      quantity: quantities.get(classSessionId) || fallbackQuantity,
+    }))
 }
 
 // POST - Create payment setup for booking flow.
@@ -60,13 +97,21 @@ export async function POST(
       offerId: rawOfferId,
       packSize: rawPackSize,
       autoRenew: rawAutoRenew,
+      useCredit: rawUseCredit,
       waitlistClaimId,
     } = body
     const seatQuantity = normalizeSeatQuantity(body?.quantity)
+    const classSessionQuantities = normalizeClassSessionQuantities(
+      classSessionId,
+      body?.classSessionIds,
+      body?.classSessionQuantities,
+      seatQuantity
+    )
+    const classSessionIds = classSessionQuantities.map((entry) => entry.classSessionId)
+    const isMultiSessionCheckout = classSessionIds.length > 1
 
     if (
-      typeof classSessionId !== "string" ||
-      !classSessionId.trim() ||
+      classSessionIds.length === 0 ||
       typeof clientEmail !== "string" ||
       !clientEmail.trim() ||
       typeof clientFirstName !== "string" ||
@@ -92,6 +137,7 @@ export async function POST(
         stripeCurrency: true,
         country: true,
         timezone: true,
+        locationScopedCreditsEnabled: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
         stripeAccounts: {
@@ -123,7 +169,7 @@ export async function POST(
     }
 
     const classSession = await db.classSession.findFirst({
-      where: { id: classSessionId, studioId: studio.id },
+      where: { id: classSessionIds[0], studioId: studio.id },
       include: {
         classType: true,
         teacher: { include: { user: true } },
@@ -134,6 +180,40 @@ export async function POST(
     if (!classSession) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 })
     }
+
+    const classSessions = isMultiSessionCheckout
+      ? await db.classSession.findMany({
+          where: { id: { in: classSessionIds }, studioId: studio.id },
+          include: {
+            classType: true,
+            teacher: { include: { user: true } },
+            location: true,
+          },
+        })
+      : [classSession]
+
+    if (classSessions.length !== classSessionIds.length) {
+      return NextResponse.json({ error: "One or more selected classes could not be found" }, { status: 404 })
+    }
+
+    const orderedClassSessions = classSessionIds.map((id) => classSessions.find((session) => session.id === id)!).filter(Boolean)
+    const incompatibleSession = orderedClassSessions.find((session) => session.location.id !== classSession.location.id)
+    if (incompatibleSession) {
+      return NextResponse.json(
+        { error: "Please choose classes from the same location for one checkout" },
+        { status: 400 }
+      )
+    }
+    const quantityForSession = (sessionId: string) =>
+      classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
+    const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
+
+    let client = await db.client.findFirst({
+      where: {
+        email: clientEmail,
+        studioId: studio.id,
+      },
+    })
 
     const paymentAccount = resolveStripeAccountFromStudio(studio, {
       locationId: classSession.location.id,
@@ -177,8 +257,8 @@ export async function POST(
           ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
           : false
 
-    if (new Date(classSession.startTime) < new Date()) {
-      return NextResponse.json({ error: "This class has already started" }, { status: 400 })
+    if (orderedClassSessions.some((session) => new Date(session.startTime) < new Date())) {
+      return NextResponse.json({ error: "One of the selected classes has already started" }, { status: 400 })
     }
 
     const bookingWindowTimeZone = resolveClassSessionTimeZone({
@@ -187,31 +267,23 @@ export async function POST(
       studioTimeZone: studio.timezone,
       country: studio.country,
     })
-    if (!isInstantWithinAdvanceBookingWindow({
-      instant: classSession.startTime,
+    const hasActiveMembership = client
+      ? await clientHasActiveMembershipForBookingWindow(db, {
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.location.id,
+        })
+      : false
+    const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
+      hasActiveMembership,
+    })
+    if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+      instant: session.startTime,
       timeZone: bookingWindowTimeZone,
-      maxAdvanceBookingDays: getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig),
-    })) {
+      maxAdvanceBookingDays,
+    }))) {
       return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
     }
-
-    const activeBookingsCount = await db.booking.count({
-      where: {
-        classSessionId: classSession.id,
-        status: { in: ["CONFIRMED", "PENDING"] },
-      },
-    })
-
-    if (activeBookingsCount + seatQuantity > classSession.capacity) {
-      return NextResponse.json({ error: "Class is full" }, { status: 400 })
-    }
-
-    let client = await db.client.findFirst({
-      where: {
-        email: clientEmail,
-        studioId: studio.id,
-      },
-    })
 
     if (!client && waitlistClaimId) {
       return NextResponse.json(
@@ -234,14 +306,14 @@ export async function POST(
     const existingBooking = await db.booking.findFirst({
       where: {
         clientId: client.id,
-        classSessionId: classSession.id,
+        classSessionId: { in: classSessionIds },
         status: { in: ["CONFIRMED", "PENDING"] },
       },
       select: { id: true },
     })
 
-    if (existingBooking && seatQuantity === 1) {
-      return NextResponse.json({ error: "You have already booked this class" }, { status: 400 })
+    if (existingBooking && (isMultiSessionCheckout || seatQuantity === 1)) {
+      return NextResponse.json({ error: "You have already booked one of these classes" }, { status: 400 })
     }
 
     if (bookingType === "intro") {
@@ -262,13 +334,15 @@ export async function POST(
       }
     }
 
-    if (waitlistClaimId && seatQuantity > 1) {
+    if (waitlistClaimId && (totalBookedSeats > 1 || isMultiSessionCheckout)) {
       return NextResponse.json({ error: "Waitlist claims can only book one spot" }, { status: 400 })
     }
 
     const validWaitlistClaimId = await db.$transaction(async (tx) => {
-      await lockClassSession(tx, classSession.id)
-      await expireWaitlistHolds(tx, classSession.id)
+      for (const session of orderedClassSessions) {
+        await lockClassSession(tx, session.id)
+        await expireWaitlistHolds(tx, session.id)
+      }
 
       const validWaitlistClaim = waitlistClaimId
         ? await getValidWaitlistClaim(tx, {
@@ -283,12 +357,13 @@ export async function POST(
         throw new Error("Waitlist claim is no longer available")
       }
 
-      const availability = await getClassAvailabilityWithWaitlist(tx, classSession.id, {
-        ignoreWaitlistId: validWaitlistClaim?.id || null,
-      })
-
-      if (!availability || availability.spotsLeft < seatQuantity) {
-        throw new Error("Class is full")
+      for (const session of orderedClassSessions) {
+        const availability = await getClassAvailabilityWithWaitlist(tx, session.id, {
+          ignoreWaitlistId: validWaitlistClaim?.id || null,
+        })
+        if (!availability || availability.spotsLeft < quantityForSession(session.id)) {
+          throw new Error("Class is full")
+        }
       }
 
       return validWaitlistClaim?.id || null
@@ -334,20 +409,56 @@ export async function POST(
 
     const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
     const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
+    const singleSeatPrices = orderedClassSessions.flatMap((session) => {
+      const sessionFlow = resolveClassBookingFlowForLocation({
+        studioConfig: studio.appConfig?.bookingFlowConfig,
+        classOverride: session.classType.bookingFlowConfig,
+        locationId: session.location.id,
+        locationName: session.location.name,
+      })
+      const sessionOffer = resolveBookingFlowOffer(
+        sessionFlow,
+        "single",
+        sessionFlow.defaultSelection.mode === "single" ? sessionFlow.defaultSelection.offerId : null
+      )
+      const price = calculateBookingFlowPrice({
+        basePrice: session.classType.price,
+        bookingType: "single",
+        flow: sessionFlow,
+        offerId: sessionOffer?.id,
+      })
+      return Array.from({ length: quantityForSession(session.id) }, () => price)
+    })
+    const existingCreditBalance = bookingType === "single" && rawUseCredit !== true
+      ? 0
+      : await db.$transaction((tx) =>
+          getClientCreditBalance(tx, {
+            studio,
+            studioId: studio.id,
+            clientId: client.id,
+            locationId: classSession.location.id,
+          })
+        )
+    const existingCreditsAppliedFor = (includedCredits: number) =>
+      Math.min(existingCreditBalance, Math.max(0, singleSeatPrices.length - includedCredits))
+    const extraDropInAmountAfterExistingCredits = (includedCredits: number) => {
+      const existingCreditsApplied = existingCreditsAppliedFor(includedCredits)
+      return singleSeatPrices
+        .slice(Math.max(0, includedCredits + existingCreditsApplied))
+        .reduce((sum, price) => sum + price, 0)
+    }
+    const singleCheckoutAmount = singleSeatPrices.reduce((sum, price) => sum + price, 0)
 
     if (bookingType === "recurring") {
       if (!("billingInterval" in bookingOffer)) {
         return NextResponse.json({ error: "This class does not have a matching membership offer" }, { status: 400 })
       }
-      const recurringAmountMinor = toMinorCurrencyAmount(
-        calculateBookingFlowPrice({
-          basePrice: classSession.classType.price,
-          bookingType,
-          flow: bookingFlow,
-          offerId: bookingOffer.id,
-        }),
-        currency
-      )
+      const recurringBaseAmount = calculateBookingFlowPrice({
+        basePrice: classSession.classType.price,
+        bookingType,
+        flow: bookingFlow,
+        offerId: bookingOffer.id,
+      })
       const existingMembership = await db.clientBookingPlan.findFirst({
         where: {
           studioId: studio.id,
@@ -376,9 +487,9 @@ export async function POST(
       }
       const recurringLabel = bookingOffer.label
       const creditsPerInterval = bookingOffer.creditsPerInterval || 1
-      if (creditsPerInterval < seatQuantity) {
-        return NextResponse.json({ error: "This membership does not include enough credits for that many spots" }, { status: 400 })
-      }
+      const existingCreditsApplied = existingCreditsAppliedFor(creditsPerInterval)
+      const recurringTotalAmount = recurringBaseAmount + extraDropInAmountAfterExistingCredits(creditsPerInterval)
+      const recurringAmountMinor = toMinorCurrencyAmount(recurringTotalAmount, currency)
       const paymentIntent = await stripe.paymentIntents.create(
         {
           amount: recurringAmountMinor,
@@ -393,6 +504,9 @@ export async function POST(
             clientId: client.id,
             studioId: studio.id,
             classSessionId: classSession.id,
+            classSessionIds: JSON.stringify(classSessionIds),
+            classSessionQuantities: JSON.stringify(classSessionQuantities),
+            sessionCount: String(orderedClassSessions.length),
             className: classSession.classType.name,
             classDate: new Date(classSession.startTime).toISOString(),
             teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
@@ -401,7 +515,12 @@ export async function POST(
             offerId: bookingOffer.id,
             offerLabel: recurringLabel,
             creditsPurchased: String(creditsPerInterval),
+            includedCredits: String(creditsPerInterval),
+            existingCreditsApplied: String(existingCreditsApplied),
+            offerBaseAmountMajor: String(recurringBaseAmount),
+            extraDropInAmountMajor: String(recurringTotalAmount - recurringBaseAmount),
             quantity: String(seatQuantity),
+            totalBookedSeats: String(totalBookedSeats),
             packSize: "",
             autoRenew: "true",
             unitClassPriceCents: String(recurringAmountMinor),
@@ -450,15 +569,9 @@ export async function POST(
       })
     }
 
-    let creditsPurchased = seatQuantity
+    let creditsPurchased = totalBookedSeats
     if (bookingType === "pack" || bookingType === "intro") {
       creditsPurchased = packSize
-      if (packSize < seatQuantity) {
-        return NextResponse.json(
-          { error: bookingType === "intro" ? "This intro offer does not include enough credits for that many spots" : "This class pack does not include enough credits for that many spots" },
-          { status: 400 }
-        )
-      }
     }
 
     const baseTotalAmount = calculateBookingFlowPrice({
@@ -468,8 +581,18 @@ export async function POST(
       packSize,
       offerId: bookingOffer.id,
     })
-    const totalAmount = bookingType === "single" ? baseTotalAmount * seatQuantity : baseTotalAmount
+    const existingCreditsApplied = bookingType === "single" ? existingCreditsAppliedFor(0) : existingCreditsAppliedFor(creditsPurchased)
+    const totalAmount = bookingType === "single"
+      ? singleSeatPrices.slice(existingCreditsApplied).reduce((sum, price) => sum + price, 0)
+      : baseTotalAmount + extraDropInAmountAfterExistingCredits(creditsPurchased)
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+
+    if (amountMinor <= 0) {
+      return NextResponse.json(
+        { error: "No payment is required for this booking. Please confirm with credits instead." },
+        { status: 400 }
+      )
+    }
 
     const paymentIntent = await stripe.paymentIntents.create(
       {
@@ -485,6 +608,9 @@ export async function POST(
           clientId: client.id,
           studioId: studio.id,
           classSessionId: classSession.id,
+          classSessionIds: JSON.stringify(classSessionIds),
+          classSessionQuantities: JSON.stringify(classSessionQuantities),
+          sessionCount: String(orderedClassSessions.length),
           className: classSession.classType.name,
           classDate: new Date(classSession.startTime).toISOString(),
           teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
@@ -493,7 +619,12 @@ export async function POST(
           offerId: bookingOffer.id,
           offerLabel: bookingOffer.label,
           creditsPurchased: String(creditsPurchased),
+          includedCredits: String(creditsPurchased),
+          existingCreditsApplied: String(existingCreditsApplied),
+          offerBaseAmountMajor: String(baseTotalAmount),
+          extraDropInAmountMajor: String(totalAmount - baseTotalAmount),
           quantity: String(seatQuantity),
+          totalBookedSeats: String(totalBookedSeats),
           packSize: bookingType === "pack" || bookingType === "intro" ? String(packSize) : "",
           autoRenew: bookingType === "pack" ? String(autoRenew) : "",
           packExpiresAfterDays:

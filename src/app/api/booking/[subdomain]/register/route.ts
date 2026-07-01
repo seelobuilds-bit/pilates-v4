@@ -123,6 +123,7 @@ export async function POST(
       marketingEmailOptIn: client.marketingEmailOptIn,
       marketingSmsOptIn: client.marketingSmsOptIn,
       credits: client.credits,
+      activeMemberships: [],
       token,
     })
   } catch (error) {

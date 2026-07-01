@@ -12,6 +12,7 @@ const bookingPage = readSource("src/app/(booking)/[subdomain]/book/page.tsx")
 const embedPage = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
 const confirmPaymentRoute = readSource("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
 const creditBookingRoute = readSource("src/app/api/booking/[subdomain]/book/route.ts")
+const createPaymentIntentRoute = readSource("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
 const stripeWebhookRoute = readSource("src/app/api/webhooks/stripe/route.ts")
 const cancellationRoute = readSource("src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts")
 const mobileCancellationRoute = readSource("src/app/api/mobile/schedule/cancel/route.ts")
@@ -39,7 +40,7 @@ assert.match(
 )
 assert.match(
   embedPage,
-  /data\.savedPaymentMethod \|\| null/,
+  /data\.savedPaymentMethod \|\| data\.savedCard \|\| null/,
   "embed checkout must keep reading the saved-card payload returned by create-payment-intent",
 )
 assert.doesNotMatch(
@@ -83,8 +84,64 @@ for (const source of [confirmPaymentRoute, creditBookingRoute]) {
   assert.match(source, /bookingGroupId/, "multi-seat bookings should be grouped")
   assert.match(source, /seatNumber/, "multi-seat bookings should store seat numbers")
   assert.match(source, /attendeeName/, "multi-seat bookings should store attendee labels")
-  assert.match(source, /availability\.spotsLeft < seatQuantity/, "multi-seat booking should check full requested quantity")
+  assert.match(
+    source,
+    /availability\.spotsLeft < (seatQuantity|quantityForSession\(session\.id\))/,
+    "multi-seat booking should check full requested quantity"
+  )
 }
+
+for (const [label, source] of [
+  ["booking page", bookingPage],
+  ["embed", embedPage],
+] as const) {
+  assert.match(
+    source,
+    /selectedLocationCredits > 0/,
+    `${label} should let multi-class schedule selections use available credits even when card payment is needed for remaining spots`,
+  )
+  assert.match(
+    source,
+    /Remaining drop-in classes/,
+    `${label} should show remaining paid drop-in classes when selected credits only cover part of the booking`,
+  )
+  assert.match(
+    source,
+    /shouldApplySingleCredits[\s\S]*bookingType === "single"[\s\S]*selectedLocationCredits > 0/,
+    `${label} should price the Drop-in option with available credits before the user clicks it`,
+  )
+}
+
+assert.match(
+  creditBookingRoute,
+  /normalizeClassSessionQuantities/,
+  "credit booking route should accept multiple selected class sessions",
+)
+assert.match(
+  creditBookingRoute,
+  /creditBalance < totalBookedSeats/,
+  "credit booking route should require enough credits for every selected class/spot",
+)
+assert.match(
+  creditBookingRoute,
+  /classSessionId: \{ in: classSessionIds \}/,
+  "credit booking route should reject duplicate bookings across the selected schedule classes",
+)
+assert.match(
+  createPaymentIntentRoute,
+  /useCredit: rawUseCredit/,
+  "payment intent route should accept the user's choice to apply existing credits before card payment",
+)
+assert.match(
+  createPaymentIntentRoute,
+  /singleSeatPrices\.slice\(existingCreditsApplied\)/,
+  "single-class schedule checkout should only charge for spots not covered by existing credits",
+)
+assert.match(
+  confirmPaymentRoute,
+  /bookingType === "single" && existingCreditsApplied > 0/,
+  "payment confirmation should debit existing credits used alongside card payment for single-class checkout",
+)
 
 assert.match(
   confirmPaymentRoute,
@@ -187,7 +244,7 @@ assert.match(
 )
 assert.match(
   teacherAddBookingRoute,
-  /allowedModes: \["existing_external", "existing_card", "guest", "create_client"\]/,
+  /allowedModes:[\s\S]*"existing_external"[\s\S]*"existing_card"[\s\S]*"guest"[\s\S]*"create_client"/,
   "teacher schedule add-booking route should keep teacher-safe booking modes",
 )
 assert.match(

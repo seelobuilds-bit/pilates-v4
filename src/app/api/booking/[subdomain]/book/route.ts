@@ -22,7 +22,11 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
-import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import {
+  clientHasActiveMembershipForBookingWindow,
+  getEffectiveMaxAdvanceBookingDays,
+  isInstantWithinAdvanceBookingWindow,
+} from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import {
@@ -37,11 +41,51 @@ function normalizeSeatQuantity(value: unknown) {
   return Math.min(10, Math.max(1, Math.trunc(parsed)))
 }
 
+function normalizeClassSessionQuantities(
+  primaryId: unknown,
+  idsValue: unknown,
+  quantitiesValue: unknown,
+  fallbackQuantity: number
+) {
+  const ids: string[] = []
+  const quantities = new Map<string, number>()
+
+  if (typeof primaryId === "string" && primaryId.trim()) ids.push(primaryId.trim())
+  if (Array.isArray(idsValue)) {
+    ids.push(
+      ...idsValue
+        .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+        .map((entry) => entry.trim())
+    )
+  }
+  if (Array.isArray(quantitiesValue)) {
+    for (const entry of quantitiesValue) {
+      if (!entry || typeof entry !== "object") continue
+      const classSessionId =
+        "classSessionId" in entry && typeof entry.classSessionId === "string"
+          ? entry.classSessionId.trim()
+          : ""
+      if (!classSessionId) continue
+      const quantity = normalizeSeatQuantity("quantity" in entry ? entry.quantity : fallbackQuantity)
+      ids.push(classSessionId)
+      quantities.set(classSessionId, quantity)
+    }
+  }
+
+  return Array.from(new Set(ids))
+    .slice(0, 12)
+    .map((classSessionId) => ({
+      classSessionId,
+      quantity: quantities.get(classSessionId) || fallbackQuantity,
+    }))
+}
+
 const BOOKING_RULE_ERRORS = new Set([
   "This class does not allow that booking option",
   "This class does not have a matching booking option",
   "This class is outside the studio booking window",
   "Waitlist claims can only book one spot",
+  "Please choose classes from the same location for one checkout",
 ])
 
 export async function POST(
@@ -79,27 +123,49 @@ export async function POST(
     const body = await request.json()
     const { classSessionId, bookingType, offerId, packSize, trackingCode, useCredit, waitlistClaimId } = body
     const seatQuantity = normalizeSeatQuantity(body?.quantity)
+    const classSessionQuantities = normalizeClassSessionQuantities(
+      classSessionId,
+      body?.classSessionIds,
+      body?.classSessionQuantities,
+      seatQuantity
+    )
+    const classSessionIds = classSessionQuantities.map((entry) => entry.classSessionId)
+    if (classSessionIds.length === 0) {
+      return NextResponse.json({ error: "Class not found" }, { status: 404 })
+    }
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     const shouldUseCredit = useCredit === true
 
     // NOTE: This endpoint is intended for free bookings (no Stripe).
     // Paid bookings must go through the PaymentIntent flow.
     const decision = await db.$transaction(async (tx) => {
-      // Lock the class session row to prevent overbooking races
-      await lockClassSession(tx, classSessionId)
+      // Lock class session rows to prevent overbooking races.
+      for (const id of classSessionIds) {
+        await lockClassSession(tx, id)
+      }
 
-      const classSession = await tx.classSession.findFirst({
-        where: { id: classSessionId, studioId: studio.id },
+      const classSessions = await tx.classSession.findMany({
+        where: { id: { in: classSessionIds }, studioId: studio.id },
         include: {
           classType: true,
           teacher: { include: { user: true } },
           location: true,
         },
       })
+      const orderedClassSessions = classSessionIds
+        .map((id) => classSessions.find((session) => session.id === id)!)
+        .filter(Boolean)
+      const classSession = orderedClassSessions[0]
 
-      if (!classSession) {
+      if (!classSession || orderedClassSessions.length !== classSessionIds.length) {
         throw new Error("Class not found")
       }
+      if (orderedClassSessions.some((session) => session.location.id !== classSession.location.id)) {
+        throw new Error("Please choose classes from the same location for one checkout")
+      }
+      const quantityForSession = (sessionId: string) =>
+        classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
+      const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
 
       const bookingFlow = resolveClassBookingFlowForLocation({
         studioConfig: studio.appConfig?.bookingFlowConfig,
@@ -137,7 +203,7 @@ export async function POST(
             : bookingFlow.packSizes[0] || 1
 
       // Check if class has started (can't book past classes)
-      if (new Date(classSession.startTime) < new Date()) {
+      if (orderedClassSessions.some((session) => new Date(session.startTime) < new Date())) {
         throw new Error("This class has already started")
       }
 
@@ -147,15 +213,25 @@ export async function POST(
         studioTimeZone: studio.timezone,
         country: studio.country,
       })
-      if (!isInstantWithinAdvanceBookingWindow({
-        instant: classSession.startTime,
+      const hasActiveMembership = await clientHasActiveMembershipForBookingWindow(tx, {
+        studioId: studio.id,
+        clientId: decoded.clientId,
+        locationId: classSession.location.id,
+      })
+      const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
+        hasActiveMembership,
+      })
+      if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
+        instant: session.startTime,
         timeZone: bookingWindowTimeZone,
-        maxAdvanceBookingDays: getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig),
-      })) {
+        maxAdvanceBookingDays,
+      }))) {
         throw new Error("This class is outside the studio booking window")
       }
 
-      await expireWaitlistHolds(tx, classSessionId)
+      for (const session of orderedClassSessions) {
+        await expireWaitlistHolds(tx, session.id)
+      }
 
       // Calculate amount (in dollars)
       let amount = calculateBookingFlowPrice({
@@ -189,10 +265,10 @@ export async function POST(
           if (!futureMembershipReservation) {
             throw new Error("No class credits available")
           }
-          if (futureMembershipReservation.remainingFutureCredits < seatQuantity) {
+          if (futureMembershipReservation.remainingFutureCredits < totalBookedSeats) {
             throw new Error("No future membership credits available")
           }
-        } else if (creditBalance < seatQuantity) {
+        } else if (creditBalance < totalBookedSeats) {
           throw new Error("No class credits available")
         }
         amount = 0
@@ -205,17 +281,17 @@ export async function POST(
       const existingBooking = await tx.booking.findFirst({
         where: {
           clientId: decoded.clientId,
-          classSessionId,
+          classSessionId: { in: classSessionIds },
           status: { in: ["CONFIRMED", "PENDING"] },
         },
         select: { id: true },
       })
 
-      if (existingBooking && seatQuantity === 1) {
+      if (existingBooking && (classSessionIds.length > 1 || totalBookedSeats === 1)) {
         throw new Error("You have already booked this class")
       }
 
-      if (waitlistClaimId && seatQuantity > 1) {
+      if (waitlistClaimId && (totalBookedSeats > 1 || classSessionIds.length > 1)) {
         throw new Error("Waitlist claims can only book one spot")
       }
 
@@ -224,7 +300,7 @@ export async function POST(
             waitlistId: String(waitlistClaimId),
             clientId: decoded.clientId,
             studioId: studio.id,
-            classSessionId,
+            classSessionId: classSession.id,
           })
         : null
 
@@ -232,12 +308,13 @@ export async function POST(
         throw new Error("Waitlist claim is no longer available")
       }
 
-      const availability = await getClassAvailabilityWithWaitlist(tx, classSessionId, {
-        ignoreWaitlistId: validWaitlistClaim?.id || null,
-      })
-
-      if (!availability || availability.spotsLeft < seatQuantity) {
-        throw new Error("Class is full")
+      for (const session of orderedClassSessions) {
+        const availability = await getClassAvailabilityWithWaitlist(tx, session.id, {
+          ignoreWaitlistId: validWaitlistClaim?.id || null,
+        })
+        if (!availability || availability.spotsLeft < quantityForSession(session.id)) {
+          throw new Error("Class is full")
+        }
       }
 
       let autoRenewPackPlanId: string | null = null
@@ -249,7 +326,7 @@ export async function POST(
           locationId: classSession.location.id,
         })
 
-        if (currentCredits === 1) {
+        if (currentCredits === totalBookedSeats) {
           const autoRenewPack = await findAutoRenewPackPlanForCreditBalance(tx, {
             studio,
             studioId: studio.id,
@@ -260,33 +337,38 @@ export async function POST(
         }
       }
 
-      const bookingGroupId = seatQuantity > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
+      const bookingGroupId = totalBookedSeats > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
       const bookings = []
-      for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
-        const booking = await tx.booking.create({
-          data: {
-            studioId: studio.id,
-            clientId: decoded.clientId,
-            classSessionId,
-            status: "CONFIRMED",
-            paidAmount: shouldUseCredit ? classSession.classType.price : 0,
-            bookingGroupId,
-            seatNumber: seatIndex + 1,
-            attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
-            isPrimarySeat: seatIndex === 0,
-          },
-          include: {
-            client: true,
-            classSession: {
-              include: {
-                classType: true,
-                teacher: { include: { user: true } },
-                location: true,
+      let globalSeatIndex = 0
+      for (const session of orderedClassSessions) {
+        const sessionQuantity = quantityForSession(session.id)
+        for (let seatIndex = 0; seatIndex < sessionQuantity; seatIndex += 1) {
+          globalSeatIndex += 1
+          const booking = await tx.booking.create({
+            data: {
+              studioId: studio.id,
+              clientId: decoded.clientId,
+              classSessionId: session.id,
+              status: "CONFIRMED",
+              paidAmount: shouldUseCredit ? session.classType.price : 0,
+              bookingGroupId,
+              seatNumber: seatIndex + 1,
+              attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
+              isPrimarySeat: globalSeatIndex === 1,
+            },
+            include: {
+              client: true,
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
               },
             },
-          },
-        })
-        bookings.push(booking)
+          })
+          bookings.push(booking)
+        }
       }
 
       if (shouldUseCredit) {
@@ -296,7 +378,7 @@ export async function POST(
               studio,
               studioId: studio.id,
               clientId: decoded.clientId,
-              locationId: classSession.location.id,
+              locationId: booking.classSession.location.id,
               bookingId: booking.id,
               reservation: futureMembershipReservation,
               source: "client_booking",
@@ -306,7 +388,7 @@ export async function POST(
               studio,
               studioId: studio.id,
               clientId: decoded.clientId,
-              locationId: classSession.location.id,
+              locationId: booking.classSession.location.id,
               ledger: {
                 reason: "booking",
                 source: "client_booking",
@@ -402,7 +484,7 @@ export async function POST(
       success: true, 
       bookingId: booking.id,
       bookingIds: decision.bookingIds || [booking.id],
-      quantity: seatQuantity,
+      quantity: classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0),
       status: booking.status,
       requiresPayment: false,
       amount: 0,

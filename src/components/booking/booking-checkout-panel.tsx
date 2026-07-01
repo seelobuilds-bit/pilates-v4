@@ -27,6 +27,12 @@ type ChooseArgs = {
   packSize?: number
 }
 
+type PricingBreakdownItem = {
+  label: string
+  detail?: string
+  amount?: string
+}
+
 export function BookingCheckoutPanel({
   flow,
   bookingType,
@@ -56,6 +62,11 @@ export function BookingCheckoutPanel({
   quantity,
   maxQuantity,
   onQuantityChange,
+  creditsOnly = false,
+  hideQuantitySelector = false,
+  reservedClassCount,
+  getTotalPrice,
+  pricingBreakdown,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -85,6 +96,11 @@ export function BookingCheckoutPanel({
   quantity: number
   maxQuantity: number
   onQuantityChange: (quantity: number) => void
+  creditsOnly?: boolean
+  hideQuantitySelector?: boolean
+  reservedClassCount?: number
+  getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
+  pricingBreakdown?: PricingBreakdownItem[]
 }) {
   const selectedSinglePrice = calculateSingleBookingPrice({ basePrice, flow })
   const selectedSubscriptionSaving = selectedSubscriptionOffer
@@ -115,14 +131,15 @@ export function BookingCheckoutPanel({
     ? `${selectedSubscriptionOffer.creditsPerInterval} class credit${selectedSubscriptionOffer.creditsPerInterval === 1 ? "" : "s"} per billing period`
     : recurringClassSummary
   const safeQuantity = Math.max(1, quantity)
+  const bookedCreditCount = creditsOnly ? 0 : Math.max(1, reservedClassCount ?? safeQuantity)
   const remainingSubscriptionCredits = selectedSubscriptionOffer
-    ? Math.max(selectedSubscriptionOffer.creditsPerInterval - safeQuantity, 0)
+    ? Math.max(selectedSubscriptionOffer.creditsPerInterval - bookedCreditCount, 0)
     : 0
   const remainingIntroCredits = selectedIntroOffer
-    ? Math.max(selectedIntroOffer.packSize - safeQuantity, 0)
+    ? Math.max(selectedIntroOffer.packSize - bookedCreditCount, 0)
     : 0
   const remainingPackCredits = selectedPackOffer
-    ? Math.max(selectedPackOffer.packSize - safeQuantity, 0)
+    ? Math.max(selectedPackOffer.packSize - bookedCreditCount, 0)
     : 0
 
   return (
@@ -130,7 +147,7 @@ export function BookingCheckoutPanel({
       <CardContent className="p-3 sm:p-6">
         <div className="mb-6 flex items-center gap-2">
           <CreditCard className="h-5 w-5" style={accentTextStyle} />
-          <h2 className="text-lg font-semibold">Complete Booking</h2>
+          <h2 className="text-lg font-semibold">{creditsOnly ? "Buy Credits" : "Complete Booking"}</h2>
         </div>
 
         <BookingPlanSelector
@@ -142,6 +159,9 @@ export function BookingCheckoutPanel({
           accentBadgeStyle={accentBadgeStyle}
           primaryColor={primaryColor}
           onChoose={onChoose}
+          creditsOnly={creditsOnly}
+          reservedClassCount={reservedClassCount}
+          getTotalPrice={getTotalPrice}
         />
 
         {bookingType === "recurring" && selectedSubscriptionOffer ? (
@@ -171,7 +191,9 @@ export function BookingCheckoutPanel({
               </p>
             </div>
             <p className="mt-3 text-xs text-gray-500">
-              Your selected class will be booked now for {safeQuantity} spot{safeQuantity === 1 ? "" : "s"}, and the remaining {remainingSubscriptionCredits} credit{remainingSubscriptionCredits === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.
+              {creditsOnly
+                ? `${selectedSubscriptionOffer.creditsPerInterval} credit${selectedSubscriptionOffer.creditsPerInterval === 1 ? "" : "s"} will be added to your account for this billing period.`
+                : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingSubscriptionCredits} credit${remainingSubscriptionCredits === 1 ? "" : "s"} will be added to your account for future bookings in this billing period.`}
             </p>
           </div>
         ) : null}
@@ -193,7 +215,9 @@ export function BookingCheckoutPanel({
               <p>This offer is only available before your first booking.</p>
             </div>
             <p className="text-xs text-gray-500">
-              Your selected class will be booked now for {safeQuantity} spot{safeQuantity === 1 ? "" : "s"}, and the remaining {remainingIntroCredits} starter credit{remainingIntroCredits === 1 ? "" : "s"} will be added to your account for future bookings.
+              {creditsOnly
+                ? `All ${selectedIntroOffer.packSize} starter credit${selectedIntroOffer.packSize === 1 ? "" : "s"} will be added to your account for future bookings.`
+                : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingIntroCredits} starter credit${remainingIntroCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
               {selectedIntroOffer.expiresAfterDays
                 ? ` Intro credits expire after ${selectedIntroOffer.expiresAfterDays} day${selectedIntroOffer.expiresAfterDays === 1 ? "" : "s"}.`
                 : ""}
@@ -238,7 +262,9 @@ export function BookingCheckoutPanel({
               )}
             </div>
             <p className="mt-3 text-xs text-gray-500">
-              Your selected class will be booked now for {safeQuantity} spot{safeQuantity === 1 ? "" : "s"}, and the remaining {remainingPackCredits} credit{remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.
+              {creditsOnly
+                ? `All ${selectedPackOffer.packSize} credit${selectedPackOffer.packSize === 1 ? "" : "s"} will be added to your account for future bookings.`
+                : `${bookedCreditCount} class${bookedCreditCount === 1 ? " will" : "es will"} be booked now, and the remaining ${remainingPackCredits} credit${remainingPackCredits === 1 ? "" : "s"} will be added to your account for future bookings.`}
               {selectedPackOffer.expiresAfterDays
                 ? ` Pack credits expire after ${selectedPackOffer.expiresAfterDays} day${selectedPackOffer.expiresAfterDays === 1 ? "" : "s"}.`
                 : ""}
@@ -250,42 +276,51 @@ export function BookingCheckoutPanel({
         <div className="border-t pt-4">
           <p className="mb-3 font-medium text-gray-900">Order Summary</p>
           <div className="space-y-2 text-sm">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-gray-500">Spots</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
-                  disabled={safeQuantity <= 1}
-                  onClick={() => onQuantityChange(Math.max(1, safeQuantity - 1))}
-                  aria-label="Decrease spots"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <span className="min-w-8 text-center font-semibold text-gray-900">{safeQuantity}</span>
-                <button
-                  type="button"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
-                  disabled={safeQuantity >= maxQuantity}
-                  onClick={() => onQuantityChange(Math.min(maxQuantity, safeQuantity + 1))}
-                  aria-label="Increase spots"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
+            {!creditsOnly && !hideQuantitySelector ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-gray-500">Spots</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
+                    disabled={safeQuantity <= 1}
+                    onClick={() => onQuantityChange(Math.max(1, safeQuantity - 1))}
+                    aria-label="Decrease spots"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <span className="min-w-8 text-center font-semibold text-gray-900">{safeQuantity}</span>
+                  <button
+                    type="button"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 disabled:opacity-40"
+                    disabled={safeQuantity >= maxQuantity}
+                    onClick={() => onQuantityChange(Math.min(maxQuantity, safeQuantity + 1))}
+                    aria-label="Increase spots"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">Class</span>
-              <span className="text-gray-900">{className}</span>
+            ) : null}
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-500">{creditsOnly ? "Credit purchase" : "Class"}</span>
+              <span className="text-right text-gray-900">{creditsOnly ? totalLabel : className}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500">Location</span>
               <span className="text-gray-900">{locationName}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">{dateTimeLabel}</span>
-              <span className="text-gray-900">{dateTimeValue}</span>
-            </div>
+            {!creditsOnly ? (
+              <div className="flex justify-between">
+                <span className="text-gray-500">{dateTimeLabel}</span>
+                <span className="text-gray-900">{dateTimeValue}</span>
+              </div>
+            ) : (
+              <div className="flex justify-between gap-3">
+                <span className="text-gray-500">Use</span>
+                <span className="text-right text-gray-900">Credits added to your account for later bookings</span>
+              </div>
+            )}
             {scheduleValue ? (
               <div className="flex justify-between">
                 <span className="text-gray-500">Schedule</span>
@@ -312,10 +347,26 @@ export function BookingCheckoutPanel({
                 ) : null}
               </>
             ) : null}
-            <div className="flex justify-between">
-              <span className="text-gray-500">Instructor</span>
-              <span className="text-gray-900">{instructorName}</span>
-            </div>
+            {instructorName ? (
+              <div className="flex justify-between">
+                <span className="text-gray-500">Instructor</span>
+                <span className="text-gray-900">{instructorName}</span>
+              </div>
+            ) : null}
+            {pricingBreakdown && pricingBreakdown.length > 0 ? (
+              <div className="space-y-2 rounded-xl bg-gray-50 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Pricing breakdown</p>
+                {pricingBreakdown.map((item, index) => (
+                  <div key={`${item.label}-${index}`} className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 text-gray-600">
+                      <span className="block text-gray-900">{item.label}</span>
+                      {item.detail ? <span className="block text-xs text-gray-500">{item.detail}</span> : null}
+                    </span>
+                    {item.amount ? <span className="shrink-0 font-medium text-gray-900">{item.amount}</span> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <div className="flex justify-between border-t pt-2">
               <span className="text-gray-500">{totalLabel}</span>
               <span className="flex items-center gap-2">

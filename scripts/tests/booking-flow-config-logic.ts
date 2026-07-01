@@ -28,6 +28,7 @@ const studioFlow = parseStudioBookingFlowConfig({
       offerId: "monthly-unlimited",
     },
     maxAdvanceBookingDays: 45,
+    memberMaxAdvanceBookingDays: 90,
     hideClassTypeNames: true,
     hideTeacherNames: true,
     singleOffers: [
@@ -138,6 +139,7 @@ assert.deepEqual(studioFlow.normal.defaultSelection, {
   offerId: "monthly-unlimited",
 })
 assert.equal(studioFlow.normal.maxAdvanceBookingDays, 45)
+assert.equal(studioFlow.normal.memberMaxAdvanceBookingDays, 90)
 assert.equal(studioFlow.normal.hideClassTypeNames, true)
 assert.equal(studioFlow.normal.hideTeacherNames, true)
 assert.equal(studioFlow.normal.singleOffers[1].fixedPrice, 12.35)
@@ -389,6 +391,7 @@ assert.deepEqual(legacyFlow.normal.enabledModes, ["recurring", "pack"])
 assert.equal(legacyFlow.normal.subscriptionOffers[0].label, "Legacy Weekly")
 assert.equal(legacyFlow.normal.subscriptionOffers[0].discountPercent, 17.8)
 assert.equal(legacyFlow.normal.maxAdvanceBookingDays, 14)
+assert.equal(legacyFlow.normal.memberMaxAdvanceBookingDays, 14)
 assert.deepEqual(legacyFlow.normal.packSizes, [5, 10])
 assert.deepEqual(legacyFlow.normal.packDiscountPercentBySize, { "5": 12, "10": 22 })
 
@@ -398,5 +401,23 @@ const clampedBookingWindowFlow = parseStudioBookingFlowConfig({
   },
 })
 assert.equal(clampedBookingWindowFlow.normal.maxAdvanceBookingDays, 365)
+assert.equal(clampedBookingWindowFlow.normal.memberMaxAdvanceBookingDays, 365)
+
+const memberBookingWindowFlow = parseStudioBookingFlowConfig({
+  normal: {
+    maxAdvanceBookingDays: 14,
+    memberMaxAdvanceBookingDays: 45,
+  },
+})
+assert.equal(memberBookingWindowFlow.normal.maxAdvanceBookingDays, 14)
+assert.equal(memberBookingWindowFlow.normal.memberMaxAdvanceBookingDays, 45)
+
+const memberBookingWindowFallbackFlow = parseStudioBookingFlowConfig({
+  normal: {
+    maxAdvanceBookingDays: 21,
+  },
+})
+assert.equal(memberBookingWindowFallbackFlow.normal.maxAdvanceBookingDays, 21)
+assert.equal(memberBookingWindowFallbackFlow.normal.memberMaxAdvanceBookingDays, 21)
 
 console.log("Booking flow config logic passed")

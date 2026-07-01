@@ -491,33 +491,145 @@ export function StudioBookingFlowEditor(props: {
       <Card className="border-0 shadow-sm">
         <CardHeader>
           <CardTitle>Booking Availability</CardTitle>
-          <CardDescription>Set how far ahead clients can choose class dates in the live booking flow.</CardDescription>
+          <CardDescription>Set how clients first enter the live booking flow and how far ahead they can book.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
-            <div className="flex items-center gap-3">
-              <Input
-                id="maxAdvanceBookingDays"
-                type="number"
-                min={1}
-                max={365}
-                step="1"
-                value={value.normal.maxAdvanceBookingDays}
+            <Label>Default public view</Label>
+            <Select
+              value={value.normal.defaultPublicView || "guided"}
+              onValueChange={(defaultPublicView) => {
+                if (defaultPublicView !== "guided" && defaultPublicView !== "schedule") return
+                setNormal((normal) => ({
+                  ...normal,
+                  defaultPublicView,
+                }))
+              }}
+              disabled={disabled}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="guided">Guided Flow</SelectItem>
+                <SelectItem value="schedule">Schedule</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-gray-500">
+              {value.normal.publicViewToggleEnabled
+                ? "Clients can toggle between both views while booking."
+                : "Clients will only see this selected view."}
+            </p>
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Show guided/schedule toggle</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Turn this off to force clients into the default public view above.
+                </p>
+              </div>
+              <Switch
+                checked={value.normal.publicViewToggleEnabled}
                 disabled={disabled}
-                onChange={(event) => {
-                  const maxAdvanceBookingDays = bookingWindowInput(event.target.value)
-                  if (maxAdvanceBookingDays === undefined) return
+                onCheckedChange={(publicViewToggleEnabled) => {
                   setNormal((normal) => ({
                     ...normal,
-                    maxAdvanceBookingDays,
+                    publicViewToggleEnabled,
                   }))
                 }}
-                className="max-w-32"
               />
-              <span className="text-sm text-gray-600">days</span>
             </div>
-            <p className="text-xs text-gray-500">Clients will only see dates within this window on the public page and embed.</p>
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Show Buy Credits Only</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Let clients purchase credits, packs, or memberships without selecting a class.
+                </p>
+              </div>
+              <Switch
+                checked={value.normal.buyCreditsOnlyEnabled}
+                disabled={disabled}
+                onCheckedChange={(buyCreditsOnlyEnabled) => {
+                  setNormal((normal) => ({
+                    ...normal,
+                    buyCreditsOnlyEnabled,
+                  }))
+                }}
+              />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-xl border border-gray-200 bg-white p-4">
+                <Label htmlFor="maxAdvanceBookingDays" className="text-sm font-semibold text-gray-900">
+                  Standard clients
+                </Label>
+                <div className="mt-2 flex items-center gap-3">
+                  <Input
+                    id="maxAdvanceBookingDays"
+                    type="number"
+                    min={1}
+                    max={365}
+                    step="1"
+                    value={value.normal.maxAdvanceBookingDays}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const maxAdvanceBookingDays = bookingWindowInput(event.target.value)
+                      if (maxAdvanceBookingDays === undefined) return
+                      setNormal((normal) => ({
+                        ...normal,
+                        maxAdvanceBookingDays,
+                        memberMaxAdvanceBookingDays: Math.max(
+                          normal.memberMaxAdvanceBookingDays || maxAdvanceBookingDays,
+                          maxAdvanceBookingDays
+                        ),
+                      }))
+                    }}
+                    className="max-w-32"
+                  />
+                  <span className="text-sm text-gray-600">days</span>
+                </div>
+                <p className="mt-2 text-xs text-gray-500">
+                  The default public booking window for clients without an active membership.
+                </p>
+              </div>
+              <div className="rounded-xl border border-gray-200 bg-white p-4">
+                <Label htmlFor="memberMaxAdvanceBookingDays" className="text-sm font-semibold text-gray-900">
+                  Membership clients
+                </Label>
+                <div className="mt-2 flex items-center gap-3">
+                  <Input
+                    id="memberMaxAdvanceBookingDays"
+                    type="number"
+                    min={1}
+                    max={365}
+                    step="1"
+                    value={value.normal.memberMaxAdvanceBookingDays}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const memberMaxAdvanceBookingDays = bookingWindowInput(event.target.value)
+                      if (memberMaxAdvanceBookingDays === undefined) return
+                      setNormal((normal) => ({
+                        ...normal,
+                        memberMaxAdvanceBookingDays: Math.max(
+                          memberMaxAdvanceBookingDays,
+                          normal.maxAdvanceBookingDays
+                        ),
+                      }))
+                    }}
+                    className="max-w-32"
+                  />
+                  <span className="text-sm text-gray-600">days</span>
+                </div>
+                <p className="mt-2 text-xs text-gray-500">
+                  Active members can see and book this far ahead as a membership perk.
+                </p>
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>
