@@ -120,6 +120,7 @@ export async function POST(
       payment.stripePaymentIntentId,
       {
         payment_method: paymentMethodId,
+        return_url: `${request.nextUrl.origin}/${subdomain}/account`,
       },
       {
         stripeAccount: connectedAccountId,

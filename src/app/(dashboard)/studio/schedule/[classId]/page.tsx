@@ -543,9 +543,8 @@ export default function ClassSessionDetailPage({
       })
       
       if (res.ok) {
-        const updated = await res.json()
-        setClassSession(updated)
         setSelectedTeacher(newTeacherId)
+        await fetchData()
         alert("Teacher reassigned successfully!")
       } else {
         const errorData = await res.json()

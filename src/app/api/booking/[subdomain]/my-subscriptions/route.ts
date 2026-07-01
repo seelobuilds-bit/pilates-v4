@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
-import { getMembershipIntervalEnd } from "@/lib/client-booking-plans"
+import { getMembershipIntervalEnd, readMembershipPauseState } from "@/lib/client-booking-plans"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getStripe } from "@/lib/stripe"
 
@@ -229,6 +229,7 @@ export async function GET(
           clientId: client.id,
           OR: [
             { status: "active" },
+            { status: "ending" },
             { status: "cancelled" },
           ],
         },
@@ -286,6 +287,7 @@ export async function GET(
 
         return {
           ...plan,
+          membershipPause: readMembershipPauseState(plan.metadata),
           remainingCredits:
             plan.kind === "PACK"
               ? packRemainingCredits?._sum.remainingCredits ?? 0

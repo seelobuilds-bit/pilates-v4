@@ -386,6 +386,7 @@ export async function POST(
           customer: stripeCustomerId,
           automatic_payment_methods: {
             enabled: true,
+            allow_redirects: "never",
           },
           setup_future_usage: "off_session",
           metadata: {
@@ -477,6 +478,7 @@ export async function POST(
         customer: stripeCustomerId,
         automatic_payment_methods: {
           enabled: true,
+          allow_redirects: "never",
         },
         setup_future_usage: "off_session",
         metadata: {

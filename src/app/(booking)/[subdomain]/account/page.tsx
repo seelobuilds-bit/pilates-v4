@@ -799,15 +799,46 @@ interface BookingPlan {
   creditsUsedInInterval?: number
   pricePerCycle?: number | null
   currency: string
+  billingInterval?: string | null
+  billingIntervalCount?: number | null
   currentIntervalEnd?: string | null
   nextChargeAt?: string | null
   nextIntervalStart?: string | null
   nextIntervalEnd?: string | null
   nextIntervalReservedCredits?: number
   nextIntervalAvailableCredits?: number
+  membershipPause?: {
+    intervalStart: string
+    intervalEnd: string
+    requestedAt: string
+    periodOffset: number
+    reason?: string | null
+  } | null
   classTypeName?: string | null
   teacherName?: string | null
   locationName?: string | null
+}
+
+function addBookingPlanInterval(date: Date, interval?: string | null, intervalCount?: number | null) {
+  const next = new Date(date)
+  const count = Number.isFinite(Number(intervalCount)) && Number(intervalCount) > 0 ? Math.round(Number(intervalCount)) : 1
+  if (interval === "month") {
+    next.setMonth(next.getMonth() + count)
+  } else {
+    next.setDate(next.getDate() + count * 7)
+  }
+  return next
+}
+
+function getBookingPlanPauseWindow(plan: BookingPlan, periodOffset: number) {
+  if (!plan.nextChargeAt || !plan.billingInterval) return null
+  let intervalStart = new Date(plan.nextChargeAt)
+  if (Number.isNaN(intervalStart.getTime())) return null
+  for (let index = 0; index < periodOffset; index += 1) {
+    intervalStart = addBookingPlanInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
+  }
+  const intervalEnd = addBookingPlanInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
+  return { intervalStart, intervalEnd }
 }
 
 interface Course {
@@ -944,6 +975,10 @@ export default function AccountPage() {
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [subscriptionToCancel, setSubscriptionToCancel] = useState<Subscription | null>(null)
   const [bookingPlanToCancel, setBookingPlanToCancel] = useState<BookingPlan | null>(null)
+  const [showPauseModal, setShowPauseModal] = useState(false)
+  const [bookingPlanToPause, setBookingPlanToPause] = useState<BookingPlan | null>(null)
+  const [pausePeriodOffset, setPausePeriodOffset] = useState(0)
+  const [pausingMembership, setPausingMembership] = useState(false)
   const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [renewingSubscriptionId, setRenewingSubscriptionId] = useState<string | null>(null)
@@ -1325,6 +1360,37 @@ export default function AccountPage() {
     setCancelling(false)
   }
 
+  async function handlePauseMembership() {
+    if (!bookingPlanToPause) return
+
+    setPausingMembership(true)
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/pause-membership`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingPlanId: bookingPlanToPause.id,
+          periodOffset: pausePeriodOffset,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+
+      if (res.ok) {
+        alert(data?.message || "Membership pause scheduled")
+        setShowPauseModal(false)
+        setBookingPlanToPause(null)
+        await fetchData()
+      } else {
+        alert(data?.error || "Failed to pause membership")
+      }
+    } catch (err) {
+      console.error("Pause membership error:", err)
+      alert("Failed to pause membership")
+    } finally {
+      setPausingMembership(false)
+    }
+  }
+
   async function handleRenewSubscription(subscriptionId: string) {
     setRenewingSubscriptionId(subscriptionId)
     try {
@@ -1589,6 +1655,12 @@ export default function AccountPage() {
     plan.status === "ending" ||
     (plan.status === "cancelled" && plan.kind === "MEMBERSHIP")
   )
+  const pauseWindowOptions = bookingPlanToPause
+    ? [0, 1]
+        .map((offset) => ({ offset, window: getBookingPlanPauseWindow(bookingPlanToPause, offset) }))
+        .filter((option): option is { offset: number; window: { intervalStart: Date; intervalEnd: Date } } => Boolean(option.window))
+    : []
+  const selectedPauseWindow = pauseWindowOptions.find((option) => option.offset === pausePeriodOffset)?.window || null
   const reservedNextMembershipBookings = upcomingBookings.filter(
     (booking) => booking.membershipCreditStatus === "RESERVED_NEXT_INTERVAL"
   )
@@ -2093,7 +2165,7 @@ export default function AccountPage() {
                           <h4 className="text-lg font-semibold text-gray-900">{plan.title}</h4>
                           {plan.description ? <p className="text-sm text-gray-500">{plan.description}</p> : null}
                         </div>
-                        {plan.status === "cancelled" ? (
+                        {plan.status === "cancelled" || plan.status === "ending" ? (
                           <Badge className="bg-amber-100 text-amber-800 border-0">Cancels Soon</Badge>
                         ) : (
                           <Badge className="bg-green-100 text-green-700 border-0">Active</Badge>
@@ -2132,7 +2204,14 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                         {plan.kind !== "PACK" && plan.nextChargeAt ? (
-                          <span><span className="font-medium">{plan.status === "cancelled" ? "Ends:" : "Renews:"}</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
+                          <span><span className="font-medium">{plan.status === "cancelled" || plan.status === "ending" ? "Ends:" : "Renews:"}</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
+                        ) : null}
+                        {plan.membershipPause ? (
+                          <span className="sm:col-span-2">
+                            <span className="font-medium">Pause scheduled:</span>{" "}
+                            {new Date(plan.membershipPause.intervalStart).toLocaleDateString()} to{" "}
+                            {new Date(plan.membershipPause.intervalEnd).toLocaleDateString()}
+                          </span>
                         ) : null}
                         {plan.kind === "MEMBERSHIP" && (plan.nextIntervalReservedCredits || 0) > 0 ? (
                           <span className="sm:col-span-2">
@@ -2158,6 +2237,19 @@ export default function AccountPage() {
                           >
                             {plan.kind === "PACK" ? "Cancel Auto-Renew" : "Cancel Subscription"}
                           </Button>
+                          {plan.kind === "MEMBERSHIP" ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setBookingPlanToPause(plan)
+                                setPausePeriodOffset(0)
+                                setShowPauseModal(true)
+                              }}
+                            >
+                              Pause Billing
+                            </Button>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>
@@ -2833,6 +2925,79 @@ export default function AccountPage() {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Pause Membership Modal */}
+      <Dialog open={showPauseModal} onOpenChange={setShowPauseModal}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Calendar className="h-5 w-5" />
+              Pause Membership
+            </DialogTitle>
+          </DialogHeader>
+
+          {bookingPlanToPause ? (
+            <div className="py-4">
+              <p className="mb-4 text-gray-600">
+                Choose one billing period to skip for <strong>{bookingPlanToPause.title}</strong>.
+              </p>
+
+              <div className="space-y-2">
+                {pauseWindowOptions.map((option) => (
+                  <button
+                    key={option.offset}
+                    type="button"
+                    className={`w-full rounded-lg border p-3 text-left text-sm transition ${
+                      pausePeriodOffset === option.offset
+                        ? "border-violet-300 bg-violet-50 text-violet-900"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    }`}
+                    onClick={() => setPausePeriodOffset(option.offset)}
+                  >
+                    <span className="block font-medium">
+                      {option.offset === 0 ? "Pause upcoming billing period" : "Pause following billing period"}
+                    </span>
+                    <span className="mt-1 block text-xs opacity-80">
+                      {option.window.intervalStart.toLocaleDateString()} to {option.window.intervalEnd.toLocaleDateString()}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                The selected renewal will not be charged and no membership credits will be issued for that period.
+                Any classes already reserved with future membership credits in that period will be cancelled.
+                {selectedPauseWindow ? (
+                  <> Billing resumes on <strong>{selectedPauseWindow.intervalEnd.toLocaleDateString()}</strong>.</>
+                ) : null}
+              </div>
+
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setShowPauseModal(false)
+                    setBookingPlanToPause(null)
+                  }}
+                  disabled={pausingMembership}
+                  className="flex-1"
+                >
+                  Keep Active
+                </Button>
+                <Button
+                  onClick={handlePauseMembership}
+                  disabled={pausingMembership || !selectedPauseWindow}
+                  className="flex-1"
+                  style={{ backgroundColor: primaryColor }}
+                >
+                  {pausingMembership ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Pause Membership
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
 
