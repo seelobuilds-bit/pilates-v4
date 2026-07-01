@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -70,6 +71,59 @@ function bookingWindowInput(value: string) {
   if (parsed === undefined) return undefined
   if (parsed === null) return 14
   return Math.max(1, Math.min(365, parsed))
+}
+
+function BookingWindowInput(props: {
+  id: string
+  value: number
+  minValue?: number
+  disabled?: boolean
+  onCommit: (value: number) => void
+}) {
+  const { id, value, minValue = 1, disabled, onCommit } = props
+  const [draft, setDraft] = useState(String(value))
+
+  useEffect(() => {
+    setDraft(String(value))
+  }, [value])
+
+  return (
+    <Input
+      id={id}
+      type="number"
+      min={minValue}
+      max={365}
+      step="1"
+      value={draft}
+      disabled={disabled}
+      onChange={(event) => {
+        const nextDraft = event.target.value
+        if (!/^\d*$/.test(nextDraft)) return
+        setDraft(nextDraft)
+        if (!nextDraft.trim()) return
+
+        const parsed = bookingWindowInput(nextDraft)
+        if (parsed === undefined) return
+        onCommit(Math.max(minValue, parsed))
+      }}
+      onBlur={() => {
+        if (!draft.trim()) {
+          setDraft(String(value))
+          return
+        }
+
+        const parsed = bookingWindowInput(draft)
+        if (parsed === undefined) {
+          setDraft(String(value))
+          return
+        }
+        const nextValue = Math.max(minValue, parsed)
+        setDraft(String(nextValue))
+        onCommit(nextValue)
+      }}
+      className="max-w-32"
+    />
+  )
 }
 
 function commitFlow(next: StudioBookingFlowConfig, onChange: (value: StudioBookingFlowConfig) => void) {
@@ -569,17 +623,12 @@ export function StudioBookingFlowEditor(props: {
                   Standard clients
                 </Label>
                 <div className="mt-2 flex items-center gap-3">
-                  <Input
+                  <BookingWindowInput
                     id="maxAdvanceBookingDays"
-                    type="number"
-                    min={1}
-                    max={365}
-                    step="1"
                     value={value.normal.maxAdvanceBookingDays}
+                    minValue={1}
                     disabled={disabled}
-                    onChange={(event) => {
-                      const maxAdvanceBookingDays = bookingWindowInput(event.target.value)
-                      if (maxAdvanceBookingDays === undefined) return
+                    onCommit={(maxAdvanceBookingDays) => {
                       setNormal((normal) => ({
                         ...normal,
                         maxAdvanceBookingDays,
@@ -589,7 +638,6 @@ export function StudioBookingFlowEditor(props: {
                         ),
                       }))
                     }}
-                    className="max-w-32"
                   />
                   <span className="text-sm text-gray-600">days</span>
                 </div>
@@ -602,17 +650,12 @@ export function StudioBookingFlowEditor(props: {
                   Membership clients
                 </Label>
                 <div className="mt-2 flex items-center gap-3">
-                  <Input
+                  <BookingWindowInput
                     id="memberMaxAdvanceBookingDays"
-                    type="number"
-                    min={1}
-                    max={365}
-                    step="1"
                     value={value.normal.memberMaxAdvanceBookingDays}
+                    minValue={value.normal.maxAdvanceBookingDays}
                     disabled={disabled}
-                    onChange={(event) => {
-                      const memberMaxAdvanceBookingDays = bookingWindowInput(event.target.value)
-                      if (memberMaxAdvanceBookingDays === undefined) return
+                    onCommit={(memberMaxAdvanceBookingDays) => {
                       setNormal((normal) => ({
                         ...normal,
                         memberMaxAdvanceBookingDays: Math.max(
@@ -621,7 +664,6 @@ export function StudioBookingFlowEditor(props: {
                         ),
                       }))
                     }}
-                    className="max-w-32"
                   />
                   <span className="text-sm text-gray-600">days</span>
                 </div>
