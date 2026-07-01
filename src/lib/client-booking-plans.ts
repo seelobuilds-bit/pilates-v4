@@ -167,26 +167,61 @@ export function resolveMembershipRebillingAttempt(input: {
 export function isMembershipRebillingDue(input: {
   status: string
   nextChargeAt: Date | null
+  currentIntervalStart?: Date | null
+  currentIntervalEnd?: Date | null
+  failedBillingAt?: Date | null
   lastBillingAttemptAt?: Date | null
   metadata?: Prisma.JsonValue | null
   now: Date
   staleBillingCutoff: Date
+  pendingRetryCutoff?: Date
 }) {
-  if (!input.nextChargeAt || input.nextChargeAt > input.now) return false
-  if (input.status === "active") return true
+  if (input.status === "active") return Boolean(input.nextChargeAt && input.nextChargeAt <= input.now)
   if (input.status === "billing") {
+    if (!input.nextChargeAt || input.nextChargeAt > input.now) return false
     return !input.lastBillingAttemptAt || input.lastBillingAttemptAt < input.staleBillingCutoff
   }
   if (input.status !== "pending_payment") return false
 
+  const intervalStart = input.currentIntervalStart || input.failedBillingAt || input.nextChargeAt
+  if (!intervalStart || intervalStart > input.now) return false
+  if (input.pendingRetryCutoff && input.lastBillingAttemptAt && input.lastBillingAttemptAt > input.pendingRetryCutoff) {
+    return false
+  }
+
   const attempt = resolveMembershipRebillingAttempt({
     metadata: input.metadata,
-    intervalStart: input.nextChargeAt,
+    intervalStart,
     now: input.now,
   })
   if (attempt.failedAttempts <= 0) return true
   if (attempt.failedAttempts > MEMBERSHIP_REBILL_MAX_RETRIES) return false
   return attempt.nextRetryAt <= input.now
+}
+
+function resolveMembershipBillingAttemptInterval(plan: {
+  status: string
+  nextChargeAt: Date | null
+  currentIntervalStart: Date | null
+  currentIntervalEnd: Date | null
+  failedBillingAt: Date | null
+  billingInterval: string | null
+  billingIntervalCount: number | null
+}) {
+  const intervalStart =
+    plan.status === "pending_payment"
+      ? plan.currentIntervalStart || plan.failedBillingAt || plan.nextChargeAt
+      : plan.nextChargeAt
+  if (!intervalStart) return null
+
+  const intervalEnd =
+    plan.status === "pending_payment" && plan.currentIntervalEnd
+      ? plan.currentIntervalEnd
+      : plan.billingInterval && plan.billingIntervalCount
+        ? addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
+        : null
+
+  return { intervalStart, intervalEnd }
 }
 
 function buildMembershipFailureState(input: {
@@ -856,15 +891,24 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     where: {
       kind: "MEMBERSHIP",
       autoRenew: true,
-      nextChargeAt: { lte: now },
       OR: [
-        { status: "active" },
+        { status: "active", nextChargeAt: { lte: now } },
         {
           status: "pending_payment",
           OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
+          AND: [
+            {
+              OR: [
+                { failedBillingAt: { lte: now } },
+                { currentIntervalStart: { lte: now } },
+                { nextChargeAt: { lte: now } },
+              ],
+            },
+          ],
         },
         {
           status: "billing",
+          nextChargeAt: { lte: now },
           OR: [
             { lastBillingAttemptAt: null },
             { lastBillingAttemptAt: { lt: staleBillingCutoff } },
@@ -894,10 +938,14 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       !isMembershipRebillingDue({
         status: plan.status,
         nextChargeAt: plan.nextChargeAt,
+        currentIntervalStart: plan.currentIntervalStart,
+        currentIntervalEnd: plan.currentIntervalEnd,
+        failedBillingAt: plan.failedBillingAt,
         lastBillingAttemptAt: plan.lastBillingAttemptAt,
         metadata: plan.metadata,
         now,
         staleBillingCutoff,
+        pendingRetryCutoff: pendingRetryQueryCutoff,
       })
     ) {
       skipped += 1
@@ -916,15 +964,24 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         id: plan.id,
         kind: "MEMBERSHIP",
         autoRenew: true,
-        nextChargeAt: { lte: now },
         OR: [
-          { status: "active" },
+          { status: "active", nextChargeAt: { lte: now } },
           {
             status: "pending_payment",
             OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
+            AND: [
+              {
+                OR: [
+                  { failedBillingAt: { lte: now } },
+                  { currentIntervalStart: { lte: now } },
+                  { nextChargeAt: { lte: now } },
+                ],
+              },
+            ],
           },
           {
             status: "billing",
+            nextChargeAt: { lte: now },
             OR: [
               { lastBillingAttemptAt: null },
               { lastBillingAttemptAt: { lt: staleBillingCutoff } },
@@ -945,15 +1002,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     }
     claimed += 1
 
-    const plannedInterval = plan.nextChargeAt
-      ? {
-          intervalStart: plan.nextChargeAt,
-          intervalEnd:
-            plan.billingInterval && plan.billingIntervalCount
-              ? addBillingInterval(plan.nextChargeAt, plan.billingInterval, plan.billingIntervalCount)
-              : null,
-        }
-      : null
+    const plannedInterval = resolveMembershipBillingAttemptInterval(plan)
     const attempt = plannedInterval
       ? resolveMembershipRebillingAttempt({
           metadata: plan.metadata,
@@ -1044,8 +1093,8 @@ export async function processDueClientMembershipRebilling(limit = 50) {
 
     const currency = normalizeCurrencyCode(plan.currency)
     const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
-    const intervalStart = plan.nextChargeAt || now
-    const intervalEnd = addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
+    const intervalStart = plannedInterval?.intervalStart || now
+    const intervalEnd = plannedInterval?.intervalEnd || addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
     const attemptNumber = attempt?.attemptNumber || 1
     const paymentId = `membership_rebill_${plan.id}_${intervalStart.getTime()}_attempt_${attemptNumber}`
     const stripeIdempotencyKey = `membership-rebill:${plan.id}:${intervalStart.getTime()}:attempt:${attemptNumber}`
