@@ -2719,7 +2719,7 @@ export default function BookingPage() {
                         <p className="text-xs text-gray-500">
                           {selectedLocationCredits > 0
                             ? `Book this class using 1 ${client.locationScopedCreditsEnabled && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit instead of card payment.`
-                            : `This class is after your next ${selectedFutureMembershipPlan?.title || "membership"} renewal, so it will reserve 1 credit from that next billing period. If the renewal payment fails, this booking will be released.`}
+                            : `This class is after your next ${selectedFutureMembershipPlan?.title || "membership"} renewal, so it will reserve 1 credit from that next billing period. If the renewal payment still fails after retries, this booking will be released.`}
                         </p>
                       </div>
                       <Switch

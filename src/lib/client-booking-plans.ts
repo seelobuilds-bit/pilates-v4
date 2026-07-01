@@ -13,6 +13,9 @@ type MembershipBookingTx = Pick<
 
 type BillingInterval = "week" | "month"
 
+const MEMBERSHIP_REBILL_MAX_RETRIES = 5
+const MEMBERSHIP_REBILL_RETRY_DELAY_DAYS = 1
+
 type UpsertPackPlanInput = {
   studioId: string
   clientId: string
@@ -91,6 +94,126 @@ function addDays(start: Date, days: number | null | undefined) {
   const next = new Date(start)
   next.setDate(next.getDate() + Math.round(days))
   return next
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value))
+}
+
+type MembershipRebillingState = {
+  intervalStart: string
+  failedAttempts: number
+  firstFailedAt: string
+  lastFailedAt: string
+  nextRetryAt: string | null
+  finalFailureAt?: string | null
+  lastFailureMessage?: string | null
+}
+
+function readMembershipRebillingState(
+  metadata: Prisma.JsonValue | null | undefined,
+  intervalStart: Date
+): MembershipRebillingState | null {
+  if (!isRecord(metadata) || !isRecord(metadata.membershipRebilling)) return null
+  const state = metadata.membershipRebilling
+  const stateIntervalStart = typeof state.intervalStart === "string" ? state.intervalStart : null
+  if (stateIntervalStart !== intervalStart.toISOString()) return null
+
+  const failedAttempts = Number(state.failedAttempts)
+  return {
+    intervalStart: stateIntervalStart,
+    failedAttempts: Number.isFinite(failedAttempts) && failedAttempts > 0 ? Math.trunc(failedAttempts) : 0,
+    firstFailedAt: typeof state.firstFailedAt === "string" ? state.firstFailedAt : new Date(0).toISOString(),
+    lastFailedAt: typeof state.lastFailedAt === "string" ? state.lastFailedAt : new Date(0).toISOString(),
+    nextRetryAt: typeof state.nextRetryAt === "string" ? state.nextRetryAt : null,
+    finalFailureAt: typeof state.finalFailureAt === "string" ? state.finalFailureAt : null,
+    lastFailureMessage: typeof state.lastFailureMessage === "string" ? state.lastFailureMessage : null,
+  }
+}
+
+function mergeMembershipRebillingState(
+  metadata: Prisma.JsonValue | null | undefined,
+  state: MembershipRebillingState | null
+): Prisma.InputJsonValue {
+  const base = isRecord(metadata) ? { ...metadata } : {}
+  if (!state) {
+    delete base.membershipRebilling
+    return base as Prisma.InputJsonObject
+  }
+  return {
+    ...base,
+    membershipRebilling: state,
+  } as Prisma.InputJsonObject
+}
+
+export function resolveMembershipRebillingAttempt(input: {
+  metadata?: Prisma.JsonValue | null
+  intervalStart: Date
+  now: Date
+}) {
+  const state = readMembershipRebillingState(input.metadata, input.intervalStart)
+  const failedAttempts = state?.failedAttempts || 0
+  return {
+    attemptNumber: failedAttempts + 1,
+    failedAttempts,
+    retriesRemainingBeforeAttempt: Math.max(0, MEMBERSHIP_REBILL_MAX_RETRIES - failedAttempts),
+    isRetry: failedAttempts > 0,
+    isFinalRetryAttempt: failedAttempts >= MEMBERSHIP_REBILL_MAX_RETRIES,
+    nextRetryAt: state?.nextRetryAt ? new Date(state.nextRetryAt) : input.now,
+    state,
+  }
+}
+
+export function isMembershipRebillingDue(input: {
+  status: string
+  nextChargeAt: Date | null
+  lastBillingAttemptAt?: Date | null
+  metadata?: Prisma.JsonValue | null
+  now: Date
+  staleBillingCutoff: Date
+}) {
+  if (!input.nextChargeAt || input.nextChargeAt > input.now) return false
+  if (input.status === "active") return true
+  if (input.status === "billing") {
+    return !input.lastBillingAttemptAt || input.lastBillingAttemptAt < input.staleBillingCutoff
+  }
+  if (input.status !== "pending_payment") return false
+
+  const attempt = resolveMembershipRebillingAttempt({
+    metadata: input.metadata,
+    intervalStart: input.nextChargeAt,
+    now: input.now,
+  })
+  if (attempt.failedAttempts <= 0) return true
+  if (attempt.failedAttempts > MEMBERSHIP_REBILL_MAX_RETRIES) return false
+  return attempt.nextRetryAt <= input.now
+}
+
+function buildMembershipFailureState(input: {
+  metadata?: Prisma.JsonValue | null
+  intervalStart: Date
+  now: Date
+  message: string
+}) {
+  const existing = readMembershipRebillingState(input.metadata, input.intervalStart)
+  const failedAttempts = (existing?.failedAttempts || 0) + 1
+  const finalFailure = failedAttempts > MEMBERSHIP_REBILL_MAX_RETRIES
+  const nextRetryAt = finalFailure ? null : addDays(input.now, MEMBERSHIP_REBILL_RETRY_DELAY_DAYS)
+
+  return {
+    finalFailure,
+    state: {
+      intervalStart: input.intervalStart.toISOString(),
+      failedAttempts,
+      firstFailedAt: existing?.firstFailedAt && existing.firstFailedAt !== new Date(0).toISOString()
+        ? existing.firstFailedAt
+        : input.now.toISOString(),
+      lastFailedAt: input.now.toISOString(),
+      nextRetryAt: nextRetryAt?.toISOString() || null,
+      finalFailureAt: finalFailure ? input.now.toISOString() : null,
+      lastFailureMessage: input.message,
+    } satisfies MembershipRebillingState,
+  }
 }
 
 function resolveNextMembershipInterval(plan: {
@@ -728,6 +851,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
 export async function processDueClientMembershipRebilling(limit = 50) {
   const now = new Date()
   const staleBillingCutoff = new Date(now.getTime() - 30 * 60 * 1000)
+  const pendingRetryQueryCutoff = new Date(now.getTime() - 23 * 60 * 60 * 1000)
   const plans = await db.clientBookingPlan.findMany({
     where: {
       kind: "MEMBERSHIP",
@@ -735,6 +859,10 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       nextChargeAt: { lte: now },
       OR: [
         { status: "active" },
+        {
+          status: "pending_payment",
+          OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
+        },
         {
           status: "billing",
           OR: [
@@ -757,8 +885,25 @@ export async function processDueClientMembershipRebilling(limit = 50) {
   let skipped = 0
   let claimed = 0
   let disabled = 0
+  let retrying = 0
+  let finalFailed = 0
+  let futureBookingsCancelled = 0
 
   for (const plan of plans) {
+    if (
+      !isMembershipRebillingDue({
+        status: plan.status,
+        nextChargeAt: plan.nextChargeAt,
+        lastBillingAttemptAt: plan.lastBillingAttemptAt,
+        metadata: plan.metadata,
+        now,
+        staleBillingCutoff,
+      })
+    ) {
+      skipped += 1
+      continue
+    }
+
     const rebillingAccess = resolveInternalRebillingAccess(plan.studio)
     if (!rebillingAccess.ok) {
       skipped += 1
@@ -774,6 +919,10 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         nextChargeAt: { lte: now },
         OR: [
           { status: "active" },
+          {
+            status: "pending_payment",
+            OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
+          },
           {
             status: "billing",
             OR: [
@@ -805,6 +954,66 @@ export async function processDueClientMembershipRebilling(limit = 50) {
               : null,
         }
       : null
+    const attempt = plannedInterval
+      ? resolveMembershipRebillingAttempt({
+          metadata: plan.metadata,
+          intervalStart: plannedInterval.intervalStart,
+          now,
+        })
+      : null
+    if (attempt?.isRetry) retrying += 1
+
+    async function recordMembershipFailure(message: string) {
+      if (!plannedInterval) {
+        await db.clientBookingPlan.update({
+          where: { id: plan.id },
+          data: {
+            status: "pending_payment",
+            lastBillingAttemptAt: now,
+            failedBillingAt: plan.failedBillingAt || now,
+            billingFailureMessage: message,
+          },
+        })
+        return { finalFailure: false, cancelledBookingIds: [] as string[] }
+      }
+
+      const failure = buildMembershipFailureState({
+        metadata: plan.metadata,
+        intervalStart: plannedInterval.intervalStart,
+        now,
+        message,
+      })
+
+      await db.clientBookingPlan.update({
+        where: { id: plan.id },
+        data: {
+          status: "pending_payment",
+          lastBillingAttemptAt: now,
+          failedBillingAt: plan.failedBillingAt || now,
+          billingFailureMessage: failure.finalFailure
+            ? `${message} All ${MEMBERSHIP_REBILL_MAX_RETRIES} retries have been exhausted.`
+            : `${message} Retry ${failure.state.failedAttempts} of ${MEMBERSHIP_REBILL_MAX_RETRIES} will run on ${failure.state.nextRetryAt}.`,
+          metadata: mergeMembershipRebillingState(plan.metadata, failure.state),
+        },
+      })
+
+      if (!failure.finalFailure) return { finalFailure: false, cancelledBookingIds: [] as string[] }
+
+      const cancelledBookingIds = await db.$transaction((tx) =>
+        cancelFutureMembershipReservationBookings(tx, {
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          planId: plan.id,
+          intervalStart: plannedInterval.intervalStart,
+          intervalEnd: plannedInterval.intervalEnd,
+          reason: message,
+        })
+      )
+      scheduleCancelledReservationJobs(cancelledBookingIds)
+      finalFailed += 1
+      futureBookingsCancelled += cancelledBookingIds.length
+      return { finalFailure: true, cancelledBookingIds }
+    }
 
     if (
       !plan.pricePerCycle ||
@@ -815,27 +1024,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       !plan.billingIntervalCount
     ) {
       skipped += 1
-      await db.clientBookingPlan.update({
-        where: { id: plan.id },
-        data: {
-          status: "pending_payment",
-          failedBillingAt: now,
-          billingFailureMessage: "Membership billing details are incomplete.",
-        },
-      })
-      if (plannedInterval) {
-        const cancelled = await db.$transaction((tx) =>
-          cancelFutureMembershipReservationBookings(tx, {
-            studioId: plan.studioId,
-            clientId: plan.clientId,
-            planId: plan.id,
-            intervalStart: plannedInterval.intervalStart,
-            intervalEnd: plannedInterval.intervalEnd,
-            reason: "Membership billing details are incomplete.",
-          })
-        )
-        scheduleCancelledReservationJobs(cancelled)
-      }
+      await recordMembershipFailure("Membership billing details are incomplete.")
       continue
     }
 
@@ -849,27 +1038,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
 
     if (!stripeCustomerId || !plan.studio.stripeChargesEnabled) {
       skipped += 1
-      await db.clientBookingPlan.update({
-        where: { id: plan.id },
-        data: {
-          status: "pending_payment",
-          failedBillingAt: now,
-          billingFailureMessage: "Stripe customer or connected account is unavailable.",
-        },
-      })
-      if (plannedInterval) {
-        const cancelled = await db.$transaction((tx) =>
-          cancelFutureMembershipReservationBookings(tx, {
-            studioId: plan.studioId,
-            clientId: plan.clientId,
-            planId: plan.id,
-            intervalStart: plannedInterval.intervalStart,
-            intervalEnd: plannedInterval.intervalEnd,
-            reason: "Stripe customer or connected account is unavailable.",
-          })
-        )
-        scheduleCancelledReservationJobs(cancelled)
-      }
+      await recordMembershipFailure("Stripe customer or connected account is unavailable.")
       continue
     }
 
@@ -877,8 +1046,9 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
     const intervalStart = plan.nextChargeAt || now
     const intervalEnd = addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
-    const paymentId = `membership_rebill_${plan.id}_${intervalStart.getTime()}`
-    const stripeIdempotencyKey = `membership-rebill:${plan.id}:${intervalStart.getTime()}`
+    const attemptNumber = attempt?.attemptNumber || 1
+    const paymentId = `membership_rebill_${plan.id}_${intervalStart.getTime()}_attempt_${attemptNumber}`
+    const stripeIdempotencyKey = `membership-rebill:${plan.id}:${intervalStart.getTime()}:attempt:${attemptNumber}`
     const payment = await db.payment.upsert({
       where: { id: paymentId },
       update: {
@@ -919,6 +1089,8 @@ export async function processDueClientMembershipRebilling(limit = 50) {
                 creditsGranted: String(plan.creditsPerInterval),
                 intervalStart: intervalStart.toISOString(),
                 intervalEnd: intervalEnd.toISOString(),
+                attemptNumber: String(attemptNumber),
+                maxRetries: String(MEMBERSHIP_REBILL_MAX_RETRIES),
               },
             },
             {
@@ -957,26 +1129,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
             failureMessage: `Membership renewal requires action (${paymentIntent.status})`,
           },
         })
-        await db.clientBookingPlan.update({
-          where: { id: plan.id },
-          data: {
-            status: "pending_payment",
-            lastBillingAttemptAt: now,
-            failedBillingAt: now,
-            billingFailureMessage: `Renewal requires action (${paymentIntent.status})`,
-          },
-        })
-        const cancelled = await db.$transaction((tx) =>
-          cancelFutureMembershipReservationBookings(tx, {
-            studioId: plan.studioId,
-            clientId: plan.clientId,
-            planId: plan.id,
-            intervalStart,
-            intervalEnd,
-            reason: `Renewal requires action (${paymentIntent.status}).`,
-          })
-        )
-        scheduleCancelledReservationJobs(cancelled)
+        await recordMembershipFailure(`Renewal requires action (${paymentIntent.status}).`)
         continue
       }
 
@@ -1055,6 +1208,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
           lastBillingAttemptAt: now,
           failedBillingAt: null,
           billingFailureMessage: null,
+          metadata: mergeMembershipRebillingState(plan.metadata, null),
         }
         await tx.clientBookingPlan.update({
           where: { id: plan.id },
@@ -1069,30 +1223,25 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         where: { id: payment.id },
         data: { status: "FAILED", failureMessage: message },
       })
-      await db.clientBookingPlan.update({
-        where: { id: plan.id },
-        data: {
-          status: "pending_payment",
-          lastBillingAttemptAt: now,
-          failedBillingAt: now,
-          billingFailureMessage: message,
-        },
-      })
-      const cancelled = await db.$transaction((tx) =>
-        cancelFutureMembershipReservationBookings(tx, {
-          studioId: plan.studioId,
-          clientId: plan.clientId,
-          planId: plan.id,
-          intervalStart,
-          intervalEnd,
-          reason: message,
-        })
-      )
-      scheduleCancelledReservationJobs(cancelled)
+      await recordMembershipFailure(message)
     }
   }
 
-  return { processed: plans.length, claimed, charged, failed, skipped, disabled }
+  return {
+    processed: plans.length,
+    claimed,
+    charged,
+    failed,
+    skipped,
+    disabled,
+    retrying,
+    finalFailed,
+    futureBookingsCancelled,
+    retryPolicy: {
+      retries: MEMBERSHIP_REBILL_MAX_RETRIES,
+      retryDelayDays: MEMBERSHIP_REBILL_RETRY_DELAY_DAYS,
+    },
+  }
 }
 
 export async function cancelClientBookingPlan(input: {

@@ -15,6 +15,7 @@
     "test:currency": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/currency-minor-units-logic.ts",
     "test:stripe:card-on-file": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-card-on-file-logic.ts",
     "test:stripe:subscription-invoice": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-subscription-invoice-logic.ts",
+    "test:membership:rebilling": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-rebilling-retry-logic.ts",
     "test:booking": "TEST_BOOKING_SUBDOMAIN=${TEST_BOOKING_SUBDOMAIN:-zenith} node scripts/tests/booking-payment-subscription.mjs",
     "test:booking:flow-config": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-config-logic.ts",
     "test:booking:plan-savings": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-plan-savings-logic.ts",
