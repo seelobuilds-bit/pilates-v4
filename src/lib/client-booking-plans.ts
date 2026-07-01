@@ -110,6 +110,57 @@ type MembershipRebillingState = {
   lastFailureMessage?: string | null
 }
 
+export type MembershipPauseState = {
+  intervalStart: string
+  intervalEnd: string
+  requestedAt: string
+  periodOffset: number
+  reason?: string | null
+}
+
+export function readMembershipPauseState(metadata: Prisma.JsonValue | null | undefined): MembershipPauseState | null {
+  if (!isRecord(metadata) || !isRecord(metadata.membershipPause)) return null
+  const state = metadata.membershipPause
+  const intervalStart = typeof state.intervalStart === "string" ? state.intervalStart : null
+  const intervalEnd = typeof state.intervalEnd === "string" ? state.intervalEnd : null
+  if (!intervalStart || !intervalEnd) return null
+
+  const intervalStartDate = new Date(intervalStart)
+  const intervalEndDate = new Date(intervalEnd)
+  if (Number.isNaN(intervalStartDate.getTime()) || Number.isNaN(intervalEndDate.getTime())) return null
+  if (intervalEndDate <= intervalStartDate) return null
+
+  const periodOffset = Number(state.periodOffset)
+  return {
+    intervalStart,
+    intervalEnd,
+    requestedAt: typeof state.requestedAt === "string" ? state.requestedAt : new Date(0).toISOString(),
+    periodOffset: Number.isFinite(periodOffset) && periodOffset >= 0 ? Math.trunc(periodOffset) : 0,
+    reason: typeof state.reason === "string" ? state.reason : null,
+  }
+}
+
+function mergeMembershipPauseState(
+  metadata: Prisma.JsonValue | null | undefined,
+  state: MembershipPauseState | null
+): Prisma.InputJsonValue {
+  const base = isRecord(metadata) ? { ...metadata } : {}
+  if (!state) {
+    delete base.membershipPause
+    return base as Prisma.InputJsonObject
+  }
+  return {
+    ...base,
+    membershipPause: state,
+  } as Prisma.InputJsonObject
+}
+
+function isPauseForInterval(state: MembershipPauseState | null, intervalStart: Date, intervalEnd: Date) {
+  if (!state) return false
+  return new Date(state.intervalStart).getTime() === intervalStart.getTime() &&
+    new Date(state.intervalEnd).getTime() === intervalEnd.getTime()
+}
+
 function readMembershipRebillingState(
   metadata: Prisma.JsonValue | null | undefined,
   intervalStart: Date
@@ -337,12 +388,14 @@ export async function resolveFutureMembershipBookingReservation(
       nextChargeAt: true,
       billingInterval: true,
       billingIntervalCount: true,
+      metadata: true,
     },
   })
 
   for (const plan of plans) {
     const interval = resolveNextMembershipInterval(plan)
     if (!interval || !plan.creditsPerInterval) continue
+    if (isPauseForInterval(readMembershipPauseState(plan.metadata), interval.intervalStart, interval.intervalEnd)) continue
     if (input.classStartTime < interval.intervalStart || input.classStartTime >= interval.intervalEnd) continue
 
     const reservedCredits = await countFutureMembershipReservations(tx, {
@@ -584,6 +637,23 @@ export function getMembershipIntervalEnd(args: {
   billingIntervalCount: number | null
 }) {
   return addBillingInterval(args.start, args.billingInterval || "week", args.billingIntervalCount || 1)
+}
+
+export function resolveMembershipPauseWindow(args: {
+  nextChargeAt: Date | string | null
+  billingInterval: BillingInterval | string | null
+  billingIntervalCount: number | null
+  periodOffset?: number
+}) {
+  const nextChargeAt = args.nextChargeAt ? new Date(args.nextChargeAt) : null
+  if (!nextChargeAt || Number.isNaN(nextChargeAt.getTime())) return null
+  const offset = Math.max(0, Math.min(1, Math.trunc(args.periodOffset || 0)))
+  let intervalStart = nextChargeAt
+  for (let i = 0; i < offset; i += 1) {
+    intervalStart = addBillingInterval(intervalStart, args.billingInterval, args.billingIntervalCount)
+  }
+  const intervalEnd = addBillingInterval(intervalStart, args.billingInterval, args.billingIntervalCount)
+  return { intervalStart, intervalEnd, periodOffset: offset }
 }
 
 export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) {
@@ -932,6 +1002,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
   let retrying = 0
   let finalFailed = 0
   let futureBookingsCancelled = 0
+  let paused = 0
 
   for (const plan of plans) {
     if (
@@ -1011,6 +1082,51 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         })
       : null
     if (attempt?.isRetry) retrying += 1
+
+    const scheduledPause = plannedInterval
+      ? readMembershipPauseState(plan.metadata)
+      : null
+    if (
+      plannedInterval?.intervalEnd &&
+      isPauseForInterval(scheduledPause, plannedInterval.intervalStart, plannedInterval.intervalEnd)
+    ) {
+      const cancelledBookingIds = await db.$transaction(async (tx) => {
+        await expireClientCreditGrants(tx, {
+          studio: plan.studio,
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          now,
+        })
+        const cancelledIds = await cancelFutureMembershipReservationBookings(tx, {
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          planId: plan.id,
+          intervalStart: plannedInterval.intervalStart,
+          intervalEnd: plannedInterval.intervalEnd,
+          reason: "Membership paused for this billing period.",
+        })
+        await tx.clientBookingPlan.update({
+          where: { id: plan.id },
+          data: {
+            status: "active",
+            currentIntervalStart: plannedInterval.intervalStart,
+            currentIntervalEnd: plannedInterval.intervalEnd,
+            nextChargeAt: plannedInterval.intervalEnd,
+            creditsUsedInInterval: plan.creditsPerInterval || 0,
+            lastBillingAttemptAt: now,
+            failedBillingAt: null,
+            billingFailureMessage: null,
+            metadata: mergeMembershipPauseState(plan.metadata, null),
+          },
+        })
+        return cancelledIds
+      })
+      scheduleCancelledReservationJobs(cancelledBookingIds)
+      paused += 1
+      skipped += 1
+      futureBookingsCancelled += cancelledBookingIds.length
+      continue
+    }
 
     async function recordMembershipFailure(message: string) {
       if (!plannedInterval) {
@@ -1286,6 +1402,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     retrying,
     finalFailed,
     futureBookingsCancelled,
+    paused,
     retryPolicy: {
       retries: MEMBERSHIP_REBILL_MAX_RETRIES,
       retryDelayDays: MEMBERSHIP_REBILL_RETRY_DELAY_DAYS,
@@ -1352,5 +1469,77 @@ export async function cancelClientBookingPlan(input: {
       bookingPlan.kind === "PACK"
         ? "Class pack auto-renew has been cancelled. Remaining unexpired credits stay on the account."
         : "Membership rebilling has been cancelled. Current period credits remain usable until the period ends.",
+  }
+}
+
+export async function pauseClientBookingPlan(input: {
+  planId: string
+  clientId: string
+  studioId: string
+  periodOffset?: number
+  reason?: string | null
+}) {
+  const bookingPlan = await db.clientBookingPlan.findFirst({
+    where: {
+      id: input.planId,
+      clientId: input.clientId,
+      studioId: input.studioId,
+      kind: "MEMBERSHIP",
+    },
+  })
+
+  if (!bookingPlan) {
+    return { ok: false as const, code: "not_found" as const }
+  }
+
+  if (bookingPlan.status !== "active" || !bookingPlan.autoRenew) {
+    return { ok: false as const, code: "not_active" as const }
+  }
+
+  const pauseWindow = resolveMembershipPauseWindow({
+    nextChargeAt: bookingPlan.nextChargeAt,
+    billingInterval: bookingPlan.billingInterval,
+    billingIntervalCount: bookingPlan.billingIntervalCount,
+    periodOffset: input.periodOffset,
+  })
+
+  if (!pauseWindow) {
+    return { ok: false as const, code: "missing_billing_period" as const }
+  }
+
+  const pauseState: MembershipPauseState = {
+    intervalStart: pauseWindow.intervalStart.toISOString(),
+    intervalEnd: pauseWindow.intervalEnd.toISOString(),
+    requestedAt: new Date().toISOString(),
+    periodOffset: pauseWindow.periodOffset,
+    reason: input.reason || "Client requested membership pause",
+  }
+
+  const cancelledBookingIds = await db.$transaction(async (tx) => {
+    const cancelledIds = await cancelFutureMembershipReservationBookings(tx, {
+      studioId: bookingPlan.studioId,
+      clientId: bookingPlan.clientId,
+      planId: bookingPlan.id,
+      intervalStart: pauseWindow.intervalStart,
+      intervalEnd: pauseWindow.intervalEnd,
+      reason: "Membership paused for this billing period.",
+    })
+    await tx.clientBookingPlan.update({
+      where: { id: bookingPlan.id },
+      data: {
+        metadata: mergeMembershipPauseState(bookingPlan.metadata, pauseState),
+        billingFailureMessage: null,
+      },
+    })
+    return cancelledIds
+  })
+  scheduleCancelledReservationJobs(cancelledBookingIds)
+  await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
+
+  return {
+    ok: true as const,
+    pause: pauseState,
+    cancelledFutureBookings: cancelledBookingIds.length,
+    message: `Membership billing will pause from ${pauseWindow.intervalStart.toISOString()} to ${pauseWindow.intervalEnd.toISOString()}.`,
   }
 }
