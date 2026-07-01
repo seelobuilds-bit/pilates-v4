@@ -935,7 +935,7 @@ export default function BookingPage() {
     const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
     const canUseCreditsForSelection =
       selectedScheduleSlots.length > 0
-        ? selectedLocationCredits >= selectedSeatCount
+        ? selectedLocationCredits > 0
         : canUseAnyMembershipCredit
     if (bookingType !== "single") {
       setUseCredit(false)
@@ -1385,7 +1385,13 @@ export default function BookingPage() {
       if (checkoutIntent === "booking") {
         if (!selectedSlot) return
         if (waitlistIntent) return
-        if (bookingType === "single" && useCredit) return
+        const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
+        const isFullCreditCheckout =
+          bookingType === "single" &&
+          useCredit &&
+          (selectedLocationCredits >= selectedSeatCount ||
+            (selectedScheduleSlots.length === 0 && selectedLocationCredits === 0 && canUseAnyMembershipCredit))
+        if (isFullCreditCheckout) return
       }
       if (checkoutIntent === "credits" && (!selectedLocation || !selectedClass)) return
       
@@ -1422,6 +1428,7 @@ export default function BookingPage() {
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  useCredit: bookingType === "single" ? useCredit : undefined,
                   waitlistClaimId: waitlistClaim?.id,
                   quantity: selectedScheduleSlots.length > 0 ? 1 : seatQuantity,
                 }
@@ -1466,6 +1473,8 @@ export default function BookingPage() {
     packSize,
     autoRenew,
     useCredit,
+    selectedLocationCredits,
+    canUseAnyMembershipCredit,
     waitlistIntent,
     waitlistClaim?.id,
     seatQuantity,
@@ -1593,7 +1602,8 @@ export default function BookingPage() {
     const singlePrices = getSelectedScheduleSinglePrices()
     const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
     if (mode === "single" && selectedScheduleSlots.length > 0) {
-      return singlePrices.reduce((sum, price) => sum + price, 0)
+      const creditsApplied = useCredit ? Math.min(selectedLocationCredits, singlePrices.length) : 0
+      return singlePrices.slice(creditsApplied).reduce((sum, price) => sum + price, 0)
     }
     const sessionCount = selectedScheduleSlots.length > 0 ? selectedSeatCount : 1
     const offer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId ?? selectedOfferId)
@@ -1608,7 +1618,14 @@ export default function BookingPage() {
       packSize: resolvedPackSize,
       offerId: offer?.id ?? offerId ?? selectedBookingOffer?.id,
     })
-    if (mode === "single") return basePrice * seatQuantity * sessionCount
+    if (mode === "single") {
+      const total = basePrice * seatQuantity * sessionCount
+      if (!useCredit) return total
+      if (selectedLocationCredits > 0) {
+        return Math.max(0, total - basePrice * Math.min(selectedLocationCredits, seatQuantity * sessionCount))
+      }
+      return 0
+    }
     if (selectedScheduleSlots.length === 0 || selectedSeatCount <= 1) return basePrice
     const includedCredits =
       mode === "recurring" && offer && "creditsPerInterval" in offer
@@ -1624,8 +1641,11 @@ export default function BookingPage() {
   }
 
   function getExistingCreditsAppliedForCheckout(mode: BookingFlowMode, offerId?: string | null, packSizeOverride?: number) {
-    if (selectedScheduleSlots.length === 0 || mode === "single") return 0
     const singlePrices = getSelectedScheduleSinglePrices()
+    if (mode === "single") {
+      return useCredit ? Math.min(selectedLocationCredits, singlePrices.length) : 0
+    }
+    if (selectedScheduleSlots.length === 0) return 0
     const offer = resolveBookingFlowOffer(resolvedBookingFlow, mode, offerId ?? selectedOfferId)
     const includedCredits =
       mode === "recurring" && offer && "creditsPerInterval" in offer
@@ -1645,11 +1665,22 @@ export default function BookingPage() {
 
     if (bookingType === "single") {
       if (useCredit) {
-        return [{
+        const creditsApplied = Math.min(selectedLocationCredits, selectedSeatCount)
+        const paidSpotCount = Math.max(0, selectedSeatCount - creditsApplied)
+        const paidAmount = singlePrices.slice(creditsApplied).reduce((sum, price) => sum + price, 0)
+        const breakdown = [{
           label: "Existing credits used",
-          detail: `${selectedSeatCount} selected spot${selectedSeatCount === 1 ? "" : "s"} covered from your current balance`,
+          detail: `${creditsApplied} of ${selectedSeatCount} selected spot${selectedSeatCount === 1 ? "" : "s"} covered from your current balance`,
           amount: formatPrice(0),
         }]
+        if (paidSpotCount > 0) {
+          breakdown.push({
+            label: "Remaining drop-in classes",
+            detail: `${paidSpotCount} selected spot${paidSpotCount === 1 ? "" : "s"} charged at single-class price`,
+            amount: formatPrice(paidAmount),
+          })
+        }
+        return breakdown
       }
       return [{
         label: "Drop-in classes",
@@ -2126,9 +2157,9 @@ export default function BookingPage() {
   const creditUseCount = isMultiClassCheckout ? bookedClassCount : seatQuantity
   const canUseCreditForCheckout =
     bookingType === "single" &&
-    (isMultiClassCheckout ? selectedLocationCredits >= bookedClassCount : canUseAnyMembershipCredit)
+    (isMultiClassCheckout ? selectedLocationCredits > 0 : canUseAnyMembershipCredit)
   const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
-  const totalPrice = !isCreditCheckout && bookingType === "single" && useCredit ? 0 : calculatePrice()
+  const totalPrice = calculatePrice()
   const scheduleDateOptions = visibleDates
   const bookingFlowSettings = studioData.bookingFlowConfig?.normal
   const publicViewToggleEnabled = bookingFlowSettings?.publicViewToggleEnabled !== false
@@ -2761,7 +2792,7 @@ export default function BookingPage() {
                         </p>
                         <p className="text-xs text-gray-500">
                           {selectedLocationCredits > 0
-                            ? `Book ${creditUseCount === 1 ? "this class" : `these ${creditUseCount} selected spots`} using ${creditUseCount} ${client.locationScopedCreditsEnabled && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit${creditUseCount === 1 ? "" : "s"} instead of card payment.`
+                            ? `Use up to ${Math.min(selectedLocationCredits, creditUseCount)} ${client.locationScopedCreditsEnabled && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit${Math.min(selectedLocationCredits, creditUseCount) === 1 ? "" : "s"} first${selectedLocationCredits < creditUseCount ? ", then pay for the remaining selected spots." : " instead of card payment."}`
                             : `This class is after your next ${selectedFutureMembershipPlan?.title || "membership"} renewal, so it will reserve ${creditUseCount} credit${creditUseCount === 1 ? "" : "s"} from that next billing period. If the renewal payment still fails after retries, this booking will be released.`}
                         </p>
                       </div>
@@ -2794,7 +2825,7 @@ export default function BookingPage() {
                       <CreditCard className="w-5 h-5" style={accentTextStyle} />
                       <p className="font-medium text-gray-900">Payment Details</p>
                     </div>
-                    {studioData?.stripeEnabled && (isCreditCheckout || !(bookingType === "single" && useCredit)) ? (
+                    {studioData?.stripeEnabled && (isCreditCheckout || !(bookingType === "single" && useCredit && totalPrice <= 0)) ? (
                       !paymentIntentRequested ? (
                         <div className="space-y-4">
                           <div className="rounded-lg border border-gray-200 bg-white p-4">
@@ -2860,7 +2891,7 @@ export default function BookingPage() {
                     ) : !isCreditCheckout && bookingType === "single" && useCredit ? (
                       <div className="text-center py-4">
                         <p className="text-emerald-700 font-medium mb-1">Credit booking selected</p>
-                        <p className="text-sm text-gray-500">No card payment required for this class.</p>
+                        <p className="text-sm text-gray-500">No card payment required for this booking.</p>
                       </div>
                     ) : (
                       <div className="text-center py-4">
@@ -2876,7 +2907,7 @@ export default function BookingPage() {
                 </Card>
 
                 {/* Confirm button for free/credit booking paths */}
-                {!isCreditCheckout && (!studioData?.stripeEnabled || (bookingType === "single" && useCredit)) && (
+                {!isCreditCheckout && (!studioData?.stripeEnabled || (bookingType === "single" && useCredit && totalPrice <= 0)) && (
                   <Button
                     onClick={handleConfirmBooking}
                     disabled={bookingLoading}

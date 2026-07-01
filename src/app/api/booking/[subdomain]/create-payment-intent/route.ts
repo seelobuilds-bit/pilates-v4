@@ -93,6 +93,7 @@ export async function POST(
       offerId: rawOfferId,
       packSize: rawPackSize,
       autoRenew: rawAutoRenew,
+      useCredit: rawUseCredit,
       waitlistClaimId,
     } = body
     const seatQuantity = normalizeSeatQuantity(body?.quantity)
@@ -415,7 +416,7 @@ export async function POST(
       })
       return Array.from({ length: quantityForSession(session.id) }, () => price)
     })
-    const existingCreditBalance = bookingType === "single"
+    const existingCreditBalance = bookingType === "single" && rawUseCredit !== true
       ? 0
       : await db.$transaction((tx) =>
           getClientCreditBalance(tx, {
@@ -567,11 +568,18 @@ export async function POST(
       packSize,
       offerId: bookingOffer.id,
     })
+    const existingCreditsApplied = bookingType === "single" ? existingCreditsAppliedFor(0) : existingCreditsAppliedFor(creditsPurchased)
     const totalAmount = bookingType === "single"
-      ? singleCheckoutAmount
+      ? singleSeatPrices.slice(existingCreditsApplied).reduce((sum, price) => sum + price, 0)
       : baseTotalAmount + extraDropInAmountAfterExistingCredits(creditsPurchased)
-    const existingCreditsApplied = bookingType === "single" ? 0 : existingCreditsAppliedFor(creditsPurchased)
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+
+    if (amountMinor <= 0) {
+      return NextResponse.json(
+        { error: "No payment is required for this booking. Please confirm with credits instead." },
+        { status: 400 }
+      )
+    }
 
     const paymentIntent = await stripe.paymentIntents.create(
       {

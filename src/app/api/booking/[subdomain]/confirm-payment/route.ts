@@ -423,6 +423,24 @@ export async function POST(
             throw new Error("Unable to apply existing credit to selected class")
           }
         }
+      } else if (bookingType === "single" && existingCreditsApplied > 0) {
+        for (const bookedSeat of bookings.slice(0, existingCreditsApplied)) {
+          const creditDebit = await decrementClientCredit(tx, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: bookedSeat.classSession.location.id,
+            ledger: {
+              reason: "booking",
+              source: "existing_credit",
+              bookingId: bookedSeat.id,
+              paymentId: payment.id,
+            },
+          })
+          if (!creditDebit.ok) {
+            throw new Error("Unable to apply existing credit to selected class")
+          }
+        }
       }
 
       if (validWaitlistClaim) {

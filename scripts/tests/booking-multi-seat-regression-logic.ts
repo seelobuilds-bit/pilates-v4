@@ -12,6 +12,7 @@ const bookingPage = readSource("src/app/(booking)/[subdomain]/book/page.tsx")
 const embedPage = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
 const confirmPaymentRoute = readSource("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
 const creditBookingRoute = readSource("src/app/api/booking/[subdomain]/book/route.ts")
+const createPaymentIntentRoute = readSource("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
 const stripeWebhookRoute = readSource("src/app/api/webhooks/stripe/route.ts")
 const cancellationRoute = readSource("src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts")
 const mobileCancellationRoute = readSource("src/app/api/mobile/schedule/cancel/route.ts")
@@ -96,13 +97,13 @@ for (const [label, source] of [
 ] as const) {
   assert.match(
     source,
-    /selectedLocationCredits >= bookedClassCount/,
-    `${label} should let multi-class schedule selections use existing credits when the balance covers every selected spot`,
+    /selectedLocationCredits > 0/,
+    `${label} should let multi-class schedule selections use available credits even when card payment is needed for remaining spots`,
   )
   assert.match(
     source,
-    /Existing credits used/,
-    `${label} should explain that a multi-class credit checkout is covered by existing credits`,
+    /Remaining drop-in classes/,
+    `${label} should show remaining paid drop-in classes when selected credits only cover part of the booking`,
   )
 }
 
@@ -120,6 +121,21 @@ assert.match(
   creditBookingRoute,
   /classSessionId: \{ in: classSessionIds \}/,
   "credit booking route should reject duplicate bookings across the selected schedule classes",
+)
+assert.match(
+  createPaymentIntentRoute,
+  /useCredit: rawUseCredit/,
+  "payment intent route should accept the user's choice to apply existing credits before card payment",
+)
+assert.match(
+  createPaymentIntentRoute,
+  /singleSeatPrices\.slice\(existingCreditsApplied\)/,
+  "single-class schedule checkout should only charge for spots not covered by existing credits",
+)
+assert.match(
+  confirmPaymentRoute,
+  /bookingType === "single" && existingCreditsApplied > 0/,
+  "payment confirmation should debit existing credits used alongside card payment for single-class checkout",
 )
 
 assert.match(
