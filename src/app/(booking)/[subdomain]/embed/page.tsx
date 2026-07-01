@@ -504,6 +504,25 @@ function resolveDisplayCurrency(studioData: StudioData | null, locationId?: stri
   return normalizeCurrencyCode(locationCurrency || studioData?.stripeCurrency || studioData?.defaultCurrency)
 }
 
+function clientHasMembershipBookingWindowAccess(client: ClientInfo | null, locationId?: string | null) {
+  if (!client?.activeMemberships?.length) return false
+  return client.activeMemberships.some((membership) => {
+    if (!membership.locationId) return true
+    if (!locationId) return true
+    return membership.locationId === locationId
+  })
+}
+
+function resolveClientMaxAdvanceBookingDays(
+  studioData: StudioData | null,
+  client: ClientInfo | null,
+  locationId?: string | null
+) {
+  const normalWindow = studioData?.bookingFlowConfig?.normal.maxAdvanceBookingDays ?? 14
+  if (!clientHasMembershipBookingWindowAccess(client, locationId)) return normalWindow
+  return Math.max(normalWindow, studioData?.bookingFlowConfig?.normal.memberMaxAdvanceBookingDays ?? normalWindow)
+}
+
 interface ClientInfo {
   id: string
   firstName: string
@@ -527,6 +546,12 @@ interface ClientInfo {
     currentIntervalEnd: string | null
     nextChargeAt: string | null
     nextIntervalEnd: string | null
+  }>
+  activeMemberships?: Array<{
+    id: string
+    status?: string | null
+    locationId: string | null
+    locationName: string | null
   }>
 }
 
@@ -1043,6 +1068,7 @@ export default function BookingPage() {
       })
       const res = await fetch(`/api/booking/${subdomain}/slots?${searchParams}`, {
         cache: "no-store",
+        headers: embedAuthHeaders,
       })
       const data = await res.json()
       if (requestId !== slotsRequestIdRef.current) return
@@ -1068,6 +1094,7 @@ export default function BookingPage() {
       })
       const res = await fetch(`/api/booking/${subdomain}/slots?${searchParams}`, {
         cache: "no-store",
+        headers: embedAuthHeaders,
       })
       const data = await res.json()
       if (requestId !== scheduleSlotsRequestIdRef.current) return
@@ -1088,7 +1115,11 @@ export default function BookingPage() {
       selectedLocation?.timezone ||
       studioData?.timezone ||
       "UTC"
-    const maxAdvanceBookingDays = studioData?.bookingFlowConfig?.normal.maxAdvanceBookingDays ?? 14
+    const bookingWindowLocationId =
+      bookingView === "schedule" && scheduleLocationId !== "all"
+        ? scheduleLocationId
+        : selectedLocation?.id || null
+    const maxAdvanceBookingDays = resolveClientMaxAdvanceBookingDays(studioData, client, bookingWindowLocationId)
     for (let i = 0; i < maxAdvanceBookingDays; i++) {
       const date = new Date(today)
       date.setDate(today.getDate() + i)

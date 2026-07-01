@@ -56,6 +56,7 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       publicViewToggleEnabled: true,
       buyCreditsOnlyEnabled: true,
       maxAdvanceBookingDays: 14,
+      memberMaxAdvanceBookingDays: 14,
       hideClassTypeNames: false,
       hideTeacherNames: false,
       hiddenClassTypeIds: [],

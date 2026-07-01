@@ -69,6 +69,7 @@ export type StudioNormalBookingFlow = {
   publicViewToggleEnabled: boolean
   buyCreditsOnlyEnabled: boolean
   maxAdvanceBookingDays: number
+  memberMaxAdvanceBookingDays: number
   hideClassTypeNames: boolean
   hideTeacherNames: boolean
   hiddenClassTypeIds: string[]
@@ -129,6 +130,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
     publicViewToggleEnabled: true,
     buyCreditsOnlyEnabled: true,
     maxAdvanceBookingDays: 14,
+    memberMaxAdvanceBookingDays: 14,
     hideClassTypeNames: false,
     hideTeacherNames: false,
     hiddenClassTypeIds: [],
@@ -732,6 +734,18 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
     packOffers,
     introOffers,
   })
+  const maxAdvanceBookingDays = normalizePositiveIntInRange(
+    normalSource.maxAdvanceBookingDays,
+    DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.maxAdvanceBookingDays,
+    1,
+    365
+  )
+  const memberMaxAdvanceBookingDays = normalizePositiveIntInRange(
+    normalSource.memberMaxAdvanceBookingDays,
+    maxAdvanceBookingDays,
+    1,
+    365
+  )
 
   return {
     normal: {
@@ -750,12 +764,8 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
         typeof normalSource.buyCreditsOnlyEnabled === "boolean"
           ? normalSource.buyCreditsOnlyEnabled
           : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.buyCreditsOnlyEnabled,
-      maxAdvanceBookingDays: normalizePositiveIntInRange(
-        normalSource.maxAdvanceBookingDays,
-        DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.maxAdvanceBookingDays,
-        1,
-        365
-      ),
+      maxAdvanceBookingDays,
+      memberMaxAdvanceBookingDays,
       hideClassTypeNames:
         typeof normalSource.hideClassTypeNames === "boolean"
           ? normalSource.hideClassTypeNames
@@ -854,6 +864,8 @@ function mergeLocationOverride(
     defaultPublicView: base.defaultPublicView,
     publicViewToggleEnabled: base.publicViewToggleEnabled,
     buyCreditsOnlyEnabled: base.buyCreditsOnlyEnabled,
+    maxAdvanceBookingDays: base.maxAdvanceBookingDays,
+    memberMaxAdvanceBookingDays: base.memberMaxAdvanceBookingDays,
     hideClassTypeNames: base.hideClassTypeNames,
     hideTeacherNames: base.hideTeacherNames,
     hiddenClassTypeIds: base.hiddenClassTypeIds,
@@ -990,6 +1002,7 @@ export function resolveClassBookingFlow(args: {
     publicViewToggleEnabled: studioConfig.normal.publicViewToggleEnabled,
     buyCreditsOnlyEnabled: studioConfig.normal.buyCreditsOnlyEnabled,
     maxAdvanceBookingDays: studioConfig.normal.maxAdvanceBookingDays,
+    memberMaxAdvanceBookingDays: studioConfig.normal.memberMaxAdvanceBookingDays,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
     hideTeacherNames: studioConfig.normal.hideTeacherNames,
     hiddenClassTypeIds: studioConfig.normal.hiddenClassTypeIds,

@@ -19,7 +19,11 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
-import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import {
+  clientHasActiveMembershipForBookingWindow,
+  getEffectiveMaxAdvanceBookingDays,
+  isInstantWithinAdvanceBookingWindow,
+} from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 
@@ -204,6 +208,13 @@ export async function POST(
       classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
     const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
 
+    let client = await db.client.findFirst({
+      where: {
+        email: clientEmail,
+        studioId: studio.id,
+      },
+    })
+
     const paymentAccount = resolveStripeAccountFromStudio(studio, {
       locationId: classSession.location.id,
       currency: studio.stripeCurrency,
@@ -256,7 +267,16 @@ export async function POST(
       studioTimeZone: studio.timezone,
       country: studio.country,
     })
-    const maxAdvanceBookingDays = getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig)
+    const hasActiveMembership = client
+      ? await clientHasActiveMembershipForBookingWindow(db, {
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.location.id,
+        })
+      : false
+    const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
+      hasActiveMembership,
+    })
     if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
       instant: session.startTime,
       timeZone: bookingWindowTimeZone,
@@ -264,13 +284,6 @@ export async function POST(
     }))) {
       return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
     }
-
-    let client = await db.client.findFirst({
-      where: {
-        email: clientEmail,
-        studioId: studio.id,
-      },
-    })
 
     if (!client && waitlistClaimId) {
       return NextResponse.json(

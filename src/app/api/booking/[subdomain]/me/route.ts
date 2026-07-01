@@ -54,6 +54,22 @@ export async function GET(
       clientId: client.id,
     })
     const now = new Date()
+    const activeMemberships = await db.clientBookingPlan.findMany({
+      where: {
+        studioId: studio.id,
+        clientId: client.id,
+        kind: "MEMBERSHIP",
+        status: { in: ["active", "ending"] },
+      },
+      orderBy: [{ locationName: "asc" }, { title: "asc" }],
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        locationId: true,
+        locationName: true,
+      },
+    })
     const futureMembershipCreditPlans = await db.clientBookingPlan.findMany({
       where: {
         studioId: studio.id,
@@ -89,6 +105,7 @@ export async function GET(
       credits: creditSummary.total,
       locationScopedCreditsEnabled: creditSummary.locationScoped,
       creditBalances: creditSummary.balances,
+      activeMemberships,
       futureMembershipCreditPlans: futureMembershipCreditPlans.map((plan) => ({
         id: plan.id,
         title: plan.title,

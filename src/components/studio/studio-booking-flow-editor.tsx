@@ -563,28 +563,73 @@ export function StudioBookingFlowEditor(props: {
           </div>
           <div className="space-y-2">
             <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
-            <div className="flex items-center gap-3">
-              <Input
-                id="maxAdvanceBookingDays"
-                type="number"
-                min={1}
-                max={365}
-                step="1"
-                value={value.normal.maxAdvanceBookingDays}
-                disabled={disabled}
-                onChange={(event) => {
-                  const maxAdvanceBookingDays = bookingWindowInput(event.target.value)
-                  if (maxAdvanceBookingDays === undefined) return
-                  setNormal((normal) => ({
-                    ...normal,
-                    maxAdvanceBookingDays,
-                  }))
-                }}
-                className="max-w-32"
-              />
-              <span className="text-sm text-gray-600">days</span>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-xl border border-gray-200 bg-white p-4">
+                <Label htmlFor="maxAdvanceBookingDays" className="text-sm font-semibold text-gray-900">
+                  Standard clients
+                </Label>
+                <div className="mt-2 flex items-center gap-3">
+                  <Input
+                    id="maxAdvanceBookingDays"
+                    type="number"
+                    min={1}
+                    max={365}
+                    step="1"
+                    value={value.normal.maxAdvanceBookingDays}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const maxAdvanceBookingDays = bookingWindowInput(event.target.value)
+                      if (maxAdvanceBookingDays === undefined) return
+                      setNormal((normal) => ({
+                        ...normal,
+                        maxAdvanceBookingDays,
+                        memberMaxAdvanceBookingDays: Math.max(
+                          normal.memberMaxAdvanceBookingDays || maxAdvanceBookingDays,
+                          maxAdvanceBookingDays
+                        ),
+                      }))
+                    }}
+                    className="max-w-32"
+                  />
+                  <span className="text-sm text-gray-600">days</span>
+                </div>
+                <p className="mt-2 text-xs text-gray-500">
+                  The default public booking window for clients without an active membership.
+                </p>
+              </div>
+              <div className="rounded-xl border border-gray-200 bg-white p-4">
+                <Label htmlFor="memberMaxAdvanceBookingDays" className="text-sm font-semibold text-gray-900">
+                  Membership clients
+                </Label>
+                <div className="mt-2 flex items-center gap-3">
+                  <Input
+                    id="memberMaxAdvanceBookingDays"
+                    type="number"
+                    min={1}
+                    max={365}
+                    step="1"
+                    value={value.normal.memberMaxAdvanceBookingDays}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const memberMaxAdvanceBookingDays = bookingWindowInput(event.target.value)
+                      if (memberMaxAdvanceBookingDays === undefined) return
+                      setNormal((normal) => ({
+                        ...normal,
+                        memberMaxAdvanceBookingDays: Math.max(
+                          memberMaxAdvanceBookingDays,
+                          normal.maxAdvanceBookingDays
+                        ),
+                      }))
+                    }}
+                    className="max-w-32"
+                  />
+                  <span className="text-sm text-gray-600">days</span>
+                </div>
+                <p className="mt-2 text-xs text-gray-500">
+                  Active members can see and book this far ahead as a membership perk.
+                </p>
+              </div>
             </div>
-            <p className="text-xs text-gray-500">Clients will only see dates within this window on the public page and embed.</p>
           </div>
         </CardContent>
       </Card>

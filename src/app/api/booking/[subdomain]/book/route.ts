@@ -22,7 +22,11 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
-import { getMaxAdvanceBookingDays, isInstantWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import {
+  clientHasActiveMembershipForBookingWindow,
+  getEffectiveMaxAdvanceBookingDays,
+  isInstantWithinAdvanceBookingWindow,
+} from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import {
@@ -209,10 +213,18 @@ export async function POST(
         studioTimeZone: studio.timezone,
         country: studio.country,
       })
+      const hasActiveMembership = await clientHasActiveMembershipForBookingWindow(tx, {
+        studioId: studio.id,
+        clientId: decoded.clientId,
+        locationId: classSession.location.id,
+      })
+      const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
+        hasActiveMembership,
+      })
       if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
         instant: session.startTime,
         timeZone: bookingWindowTimeZone,
-        maxAdvanceBookingDays: getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig),
+        maxAdvanceBookingDays,
       }))) {
         throw new Error("This class is outside the studio booking window")
       }

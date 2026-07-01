@@ -12,7 +12,12 @@ import {
   presentTeacher,
   resolveBookingFlowPresentationConfig,
 } from "@/lib/booking-flow-presentation"
-import { getMaxAdvanceBookingDays, isDateWithinAdvanceBookingWindow } from "@/lib/booking-window"
+import {
+  clientHasActiveMembershipForBookingWindow,
+  getEffectiveMaxAdvanceBookingDays,
+  isDateWithinAdvanceBookingWindow,
+} from "@/lib/booking-window"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
@@ -76,7 +81,18 @@ export async function GET(
       country: studio.country,
     })
     const selectedDayRange = date ? getZonedDayRangeUtc(date, slotTimeZone) : null
-    const maxAdvanceBookingDays = getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
+    const hasActiveMembership =
+      decoded?.studioId === studio.id
+        ? await clientHasActiveMembershipForBookingWindow(db, {
+            studioId: studio.id,
+            clientId: decoded.clientId,
+            locationId,
+          })
+        : false
+    const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
+      hasActiveMembership,
+    })
     if (
       date &&
       !classSessionId &&
