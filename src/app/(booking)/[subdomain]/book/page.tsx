@@ -1572,8 +1572,13 @@ export default function BookingPage() {
     if (!selectedClass) return 0
     const singlePrices = getSelectedScheduleSinglePrices()
     const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
+    const shouldApplySingleCredits =
+      mode === "single" &&
+      (bookingType === "single"
+        ? useCredit
+        : selectedLocationCredits > 0 || (selectedScheduleSlots.length === 0 && canUseAnyMembershipCredit))
     if (mode === "single" && selectedScheduleSlots.length > 0) {
-      const creditsApplied = useCredit ? Math.min(selectedLocationCredits, singlePrices.length) : 0
+      const creditsApplied = shouldApplySingleCredits ? Math.min(selectedLocationCredits, singlePrices.length) : 0
       return singlePrices.slice(creditsApplied).reduce((sum, price) => sum + price, 0)
     }
     const sessionCount = selectedScheduleSlots.length > 0 ? selectedSeatCount : 1
@@ -1591,7 +1596,7 @@ export default function BookingPage() {
     })
     if (mode === "single") {
       const total = basePrice * seatQuantity * sessionCount
-      if (!useCredit) return total
+      if (!shouldApplySingleCredits) return total
       if (selectedLocationCredits > 0) {
         return Math.max(0, total - basePrice * Math.min(selectedLocationCredits, seatQuantity * sessionCount))
       }

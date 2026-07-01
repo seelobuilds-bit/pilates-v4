@@ -105,6 +105,11 @@ for (const [label, source] of [
     /Remaining drop-in classes/,
     `${label} should show remaining paid drop-in classes when selected credits only cover part of the booking`,
   )
+  assert.match(
+    source,
+    /shouldApplySingleCredits[\s\S]*bookingType === "single"[\s\S]*selectedLocationCredits > 0/,
+    `${label} should price the Drop-in option with available credits before the user clicks it`,
+  )
 }
 
 assert.match(
