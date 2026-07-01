@@ -138,6 +138,12 @@ function run() {
   assert.match(emailSource, /refundCurrency/)
   assert.match(emailSource, /formatCurrency\(refundAmount, refundCurrency \|\| "usd"\)/)
 
+  const accountPage = readFileSync(join(repoRoot, "src/app/(booking)/[subdomain]/account/page.tsx"), "utf8")
+  assert.match(accountPage, /bookingsError/, "client account should track booking load failures separately")
+  assert.match(accountPage, /We couldn't load your bookings/, "client account should not render booking load failures as an empty state")
+  assert.match(accountPage, /onClick=\{fetchBookings\}/, "client account should let clients retry loading bookings")
+  assert.match(accountPage, /setCancelBookingError\(error instanceof Error/, "client cancellation should surface API errors in the modal")
+
   console.log("Cancellation policy logic passed")
 }
 

@@ -48,7 +48,8 @@ import {
   Video,
   Users,
   Wallet,
-  Send
+  Send,
+  RefreshCw
 } from "lucide-react"
 
 const ACCOUNT_DELETION_SUPPORT_EMAIL = "support@thecurrent.app"
@@ -931,6 +932,8 @@ export default function AccountPage() {
   const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([])
   const [activeTab, setActiveTab] = useState("bookings")
   const [loading, setLoading] = useState(true)
+  const [bookingsLoading, setBookingsLoading] = useState(false)
+  const [bookingsError, setBookingsError] = useState<string | null>(null)
   
   // Auth state
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
@@ -980,6 +983,7 @@ export default function AccountPage() {
   const [pausePeriodOffset, setPausePeriodOffset] = useState(0)
   const [pausingMembership, setPausingMembership] = useState(false)
   const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null)
+  const [cancelBookingError, setCancelBookingError] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [renewingSubscriptionId, setRenewingSubscriptionId] = useState<string | null>(null)
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
@@ -1042,6 +1046,31 @@ export default function AccountPage() {
     return `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
   }, [client, studio, subdomain])
 
+  async function fetchBookings() {
+    setBookingsLoading(true)
+    setBookingsError(null)
+
+    try {
+      const res = await fetch(`/api/booking/${subdomain}/my-bookings`)
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok) {
+        throw new Error(data?.error || "We couldn't load your bookings.")
+      }
+
+      if (!Array.isArray(data)) {
+        throw new Error("We couldn't read your bookings.")
+      }
+
+      setBookings(data)
+    } catch (error) {
+      console.error("Failed to fetch bookings:", error)
+      setBookingsError(error instanceof Error ? error.message : "We couldn't load your bookings.")
+    } finally {
+      setBookingsLoading(false)
+    }
+  }
+
   async function fetchData() {
     try {
       // Get studio info
@@ -1067,43 +1096,39 @@ export default function AccountPage() {
         })
 
         // Fetch all client data in parallel
-        const [bookingsRes, subscriptionsRes, coursesRes, plansRes, ordersRes, waitlistRes] = await Promise.all([
-          fetch(`/api/booking/${subdomain}/my-bookings`),
+        const bookingsPromise = fetchBookings()
+        const [subscriptionsRes, coursesRes, plansRes, ordersRes, waitlistRes] = await Promise.allSettled([
           fetch(`/api/booking/${subdomain}/my-subscriptions`),
           fetch(`/api/booking/${subdomain}/my-courses`),
           fetch(`/api/booking/${subdomain}/subscription-plans`),
           fetch(`/api/booking/${subdomain}/my-orders`),
           fetch(`/api/booking/${subdomain}/waitlist`)
         ])
+        await bookingsPromise
 
-        if (bookingsRes.ok) {
-          const data = await bookingsRes.json()
-          setBookings(data)
-        }
-
-        if (subscriptionsRes.ok) {
-          const data = await subscriptionsRes.json()
+        if (subscriptionsRes.status === "fulfilled" && subscriptionsRes.value.ok) {
+          const data = await subscriptionsRes.value.json()
           setSubscriptions(data.subscriptions || [])
           setBookingPlans(data.bookingPlans || [])
         }
 
-        if (coursesRes.ok) {
-          const data = await coursesRes.json()
+        if (coursesRes.status === "fulfilled" && coursesRes.value.ok) {
+          const data = await coursesRes.value.json()
           setEnrolledCourses(data.courses || [])
         }
 
-        if (plansRes.ok) {
-          const data = await plansRes.json()
+        if (plansRes.status === "fulfilled" && plansRes.value.ok) {
+          const data = await plansRes.value.json()
           setAvailablePlans(data.plans || [])
         }
 
-        if (ordersRes.ok) {
-          const data = await ordersRes.json()
+        if (ordersRes.status === "fulfilled" && ordersRes.value.ok) {
+          const data = await ordersRes.value.json()
           setOrders(data.orders || [])
         }
 
-        if (waitlistRes.ok) {
-          const data = await waitlistRes.json()
+        if (waitlistRes.status === "fulfilled" && waitlistRes.value.ok) {
+          const data = await waitlistRes.value.json()
           setWaitlistEntries(Array.isArray(data) ? data : [])
         }
       }
@@ -1152,6 +1177,7 @@ export default function AccountPage() {
     await fetch(`/api/booking/${subdomain}/logout`, { method: "POST" })
     setClient(null)
     setBookings([])
+    setBookingsError(null)
     setSubscriptions([])
     setEnrolledCourses([])
     setOrders([])
@@ -1180,28 +1206,31 @@ export default function AccountPage() {
 
   async function handleCancelBooking(bookingId: string) {
     setCancelling(true)
+    setCancelBookingError(null)
 
     try {
       const res = await fetch(`/api/booking/${subdomain}/my-bookings/${bookingId}`, {
         method: "DELETE"
       })
+      const data = await res.json().catch(() => ({}))
 
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}))
-        setBookings(bookings.map(b => 
-          b.id === bookingId
-            ? {
-                ...b,
-                status: "CANCELLED",
-                canCancel: false,
-                cancellationInfo: data?.message || "Booking cancelled",
-              }
-            : b
-        ))
-        setBookingToCancel(null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to cancel booking")
       }
+
+      setBookings(bookings.map(b =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: "CANCELLED",
+              canCancel: false,
+              cancellationInfo: data?.message || "Booking cancelled",
+            }
+          : b
+      ))
+      setBookingToCancel(null)
     } catch (error) {
-      alert(error instanceof Error ? error.message : "Failed to cancel booking")
+      setCancelBookingError(error instanceof Error ? error.message : "Failed to cancel booking")
     } finally {
       setCancelling(false)
     }
@@ -1717,7 +1746,9 @@ export default function AccountPage() {
               <div className="text-white">
                 <h2 className="text-2xl font-bold mb-1">Welcome back, {client.firstName}! 👋</h2>
                   <p className="text-white/80">
-                    {upcomingBookings.length > 0
+                    {bookingsError
+                    ? "We're having trouble loading your bookings."
+                    : upcomingBookings.length > 0
                     ? `You have ${upcomingBookings.length} upcoming class${upcomingBookings.length > 1 ? 'es' : ''}${
                         reservedNextMembershipBookings.length > 0
                           ? `, including ${reservedNextMembershipBookings.length} reserved from your next membership period`
@@ -1756,7 +1787,9 @@ export default function AccountPage() {
                   <Calendar className="h-5 w-5" style={{ color: primaryColor }} />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold text-gray-900">{upcomingBookings.length}</p>
+                  <p className="text-2xl font-bold text-gray-900">
+                    {bookingsLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : bookingsError ? "!" : upcomingBookings.length}
+                  </p>
                   <p className="text-xs text-gray-500">Upcoming</p>
                 </div>
               </div>
@@ -1870,7 +1903,33 @@ export default function AccountPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                {upcomingBookings.length > 0 ? (
+                {bookingsLoading ? (
+                  <div className="flex flex-col items-center justify-center py-8 text-center">
+                    <Loader2 className="mb-3 h-8 w-8 animate-spin text-gray-400" />
+                    <p className="text-sm text-gray-500">Loading your bookings...</p>
+                  </div>
+                ) : bookingsError ? (
+                  <div className="rounded-lg border border-red-100 bg-red-50 p-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex gap-3">
+                        <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                        <div>
+                          <p className="font-medium text-red-900">We couldn't load your bookings</p>
+                          <p className="mt-1 text-sm text-red-700">{bookingsError}</p>
+                        </div>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="border-red-200 text-red-700 hover:bg-red-100"
+                        onClick={fetchBookings}
+                      >
+                        <RefreshCw className="mr-2 h-4 w-4" />
+                        Retry
+                      </Button>
+                    </div>
+                  </div>
+                ) : upcomingBookings.length > 0 ? (
                   <div className="space-y-3">
                     {upcomingBookings.map((booking) => (
                       <div key={booking.id} className="flex flex-col gap-3 p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors sm:flex-row sm:items-center sm:justify-between">
@@ -1914,7 +1973,10 @@ export default function AccountPage() {
                             variant="ghost" 
                             size="sm"
                             className="text-gray-400 hover:text-red-600"
-                            onClick={() => setBookingToCancel(booking)}
+                            onClick={() => {
+                              setCancelBookingError(null)
+                              setBookingToCancel(booking)
+                            }}
                           >
                             <X className="h-4 w-4" />
                           </Button>
@@ -2755,6 +2817,7 @@ export default function AccountPage() {
                     variant="outline"
                     className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
                     onClick={async () => {
+                      setCancelBookingError(null)
                       setBookingToCancel(selectedBooking)
                       setSelectedBooking(null)
                     }}
@@ -2773,7 +2836,15 @@ export default function AccountPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(bookingToCancel)} onOpenChange={(open) => { if (!open) setBookingToCancel(null) }}>
+      <Dialog
+        open={Boolean(bookingToCancel)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setBookingToCancel(null)
+            setCancelBookingError(null)
+          }
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-600">
@@ -2808,11 +2879,19 @@ export default function AccountPage() {
                   ) : null}
                 </div>
               ) : null}
+              {cancelBookingError ? (
+                <div className="rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">
+                  {cancelBookingError}
+                </div>
+              ) : null}
               <div className="flex flex-col gap-3 sm:flex-row">
                 <Button
                   variant="outline"
                   className="flex-1"
-                  onClick={() => setBookingToCancel(null)}
+                  onClick={() => {
+                    setBookingToCancel(null)
+                    setCancelBookingError(null)
+                  }}
                   disabled={cancelling}
                 >
                   Keep Booking
