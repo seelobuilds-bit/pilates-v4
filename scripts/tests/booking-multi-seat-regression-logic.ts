@@ -39,7 +39,7 @@ assert.match(
 )
 assert.match(
   embedPage,
-  /data\.savedPaymentMethod \|\| null/,
+  /data\.savedPaymentMethod \|\| data\.savedCard \|\| null/,
   "embed checkout must keep reading the saved-card payload returned by create-payment-intent",
 )
 assert.doesNotMatch(
@@ -83,8 +83,44 @@ for (const source of [confirmPaymentRoute, creditBookingRoute]) {
   assert.match(source, /bookingGroupId/, "multi-seat bookings should be grouped")
   assert.match(source, /seatNumber/, "multi-seat bookings should store seat numbers")
   assert.match(source, /attendeeName/, "multi-seat bookings should store attendee labels")
-  assert.match(source, /availability\.spotsLeft < seatQuantity/, "multi-seat booking should check full requested quantity")
+  assert.match(
+    source,
+    /availability\.spotsLeft < (seatQuantity|quantityForSession\(session\.id\))/,
+    "multi-seat booking should check full requested quantity"
+  )
 }
+
+for (const [label, source] of [
+  ["booking page", bookingPage],
+  ["embed", embedPage],
+] as const) {
+  assert.match(
+    source,
+    /selectedLocationCredits >= bookedClassCount/,
+    `${label} should let multi-class schedule selections use existing credits when the balance covers every selected spot`,
+  )
+  assert.match(
+    source,
+    /Existing credits used/,
+    `${label} should explain that a multi-class credit checkout is covered by existing credits`,
+  )
+}
+
+assert.match(
+  creditBookingRoute,
+  /normalizeClassSessionQuantities/,
+  "credit booking route should accept multiple selected class sessions",
+)
+assert.match(
+  creditBookingRoute,
+  /creditBalance < totalBookedSeats/,
+  "credit booking route should require enough credits for every selected class/spot",
+)
+assert.match(
+  creditBookingRoute,
+  /classSessionId: \{ in: classSessionIds \}/,
+  "credit booking route should reject duplicate bookings across the selected schedule classes",
+)
 
 assert.match(
   confirmPaymentRoute,
@@ -187,7 +223,7 @@ assert.match(
 )
 assert.match(
   teacherAddBookingRoute,
-  /allowedModes: \["existing_external", "existing_card", "guest", "create_client"\]/,
+  /allowedModes:[\s\S]*"existing_external"[\s\S]*"existing_card"[\s\S]*"guest"[\s\S]*"create_client"/,
   "teacher schedule add-booking route should keep teacher-safe booking modes",
 )
 assert.match(

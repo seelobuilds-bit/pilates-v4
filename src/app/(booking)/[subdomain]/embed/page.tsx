@@ -933,17 +933,20 @@ export default function BookingPage() {
 
   useEffect(() => {
     const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
-    if (selectedScheduleSlots.length > 0 && selectedSeatCount > 1) {
+    const canUseCreditsForSelection =
+      selectedScheduleSlots.length > 0
+        ? selectedLocationCredits >= selectedSeatCount
+        : canUseAnyMembershipCredit
+    if (bookingType !== "single") {
       setUseCredit(false)
       return
     }
-    if (bookingType !== "single") return
-    if (canUseAnyMembershipCredit) {
+    if (canUseCreditsForSelection) {
       setUseCredit(true)
       return
     }
     setUseCredit(false)
-  }, [bookingType, canUseAnyMembershipCredit, selectedScheduleSlots.length, selectedScheduleQuantities, seatQuantity])
+  }, [bookingType, canUseAnyMembershipCredit, selectedLocationCredits, selectedScheduleSlots.length, selectedScheduleQuantities, seatQuantity])
 
   useEffect(() => {
     if (!classSessionIdFromUrl || !studioData || selectedSlot?.id === classSessionIdFromUrl) return
@@ -1641,6 +1644,13 @@ export default function BookingPage() {
     if (selectedSeatCount <= 1) return []
 
     if (bookingType === "single") {
+      if (useCredit) {
+        return [{
+          label: "Existing credits used",
+          detail: `${selectedSeatCount} selected spot${selectedSeatCount === 1 ? "" : "s"} covered from your current balance`,
+          amount: formatPrice(0),
+        }]
+      }
       return [{
         label: "Drop-in classes",
         detail: `${selectedSeatCount} selected spot${selectedSeatCount === 1 ? "" : "s"}`,
@@ -2113,6 +2123,10 @@ export default function BookingPage() {
     !isCreditCheckout && selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : selectedBookingSlots.length
   )
   const isMultiClassCheckout = bookedClassCount > 1
+  const creditUseCount = isMultiClassCheckout ? bookedClassCount : seatQuantity
+  const canUseCreditForCheckout =
+    bookingType === "single" &&
+    (isMultiClassCheckout ? selectedLocationCredits >= bookedClassCount : canUseAnyMembershipCredit)
   const existingCreditsAppliedForCheckout = getExistingCreditsAppliedForCheckout(bookingType, selectedBookingOffer?.id, packSize)
   const totalPrice = !isCreditCheckout && bookingType === "single" && useCredit ? 0 : calculatePrice()
   const scheduleDateOptions = visibleDates
@@ -2594,8 +2608,8 @@ export default function BookingPage() {
               useCreditNote={
                 !isCreditCheckout && bookingType === "single" && useCredit
                   ? selectedLocationCredits > 0
-                    ? `Using ${seatQuantity} class credit${seatQuantity === 1 ? "" : "s"} for this booking.`
-                    : `Reserving ${seatQuantity} credit${seatQuantity === 1 ? "" : "s"} from your next membership period.`
+                    ? `Using ${creditUseCount} class credit${creditUseCount === 1 ? "" : "s"} for this booking.`
+                    : `Reserving ${creditUseCount} credit${creditUseCount === 1 ? "" : "s"} from your next membership period.`
                   : !isCreditCheckout && bookingType !== "single" && existingCreditsAppliedForCheckout > 0
                     ? `Using ${existingCreditsAppliedForCheckout} existing credit${existingCreditsAppliedForCheckout === 1 ? "" : "s"} for the extra selected spot${existingCreditsAppliedForCheckout === 1 ? "" : "s"}.`
                   : null
@@ -2738,17 +2752,17 @@ export default function BookingPage() {
                   </CardContent>
                 </Card>
 
-                {bookingType === "single" && canUseAnyMembershipCredit && !isMultiClassCheckout && (
+                {canUseCreditForCheckout && (
                   <Card className="border-0 shadow-none bg-transparent">
                     <CardContent className="flex items-center justify-between gap-4 p-4">
                       <div>
                         <p className="text-sm font-medium text-gray-900">
-                          {selectedLocationCredits > 0 ? "Use class credit" : "Use next membership credit"}
+                          {selectedLocationCredits > 0 ? "Use class credits" : "Use next membership credit"}
                         </p>
                         <p className="text-xs text-gray-500">
                           {selectedLocationCredits > 0
-                            ? `Book this class using 1 ${client.locationScopedCreditsEnabled && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit instead of card payment.`
-                            : `This class is after your next ${selectedFutureMembershipPlan?.title || "membership"} renewal, so it will reserve 1 credit from that next billing period. If the renewal payment still fails after retries, this booking will be released.`}
+                            ? `Book ${creditUseCount === 1 ? "this class" : `these ${creditUseCount} selected spots`} using ${creditUseCount} ${client.locationScopedCreditsEnabled && selectedLocation?.name ? `${selectedLocation.name} ` : ""}credit${creditUseCount === 1 ? "" : "s"} instead of card payment.`
+                            : `This class is after your next ${selectedFutureMembershipPlan?.title || "membership"} renewal, so it will reserve ${creditUseCount} credit${creditUseCount === 1 ? "" : "s"} from that next billing period. If the renewal payment still fails after retries, this booking will be released.`}
                         </p>
                       </div>
                       <Switch
