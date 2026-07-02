@@ -8,6 +8,8 @@ import type { DashboardData } from "@/components/studio"
 import { unstable_cache } from "next/cache"
 import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
 import { standalonePaymentRevenue } from "@/lib/reporting/standalone-payments"
+import { resolveStudioReportTimeZone } from "@/lib/reporting/studio-report-timezone"
+import { getDatePartsInTimeZone, normalizeTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import type { BookingStatus } from "@prisma/client"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
@@ -22,6 +24,8 @@ type ResolvedRange = {
   compareLabel: string
   startDate: Date
   endDate: Date
+  currentDayStart: Date
+  currentDayEnd: Date
   startDateISO: string
   endDateISO: string
 }
@@ -33,8 +37,24 @@ type CachedDashboardSnapshot = Omit<DashboardData, "greeting" | "currentDate" | 
   studioTimezone: string | null
 }
 
-function dateOnlyISO(date: Date) {
-  return date.toISOString().slice(0, 10)
+function shiftDateOnly(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12, 0, 0, 0))
+  return `${shifted.getUTCFullYear()}-${(shifted.getUTCMonth() + 1)
+    .toString()
+    .padStart(2, "0")}-${shifted.getUTCDate().toString().padStart(2, "0")}`
+}
+
+function zonedDayStartUtc(date: string, timeZone: string) {
+  return zonedDateTimeToUtc({ date, time: "00:00", timeZone })
+}
+
+function zonedExclusiveDayEndUtc(date: string, timeZone: string) {
+  return zonedDayStartUtc(shiftDateOnly(date, 1), timeZone)
+}
+
+function monthStartDateOnly(value: string) {
+  return `${value.slice(0, 7)}-01`
 }
 
 function parseDateInput(value?: string) {
@@ -47,8 +67,10 @@ function parseDateInput(value?: string) {
 
 function resolveDashboardRange(
   now: Date,
-  rawSearchParams: Record<string, string | string[] | undefined>
+  rawSearchParams: Record<string, string | string[] | undefined>,
+  requestedTimeZone?: string | null
 ): ResolvedRange {
+  const timeZone = normalizeTimeZone(requestedTimeZone) || "UTC"
   const periodRaw = rawSearchParams.period
   const period = (Array.isArray(periodRaw) ? periodRaw[0] : periodRaw) || DEFAULT_DASHBOARD_PERIOD
   const periodKey: DashboardPeriod = ["today", "this_month", "7", "30", "90", "365", "custom"].includes(period)
@@ -59,62 +81,91 @@ function resolveDashboardRange(
   const customEndRaw = rawSearchParams.endDate
   const customStartDate = parseDateInput(Array.isArray(customStartRaw) ? customStartRaw[0] : customStartRaw)
   const customEndDate = parseDateInput(Array.isArray(customEndRaw) ? customEndRaw[0] : customEndRaw)
+  const customStartDateOnly = Array.isArray(customStartRaw) ? customStartRaw[0] : customStartRaw
+  const customEndDateOnly = Array.isArray(customEndRaw) ? customEndRaw[0] : customEndRaw
 
-  const startOfTomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const todayDateOnly = getDatePartsInTimeZone(now, timeZone).date
+  const currentDayStart = zonedDayStartUtc(todayDateOnly, timeZone)
+  const currentDayEnd = zonedExclusiveDayEndUtc(todayDateOnly, timeZone)
 
-  if (periodKey === "custom" && customStartDate && customEndDate && customStartDate <= customEndDate) {
-    const startDate = new Date(customStartDate)
-    const endDate = new Date(customEndDate)
-    endDate.setUTCDate(endDate.getUTCDate() + 1)
+  if (
+    periodKey === "custom" &&
+    customStartDate &&
+    customEndDate &&
+    customStartDate <= customEndDate &&
+    customStartDateOnly &&
+    customEndDateOnly
+  ) {
+    const startDate = zonedDayStartUtc(customStartDateOnly, timeZone)
+    const endDate = zonedExclusiveDayEndUtc(customEndDateOnly, timeZone)
     return {
       key: "custom",
-      label: `${dateOnlyISO(startDate)} - ${dateOnlyISO(customEndDate)}`,
+      label: `${customStartDateOnly} - ${customEndDateOnly}`,
       compareLabel: "previous period",
       startDate,
       endDate,
-      startDateISO: dateOnlyISO(startDate),
-      endDateISO: dateOnlyISO(customEndDate),
+      currentDayStart,
+      currentDayEnd,
+      startDateISO: customStartDateOnly,
+      endDateISO: customEndDateOnly,
     }
   }
 
   if (periodKey === "today") {
-    const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     return {
       key: "today",
       label: "Today",
       compareLabel: "yesterday",
-      startDate,
-      endDate: startOfTomorrow,
-      startDateISO: dateOnlyISO(startDate),
-      endDateISO: dateOnlyISO(now),
+      startDate: currentDayStart,
+      endDate: currentDayEnd,
+      currentDayStart,
+      currentDayEnd,
+      startDateISO: todayDateOnly,
+      endDateISO: todayDateOnly,
     }
   }
 
   if (periodKey === "this_month") {
-    const startDate = new Date(now.getFullYear(), now.getMonth(), 1)
+    const startDateOnly = monthStartDateOnly(todayDateOnly)
     return {
       key: "this_month",
       label: "This month",
       compareLabel: "same period last month",
-      startDate,
-      endDate: startOfTomorrow,
-      startDateISO: dateOnlyISO(startDate),
-      endDateISO: dateOnlyISO(now),
+      startDate: zonedDayStartUtc(startDateOnly, timeZone),
+      endDate: currentDayEnd,
+      currentDayStart,
+      currentDayEnd,
+      startDateISO: startDateOnly,
+      endDateISO: todayDateOnly,
     }
   }
 
   const days = Number.parseInt(periodKey, 10)
   const resolvedDays = Number.isFinite(days) && days > 0 ? days : 30
-  const startDate = new Date(startOfTomorrow.getTime() - resolvedDays * DAY_IN_MS)
+  const startDateOnly = shiftDateOnly(todayDateOnly, -(resolvedDays - 1))
   return {
     key: periodKey,
     label: `Last ${resolvedDays} days`,
     compareLabel: `previous ${resolvedDays} days`,
-    startDate,
-    endDate: startOfTomorrow,
-    startDateISO: dateOnlyISO(startDate),
-    endDateISO: dateOnlyISO(now),
+    startDate: zonedDayStartUtc(startDateOnly, timeZone),
+    endDate: currentDayEnd,
+    currentDayStart,
+    currentDayEnd,
+    startDateISO: startDateOnly,
+    endDateISO: todayDateOnly,
   }
+}
+
+function searchParamsRecordToUrlSearchParams(rawSearchParams: Record<string, string | string[] | undefined>) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(rawSearchParams)) {
+    if (Array.isArray(value)) {
+      value.forEach((item) => params.append(key, item))
+    } else if (typeof value === "string") {
+      params.set(key, value)
+    }
+  }
+  return params
 }
 
 function resolveDashboardCurrency(rawSearchParams: Record<string, string | string[] | undefined>) {
@@ -133,15 +184,17 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
   async (
     studioId: string,
     selectedRangeKey: DashboardPeriod,
-    startDateISO: string,
-    endDateISO: string,
-    currentDayISO: string,
+    selectedRangeStartISO: string,
+    selectedRangeEndISO: string,
+    currentDayStartISO: string,
+    currentDayEndISO: string,
+    dashboardTimeZone: string,
     selectedCurrency: string | undefined,
     selectedLocationId: string | undefined
   ): Promise<CachedDashboardSnapshot> => {
     const now = new Date()
-    const selectedRangeStart = new Date(`${startDateISO}T00:00:00.000Z`)
-    const selectedRangeEnd = new Date(new Date(`${endDateISO}T00:00:00.000Z`).getTime() + DAY_IN_MS)
+    const selectedRangeStart = new Date(selectedRangeStartISO)
+    const selectedRangeEnd = new Date(selectedRangeEndISO)
 
     const studio = await db.studio.findUnique({
       where: { id: studioId },
@@ -165,7 +218,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
     })
 
     const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
-    const studioTimezone = studio?.timezone || null
+    const studioTimezone = dashboardTimeZone || studio?.timezone || null
     const [paymentCurrencyRows, locationOptions, selectedLocation] = await runDbQueries([
       () => db.payment.findMany({
         where: { studioId },
@@ -212,9 +265,8 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           ],
         }
       : {}
-    const startOfToday = new Date(`${currentDayISO}T00:00:00`)
-    const endOfToday = new Date(startOfToday)
-    endOfToday.setHours(23, 59, 59, 999)
+    const startOfToday = new Date(currentDayStartISO)
+    const endOfToday = new Date(currentDayEndISO)
     const thirtyDaysAgo = new Date(now.getTime() - 30 * DAY_IN_MS)
     const atRiskWindowStart = new Date(now.getTime() - 21 * DAY_IN_MS)
 
@@ -251,7 +303,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           where: {
             studioId,
             status: { in: OCCUPIED_BOOKING_STATUSES },
-            createdAt: { gte: startOfToday, lte: endOfToday },
+            createdAt: { gte: startOfToday, lt: endOfToday },
             ...(selectedLocation ? { classSession: classSessionLocationFilter } : {}),
           },
         }),
@@ -308,7 +360,7 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
           where: {
             studioId,
             ...classSessionLocationFilter,
-            startTime: { gte: startOfToday, lte: endOfToday },
+            startTime: { gte: startOfToday, lt: endOfToday },
           },
           select: {
             id: true,
@@ -619,9 +671,13 @@ export default async function StudioDashboardPage({
 
   const now = new Date()
   const resolvedSearchParams = await searchParams
-  const selectedRange = resolveDashboardRange(now, resolvedSearchParams)
   const selectedCurrency = resolveDashboardCurrency(resolvedSearchParams)
   const selectedLocationId = resolveDashboardLocation(resolvedSearchParams)
+  const dashboardTimeZone = await resolveStudioReportTimeZone(
+    studioId,
+    searchParamsRecordToUrlSearchParams(resolvedSearchParams)
+  )
+  const selectedRange = resolveDashboardRange(now, resolvedSearchParams, dashboardTimeZone)
   const getGreeting = () => {
     const hour = now.getHours()
     if (hour < 12) return "Good morning"
@@ -633,9 +689,11 @@ export default async function StudioDashboardPage({
     getCachedStudioDashboardSnapshot(
       studioId,
       selectedRange.key,
-      selectedRange.startDateISO,
-      selectedRange.endDateISO,
-      dateOnlyISO(now),
+      selectedRange.startDate.toISOString(),
+      selectedRange.endDate.toISOString(),
+      selectedRange.currentDayStart.toISOString(),
+      selectedRange.currentDayEnd.toISOString(),
+      dashboardTimeZone,
       selectedCurrency,
       selectedLocationId
     ),

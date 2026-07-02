@@ -12,4 +12,16 @@ if (!source.includes('this_month: "This month"') && !source.includes('periodKey 
   throw new Error("Studio dashboard should still support the explicit This month period")
 }
 
+if (!source.includes("resolveStudioReportTimeZone")) {
+  throw new Error("Studio dashboard should resolve the studio/location timezone before building date ranges")
+}
+
+if (!source.includes("selectedRange.startDate.toISOString()") || !source.includes("selectedRange.endDate.toISOString()")) {
+  throw new Error("Studio dashboard cache should use timezone-aware UTC boundaries, not date-only strings")
+}
+
+if (source.includes('new Date(`${startDateISO}T00:00:00.000Z`)')) {
+  throw new Error("Studio dashboard must not rebuild selected ranges from date-only UTC midnight values")
+}
+
 console.log("Dashboard default range logic passed")
