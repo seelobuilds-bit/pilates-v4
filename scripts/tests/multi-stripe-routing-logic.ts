@@ -180,6 +180,7 @@ assert.equal(
 
 const studioStripeAccountsRouteSource = fs.readFileSync("src/app/api/studio/stripe/accounts/route.ts", "utf8")
 const studioStripeAccountRecordRouteSource = fs.readFileSync("src/app/api/studio/stripe/accounts/[accountRecordId]/route.ts", "utf8")
+const studioPaymentsPageSource = fs.readFileSync("src/app/(dashboard)/studio/payments/page.tsx", "utf8")
 assert.match(
   studioStripeAccountsRouteSource,
   /accounts: accounts\.map\(serializeAccount\)/,
@@ -204,6 +205,21 @@ assert.match(
   studioStripeAccountRecordRouteSource,
   /stripeAccountId: null/,
   "disabling the fallback location Stripe account should clear the legacy fallback pointer"
+)
+assert.match(
+  studioPaymentsPageSource,
+  /fetch\("\/api\/studio\/stripe\/accounts", \{ cache: "no-store" \}\)/,
+  "studio payments page should load saved Stripe account records for single and multi-account displays"
+)
+assert.match(
+  studioPaymentsPageSource,
+  /body: JSON\.stringify\(accountRecordId \? \{ accountRecordId \} : \{\}\)/,
+  "studio payments page account sessions should target the selected location Stripe account when needed"
+)
+assert.match(
+  studioPaymentsPageSource,
+  /View Stripe account/,
+  "studio payments page should expose account context when multiple Stripe accounts exist"
 )
 
 const embedPaymentIntentRouteSource = fs.readFileSync("src/app/api/booking/[subdomain]/create-payment-intent/route.ts", "utf8")
