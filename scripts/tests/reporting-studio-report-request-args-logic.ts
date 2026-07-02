@@ -18,6 +18,18 @@ assert.equal(args.reportEndDate.toISOString(), "2026-02-23T00:00:00.000Z")
 assert.equal(args.previousStartDate.toISOString(), "2026-01-10T00:00:00.000Z")
 assert.equal(args.refundMode, "gross")
 
+const londonArgs = buildStudioReportRequestArgs(
+  "studio_123",
+  new URLSearchParams({
+    startDate: "2026-07-02",
+    endDate: "2026-07-02",
+  }),
+  { timeZone: "Europe/London" }
+)
+assert.equal(londonArgs.startDate.toISOString(), "2026-07-01T23:00:00.000Z")
+assert.equal(londonArgs.reportEndDate.toISOString(), "2026-07-02T23:00:00.000Z")
+assert.equal(londonArgs.previousStartDate.toISOString(), "2026-06-30T23:00:00.000Z")
+
 const fallbackArgs = buildStudioReportRequestArgs(
   "studio_123",
   new URLSearchParams({ revenueMode: "mystery" })

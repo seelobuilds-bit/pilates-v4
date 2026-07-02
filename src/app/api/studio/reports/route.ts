@@ -4,6 +4,10 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { buildStudioReportRequestArgs } from "@/lib/reporting/studio-report-request-args"
 import { buildStudioReportResponse } from "@/lib/reporting/studio-report-response"
 import {
+  addReportTimeZoneToSearchParams,
+  resolveStudioReportTimeZone,
+} from "@/lib/reporting/studio-report-timezone"
+import {
   isReportSnapshotFresh,
   isReportSnapshotUsable,
   readStudioReportSnapshot,
@@ -23,9 +27,15 @@ function reportCacheKey(studioId: string, searchParams: URLSearchParams, reportV
   return `${studioId}:${reportVersion}:${params.toString()}`
 }
 
-async function buildAndCacheReportPayload(studioId: string, searchParams: URLSearchParams, cacheKey: string, reportVersion: number) {
+async function buildAndCacheReportPayload(
+  studioId: string,
+  searchParams: URLSearchParams,
+  cacheKey: string,
+  reportVersion: number,
+  reportTimeZone: string
+) {
   const response = await buildStudioReportResponse({
-    ...buildStudioReportRequestArgs(studioId, searchParams),
+    ...buildStudioReportRequestArgs(studioId, searchParams, { timeZone: reportTimeZone }),
     reportVersion,
   })
   const payload = await response.json()
@@ -33,9 +43,15 @@ async function buildAndCacheReportPayload(studioId: string, searchParams: URLSea
   return payload
 }
 
-function refreshReportSnapshotInBackground(studioId: string, searchParams: URLSearchParams, cacheKey: string, reportVersion: number) {
+function refreshReportSnapshotInBackground(
+  studioId: string,
+  searchParams: URLSearchParams,
+  cacheKey: string,
+  reportVersion: number,
+  reportTimeZone: string
+) {
   const params = new URLSearchParams(searchParams.toString())
-  void buildAndCacheReportPayload(studioId, params, cacheKey, reportVersion).catch((error) => {
+  void buildAndCacheReportPayload(studioId, params, cacheKey, reportVersion, reportTimeZone).catch((error) => {
     console.error("Failed to refresh studio report snapshot:", error)
   })
 }
@@ -57,9 +73,11 @@ export async function GET(request: NextRequest) {
   const disabledResponse = await requireStudioFeatureGate(studioId, "reportsEnabled", "Reports")
   if (disabledResponse) return disabledResponse
 
+  const reportTimeZone = await resolveStudioReportTimeZone(studioId, request.nextUrl.searchParams)
+  const cacheSearchParams = addReportTimeZoneToSearchParams(request.nextUrl.searchParams, reportTimeZone)
   const reportVersion = await readStudioReportVersion(studioId)
-  const cacheKey = reportCacheKey(studioId, request.nextUrl.searchParams, reportVersion)
-  const snapshotCacheKey = studioReportSnapshotCacheKey(studioId, request.nextUrl.searchParams)
+  const cacheKey = reportCacheKey(studioId, cacheSearchParams, reportVersion)
+  const snapshotCacheKey = studioReportSnapshotCacheKey(studioId, cacheSearchParams)
   const forceRefresh = request.headers.has("x-force-refresh")
   const cached = reportResponseCache.get(cacheKey)
   if (!forceRefresh && cached?.payload && cached.expiresAt > Date.now()) {
@@ -83,7 +101,13 @@ export async function GET(request: NextRequest) {
       })
     }
     if (snapshot && snapshotMatchesLiveVersion && isReportSnapshotUsable(snapshot)) {
-      refreshReportSnapshotInBackground(studioId, request.nextUrl.searchParams, snapshotCacheKey, reportVersion)
+      refreshReportSnapshotInBackground(
+        studioId,
+        request.nextUrl.searchParams,
+        snapshotCacheKey,
+        reportVersion,
+        reportTimeZone
+      )
       return NextResponse.json(snapshot.payload, {
         headers: {
           "x-report-cache": "SNAPSHOT_STALE",
@@ -93,7 +117,13 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const promise = buildAndCacheReportPayload(studioId, request.nextUrl.searchParams, snapshotCacheKey, reportVersion)
+  const promise = buildAndCacheReportPayload(
+    studioId,
+    request.nextUrl.searchParams,
+    snapshotCacheKey,
+    reportVersion,
+    reportTimeZone
+  )
     .then((payload) => {
       pruneReportResponseCache()
       reportResponseCache.set(cacheKey, { expiresAt: Date.now() + REPORT_CACHE_TTL_MS, payload })

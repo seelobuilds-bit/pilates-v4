@@ -4,6 +4,10 @@ import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { buildStudioReportRequestArgs } from "@/lib/reporting/studio-report-request-args"
 import { loadStudioReportData } from "@/lib/reporting/studio-report-loader"
 import {
+  addReportTimeZoneToSearchParams,
+  resolveStudioReportTimeZone,
+} from "@/lib/reporting/studio-report-timezone"
+import {
   buildStudioReportMetricDrilldown,
   isStudioReportMetricDrilldownId,
 } from "@/lib/reporting/report-metric-drilldown"
@@ -44,8 +48,10 @@ export async function GET(
   const disabledResponse = await requireStudioFeatureGate(studioId, "reportsEnabled", "Reports")
   if (disabledResponse) return disabledResponse
 
-  const args = buildStudioReportRequestArgs(studioId, request.nextUrl.searchParams)
-  const cacheKey = metricCacheKey(studioId, metricId, request.nextUrl.searchParams)
+  const reportTimeZone = await resolveStudioReportTimeZone(studioId, request.nextUrl.searchParams)
+  const cacheSearchParams = addReportTimeZoneToSearchParams(request.nextUrl.searchParams, reportTimeZone)
+  const args = buildStudioReportRequestArgs(studioId, request.nextUrl.searchParams, { timeZone: reportTimeZone })
+  const cacheKey = metricCacheKey(studioId, metricId, cacheSearchParams)
   const cached = metricResponseCache.get(cacheKey)
   const forceRefresh = request.headers.has("x-force-refresh")
   if (!forceRefresh && cached?.payload && cached.expiresAt > Date.now()) {

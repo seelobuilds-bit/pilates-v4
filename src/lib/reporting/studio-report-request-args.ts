@@ -1,9 +1,13 @@
 import { resolveStudioReportRangeFromSearchParams } from "./studio-report-request"
 import { normalizeRevenueRefundMode } from "./store-revenue"
 
-export function buildStudioReportRequestArgs(studioId: string, searchParams: URLSearchParams) {
+export function buildStudioReportRequestArgs(
+  studioId: string,
+  searchParams: URLSearchParams,
+  options: { timeZone?: string | null } = {}
+) {
   const { days, startDate, reportEndDate, previousStartDate } =
-    resolveStudioReportRangeFromSearchParams(searchParams)
+    resolveStudioReportRangeFromSearchParams(searchParams, { timeZone: options.timeZone })
   const rawLocationId = searchParams.get("locationId")?.trim()
   const locationId = rawLocationId && rawLocationId !== "all" ? rawLocationId : undefined
   const rawCurrency = searchParams.get("currency")?.trim().toLowerCase()

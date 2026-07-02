@@ -1,3 +1,5 @@
+import { getDatePartsInTimeZone, isDateOnly, normalizeTimeZone, zonedDateTimeToUtc } from "../timezone"
+
 const DAY_IN_MS = 1000 * 60 * 60 * 24
 
 export type ReportRangeInput = {
@@ -37,6 +39,76 @@ type ResolveOptions = {
   maxDays?: number
   allowedDays?: number[]
   now?: Date
+  timeZone?: string | null
+}
+
+function shiftDateOnly(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12, 0, 0, 0))
+  return `${shifted.getUTCFullYear()}-${(shifted.getUTCMonth() + 1)
+    .toString()
+    .padStart(2, "0")}-${shifted.getUTCDate().toString().padStart(2, "0")}`
+}
+
+function zonedDayStartUtc(date: string, timeZone: string) {
+  return zonedDateTimeToUtc({ date, time: "00:00", timeZone })
+}
+
+function zonedExclusiveDayEndUtc(date: string, timeZone: string) {
+  return zonedDayStartUtc(shiftDateOnly(date, 1), timeZone)
+}
+
+function resolveZonedReportRange(
+  input: ReportRangeInput,
+  options: ResolveOptions,
+  timeZone: string
+): ResolvedReportRange | null {
+  const requestedStartDate = input.startDate || null
+  const requestedEndDate = input.endDate || null
+  const parsedStartDate = parseDateInput(requestedStartDate)
+  const parsedEndDate = parseDateInput(requestedEndDate)
+
+  if (
+    requestedStartDate &&
+    requestedEndDate &&
+    isDateOnly(requestedStartDate) &&
+    isDateOnly(requestedEndDate) &&
+    parsedStartDate &&
+    parsedEndDate &&
+    parsedStartDate.getTime() <= parsedEndDate.getTime()
+  ) {
+    const days = Math.max(1, Math.round((parsedEndDate.getTime() - parsedStartDate.getTime()) / DAY_IN_MS) + 1)
+    const startDate = zonedDayStartUtc(requestedStartDate, timeZone)
+    const responseEndDate = zonedDayStartUtc(requestedEndDate, timeZone)
+    const reportEndDate = zonedExclusiveDayEndUtc(requestedEndDate, timeZone)
+    const previousStartDate = zonedDayStartUtc(shiftDateOnly(requestedStartDate, -days), timeZone)
+
+    return {
+      days,
+      startDate,
+      reportEndDate,
+      previousStartDate,
+      responseEndDate,
+    }
+  }
+
+  if ((requestedStartDate && !requestedEndDate) || (!requestedStartDate && requestedEndDate)) {
+    return null
+  }
+
+  const days = parseReportDays(input.days || null, options)
+  const now = options.now ? new Date(options.now) : new Date()
+  const responseEndDateOnly = getDatePartsInTimeZone(now, timeZone).date
+  const startDateOnly = shiftDateOnly(responseEndDateOnly, -(days - 1))
+  const previousStartDateOnly = shiftDateOnly(startDateOnly, -days)
+
+  return {
+    days,
+    startDate: zonedDayStartUtc(startDateOnly, timeZone),
+    reportEndDate: zonedExclusiveDayEndUtc(responseEndDateOnly, timeZone),
+    previousStartDate: zonedDayStartUtc(previousStartDateOnly, timeZone),
+    responseEndDate: zonedDayStartUtc(responseEndDateOnly, timeZone),
+  }
 }
 
 export function parseDateInput(value: string | null | undefined) {
@@ -66,6 +138,10 @@ export function parseReportDays(
 }
 
 export function resolveReportRange(input: ReportRangeInput, options: ResolveOptions): ResolvedReportRange {
+  const timeZone = normalizeTimeZone(options.timeZone)
+  const zonedRange = timeZone ? resolveZonedReportRange(input, options, timeZone) : null
+  if (zonedRange) return zonedRange
+
   const requestedStartDate = parseDateInput(input.startDate || null)
   const requestedEndDate = parseDateInput(input.endDate || null)
 
@@ -154,10 +230,12 @@ export function resolveDefaultEntityReportDateRange(searchParams: URLSearchParam
   })
 }
 
-export function resolveDefaultStudioReportRange(input: ReportRangeInput) {
+export function resolveDefaultStudioReportRange(input: ReportRangeInput, options: { timeZone?: string | null; now?: Date } = {}) {
   return resolveReportRange(input, {
     defaultDays: DEFAULT_REPORT_PERIOD_DAYS,
     maxDays: MAX_REPORT_PERIOD_DAYS,
+    now: options.now,
+    timeZone: options.timeZone,
   })
 }
 

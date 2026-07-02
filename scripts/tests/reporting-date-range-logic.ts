@@ -92,6 +92,35 @@ function run() {
   assert.equal(summerSevenDayPreset.reportEndDate.toISOString(), summerMatchingCustomRange.reportEndDate.toISOString())
   assert.equal(summerSevenDayPreset.previousStartDate.toISOString(), summerMatchingCustomRange.previousStartDate.toISOString())
 
+  const londonToday = resolveReportRange(
+    { days: '1' },
+    { defaultDays: 30, maxDays: 365, now: new Date('2026-07-02T12:00:00.000Z'), timeZone: 'Europe/London' }
+  )
+  assert.equal(londonToday.days, 1)
+  assert.equal(londonToday.startDate.toISOString(), '2026-07-01T23:00:00.000Z')
+  assert.equal(londonToday.reportEndDate.toISOString(), '2026-07-02T23:00:00.000Z')
+  assert.equal(londonToday.previousStartDate.toISOString(), '2026-06-30T23:00:00.000Z')
+
+  const londonCustom = resolveReportRange(
+    { startDate: '2026-07-02', endDate: '2026-07-02' },
+    { defaultDays: 30, maxDays: 365, timeZone: 'Europe/London' }
+  )
+  assert.equal(londonCustom.days, 1)
+  assert.equal(londonCustom.startDate.toISOString(), '2026-07-01T23:00:00.000Z')
+  assert.equal(londonCustom.reportEndDate.toISOString(), '2026-07-02T23:00:00.000Z')
+
+  const londonLastSeven = resolveReportRange(
+    { days: '7' },
+    { defaultDays: 30, maxDays: 365, now: new Date('2026-07-02T12:00:00.000Z'), timeZone: 'Europe/London' }
+  )
+  const londonMatchingCustomSeven = resolveReportRange(
+    { startDate: '2026-06-26', endDate: '2026-07-02' },
+    { defaultDays: 30, maxDays: 365, timeZone: 'Europe/London' }
+  )
+  assert.equal(londonLastSeven.startDate.toISOString(), londonMatchingCustomSeven.startDate.toISOString())
+  assert.equal(londonLastSeven.reportEndDate.toISOString(), londonMatchingCustomSeven.reportEndDate.toISOString())
+  assert.equal(londonLastSeven.previousStartDate.toISOString(), londonMatchingCustomSeven.previousStartDate.toISOString())
+
   const entityCustom = resolveEntityReportDateRange(
     new URLSearchParams({ startDate: '2026-03-01', endDate: '2026-03-03' }),
     { defaultDays: 30, allowedDays: [7, 30, 90] }

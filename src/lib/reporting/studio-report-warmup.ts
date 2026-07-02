@@ -6,15 +6,18 @@ import {
   studioReportSnapshotCacheKey,
   writeStudioReportSnapshot,
 } from "./studio-report-snapshots"
+import { addReportTimeZoneToSearchParams, resolveStudioReportTimeZone } from "./studio-report-timezone"
 
 const DEFAULT_WARM_PERIODS = ["30"] as const
 const DEFAULT_MAX_LOCATIONS_PER_STUDIO = 5
 
 export async function warmStudioReportSnapshot(studioId: string, searchParams = new URLSearchParams({ days: "30" })) {
-  const cacheKey = studioReportSnapshotCacheKey(studioId, searchParams)
+  const reportTimeZone = await resolveStudioReportTimeZone(studioId, searchParams)
+  const cacheSearchParams = addReportTimeZoneToSearchParams(searchParams, reportTimeZone)
+  const cacheKey = studioReportSnapshotCacheKey(studioId, cacheSearchParams)
   const version = await readStudioReportVersion(studioId)
   const response = await buildStudioReportResponse({
-    ...buildStudioReportRequestArgs(studioId, searchParams),
+    ...buildStudioReportRequestArgs(studioId, searchParams, { timeZone: reportTimeZone }),
     reportVersion: version,
   })
   const payload = await response.json()
