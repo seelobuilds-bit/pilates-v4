@@ -2524,7 +2524,7 @@ export default function BookingPage() {
 
   return (
     <div
-      className="booking-font-scope min-h-screen bg-transparent"
+      className="booking-font-scope min-h-0 bg-transparent"
       style={
         {
           "--booking-font-family": bookingFontFamily,

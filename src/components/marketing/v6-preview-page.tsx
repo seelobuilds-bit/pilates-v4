@@ -175,13 +175,20 @@ export default function V6PreviewPage({ className, styles, mainContent }: V6Prev
       form?.addEventListener("submit", onSubmit)
 
       // Embed iframe auto-resize
+      let lastBookingEmbedHeight = 0
       const onMessage = (event: MessageEvent) => {
         const data = event.data
         if (!data || data.type !== "sf-booking-embed-resize") return
         const iframe = root.querySelector<HTMLIFrameElement>("#v6-booking-embed")
         if (!iframe) return
         const frame = iframe.closest<HTMLElement>(".compare-embed-booking")
-        const height = Math.max(640, Math.ceil(Number(data.height) || 0))
+        const requestedHeight = Math.ceil(Number(data.height) || 0)
+        if (!Number.isFinite(requestedHeight) || requestedHeight <= 0) return
+
+        const height = Math.min(4200, Math.max(640, requestedHeight))
+        if (Math.abs(height - lastBookingEmbedHeight) < 4) return
+
+        lastBookingEmbedHeight = height
         iframe.style.setProperty("height", height + "px", "important")
         frame?.style.setProperty("height", height + "px")
       }

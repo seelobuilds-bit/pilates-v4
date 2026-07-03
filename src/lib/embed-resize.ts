@@ -19,7 +19,11 @@ function getDocumentHeight() {
     return Math.max(bottom, rect.bottom - bodyTop)
   }, 0)
 
-  return Math.ceil(contentBottom) + EMBED_RESIZE_BOTTOM_PADDING
+  const viewportHeight = Math.ceil(window.visualViewport?.height || window.innerHeight || 0)
+  const contentHeight = Math.ceil(contentBottom)
+  const contentOverflowsViewport = contentHeight > viewportHeight + 8
+
+  return contentOverflowsViewport ? contentHeight + EMBED_RESIZE_BOTTOM_PADDING : contentHeight
 }
 
 export function startEmbedAutoResize() {
