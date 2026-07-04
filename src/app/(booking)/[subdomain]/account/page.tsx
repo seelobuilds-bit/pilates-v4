@@ -54,6 +54,12 @@ import {
 
 const ACCOUNT_DELETION_SUPPORT_EMAIL = "support@thecurrent.app"
 
+function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
+  if (typeof window === "undefined") return {}
+  const token = window.localStorage.getItem(`embed_client_token:${subdomain}`)
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 // Stripe Payment Wrapper for subscriptions
 function SubscriptionPaymentWrapper({
   clientSecret,
@@ -171,7 +177,7 @@ function SubscriptionPaymentForm({
     try {
       const res = await fetch(`/api/booking/${subdomain}/confirm-subscription`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
         body: JSON.stringify({
           paymentIntentId,
           paymentId,
@@ -256,7 +262,7 @@ function SubscriptionPaymentForm({
     try {
       const res = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
         body: JSON.stringify({ paymentId }),
       })
       const data = await res.json().catch(() => null)
@@ -441,7 +447,9 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
 
   const fetchInbox = useCallback(async () => {
     try {
-      const res = await fetch(`/api/booking/${subdomain}/inbox`)
+      const res = await fetch(`/api/booking/${subdomain}/inbox`, {
+        headers: getStoredClientAuthHeaders(subdomain),
+      })
       if (!res.ok) {
         throw new Error("Failed to load inbox")
       }
@@ -476,7 +484,7 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
     try {
       const res = await fetch(`/api/booking/${subdomain}/inbox`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
         body: JSON.stringify({
           message: newMessage.trim(),
         }),
@@ -599,7 +607,9 @@ function ClientCommunityChat({ planId, subdomain }: { planId: string; subdomain:
 
   const fetchChat = useCallback(async () => {
     try {
-      const res = await fetch(`/api/booking/${subdomain}/community-chat?planId=${planId}`)
+      const res = await fetch(`/api/booking/${subdomain}/community-chat?planId=${planId}`, {
+        headers: getStoredClientAuthHeaders(subdomain),
+      })
       if (res.ok) {
         const data = await res.json()
         setMessages(data.messages || [])
@@ -635,7 +645,7 @@ function ClientCommunityChat({ planId, subdomain }: { planId: string; subdomain:
     try {
       const res = await fetch(`/api/booking/${subdomain}/community-chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
         body: JSON.stringify({
           planId,
           content: newMessage.trim(),
@@ -1046,12 +1056,18 @@ export default function AccountPage() {
     return `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
   }, [client, studio, subdomain])
 
+  function getClientAuthHeaders(): Record<string, string> {
+    return getStoredClientAuthHeaders(subdomain)
+  }
+
   async function fetchBookings() {
     setBookingsLoading(true)
     setBookingsError(null)
 
     try {
-      const res = await fetch(`/api/booking/${subdomain}/my-bookings`)
+      const res = await fetch(`/api/booking/${subdomain}/my-bookings`, {
+        headers: getClientAuthHeaders(),
+      })
       const data = await res.json().catch(() => null)
 
       if (!res.ok) {
@@ -1083,7 +1099,9 @@ export default function AccountPage() {
       setStudio(studioData)
 
       // Check if logged in
-      const meRes = await fetch(`/api/booking/${subdomain}/me`)
+      const meRes = await fetch(`/api/booking/${subdomain}/me`, {
+        headers: getClientAuthHeaders(),
+      })
       if (meRes.ok) {
         const clientData = await meRes.json()
         setClient(clientData)
@@ -1097,12 +1115,13 @@ export default function AccountPage() {
 
         // Fetch all client data in parallel
         const bookingsPromise = fetchBookings()
+        const clientAuthHeaders = getClientAuthHeaders()
         const [subscriptionsRes, coursesRes, plansRes, ordersRes, waitlistRes] = await Promise.allSettled([
-          fetch(`/api/booking/${subdomain}/my-subscriptions`),
-          fetch(`/api/booking/${subdomain}/my-courses`),
+          fetch(`/api/booking/${subdomain}/my-subscriptions`, { headers: clientAuthHeaders }),
+          fetch(`/api/booking/${subdomain}/my-courses`, { headers: clientAuthHeaders }),
           fetch(`/api/booking/${subdomain}/subscription-plans`),
-          fetch(`/api/booking/${subdomain}/my-orders`),
-          fetch(`/api/booking/${subdomain}/waitlist`)
+          fetch(`/api/booking/${subdomain}/my-orders`, { headers: clientAuthHeaders }),
+          fetch(`/api/booking/${subdomain}/waitlist`, { headers: clientAuthHeaders })
         ])
         await bookingsPromise
 
@@ -1164,6 +1183,10 @@ export default function AccountPage() {
         return
       }
 
+      if (typeof data?.token === "string" && typeof window !== "undefined") {
+        window.localStorage.setItem(`embed_client_token:${subdomain}`, data.token)
+      }
+
       // Reload data after login
       setAuthLoading(false)
       fetchData()
@@ -1175,6 +1198,9 @@ export default function AccountPage() {
 
   async function handleLogout() {
     await fetch(`/api/booking/${subdomain}/logout`, { method: "POST" })
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(`embed_client_token:${subdomain}`)
+    }
     setClient(null)
     setBookings([])
     setBookingsError(null)
@@ -1189,7 +1215,7 @@ export default function AccountPage() {
     try {
       const res = await fetch(`/api/booking/${subdomain}/profile`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
         body: JSON.stringify(profileForm)
       })
 
@@ -1210,7 +1236,8 @@ export default function AccountPage() {
 
     try {
       const res = await fetch(`/api/booking/${subdomain}/my-bookings/${bookingId}`, {
-        method: "DELETE"
+        method: "DELETE",
+        headers: getClientAuthHeaders(),
       })
       const data = await res.json().catch(() => ({}))
 
@@ -1242,6 +1269,7 @@ export default function AccountPage() {
     try {
       const res = await fetch(`/api/booking/${subdomain}/waitlist?id=${encodeURIComponent(waitlistId)}`, {
         method: "DELETE",
+        headers: getClientAuthHeaders(),
       })
 
       if (!res.ok) {
@@ -1285,7 +1313,7 @@ export default function AccountPage() {
       try {
         const res = await fetch(`/api/booking/${subdomain}/create-subscription-intent`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
           body: JSON.stringify({ planId: plan.id, interval })
         })
 
@@ -1318,7 +1346,7 @@ export default function AccountPage() {
     try {
       const res = await fetch(`/api/booking/${subdomain}/subscribe`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
         body: JSON.stringify({ planId: selectedPlan.id, interval: selectedInterval })
       })
 
@@ -1363,7 +1391,7 @@ export default function AccountPage() {
     try {
       const res = await fetch(`/api/booking/${subdomain}/cancel-subscription`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
         body: JSON.stringify(
           subscriptionToCancel
             ? { subscriptionId: subscriptionToCancel.id }
@@ -1396,7 +1424,7 @@ export default function AccountPage() {
     try {
       const res = await fetch(`/api/booking/${subdomain}/pause-membership`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
         body: JSON.stringify({
           bookingPlanId: bookingPlanToPause.id,
           periodOffset: pausePeriodOffset,
@@ -1425,7 +1453,7 @@ export default function AccountPage() {
     try {
       const res = await fetch(`/api/booking/${subdomain}/renew-subscription`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
         body: JSON.stringify({ subscriptionId }),
       })
 

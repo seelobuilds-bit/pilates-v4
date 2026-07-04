@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { getToken } from "next-auth/jwt"
 
-const SAFE_PREFIXES = ["/api/auth", "/api/monitoring/frontend-error", "/api/site-access"]
+const SAFE_PREFIXES = ["/api/auth", "/api/booking", "/api/monitoring/frontend-error", "/api/site-access"]
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
 
 export async function middleware(request: NextRequest) {
