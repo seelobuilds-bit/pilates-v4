@@ -4,11 +4,12 @@ import { z } from "zod"
 import { db } from "@/lib/db"
 import { findClassSwapConflict } from "@/lib/class-swaps"
 import { getSession } from "@/lib/session"
+import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { recalculateBalancesForRequestRange } from "@/modules/employees/time-off/balance"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 const ownerUpdateSchema = z.object({
-  action: z.enum(["APPROVE", "REJECT"]),
+  action: z.enum(["APPROVE", "REJECT", "REASSIGN"]),
   adminNotes: z.string().optional(),
   reassignments: z
     .array(
@@ -22,30 +23,22 @@ const ownerUpdateSchema = z.object({
     .default([]),
 })
 
-function toUtcDayRange(startDate: Date, endDate: Date) {
-  const start = new Date(
-    Date.UTC(
-      startDate.getUTCFullYear(),
-      startDate.getUTCMonth(),
-      startDate.getUTCDate(),
-      0,
-      0,
-      0,
-      0
-    )
-  )
-  const end = new Date(
-    Date.UTC(
-      endDate.getUTCFullYear(),
-      endDate.getUTCMonth(),
-      endDate.getUTCDate(),
-      23,
-      59,
-      59,
-      999
-    )
-  )
-  return { start, end }
+function toDateOnly(value: Date) {
+  return value.toISOString().slice(0, 10)
+}
+
+function getTimeOffClassRange(startDate: Date, endDate: Date, timeZone: string) {
+  const range = getZonedDateFilterRangeUtc({
+    startDate: toDateOnly(startDate),
+    endDate: toDateOnly(endDate),
+    timeZone,
+  })
+
+  if (!range.gte || !range.lte) {
+    throw new Error("Invalid time-off date range")
+  }
+
+  return { start: range.gte, end: range.lte }
 }
 
 export async function PATCH(
@@ -93,19 +86,47 @@ export async function PATCH(
       }
       const { action, adminNotes, reassignments } = parsed.data
 
-      if (existing.status !== TimeOffRequestStatus.PENDING) {
-        return NextResponse.json({ error: "Only pending requests can be updated" }, { status: 409 })
+      if ((action === "APPROVE" || action === "REJECT") && existing.status !== TimeOffRequestStatus.PENDING) {
+        return NextResponse.json({ error: "Only pending requests can be approved or rejected" }, { status: 409 })
       }
 
-      const nextStatus = action === "APPROVE" ? TimeOffRequestStatus.APPROVED : TimeOffRequestStatus.REJECTED
+      if (action === "REASSIGN" && existing.status !== TimeOffRequestStatus.APPROVED) {
+        return NextResponse.json({ error: "Only approved requests can be reassigned after approval" }, { status: 409 })
+      }
 
-      const { start, end } = toUtcDayRange(existing.startDate, existing.endDate)
+      const nextStatus =
+        action === "APPROVE"
+          ? TimeOffRequestStatus.APPROVED
+          : action === "REJECT"
+            ? TimeOffRequestStatus.REJECTED
+            : existing.status
+
+      const studio = await db.studio.findUnique({
+        where: { id: studioId },
+        select: { timezone: true, country: true },
+      })
+      if (!studio) {
+        return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+      }
+
+      const { start, end } = getTimeOffClassRange(
+        existing.startDate,
+        existing.endDate,
+        resolveStudioTimeZone({
+          studioTimeZone: studio.timezone,
+          country: studio.country,
+        })
+      )
       const normalizedReassignments = reassignments.filter(
         (entry) => entry.classSessionId && entry.toTeacherId && entry.toTeacherId !== existing.teacherId
       )
 
       const updated = await db.$transaction(async (tx) => {
-        if (action === "APPROVE" && normalizedReassignments.length > 0) {
+        if (action === "REASSIGN" && normalizedReassignments.length === 0) {
+          throw new Error("Select at least one class to reassign")
+        }
+
+        if ((action === "APPROVE" || action === "REASSIGN") && normalizedReassignments.length > 0) {
           const classSessionIds = Array.from(
             new Set(normalizedReassignments.map((entry) => entry.classSessionId))
           )
@@ -223,9 +244,19 @@ export async function PATCH(
           where: { id: existing.id },
           data: {
             status: nextStatus,
-            adminNotes,
-            approvedByUserId: action === "APPROVE" ? session.user.id : null,
-            approvedAt: action === "APPROVE" ? new Date() : null,
+            adminNotes: action === "REASSIGN" && !adminNotes ? existing.adminNotes : adminNotes,
+            approvedByUserId:
+              action === "APPROVE"
+                ? session.user.id
+                : action === "REASSIGN"
+                  ? existing.approvedByUserId
+                  : null,
+            approvedAt:
+              action === "APPROVE"
+                ? new Date()
+                : action === "REASSIGN"
+                  ? existing.approvedAt
+                  : null,
           },
         })
       })
@@ -273,6 +304,7 @@ export async function PATCH(
       const message = error.message || "Failed to update time-off request"
       if (
         message.includes("reassign") ||
+        message.includes("Select at least one class") ||
         message.includes("teacher") ||
         message.includes("class") ||
         message.includes("Duplicate") ||

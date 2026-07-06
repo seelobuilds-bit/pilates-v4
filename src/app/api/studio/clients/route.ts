@@ -44,10 +44,12 @@ export async function GET() {
           orderBy: [{ credits: "desc" }, { updatedAt: "desc" }],
         },
         bookingPlans: {
-          where: {
-            locationId: { not: null },
-          },
           select: {
+            id: true,
+            kind: true,
+            status: true,
+            title: true,
+            autoRenew: true,
             locationId: true,
             locationName: true,
             location: {
@@ -126,6 +128,15 @@ export async function GET() {
         locationScopedCreditsEnabled,
         creditBalances,
         locations: Array.from(locationMap.values()).sort((a, b) => a.name.localeCompare(b.name)),
+        bookingPlans: client.bookingPlans.map((plan) => ({
+          id: plan.id,
+          kind: plan.kind,
+          status: plan.status,
+          title: plan.title,
+          autoRenew: plan.autoRenew,
+          locationId: plan.locationId,
+          locationName: plan.location?.name || plan.locationName,
+        })),
         lastBookingAt: lastBookingByClientId.get(client.id) || null,
       }
     })

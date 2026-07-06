@@ -55,6 +55,7 @@ interface ReassignmentClassRow {
   endTime: string
   classTypeName: string
   locationName: string
+  bookingCount: number
   currentTeacherName: string
 }
 
@@ -123,6 +124,7 @@ export default function StudioEmployeesTimeOffPage() {
   const [reassignmentTeachers, setReassignmentTeachers] = useState<ReassignmentTeacherOption[]>([])
   const [reassignmentMap, setReassignmentMap] = useState<Record<string, string>>({})
   const [decisionNotes, setDecisionNotes] = useState("")
+  const [reassignmentMode, setReassignmentMode] = useState<"approve" | "reassign">("approve")
 
   const monthRange = useMemo(() => getMonthRange(month), [month])
 
@@ -236,7 +238,7 @@ export default function StudioEmployeesTimeOffPage() {
 
   const submitDecision = async (
     requestId: string,
-    action: "APPROVE" | "REJECT",
+    action: "APPROVE" | "REJECT" | "REASSIGN",
     options?: { adminNotes?: string; reassignments?: Array<{ classSessionId: string; toTeacherId: string }> }
   ) => {
     setSubmittingDecision(true)
@@ -267,22 +269,8 @@ export default function StudioEmployeesTimeOffPage() {
     }
   }
 
-  const openApproveFlow = async (requestRow: TimeOffRequestRow) => {
-    const shouldReassign = window.confirm(
-      "Approve this request now. Do you also want to reassign the affected classes during this time off?"
-    )
-
-    if (!shouldReassign) {
-      const adminNotes = window.prompt("Add admin notes (optional):") || ""
-      try {
-        await submitDecision(requestRow.id, "APPROVE", { adminNotes })
-        await loadData(false)
-      } catch (error) {
-        window.alert(error instanceof Error ? error.message : "Failed to approve request")
-      }
-      return
-    }
-
+  const openReassignmentDialog = async (requestRow: TimeOffRequestRow, mode: "approve" | "reassign") => {
+    setReassignmentMode(mode)
     setActiveRequest(requestRow)
     setDecisionNotes("")
     setReassignLoading(true)
@@ -308,6 +296,25 @@ export default function StudioEmployeesTimeOffPage() {
     }
   }
 
+  const openApproveFlow = async (requestRow: TimeOffRequestRow) => {
+    const shouldReassign = window.confirm(
+      "Approve this request now. Do you also want to reassign the affected classes during this time off?"
+    )
+
+    if (!shouldReassign) {
+      const adminNotes = window.prompt("Add admin notes (optional):") || ""
+      try {
+        await submitDecision(requestRow.id, "APPROVE", { adminNotes })
+        await loadData(false)
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : "Failed to approve request")
+      }
+      return
+    }
+
+    await openReassignmentDialog(requestRow, "approve")
+  }
+
   const submitApproveWithReassignments = async () => {
     if (!activeRequest) return
 
@@ -323,7 +330,7 @@ export default function StudioEmployeesTimeOffPage() {
       .filter((item): item is { classSessionId: string; toTeacherId: string } => Boolean(item))
 
     try {
-      await submitDecision(activeRequest.id, "APPROVE", {
+      await submitDecision(activeRequest.id, reassignmentMode === "reassign" ? "REASSIGN" : "APPROVE", {
         adminNotes: decisionNotes,
         reassignments,
       })
@@ -333,6 +340,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentTeachers([])
       setReassignmentMap({})
       setDecisionNotes("")
+      setReassignmentMode("approve")
       await loadData(false)
     } catch (error) {
       window.alert(error instanceof Error ? error.message : "Failed to approve request")
@@ -351,6 +359,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentTeachers([])
       setReassignmentMap({})
       setDecisionNotes("")
+      setReassignmentMode("approve")
       await loadData(false)
     } catch (error) {
       window.alert(error instanceof Error ? error.message : "Failed to approve request")
@@ -617,6 +626,17 @@ export default function StudioEmployeesTimeOffPage() {
                           Reject
                         </Button>
                       </div>
+                    ) : request.status === "APPROVED" ? (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={submittingDecision}
+                          onClick={() => void openReassignmentDialog(request, "reassign")}
+                        >
+                          Reassign Classes
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
                 </div>
@@ -641,15 +661,18 @@ export default function StudioEmployeesTimeOffPage() {
             setReassignmentTeachers([])
             setReassignmentMap({})
             setDecisionNotes("")
+            setReassignmentMode("approve")
           }
         }}
       >
         <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Approve Request and Reassign Classes</DialogTitle>
+            <DialogTitle>{reassignmentMode === "reassign" ? "Reassign Classes" : "Approve Request and Reassign Classes"}</DialogTitle>
             <DialogDescription>
               {activeRequest
-                ? `Optional: reassign classes during ${formatDate(activeRequest.startDate)} to ${formatDate(activeRequest.endDate)} before approving.`
+                ? reassignmentMode === "reassign"
+                  ? `Reassign classes during ${formatDate(activeRequest.startDate)} to ${formatDate(activeRequest.endDate)}. Existing client bookings stay on the class and move with the teacher change.`
+                  : `Optional: reassign classes during ${formatDate(activeRequest.startDate)} to ${formatDate(activeRequest.endDate)} before approving. Existing client bookings stay on the class and move with the teacher change.`
                 : "Optionally reassign impacted classes before approving this request."}
             </DialogDescription>
           </DialogHeader>
@@ -687,6 +710,9 @@ export default function StudioEmployeesTimeOffPage() {
                             {formatDateTime(classRow.startTime)} → {formatDateTime(classRow.endTime)}
                           </p>
                           <p className="text-xs text-gray-500">Current teacher: {classRow.currentTeacherName}</p>
+                          <p className="text-xs text-gray-500">
+                            {classRow.bookingCount} client booking{classRow.bookingCount === 1 ? "" : "s"} will stay on this class.
+                          </p>
                         </div>
                         <div className="w-full md:w-[260px]">
                           <Select
@@ -724,11 +750,16 @@ export default function StudioEmployeesTimeOffPage() {
               {selectedReassignmentsCount} class{selectedReassignmentsCount === 1 ? "" : "es"} set for reassignment
             </p>
             <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={approveWithoutReassigning} disabled={submittingDecision || reassignLoading}>
-                Approve Without Reassigning
-              </Button>
-              <Button onClick={submitApproveWithReassignments} disabled={submittingDecision || reassignLoading}>
-                Approve and Apply Reassignments
+              {reassignmentMode === "approve" ? (
+                <Button variant="outline" onClick={approveWithoutReassigning} disabled={submittingDecision || reassignLoading}>
+                  Approve Without Reassigning
+                </Button>
+              ) : null}
+              <Button
+                onClick={submitApproveWithReassignments}
+                disabled={submittingDecision || reassignLoading || (reassignmentMode === "reassign" && selectedReassignmentsCount === 0)}
+              >
+                {reassignmentMode === "reassign" ? "Apply Reassignments" : "Approve and Apply Reassignments"}
               </Button>
             </div>
           </DialogFooter>
