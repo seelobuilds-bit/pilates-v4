@@ -1,0 +1,24 @@
+{
+  "generatedAt": "2026-06-29T16:13:01.702Z",
+  "counts": {
+    "donegalLegitFitActiveMemberships": 31,
+    "enniskillenLegitFitActiveMemberships": 37,
+    "currentActiveMemberships": 77
+  },
+  "plainEnglishDoc": "/Users/charlie/Development/pilates-v4/imports/reformed/reports/final-2026-06-29-readonly/review-documents/reformed-live-delta-plain-english-errors.md",
+  "workbooks": [
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-06-29/donegal-legitfit-active-memberships.xlsx",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-06-29/enniskillen-legitfit-active-memberships.xlsx",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-06-29/current-active-memberships.xlsx"
+  ],
+  "csvs": [
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-06-29/donegal-legitfit-active-memberships.csv",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-06-29/enniskillen-legitfit-active-memberships.csv",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-06-29/current-active-memberships.csv"
+  ],
+  "formulaErrorScans": [
+    "{\"kind\":\"notice\",\"message\":\"Cell search matched 0 entries.\"}",
+    "{\"kind\":\"notice\",\"message\":\"Cell search matched 0 entries.\"}",
+    "{\"kind\":\"notice\",\"message\":\"Cell search matched 0 entries.\"}"
+  ]
+}

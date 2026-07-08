@@ -1,0 +1,23 @@
+{
+  "generatedAt": "2026-06-30T23:19:30.521Z",
+  "counts": {
+    "donegalLegitFitActiveMemberships": 31,
+    "enniskillenLegitFitActiveMemberships": 38,
+    "currentActiveMemberships": 81
+  },
+  "workbooks": [
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-07-01/donegal-legitfit-active-memberships.xlsx",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-07-01/enniskillen-legitfit-active-memberships.xlsx",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-07-01/current-active-memberships.xlsx"
+  ],
+  "csvs": [
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-07-01/donegal-legitfit-active-memberships.csv",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-07-01/enniskillen-legitfit-active-memberships.csv",
+    "/Users/charlie/Development/pilates-v4/outputs/reformed-membership-documents-2026-07-01/current-active-memberships.csv"
+  ],
+  "formulaErrorScans": [
+    "{\"kind\":\"notice\",\"message\":\"Cell search matched 0 entries.\"}",
+    "{\"kind\":\"notice\",\"message\":\"Cell search matched 0 entries.\"}",
+    "{\"kind\":\"notice\",\"message\":\"Cell search matched 0 entries.\"}"
+  ]
+}
