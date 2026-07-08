@@ -90,6 +90,8 @@ public final class TeacherScheduleStore: ObservableObject {
 public final class ScheduleDetailStore: ObservableObject {
     @Published public private(set) var response: MobileScheduleDetailResponse?
     @Published public private(set) var isLoading = false
+    @Published public private(set) var mutatingBookingId: String?
+    @Published public private(set) var isAddingBooking = false
     @Published public private(set) var errorMessage: String?
 
     private let client: NativeFeatureClientProtocol
@@ -114,6 +116,45 @@ public final class ScheduleDetailStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
+
+    public func addStaffBooking(_ request: NativeStaffBookingRequest) async -> Bool {
+        isAddingBooking = true
+        defer { isAddingBooking = false }
+        do {
+            _ = try await client.addStaffBooking(baseURL: baseURL, bearerToken: token, sessionId: sessionId, request: request)
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    public func cancelStaffBooking(_ bookingId: String) async -> Bool {
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+        do {
+            _ = try await client.cancelStaffBooking(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId)
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    public func updateAttendance(bookingId: String, status: String) async -> Bool {
+        mutatingBookingId = bookingId
+        defer { mutatingBookingId = nil }
+        do {
+            _ = try await client.updateBookingAttendance(baseURL: baseURL, bearerToken: token, sessionId: sessionId, bookingId: bookingId, status: status)
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
 }
 
 @MainActor
@@ -132,14 +173,52 @@ public final class OwnerReportsStore: ObservableObject {
         self.client = client
     }
 
-    public func load(days: Int = 1) async {
+    public func load(days: Int = 30, displayCurrency: String? = nil, locationId: String? = nil, currency: String? = nil) async {
         isLoading = true
         defer { isLoading = false }
         do {
             let bounds = Self.dayBounds(for: Date())
-            async let reports = client.fetchReports(baseURL: baseURL, bearerToken: token, days: days)
+            async let reports = client.fetchReports(baseURL: baseURL, bearerToken: token, days: days, displayCurrency: displayCurrency, locationId: locationId, currency: currency)
             async let schedule = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: bounds.start, to: bounds.end, mode: nil)
             snapshot = try await NativeLiveMapper.ownerReports(from: reports, schedule: schedule, days: days)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private static func dayBounds(for date: Date) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(60 * 60 * 24)
+        return (start, end)
+    }
+}
+
+@MainActor
+public final class TeacherReportsStore: ObservableObject {
+    @Published public private(set) var snapshot: OwnerReportsSnapshot?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var errorMessage: String?
+
+    private let client: NativeFeatureClientProtocol
+    private let baseURL: URL
+    private let token: String
+
+    public init(baseURL: URL, token: String, client: NativeFeatureClientProtocol = NativeFeatureClient()) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = client
+    }
+
+    public func load(days: Int = 30, displayCurrency: String? = nil, locationId: String? = nil, currency: String? = nil) async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let bounds = Self.dayBounds(for: Date())
+            async let reports = client.fetchReports(baseURL: baseURL, bearerToken: token, days: days, displayCurrency: displayCurrency, locationId: locationId, currency: currency)
+            async let schedule = client.fetchSchedule(baseURL: baseURL, bearerToken: token, from: bounds.start, to: bounds.end, mode: nil)
+            snapshot = try await NativeLiveMapper.teacherReports(from: reports, schedule: schedule, days: days)
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -181,6 +260,7 @@ public final class InboxStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
+
 }
 
 @MainActor
@@ -411,11 +491,16 @@ public final class ClientBookingsStore: ObservableObject {
         }
     }
 
-    public func book(classSessionId: String) async -> Bool {
+    public func book(classSessionId: String, selection: NativeClientBookingSelection) async -> Bool {
         mutatingCardId = classSessionId
         defer { mutatingCardId = nil }
         do {
-            let response = try await client.bookClass(baseURL: baseURL, bearerToken: token, classSessionId: classSessionId)
+            let response = try await client.bookClass(
+                baseURL: baseURL,
+                bearerToken: token,
+                classSessionId: classSessionId,
+                selection: selection
+            )
             if response.requiresPaymentSheet == true, let paymentSheet = response.paymentSheet {
                 pendingPaymentSheet = paymentSheet
                 errorMessage = nil
@@ -520,6 +605,25 @@ public final class ClientPlansStore: ObservableObject {
             return false
         }
     }
+
+    public func pause(planId: String, periodOffset: Int = 0) async -> Bool {
+        mutatingPlanId = planId
+        defer { mutatingPlanId = nil }
+        do {
+            _ = try await client.pauseClientPlan(
+                baseURL: baseURL,
+                bearerToken: token,
+                planId: planId,
+                periodOffset: periodOffset
+            )
+            errorMessage = nil
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
 }
 
 @MainActor
@@ -549,6 +653,7 @@ public final class ClientVaultStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
+
 }
 
 @MainActor
@@ -1005,6 +1110,26 @@ public final class LeaderboardDetailStore: ObservableObject {
 }
 
 enum NativeLiveMapper {
+    static func bookingOptions(from options: [MobileBookingOption]) -> [NativeClientBookingOption] {
+        options.map {
+            NativeClientBookingOption(
+                id: $0.id,
+                mode: $0.mode,
+                offerId: $0.offerId,
+                label: $0.label,
+                description: $0.description,
+                totalPrice: $0.totalPrice,
+                currency: $0.currency,
+                credits: $0.credits,
+                packSize: $0.packSize,
+                autoRenewAvailable: $0.autoRenewAvailable ?? false,
+                billingInterval: $0.billingInterval,
+                intervalCount: $0.intervalCount,
+                defaultSelected: $0.defaultSelected
+            )
+        }
+    }
+
     static func ownerSchedule(from response: MobileScheduleResponse) -> OwnerScheduleSnapshot {
         let timeline = response.items.prefix(8).map { mapScheduleBlock($0) }
         let previewHighlights = NativePreviewDataFactory.ownerSchedule().inboxHighlights
@@ -1046,17 +1171,68 @@ enum NativeLiveMapper {
             "fill-rate": .calm,
             "new-clients": .active,
         ]
-        let metrics = response.metrics.prefix(4).map { metric in
+        let metrics = response.metrics.map { metric in
             NativeMetricPanel(
                 id: metric.id,
                 title: metric.label,
-                value: formatMetricValue(metric),
+                value: formatMetricValue(metric, currency: response.displayCurrency ?? response.studio.currency ?? "GBP"),
                 detail: metric.changePct == 0 ? "No change yet" : formattedChange(metric.changePct),
                 tone: metricTones[metric.id] ?? .calm
             )
         }
         let upcoming = schedule.items.prefix(4).map { mapScheduleBlock($0) }
-        return OwnerReportsSnapshot(dateLabel: reportWindowLabel(for: days), metrics: Array(metrics), upcomingClassesSummary: Array(upcoming))
+        let displayCurrency = response.displayCurrency ?? response.studio.currency ?? "GBP"
+        let currencies = response.availableCurrencies?.isEmpty == false
+            ? response.availableCurrencies ?? [displayCurrency]
+            : [displayCurrency]
+        return OwnerReportsSnapshot(
+            dateLabel: reportWindowLabel(for: days),
+            metrics: Array(metrics),
+            upcomingClassesSummary: Array(upcoming),
+            displayCurrency: displayCurrency,
+            availableCurrencies: currencies,
+            selectedLocationId: response.selectedLocationId,
+            locations: mapReportLocations(response.locations)
+        )
+    }
+
+    static func teacherReports(from response: MobileReportsResponse, schedule: MobileScheduleResponse, days: Int) -> OwnerReportsSnapshot {
+        let metricTones: [String: NativeStatusTone] = [
+            "revenue": .active,
+            "classes": .active,
+            "students": .active,
+            "fill-rate": .calm,
+            "completion-rate": .calm,
+        ]
+        let displayCurrency = response.displayCurrency ?? response.studio.currency ?? "GBP"
+        let metrics = response.metrics.map { metric in
+            NativeMetricPanel(
+                id: metric.id,
+                title: metric.label,
+                value: formatMetricValue(metric, currency: displayCurrency),
+                detail: metric.changePct == 0 ? "No change yet" : formattedChange(metric.changePct),
+                tone: metricTones[metric.id] ?? .calm
+            )
+        }
+        let upcoming = schedule.items.prefix(4).map { mapScheduleBlock($0) }
+        let currencies = response.availableCurrencies?.isEmpty == false
+            ? response.availableCurrencies ?? [displayCurrency]
+            : [displayCurrency]
+        return OwnerReportsSnapshot(
+            dateLabel: reportWindowLabel(for: days),
+            metrics: Array(metrics),
+            upcomingClassesSummary: Array(upcoming),
+            displayCurrency: displayCurrency,
+            availableCurrencies: currencies,
+            selectedLocationId: response.selectedLocationId,
+            locations: mapReportLocations(response.locations)
+        )
+    }
+
+    private static func mapReportLocations(_ locations: [MobileReportLocation]?) -> [NativeReportLocation] {
+        (locations ?? []).map { location in
+            NativeReportLocation(id: location.id, name: location.name, isActive: location.isActive ?? true)
+        }
     }
 
     private static func reportWindowLabel(for days: Int) -> String {
@@ -1201,8 +1377,12 @@ enum NativeLiveMapper {
                 teacherName: "\($0.teacher.firstName) \($0.teacher.lastName)",
                 locationName: $0.location.name,
                 tone: .calm,
-                actionLabel: "Book",
-                actionKind: .book
+                actionLabel: $0.bookingActionLabel ?? "Book",
+                actionDescription: $0.bookingActionDescription,
+                actionKind: .book,
+                availableCredits: $0.availableCredits,
+                futureMembershipCreditAvailable: $0.futureMembershipCreditAvailable ?? false,
+                bookingOptions: bookingOptions(from: $0.bookingOptions ?? [])
             )
         }
         return ClientBookingsSnapshot(
@@ -1218,11 +1398,16 @@ enum NativeLiveMapper {
                 id: plan.id,
                 title: plan.title,
                 scheduleLabel: plan.autoRenew ? "Auto-renew enabled" : "Manual renewal",
-                teacherName: plan.creditsPerRenewal.map { "\($0) credits / cycle" } ?? (plan.classTypeName ?? "Plan"),
-                locationName: plan.nextChargeAt.map { "Next charge \(dayLabel($0))" } ?? "Updated \(dayLabel(plan.updatedAt))",
-                tone: plan.status == "active" ? .active : .calm,
-                actionLabel: plan.status == "active" ? "Cancel" : "View",
-                actionKind: plan.status == "active" ? .cancel : nil
+                teacherName: plan.billingFailureMessage
+                    ?? plan.creditsPerInterval.map { "\(max(($0) - (plan.creditsUsedInInterval ?? 0), 0)) of \($0) credits left" }
+                    ?? plan.creditsPerRenewal.map { "\($0) credits / cycle" }
+                    ?? (plan.classTypeName ?? "Plan"),
+                locationName: plan.nextChargeAt.map { "Next charge \(dayLabel($0))" }
+                    ?? plan.currentIntervalEnd.map { "Access until \(dayLabel($0))" }
+                    ?? "Updated \(dayLabel(plan.updatedAt))",
+                tone: plan.billingFailureMessage == nil ? (plan.status == "active" ? .active : .calm) : .warning,
+                actionLabel: plan.status == "active" && plan.autoRenew ? "Manage" : "View",
+                actionKind: plan.status == "active" && plan.autoRenew ? .managePlan : nil
             )
         }
         let activeCount = response.plans.filter { $0.status == "active" }.count
@@ -1784,12 +1969,12 @@ enum NativeLiveMapper {
         return nil
     }
 
-    private static func formatMetricValue(_ metric: MobileReportMetric) -> String {
+    private static func formatMetricValue(_ metric: MobileReportMetric, currency: String = "GBP") -> String {
         switch metric.format {
         case "currency":
             let formatter = NumberFormatter()
             formatter.numberStyle = .currency
-            formatter.currencyCode = "GBP"
+            formatter.currencyCode = currency.uppercased()
             formatter.maximumFractionDigits = metric.value.rounded() == metric.value ? 0 : 2
             return formatter.string(from: NSNumber(value: metric.value)) ?? "\(metric.value)"
         case "percent":
@@ -1880,16 +2065,33 @@ private extension String {
 
 private extension NativeLiveMapper {
     static func workspaceClients(from response: MobileClientsResponse) -> NativeEntityListSnapshot {
-        let rows = response.clients.prefix(40).map {
-            NativeEntityListRow(
+        let rows = response.clients.map {
+                NativeEntityListRow(
                 id: $0.id,
                 title: "\($0.firstName) \($0.lastName)",
-                subtitle: $0.email,
+                subtitle: $0.email ?? "Contact hidden",
                 detail: $0.totalBookings == 0 ? "No bookings yet" : "\($0.totalBookings) bookings",
                 badge: $0.isActive ? "Active" : "Inactive"
             )
         }
-        return NativeEntityListSnapshot(title: "Clients", summary: "Profiles, notes, credits, and recent activity.", rows: Array(rows))
+        let total = response.totals?.total ?? response.clients.count
+        let filtered = response.totals?.filtered ?? response.clients.count
+        let active = response.totals?.active
+        let inactive = response.totals?.inactive
+        let summary: String
+        if let active, let inactive {
+            summary = "\(total) total • \(active) active • \(inactive) inactive"
+        } else {
+            summary = "Profiles, notes, credits, and recent activity."
+        }
+        return NativeEntityListSnapshot(
+            title: response.role == .teacher ? "My clients" : "Clients",
+            summary: summary,
+            rows: Array(rows),
+            totalCount: total,
+            filteredCount: filtered,
+            returnedCount: response.totals?.returned ?? response.clients.count
+        )
     }
 
     static func workspaceTeachers(from response: MobileTeachersResponse) -> NativeEntityListSnapshot {
@@ -2131,6 +2333,7 @@ final class WorkspaceEntityListStore: ObservableObject {
     @Published public private(set) var snapshot: NativeEntityListSnapshot?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    @Published public private(set) var clientsResponse: MobileClientsResponse?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -2144,13 +2347,14 @@ final class WorkspaceEntityListStore: ObservableObject {
         self.client = client
     }
 
-    public func load() async {
+    public func load(search: String? = nil, status: String? = nil, sort: String? = nil) async {
         isLoading = true
         defer { isLoading = false }
         do {
             switch moduleId {
             case "clients":
-                let response = try await client.fetchClients(baseURL: baseURL, bearerToken: token)
+                let response = try await client.fetchClients(baseURL: baseURL, bearerToken: token, search: search, status: status, sort: sort, limit: 5000)
+                clientsResponse = response
                 snapshot = NativeLiveMapper.workspaceClients(from: response)
             case "teachers":
                 let response = try await client.fetchTeachers(baseURL: baseURL, bearerToken: token)
@@ -2185,6 +2389,19 @@ final class WorkspaceEntityListStore: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    public func createClient(_ request: NativeClientCreateRequest) async -> Bool {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            _ = try await client.createClient(baseURL: baseURL, bearerToken: token, request: request)
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
         }
     }
 }

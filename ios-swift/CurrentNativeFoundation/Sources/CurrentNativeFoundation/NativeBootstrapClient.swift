@@ -52,6 +52,7 @@ public protocol NativeBootstrapClientProtocol: Sendable {
     func fetchPublicAppConfig(baseURL: URL, subdomain: String) async throws -> StudioAppBootstrap
     func fetchAuthenticatedBootstrap(baseURL: URL, bearerToken: String) async throws -> AuthenticatedStudioBootstrap
     func login(baseURL: URL, email: String, password: String, studioSubdomain: String) async throws -> NativeLoginResponse
+    func requestPasswordReset(baseURL: URL, email: String, studioSubdomain: String) async throws -> NativePasswordResetResponse
     func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser
 }
 
@@ -98,6 +99,26 @@ public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
         return try decoder.decode(NativeLoginResponse.self, from: data)
     }
 
+    public func requestPasswordReset(baseURL: URL, email: String, studioSubdomain: String) async throws -> NativePasswordResetResponse {
+        let requestURL = baseURL.appending(path: "/api/mobile/auth/forgot-password")
+        let body = try JSONEncoder().encode(PasswordResetPayload(email: email, studioSubdomain: studioSubdomain))
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (data, response) = try await session.data(for: request)
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 404 {
+            return try await requestPasswordResetThroughExistingWebRoutes(
+                baseURL: baseURL,
+                email: email,
+                studioSubdomain: studioSubdomain
+            )
+        }
+        try validate(response: response, data: data)
+        return try decoder.decode(NativePasswordResetResponse.self, from: data)
+    }
+
     public func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser {
         let requestURL = baseURL.appending(path: "/api/mobile/auth/me")
         var request = URLRequest(url: requestURL)
@@ -131,6 +152,28 @@ public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
             throw NativeBootstrapClientError.serverError(httpResponse.statusCode)
         }
     }
+
+    private func requestPasswordResetThroughExistingWebRoutes(baseURL: URL, email: String, studioSubdomain: String) async throws -> NativePasswordResetResponse {
+        let clientPath = "/api/booking/\(studioSubdomain.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studioSubdomain)/forgot-password"
+        let payload = try JSONEncoder().encode(EmailOnlyPayload(email: email))
+        var clientRequest = URLRequest(url: baseURL.appending(path: clientPath))
+        clientRequest.httpMethod = "POST"
+        clientRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        clientRequest.httpBody = payload
+
+        let (_, clientResponse) = try await session.data(for: clientRequest)
+        if let httpResponse = clientResponse as? HTTPURLResponse, (200 ..< 300).contains(httpResponse.statusCode) {
+            return NativePasswordResetResponse(message: "If an account exists, you will receive a reset link.")
+        }
+
+        var platformRequest = URLRequest(url: baseURL.appending(path: "/api/auth/forgot-password"))
+        platformRequest.httpMethod = "POST"
+        platformRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        platformRequest.httpBody = payload
+        let (platformData, platformResponse) = try await session.data(for: platformRequest)
+        try validate(response: platformResponse, data: platformData)
+        return NativePasswordResetResponse(message: "If an account exists, you will receive a reset link.")
+    }
 }
 
 private extension NativeBootstrapClient {
@@ -138,6 +181,15 @@ private extension NativeBootstrapClient {
         let email: String
         let password: String
         let studioSubdomain: String
+    }
+
+    struct PasswordResetPayload: Encodable {
+        let email: String
+        let studioSubdomain: String
+    }
+
+    struct EmailOnlyPayload: Encodable {
+        let email: String
     }
 
     struct ErrorPayload: Decodable {

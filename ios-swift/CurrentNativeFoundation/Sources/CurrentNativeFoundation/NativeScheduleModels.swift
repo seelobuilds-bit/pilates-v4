@@ -59,7 +59,11 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let locationName: String
     public let tone: NativeStatusTone
     public let actionLabel: String
+    public let actionDescription: String?
     public let actionKind: NativeBookingActionKind?
+    public let availableCredits: Int?
+    public let futureMembershipCreditAvailable: Bool
+    public let bookingOptions: [NativeClientBookingOption]
 
     public init(
         id: String,
@@ -70,7 +74,11 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         locationName: String,
         tone: NativeStatusTone,
         actionLabel: String,
-        actionKind: NativeBookingActionKind? = nil
+        actionDescription: String? = nil,
+        actionKind: NativeBookingActionKind? = nil,
+        availableCredits: Int? = nil,
+        futureMembershipCreditAvailable: Bool = false,
+        bookingOptions: [NativeClientBookingOption] = []
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -80,13 +88,148 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.locationName = locationName
         self.tone = tone
         self.actionLabel = actionLabel
+        self.actionDescription = actionDescription
         self.actionKind = actionKind
+        self.availableCredits = availableCredits
+        self.futureMembershipCreditAvailable = futureMembershipCreditAvailable
+        self.bookingOptions = bookingOptions
     }
 }
 
 public enum NativeBookingActionKind: Equatable, Sendable {
     case book
     case cancel
+    case managePlan
+}
+
+public struct NativeClientBookingOption: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let mode: String
+    public let offerId: String
+    public let label: String
+    public let description: String
+    public let totalPrice: Double
+    public let currency: String
+    public let credits: Int
+    public let packSize: Int?
+    public let autoRenewAvailable: Bool
+    public let billingInterval: String?
+    public let intervalCount: Int?
+    public let defaultSelected: Bool
+
+    public init(
+        id: String,
+        mode: String,
+        offerId: String,
+        label: String,
+        description: String,
+        totalPrice: Double,
+        currency: String,
+        credits: Int,
+        packSize: Int? = nil,
+        autoRenewAvailable: Bool = false,
+        billingInterval: String? = nil,
+        intervalCount: Int? = nil,
+        defaultSelected: Bool = false
+    ) {
+        self.id = id
+        self.mode = mode
+        self.offerId = offerId
+        self.label = label
+        self.description = description
+        self.totalPrice = totalPrice
+        self.currency = currency
+        self.credits = credits
+        self.packSize = packSize
+        self.autoRenewAvailable = autoRenewAvailable
+        self.billingInterval = billingInterval
+        self.intervalCount = intervalCount
+        self.defaultSelected = defaultSelected
+    }
+}
+
+public struct NativeClientBookingSelection: Equatable, Sendable {
+    public let bookingType: String?
+    public let offerId: String?
+    public let packSize: Int?
+    public let autoRenew: Bool
+    public let useCredit: Bool
+
+    public init(
+        bookingType: String? = nil,
+        offerId: String? = nil,
+        packSize: Int? = nil,
+        autoRenew: Bool = false,
+        useCredit: Bool = false
+    ) {
+        self.bookingType = bookingType
+        self.offerId = offerId
+        self.packSize = packSize
+        self.autoRenew = autoRenew
+        self.useCredit = useCredit
+    }
+}
+
+public struct NativeStaffBookingRequest: Equatable, Sendable {
+    public let mode: String
+    public let clientId: String?
+    public let clientName: String?
+    public let clientEmail: String?
+    public let clientPhone: String?
+    public let guestName: String?
+    public let amount: Double?
+    public let currency: String?
+    public let quantity: Int
+
+    public init(
+        mode: String,
+        clientId: String? = nil,
+        clientName: String? = nil,
+        clientEmail: String? = nil,
+        clientPhone: String? = nil,
+        guestName: String? = nil,
+        amount: Double? = nil,
+        currency: String? = nil,
+        quantity: Int = 1
+    ) {
+        self.mode = mode
+        self.clientId = clientId
+        self.clientName = clientName
+        self.clientEmail = clientEmail
+        self.clientPhone = clientPhone
+        self.guestName = guestName
+        self.amount = amount
+        self.currency = currency
+        self.quantity = quantity
+    }
+}
+
+public struct NativeClientCreateRequest: Codable, Equatable, Sendable {
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+    public let phone: String?
+    public let credits: Int
+    public let marketingEmailOptIn: Bool
+    public let marketingSmsOptIn: Bool
+
+    public init(
+        firstName: String,
+        lastName: String,
+        email: String,
+        phone: String? = nil,
+        credits: Int = 0,
+        marketingEmailOptIn: Bool = false,
+        marketingSmsOptIn: Bool = false
+    ) {
+        self.firstName = firstName
+        self.lastName = lastName
+        self.email = email
+        self.phone = phone
+        self.credits = credits
+        self.marketingEmailOptIn = marketingEmailOptIn
+        self.marketingSmsOptIn = marketingSmsOptIn
+    }
 }
 
 public enum NativeStatusTone: String, Equatable, Sendable {

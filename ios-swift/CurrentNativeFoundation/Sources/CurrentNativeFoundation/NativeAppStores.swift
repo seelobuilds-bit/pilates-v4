@@ -210,7 +210,9 @@ public struct NativeAppHostView: View {
     @StateObject private var sessionStore: SessionStore
     @State private var studioSubdomain: String
     @State private var isAuthenticating = false
+    @State private var isRequestingPasswordReset = false
     @State private var authErrorMessage: String?
+    @State private var authStatusMessage: String?
     private let authClient: NativeBootstrapClientProtocol
     private let lockedStudioAppDisplayName: String?
     private let lockedStudioSubdomain: String?
@@ -268,13 +270,19 @@ public struct NativeAppHostView: View {
                         theme: configStore.theme,
                         typography: configStore.typography,
                         isLoading: isAuthenticating,
+                        isRequestingPasswordReset: isRequestingPasswordReset,
                         errorMessage: authErrorMessage,
+                        statusMessage: authStatusMessage,
                         onBack: lockedStudioAppDisplayName == nil ? {
                             configStore.clearPublicConfig()
                             authErrorMessage = nil
+                            authStatusMessage = nil
                         } : nil,
                         onSignIn: { email, password in
                             await signIn(email: email, password: password)
+                        },
+                        onForgotPassword: { email in
+                            await requestPasswordReset(email: email)
                         }
                     )
                 } else if lockedStudioAppDisplayName != nil {
@@ -366,6 +374,7 @@ public struct NativeAppHostView: View {
     private func signIn(email: String, password: String) async {
         isAuthenticating = true
         authErrorMessage = nil
+        authStatusMessage = nil
         do {
             let response = try await authClient.login(
                 baseURL: configStore.baseURL,
@@ -379,6 +388,30 @@ public struct NativeAppHostView: View {
             authErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         isAuthenticating = false
+    }
+
+    private func requestPasswordReset(email: String) async {
+        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedEmail.isEmpty else {
+            authErrorMessage = "Enter your email first."
+            authStatusMessage = nil
+            return
+        }
+
+        isRequestingPasswordReset = true
+        authErrorMessage = nil
+        authStatusMessage = nil
+        do {
+            let response = try await authClient.requestPasswordReset(
+                baseURL: configStore.baseURL,
+                email: normalizedEmail,
+                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain
+            )
+            authStatusMessage = response.message
+        } catch {
+            authErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        isRequestingPasswordReset = false
     }
 }
 
@@ -540,26 +573,29 @@ struct NativeLockedStudioLoadingView: View {
     let onRetry: () async -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 28) {
             Spacer()
 
-            NativeBrandMark(
-                displayName: displayName,
-                logoURL: logoURL,
-                theme: theme,
-                typography: typography
-            )
+            VStack(spacing: 18) {
+                NativeBrandMark(
+                    displayName: displayName,
+                    logoURL: logoURL,
+                    theme: theme,
+                    typography: typography
+                )
 
-            VStack(spacing: 8) {
-                Text(errorMessage == nil ? "Loading your app" : "We couldn't load your app")
-                    .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                    .multilineTextAlignment(.center)
+                VStack(spacing: 8) {
+                    Text(errorMessage == nil ? "Preparing your studio" : "We couldn't open your studio")
+                        .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .multilineTextAlignment(.center)
 
-                Text(errorMessage ?? "Getting Reformed Pilates ready.")
-                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                    .multilineTextAlignment(.center)
+                    Text(errorMessage ?? "Syncing schedule, bookings, and account settings.")
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                }
             }
             .padding(.horizontal, 28)
 
@@ -584,7 +620,9 @@ struct NativeLockedStudioLoadingView: View {
 
             Spacer()
         }
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
     }
 }
 
@@ -596,9 +634,12 @@ struct NativeLoginView: View {
     let theme: StudioTheme
     let typography: StudioTypography
     let isLoading: Bool
+    let isRequestingPasswordReset: Bool
     let errorMessage: String?
+    let statusMessage: String?
     let onBack: (() -> Void)?
     let onSignIn: (_ email: String, _ password: String) async -> Void
+    let onForgotPassword: (_ email: String) async -> Void
 
     @State private var email = ""
     @State private var password = ""
@@ -609,106 +650,90 @@ struct NativeLoginView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                // Top accent gradient
-                LinearGradient(
-                    colors: [
-                        Color(studioHex: theme.primaryColorHex).opacity(0.08),
-                        Color(studioHex: theme.canvasColorHex)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 140)
-                .overlay(alignment: .topLeading) {
-                    if let onBack {
-                        Button(action: onBack) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 14, weight: .semibold))
-                                Text("Back")
-                                    .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                            }
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                            .padding(.top, 60)
-                            .padding(.leading, 24)
-                        }
-                        .buttonStyle(.plain)
+            VStack(spacing: 24) {
+                if let onBack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                            .frame(width: 40, height: 40)
+                            .background(Color(studioHex: theme.surfaceColorHex))
+                            .clipShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 14)
                 }
-                .overlay(alignment: .bottom) {
+
+                VStack(spacing: 12) {
                     NativeBrandMark(
                         displayName: appDisplayName ?? studioName ?? "CURRENT",
                         logoURL: logoURL,
                         theme: theme,
                         typography: typography
                     )
-                    .padding(.bottom, 16)
-                }
 
-                VStack(spacing: 8) {
-                    Text("Sign in")
+                    Text("Welcome back")
                         .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
                         .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                         .multilineTextAlignment(.center)
 
-                    Text("Use your existing account details.")
-                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                    Text(studioName ?? subdomain)
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                         .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .multilineTextAlignment(.center)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 28)
+                .padding(.top, onBack == nil ? 54 : 10)
 
-                VStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Email")
-                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
-
-                        ZStack(alignment: .leading) {
-                            if email.isEmpty {
-                                Text("you@example.com")
-                                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                    .foregroundColor(Color(studioHex: theme.textMutedHex).opacity(0.55))
-                            }
-                            TextField("", text: $email)
-                                .modifier(NativeEmailFieldBehavior())
-                                .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                                .tint(Color(studioHex: theme.primaryColorHex))
-                        }
-                            .padding(16)
-                            .background(Color(studioHex: theme.surfaceColorHex))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                            )
+                VStack(spacing: 14) {
+                    NativeLoginFieldShell(icon: "envelope", theme: theme) {
+                        TextField(
+                            "Email address",
+                            text: $email,
+                            prompt: Text("Email address")
+                                .foregroundStyle(Color(studioHex: theme.textMutedHex).opacity(0.65))
+                        )
+                        .modifier(NativeEmailFieldBehavior())
+                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                        .tint(Color(studioHex: theme.primaryColorHex))
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Password")
-                            .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
-
-                        ZStack(alignment: .leading) {
-                            if password.isEmpty {
-                                Text("Your password")
-                                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                                    .foregroundColor(Color(studioHex: theme.textMutedHex).opacity(0.55))
-                            }
+                    VStack(alignment: .trailing, spacing: 10) {
+                        NativeLoginFieldShell(icon: "lock", theme: theme) {
                             SecureField("", text: $password)
                                 .font(NativeTypographyResolver.font(for: .body, typography: typography))
                                 .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
                                 .tint(Color(studioHex: theme.primaryColorHex))
+                                .overlay(alignment: .leading) {
+                                    if password.isEmpty {
+                                        Text("Password")
+                                            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                                            .foregroundStyle(Color(studioHex: theme.textMutedHex).opacity(0.65))
+                                            .allowsHitTesting(false)
+                                    }
+                                }
                         }
-                            .padding(16)
-                            .background(Color(studioHex: theme.surfaceColorHex))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
-                            )
+
+                        Button {
+                            Task {
+                                await onForgotPassword(email.trimmingCharacters(in: .whitespacesAndNewlines))
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isRequestingPasswordReset {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(Color(studioHex: theme.primaryColorHex))
+                                }
+                                Text(isRequestingPasswordReset ? "Sending reset link" : "Forgot password?")
+                                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                                    .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                            }
+                            .frame(minHeight: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading || isRequestingPasswordReset)
                     }
 
                     Button {
@@ -722,40 +747,111 @@ struct NativeLoginView: View {
                                     .tint(.white)
                                     .controlSize(.small)
                             }
-                            Text(isLoading ? "Signing in..." : "Sign in")
+                            Text(isLoading ? "Signing in" : "Sign in")
                                 .foregroundStyle(isMissingCredentials && !isLoading ? Color(studioHex: theme.textMutedHex) : .white)
                         }
                         .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
                         .background(Color(studioHex: isMissingCredentials && !isLoading ? theme.subtleColorHex : theme.primaryColorHex))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || isMissingCredentials)
                     .padding(.top, 4)
 
+                    if let statusMessage, !statusMessage.isEmpty {
+                        NativeLoginMessageRow(
+                            systemImage: "checkmark.circle.fill",
+                            message: statusMessage,
+                            color: Color(studioHex: theme.primaryColorHex),
+                            theme: theme,
+                            typography: typography
+                        )
+                    }
+
                     if let errorMessage, !errorMessage.isEmpty {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .foregroundStyle(.red)
-                            Text(errorMessage)
-                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                                .foregroundStyle(.red)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        NativeLoginMessageRow(
+                            systemImage: "exclamationmark.circle.fill",
+                            message: errorMessage,
+                            color: .red,
+                            theme: theme,
+                            typography: typography
+                        )
                     }
                 }
-                .padding(24)
+                .padding(18)
                 .background(Color(studioHex: theme.surfaceColorHex))
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .shadow(color: Color.black.opacity(0.06), radius: 12, x: 0, y: 4)
-                .padding(.horizontal, 24)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 6)
+
+                Text("Use the same details you use on the booking website.")
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 10)
 
                 Spacer(minLength: 40)
             }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 28)
         }
-        .ignoresSafeArea(.container, edges: .top)
+        .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+    }
+}
+
+private struct NativeLoginFieldShell<Content: View>: View {
+    let icon: String
+    let theme: StudioTheme
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .frame(width: 22)
+
+            content
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 54)
+        .background(Color(studioHex: theme.canvasColorHex).opacity(0.82))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
+    }
+}
+
+private struct NativeLoginMessageRow: View {
+    let systemImage: String
+    let message: String
+    let color: Color
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(color)
+                .padding(.top, 1)
+
+            Text(message)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(color.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 

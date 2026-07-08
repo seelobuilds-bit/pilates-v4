@@ -10,6 +10,36 @@ import { runMobileTeacherReport } from "@/lib/reporting/mobile-teacher-report-ru
 import { runMobileReportByRole } from "@/lib/reporting/mobile-report-role-runner"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { type ReportRangeInput } from "@/lib/reporting/date-range"
+import { db } from "@/lib/db"
+
+async function loadMobileReportFilterMetadata(studioId: string, defaultCurrency?: string | null, selectedCurrency?: string) {
+  const [locations, paymentCurrencyRows, stripeAccountCurrencyRows] = await Promise.all([
+    db.location.findMany({
+      where: { studioId, isActive: true },
+      select: { id: true, name: true, isActive: true },
+      orderBy: { name: "asc" },
+    }),
+    db.payment.findMany({
+      where: { studioId },
+      distinct: ["currency"],
+      select: { currency: true },
+    }),
+    db.studioStripeAccount.findMany({
+      where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
+      distinct: ["currency"],
+      select: { currency: true },
+    }),
+  ])
+  const availableCurrencies = Array.from(
+    new Set([
+      defaultCurrency?.toLowerCase() || "usd",
+      selectedCurrency?.toLowerCase(),
+      ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+      ...stripeAccountCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+    ].filter(Boolean) as string[])
+  ).sort()
+  return { locations, availableCurrencies }
+}
 
 export async function getMobileReports(
   authorizationHeader: string | null,
@@ -20,15 +50,23 @@ export async function getMobileReports(
 
   const { decoded, studio, studioSummary, periodDays, periodEnd, currentStart, previousStart, responseEnd } =
     buildMobileReportContext(auth, input)
+  const rawLocationId = input.locationId?.trim()
+  const locationId = rawLocationId && rawLocationId !== "all" ? rawLocationId : undefined
+  const rawCurrency = input.currency?.trim().toLowerCase()
+  const currency = rawCurrency && rawCurrency !== "all" ? rawCurrency : undefined
+  const displayCurrency = input.displayCurrency?.trim().toLowerCase() || currency || studio.stripeCurrency || undefined
 
   return runMobileReportByRole({
     decoded,
     runOwner: async () => {
-      const { currentBase, previousSessions } = await loadMobileOwnerReportData({
+      const { currentBase, previousSessions, availableCurrencies, selectedLocationId, locations } = await loadMobileOwnerReportData({
         studioId: studio.id,
         currentStart,
         previousStart,
         periodEnd,
+        displayCurrency,
+        locationId,
+        currency,
       })
 
       return runMobileOwnerReport({
@@ -40,16 +78,25 @@ export async function getMobileReports(
         responseEnd,
         currentBase,
         previousSessions,
+        displayCurrency,
+        availableCurrencies,
+        selectedLocationId,
+        locations,
       })
     },
     runTeacher: async (teacherId) => {
-      const { currentWindow, previousWindow } = await loadMobileTeacherReportData({
-        studioId: studio.id,
-        teacherId,
-        currentStart,
-        previousStart,
-        periodEnd,
-      })
+      const [{ currentWindow, previousWindow }, metadata] = await Promise.all([
+        loadMobileTeacherReportData({
+          studioId: studio.id,
+          teacherId,
+          currentStart,
+          previousStart,
+          periodEnd,
+          locationId,
+          currency,
+        }),
+        loadMobileReportFilterMetadata(studio.id, studio.stripeCurrency, currency || displayCurrency),
+      ])
 
       return runMobileTeacherReport({
         studio: studioSummary,
@@ -59,6 +106,10 @@ export async function getMobileReports(
         responseEnd,
         currentWindow,
         previousWindow,
+        displayCurrency,
+        availableCurrencies: metadata.availableCurrencies,
+        selectedLocationId: locationId ?? null,
+        locations: metadata.locations,
       })
     },
     runClient: async (clientId) => {

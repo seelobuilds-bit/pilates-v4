@@ -149,12 +149,23 @@ public struct CurrentRootScreen: View {
         case (.owner, .workspace):
             WorkspaceLiveScreen(role: .owner, context: context, features: features, theme: theme, typography: typography)
         case (.owner, .profile):
-            LiveProfileScreen(role: .owner, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .owner, context: context, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.teacher, .schedule):
             if let context {
                 TeacherScheduleLiveScreen(context: context, theme: theme, typography: typography)
             } else {
                 TeacherScheduleRootScreen(snapshot: NativePreviewDataFactory.teacherSchedule(), theme: theme, typography: typography, onOpenSession: nil)
+            }
+        case (.teacher, .reports):
+            if let context {
+                TeacherReportsLiveScreen(context: context, theme: theme, typography: typography)
+            } else {
+                OwnerReportsRootScreen(
+                    snapshot: NativePreviewDataFactory.ownerReports(),
+                    theme: theme,
+                    typography: typography,
+                    summary: "Classes, students, attendance, and tracked revenue."
+                )
             }
         case (.teacher, .growthAcademy):
             if let context {
@@ -171,7 +182,7 @@ public struct CurrentRootScreen: View {
         case (.teacher, .workspace):
             WorkspaceLiveScreen(role: .teacher, context: context, features: features, theme: theme, typography: typography)
         case (.teacher, .profile):
-            LiveProfileScreen(role: .teacher, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .teacher, context: context, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         case (.client, .bookings):
             if let context {
                 ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
@@ -222,7 +233,7 @@ public struct CurrentRootScreen: View {
                 )
             }
         case (.client, .profile):
-            LiveProfileScreen(role: .client, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
+            LiveProfileScreen(role: .client, context: context, user: sessionUser, appMetadata: appMetadata, appLinks: appLinks, theme: theme, typography: typography, onSignOut: onSignOut)
         default:
             let blueprint = NativeScreenBlueprintFactory.blueprint(for: role, tab: tab)
             ScrollView(showsIndicators: false) {

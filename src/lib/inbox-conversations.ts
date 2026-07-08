@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { Prisma } from "@prisma/client"
 
 type InboxConversationFilters = {
   studioId: string
@@ -30,135 +31,104 @@ export type InboxConversationSummary = {
   } | null
 }
 
-function buildClientWhere(clientIds?: string[]) {
-  if (!clientIds?.length) {
-    return {
-      not: null,
-    }
-  }
-
-  return {
-    in: clientIds,
-  }
-}
-
 export async function loadInboxConversationSummaries(
   filters: InboxConversationFilters
 ): Promise<InboxConversationSummary[]> {
-  const clientWhere = buildClientWhere(filters.clientIds)
+  const clientFilter = filters.clientIds?.length
+    ? Prisma.sql`AND m."clientId" IN (${Prisma.join(filters.clientIds)})`
+    : Prisma.empty
 
-  const [messageCounts, unreadCounts, latestMessages] = await Promise.all([
-    db.message.groupBy({
-      by: ["clientId"],
-      where: {
-        studioId: filters.studioId,
-        clientId: clientWhere,
-      },
-      _count: {
-        _all: true,
-      },
-    }),
-    db.message.groupBy({
-      by: ["clientId"],
-      where: {
-        studioId: filters.studioId,
-        clientId: clientWhere,
-        direction: "INBOUND",
-        openedAt: null,
-      },
-      _count: {
-        _all: true,
-      },
-    }),
-    db.message.findMany({
-      where: {
-        studioId: filters.studioId,
-        clientId: clientWhere,
-      },
-      orderBy: [{ clientId: "asc" }, { createdAt: "desc" }],
-      distinct: ["clientId"],
-      select: {
-        id: true,
-        clientId: true,
-        direction: true,
-        channel: true,
-        subject: true,
-        body: true,
-        createdAt: true,
-        sentAt: true,
-        client: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-          },
-        },
-      },
-    }),
-  ])
+  type ConversationRow = {
+    clientId: string
+    clientFirstName: string
+    clientLastName: string
+    clientEmail: string
+    clientPhone: string | null
+    messageCount: bigint | number
+    unreadCount: bigint | number
+    lastMessageId: string
+    lastMessageDirection: "INBOUND" | "OUTBOUND"
+    lastMessageChannel: "CHAT" | "EMAIL" | "SMS"
+    lastMessageSubject: string | null
+    lastMessageBody: string
+    lastMessageCreatedAt: Date
+    lastMessageSentAt: Date | null
+  }
 
-  const unreadCountByClientId = new Map(
-    unreadCounts
-      .filter((row): row is typeof row & { clientId: string } => Boolean(row.clientId))
-      .map((row) => [row.clientId, row._count._all])
-  )
-  const latestMessageByClientId = new Map(
-    latestMessages
-      .filter((row): row is typeof row & { clientId: string; client: NonNullable<typeof row.client> } => Boolean(row.clientId && row.client))
-      .map((row) => [row.clientId, row])
-  )
+  const rows = await db.$queryRaw<ConversationRow[]>(Prisma.sql`
+    WITH summary AS (
+      SELECT
+        m."clientId",
+        COUNT(*) AS "messageCount",
+        COUNT(*) FILTER (WHERE m."direction" = 'INBOUND'::"MessageDirection" AND m."openedAt" IS NULL) AS "unreadCount",
+        MAX(m."createdAt") AS "latestCreatedAt"
+      FROM "Message" m
+      WHERE m."studioId" = ${filters.studioId}
+        AND m."clientId" IS NOT NULL
+        ${clientFilter}
+      GROUP BY m."clientId"
+    ),
+    latest AS (
+      SELECT DISTINCT ON (m."clientId")
+        m."clientId",
+        m.id,
+        m.direction,
+        m.channel,
+        m.subject,
+        m.body,
+        m."createdAt",
+        m."sentAt"
+      FROM "Message" m
+      WHERE m."studioId" = ${filters.studioId}
+        AND m."clientId" IS NOT NULL
+        ${clientFilter}
+      ORDER BY m."clientId", m."createdAt" DESC, m.id DESC
+    )
+    SELECT
+      c.id AS "clientId",
+      c."firstName" AS "clientFirstName",
+      c."lastName" AS "clientLastName",
+      c.email AS "clientEmail",
+      c.phone AS "clientPhone",
+      summary."messageCount",
+      summary."unreadCount",
+      latest.id AS "lastMessageId",
+      latest.direction AS "lastMessageDirection",
+      latest.channel AS "lastMessageChannel",
+      latest.subject AS "lastMessageSubject",
+      latest.body AS "lastMessageBody",
+      latest."createdAt" AS "lastMessageCreatedAt",
+      latest."sentAt" AS "lastMessageSentAt"
+    FROM summary
+    INNER JOIN latest ON latest."clientId" = summary."clientId"
+    INNER JOIN "Client" c ON c.id = summary."clientId" AND c."studioId" = ${filters.studioId}
+    ORDER BY summary."latestCreatedAt" DESC, c."firstName" ASC, c."lastName" ASC
+  `)
 
-  const conversations = messageCounts
-    .filter((row): row is typeof row & { clientId: string } => Boolean(row.clientId))
-    .map((row) => {
-      const latestMessage = latestMessageByClientId.get(row.clientId)
-      if (!latestMessage?.client) {
-        return null
-      }
-
-      return {
-        clientId: row.clientId,
-        clientName: `${latestMessage.client.firstName} ${latestMessage.client.lastName}`.trim(),
-        clientEmail: latestMessage.client.email,
-        clientPhone: latestMessage.client.phone,
-        client: {
-          id: latestMessage.client.id,
-          firstName: latestMessage.client.firstName,
-          lastName: latestMessage.client.lastName,
-          email: latestMessage.client.email,
-          phone: latestMessage.client.phone,
-        },
-        messageCount: row._count._all,
-        unreadCount: unreadCountByClientId.get(row.clientId) ?? 0,
-        lastMessage: {
-          id: latestMessage.id,
-          direction: latestMessage.direction,
-          channel: latestMessage.channel,
-          subject: latestMessage.subject,
-          body: latestMessage.body,
-          createdAt: latestMessage.createdAt.toISOString(),
-          sentAt: latestMessage.sentAt?.toISOString() ?? null,
-        },
-      } satisfies InboxConversationSummary
-    })
-    .filter((conversation) => conversation !== null)
-
-  conversations.sort((a, b) => {
-    return a.clientName.localeCompare(b.clientName)
-  })
-
-  conversations.sort((a, b) => {
-    if (a.lastMessage && b.lastMessage) {
-      return new Date(b.lastMessage.createdAt).getTime() - new Date(a.lastMessage.createdAt).getTime()
-    }
-    if (a.lastMessage) return -1
-    if (b.lastMessage) return 1
-    return 0
-  })
-
-  return conversations
+  return rows.map((row) => ({
+    clientId: row.clientId,
+    clientName: `${row.clientFirstName} ${row.clientLastName}`.trim(),
+    clientEmail: row.clientEmail,
+    clientPhone: row.clientPhone,
+    client: {
+      id: row.clientId,
+      firstName: row.clientFirstName,
+      lastName: row.clientLastName,
+      email: row.clientEmail,
+      phone: row.clientPhone,
+    },
+    messageCount: Number(row.messageCount),
+    unreadCount: Number(row.unreadCount),
+    lastMessage: {
+      id: row.lastMessageId,
+      direction: row.lastMessageDirection,
+      channel: row.lastMessageChannel,
+      subject: row.lastMessageSubject,
+      body: row.lastMessageBody,
+      createdAt: row.lastMessageCreatedAt.toISOString(),
+      sentAt: row.lastMessageSentAt?.toISOString() ?? null,
+    },
+  }))
 }
 
 export async function markInboundMessagesOpened(filters: InboxConversationFilters & { clientId: string }) {

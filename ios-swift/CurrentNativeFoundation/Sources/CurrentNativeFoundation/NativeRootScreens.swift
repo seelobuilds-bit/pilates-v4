@@ -183,6 +183,22 @@ struct OwnerReportsRootScreen: View {
     let snapshot: OwnerReportsSnapshot
     let theme: StudioTheme
     let typography: StudioTypography
+    let selectedCurrency: String?
+    let selectedLocationId: String?
+    let onSelectCurrency: ((String) async -> Void)?
+    let onSelectLocation: ((String?) async -> Void)?
+    let summary: String
+
+    init(snapshot: OwnerReportsSnapshot, theme: StudioTheme, typography: StudioTypography, selectedCurrency: String? = nil, selectedLocationId: String? = nil, onSelectCurrency: ((String) async -> Void)? = nil, onSelectLocation: ((String?) async -> Void)? = nil, summary: String? = nil) {
+        self.snapshot = snapshot
+        self.theme = theme
+        self.typography = typography
+        self.selectedCurrency = selectedCurrency
+        self.selectedLocationId = selectedLocationId
+        self.onSelectCurrency = onSelectCurrency
+        self.onSelectLocation = onSelectLocation
+        self.summary = summary ?? "Revenue, bookings, attendance, and client growth in \(snapshot.displayCurrency.uppercased())."
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -190,11 +206,48 @@ struct OwnerReportsRootScreen: View {
                 NativeHeroCard(
                     eyebrow: "Reports",
                     title: snapshot.dateLabel,
-                    summary: "Here's how your studio is doing.",
+                    summary: summary,
                     theme: theme,
                     typography: typography,
                     trailingDetail: nil
                 )
+
+                if !snapshot.locations.isEmpty || !snapshot.availableCurrencies.isEmpty {
+                    NativeSection(title: "Filters", theme: theme) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            if !snapshot.locations.isEmpty {
+                                Picker("Location", selection: Binding(
+                                    get: { selectedLocationId ?? "all" },
+                                    set: { locationId in
+                                        Task { await onSelectLocation?(locationId == "all" ? nil : locationId) }
+                                    }
+                                )) {
+                                    Text("All locations").tag("all")
+                                    ForEach(snapshot.locations) { location in
+                                        Text(location.name).tag(location.id)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                            }
+
+                            if !snapshot.availableCurrencies.isEmpty {
+                                Picker("Currency", selection: Binding(
+                                    get: { (selectedCurrency ?? snapshot.displayCurrency).lowercased() },
+                                    set: { currency in
+                                        Task { await onSelectCurrency?(currency.lowercased()) }
+                                    }
+                                )) {
+                                    ForEach(snapshot.availableCurrencies.map { $0.lowercased() }, id: \.self) { currency in
+                                        Text(currency.uppercased()).tag(currency)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                            }
+                        }
+                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                    }
+                }
 
                 NativeSection(title: "The headlines", theme: theme) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -773,6 +826,13 @@ struct NativeBookingCardView: View {
                 }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
+
+                if let actionDescription = card.actionDescription, !actionDescription.isEmpty {
+                    Text(actionDescription)
+                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer(minLength: 0)

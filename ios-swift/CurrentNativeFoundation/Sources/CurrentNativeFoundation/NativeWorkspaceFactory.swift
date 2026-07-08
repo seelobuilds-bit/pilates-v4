@@ -38,6 +38,7 @@ public enum NativeWorkspaceFactory {
 
         case .teacher:
             var modules: [NativeModuleCard] = []
+            modules.append(.init(id: "clients", title: "Clients", subtitle: "Profiles and recent visits", systemImage: "person.3.fill"))
             if features.teacherInboxEnabled {
                 modules.append(.init(id: "teacher-inbox", title: "Inbox", subtitle: "Your messages", systemImage: "bubble.left.and.bubble.right.fill"))
             }

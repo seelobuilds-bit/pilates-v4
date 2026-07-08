@@ -44,6 +44,26 @@ const series = buildMobileOwnerSeries({
       payment: { status: "SUCCEEDED", refundedAmount: 3 },
     },
   ],
+  standalonePayments: [
+    {
+      id: "payment-1",
+      amount: 1200,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "LegitFit membership",
+      createdAt: new Date("2026-03-01T16:30:00.000Z"),
+    },
+    {
+      id: "payment-failed",
+      amount: 900,
+      currency: "usd",
+      status: "FAILED",
+      refundedAmount: null,
+      description: "Failed payment",
+      createdAt: new Date("2026-03-01T17:30:00.000Z"),
+    },
+  ],
   sessions: [
     {
       startTime: new Date("2026-03-01T08:00:00.000Z"),
@@ -56,7 +76,7 @@ const series = buildMobileOwnerSeries({
 
 assert.equal(series.length, 4)
 assert.deepEqual(series[0].metrics, {
-  revenue: 35,
+  revenue: 47,
   bookings: 1,
   classes: 1,
   "fill-rate": 20,

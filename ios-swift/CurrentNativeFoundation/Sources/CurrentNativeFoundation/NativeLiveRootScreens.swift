@@ -178,6 +178,8 @@ struct ScheduleDetailLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ScheduleDetailStore
+    @State private var isShowingAddBooking = false
+    @State private var bookingToCancel: MobileScheduleDetailRecentBooking?
 
     init(context: NativeAuthenticatedContext, role: AppRole, sessionId: String, titleFallback: String, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -233,10 +235,52 @@ struct ScheduleDetailLiveScreen: View {
                         if let recentBookings = response.recentBookings, !recentBookings.isEmpty {
                             NativeSection(title: "Who's booked", theme: theme) {
                                 VStack(spacing: 12) {
-                                    ForEach(recentBookings.prefix(6)) { booking in
-                                        NativeRecentBookingCard(booking: booking, theme: theme, typography: typography)
+                                    Button {
+                                        isShowingAddBooking = true
+                                    } label: {
+                                        Label("Add client to class", systemImage: "person.badge.plus")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(14)
+                                            .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    ForEach(recentBookings.prefix(20)) { booking in
+                                        NativeRecentBookingCard(
+                                            booking: booking,
+                                            theme: theme,
+                                            typography: typography,
+                                            isBusy: store.mutatingBookingId == booking.id,
+                                            onCheckIn: {
+                                                Task { _ = await store.updateAttendance(bookingId: booking.id, status: "COMPLETED") }
+                                            },
+                                            onNoShow: {
+                                                Task { _ = await store.updateAttendance(bookingId: booking.id, status: "NO_SHOW") }
+                                            },
+                                            onCancel: {
+                                                bookingToCancel = booking
+                                            }
+                                        )
                                     }
                                 }
+                            }
+                        } else if role == .owner || role == .teacher {
+                            NativeSection(title: "Bookings", theme: theme) {
+                                Button {
+                                    isShowingAddBooking = true
+                                } label: {
+                                    Label("Add client to class", systemImage: "person.badge.plus")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(14)
+                                        .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     } else {
@@ -258,6 +302,51 @@ struct ScheduleDetailLiveScreen: View {
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+        .toolbar {
+            if role == .owner || role == .teacher {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        isShowingAddBooking = true
+                    } label: {
+                        Image(systemName: "person.badge.plus")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $isShowingAddBooking) {
+            StaffBookingSheet(
+                context: context,
+                session: store.response?.session,
+                theme: theme,
+                typography: typography,
+                isSubmitting: store.isAddingBooking,
+                onCancel: { isShowingAddBooking = false },
+                onSubmit: { request in
+                    let succeeded = await store.addStaffBooking(request)
+                    if succeeded {
+                        isShowingAddBooking = false
+                    }
+                }
+            )
+        }
+        .alert(
+            "Remove booking?",
+            isPresented: Binding(
+                get: { bookingToCancel != nil },
+                set: { if !$0 { bookingToCancel = nil } }
+            )
+        ) {
+            Button("Keep booking", role: .cancel) {
+                bookingToCancel = nil
+            }
+            Button("Remove", role: .destructive) {
+                guard let booking = bookingToCancel else { return }
+                bookingToCancel = nil
+                Task { _ = await store.cancelStaffBooking(booking.id) }
+            }
+        } message: {
+            Text("This applies the staff cancellation flow and restores a client credit when the booking used one.")
+        }
         .task { if store.response == nil { await store.load() } }
     }
 }
@@ -267,7 +356,9 @@ struct OwnerReportsLiveScreen: View {
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: OwnerReportsStore
-    @State private var selectedDays = 1
+    @State private var selectedDays = 30
+    @State private var selectedCurrency: String?
+    @State private var selectedLocationId: String?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -278,23 +369,90 @@ struct OwnerReportsLiveScreen: View {
 
     var body: some View {
         NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
-            await store.load(days: selectedDays)
+            await store.load(days: selectedDays, displayCurrency: selectedCurrency, locationId: selectedLocationId)
         }) {
             VStack(spacing: 0) {
                 NativeQuickRangeSelector(
                     selectedDays: $selectedDays,
                     theme: theme,
                     typography: typography,
-                    options: [1, 7, 30],
+                    options: [7, 30, 90],
                     onSelect: { days in
-                        await store.load(days: days)
+                        await store.load(days: days, displayCurrency: selectedCurrency, locationId: selectedLocationId)
                     }
                 )
 
-                OwnerReportsRootScreen(snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(), theme: theme, typography: typography)
+                OwnerReportsRootScreen(
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(),
+                    theme: theme,
+                    typography: typography,
+                    selectedCurrency: selectedCurrency ?? store.snapshot?.displayCurrency,
+                    selectedLocationId: selectedLocationId ?? store.snapshot?.selectedLocationId,
+                    onSelectCurrency: { currency in
+                        selectedCurrency = currency
+                        await store.load(days: selectedDays, displayCurrency: currency, locationId: selectedLocationId)
+                    },
+                    onSelectLocation: { locationId in
+                        selectedLocationId = locationId
+                        await store.load(days: selectedDays, displayCurrency: selectedCurrency, locationId: locationId)
+                    }
+                )
             }
         }
-        .task { if store.snapshot == nil { await store.load(days: selectedDays) } }
+        .task { if store.snapshot == nil { await store.load(days: selectedDays, displayCurrency: selectedCurrency, locationId: selectedLocationId) } }
+    }
+}
+
+struct TeacherReportsLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let theme: StudioTheme
+    let typography: StudioTypography
+    @StateObject private var store: TeacherReportsStore
+    @State private var selectedDays = 30
+    @State private var selectedCurrency: String?
+    @State private var selectedLocationId: String?
+
+    init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
+        self.context = context
+        self.theme = theme
+        self.typography = typography
+        _store = StateObject(wrappedValue: TeacherReportsStore(baseURL: context.baseURL, token: context.token))
+    }
+
+    var body: some View {
+        NativeLoadableContainer(isLoading: store.isLoading, errorMessage: store.errorMessage, theme: theme, typography: typography, retry: {
+            await store.load(days: selectedDays, displayCurrency: selectedCurrency, locationId: selectedLocationId)
+        }) {
+            VStack(spacing: 0) {
+                NativeQuickRangeSelector(
+                    selectedDays: $selectedDays,
+                    theme: theme,
+                    typography: typography,
+                    options: [7, 30, 90],
+                    onSelect: { days in
+                        await store.load(days: days, displayCurrency: selectedCurrency, locationId: selectedLocationId)
+                    }
+                )
+
+                OwnerReportsRootScreen(
+                    snapshot: store.snapshot ?? NativePreviewDataFactory.ownerReports(),
+                    theme: theme,
+                    typography: typography,
+                    selectedCurrency: selectedCurrency ?? store.snapshot?.displayCurrency,
+                    selectedLocationId: selectedLocationId ?? store.snapshot?.selectedLocationId,
+                    onSelectCurrency: { currency in
+                        selectedCurrency = currency
+                        await store.load(days: selectedDays, displayCurrency: currency, locationId: selectedLocationId)
+                    },
+                    onSelectLocation: { locationId in
+                        selectedLocationId = locationId
+                        await store.load(days: selectedDays, displayCurrency: selectedCurrency, locationId: locationId)
+                    },
+                    summary: "Classes, students, attendance, and tracked revenue in \((selectedCurrency ?? store.snapshot?.displayCurrency ?? "GBP").uppercased())."
+                )
+            }
+        }
+        .task { if store.snapshot == nil { await store.load(days: selectedDays, displayCurrency: selectedCurrency, locationId: selectedLocationId) } }
     }
 }
 
@@ -451,6 +609,8 @@ struct ClientBookingsLiveScreen: View {
     @StateObject private var store: ClientBookingsStore
     @State private var selectedDate = Date()
     @State private var paymentSheetPayload: MobileBookingPaymentSheet?
+    @State private var bookingFlowCard: NativeBookingCard?
+    @State private var cancellationCard: NativeBookingCard?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -475,24 +635,58 @@ struct ClientBookingsLiveScreen: View {
                         await store.load(availableDate: date)
                     },
                     onBookingAction: { card in
-                        Task {
-                            switch card.actionKind {
-                            case .book:
-                                _ = await store.book(classSessionId: card.id)
-                                if let pendingPaymentSheet = store.pendingPaymentSheet {
-                                    paymentSheetPayload = pendingPaymentSheet
-                                }
-                                await store.load(availableDate: selectedDate)
-                            case .cancel:
-                                _ = await store.cancel(bookingId: card.id)
-                                await store.load(availableDate: selectedDate)
-                            case .none:
-                                break
-                            }
+                        switch card.actionKind {
+                        case .book:
+                            bookingFlowCard = card
+                        case .cancel:
+                            cancellationCard = card
+                        case .managePlan, .none:
+                            break
                         }
                     }
                 )
             }
+        }
+        .sheet(item: $bookingFlowCard) { card in
+            ClientBookingsGuidedFlowScreen(
+                card: card,
+                theme: theme,
+                typography: typography,
+                onCancel: {
+                    bookingFlowCard = nil
+                },
+                onConfirm: { selection in
+                    Task {
+                        _ = await store.book(classSessionId: card.id, selection: selection)
+                        if let pendingPaymentSheet = store.pendingPaymentSheet {
+                            paymentSheetPayload = pendingPaymentSheet
+                        }
+                        bookingFlowCard = nil
+                        await store.load(availableDate: selectedDate)
+                    }
+                }
+            )
+        }
+        .alert(
+            "Cancel booking?",
+            isPresented: Binding(
+                get: { cancellationCard != nil },
+                set: { if !$0 { cancellationCard = nil } }
+            )
+        ) {
+            Button("Keep booking", role: .cancel) {
+                cancellationCard = nil
+            }
+            Button("Cancel booking", role: .destructive) {
+                guard let card = cancellationCard else { return }
+                cancellationCard = nil
+                Task {
+                    _ = await store.cancel(bookingId: card.id)
+                    await store.load(availableDate: selectedDate)
+                }
+            }
+        } message: {
+            Text("Your studio cancellation policy will be applied. If a credit or refund can be returned, the app will update this booking after cancellation.")
         }
 #if os(iOS) && canImport(StripePaymentSheet)
         .sheet(item: $paymentSheetPayload, onDismiss: {
@@ -524,11 +718,472 @@ struct ClientBookingsLiveScreen: View {
     }
 }
 
+struct ClientBookingsGuidedFlowScreen: View {
+    let card: NativeBookingCard
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onCancel: () -> Void
+    let onConfirm: (NativeClientBookingSelection) -> Void
+
+    @State private var selectedOptionId: String?
+    @State private var useCredit: Bool
+    @State private var autoRenew: Bool
+
+    init(
+        card: NativeBookingCard,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        onCancel: @escaping () -> Void,
+        onConfirm: @escaping (NativeClientBookingSelection) -> Void
+    ) {
+        self.card = card
+        self.theme = theme
+        self.typography = typography
+        self.onCancel = onCancel
+        self.onConfirm = onConfirm
+        let creditAvailable = (card.availableCredits ?? 0) > 0 || card.futureMembershipCreditAvailable
+        _useCredit = State(initialValue: creditAvailable)
+        _selectedOptionId = State(initialValue: card.bookingOptions.first(where: \.defaultSelected)?.id ?? card.bookingOptions.first?.id)
+        _autoRenew = State(initialValue: false)
+    }
+
+    private var selectedOption: NativeClientBookingOption? {
+        card.bookingOptions.first { $0.id == selectedOptionId } ?? card.bookingOptions.first
+    }
+
+    private var canConfirm: Bool {
+        useCredit || selectedOption != nil || card.bookingOptions.isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    NativeBookingCardView(card: card, theme: theme, isBusy: false, onAction: nil)
+                        .environment(\.nativeTypography, typography)
+
+                    if (card.availableCredits ?? 0) > 0 || card.futureMembershipCreditAvailable {
+                        Toggle(isOn: $useCredit) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Use class credit")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text(creditDescription)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                            }
+                        }
+                        .toggleStyle(.switch)
+                        .padding(16)
+                        .background(Color(studioHex: theme.surfaceColorHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    if !useCredit, !card.bookingOptions.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Select package")
+                                .font(NativeTypographyResolver.font(for: .sectionTitle, typography: typography))
+                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+
+                            ForEach(card.bookingOptions) { option in
+                                Button {
+                                    selectedOptionId = option.id
+                                    if !option.autoRenewAvailable {
+                                        autoRenew = false
+                                    }
+                                } label: {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        Image(systemName: selectedOptionId == option.id ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(option.label)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                                            Text(option.description)
+                                                .font(.system(size: 13))
+                                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            Text(priceLabel(for: option))
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(16)
+                                    .background(Color(studioHex: theme.surfaceColorHex))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    if !useCredit, selectedOption?.autoRenewAvailable == true {
+                        Toggle("Auto-renew this pack", isOn: $autoRenew)
+                            .font(.system(size: 15, weight: .semibold))
+                            .padding(16)
+                            .background(Color(studioHex: theme.surfaceColorHex))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color(studioHex: theme.canvasColorHex))
+            .navigationTitle("Book class")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(useCredit ? "Confirm" : "Continue") {
+                        onConfirm(selection)
+                    }
+                    .disabled(!canConfirm)
+                }
+            }
+        }
+    }
+
+    private var creditDescription: String {
+        if card.futureMembershipCreditAvailable && (card.availableCredits ?? 0) == 0 {
+            return "Use one credit from the next membership period."
+        }
+        let count = card.availableCredits ?? 0
+        return "\(count) credit\(count == 1 ? "" : "s") available."
+    }
+
+    private var selection: NativeClientBookingSelection {
+        if useCredit {
+            return NativeClientBookingSelection(useCredit: true)
+        }
+        guard let option = selectedOption else {
+            return NativeClientBookingSelection()
+        }
+        return NativeClientBookingSelection(
+            bookingType: option.mode,
+            offerId: option.offerId,
+            packSize: option.packSize,
+            autoRenew: option.autoRenewAvailable && autoRenew,
+            useCredit: false
+        )
+    }
+
+    private func priceLabel(for option: NativeClientBookingOption) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = option.currency.uppercased()
+        let price = formatter.string(from: NSNumber(value: option.totalPrice)) ?? "\(option.totalPrice)"
+        if option.mode == "pack" {
+            return "\(price) - \(option.credits) credits"
+        }
+        if option.mode == "recurring" {
+            return "\(price) - \(option.credits) credits per cycle"
+        }
+        return price
+    }
+}
+
+enum NativeClientBookingStep: String, CaseIterable, Identifiable {
+    case selectLocation = "Select location"
+    case selectPackage = "Select package"
+    case confirm = "Confirm"
+
+    var id: String { rawValue }
+}
+
+private enum StaffBookingMode: String, CaseIterable, Identifiable {
+    case existingExternal = "existing_external"
+    case existingCredit = "existing_credit"
+    case existingComp = "existing_comp"
+    case guest = "guest"
+    case createClient = "create_client"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .existingExternal: return "Paid"
+        case .existingCredit: return "Credit"
+        case .existingComp: return "Comp"
+        case .guest: return "Guest"
+        case .createClient: return "New"
+        }
+    }
+}
+
+private struct StaffBookingSheet: View {
+    let context: NativeAuthenticatedContext
+    let session: MobileScheduleDetailSession?
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let isSubmitting: Bool
+    let onCancel: () -> Void
+    let onSubmit: (NativeStaffBookingRequest) async -> Void
+
+    @State private var mode: StaffBookingMode = .existingExternal
+    @State private var clients: [MobileClientSummary] = []
+    @State private var selectedClientId: String?
+    @State private var clientName = ""
+    @State private var clientEmail = ""
+    @State private var clientPhone = ""
+    @State private var guestName = ""
+    @State private var amountText = ""
+    @State private var quantity = 1
+    @State private var errorMessage: String?
+    @State private var isLoadingClients = false
+
+    private var needsExistingClient: Bool {
+        mode == .existingExternal || mode == .existingCredit || mode == .existingComp
+    }
+
+    private var canSubmit: Bool {
+        if isSubmitting { return false }
+        if needsExistingClient { return selectedClientId != nil }
+        if mode == .guest { return !guestName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if mode == .createClient {
+            return !clientName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && clientEmail.contains("@")
+        }
+        return true
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Booking type") {
+                    Picker("Mode", selection: $mode) {
+                        ForEach(StaffBookingMode.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                if needsExistingClient {
+                    Section("Client") {
+                        if isLoadingClients {
+                            ProgressView()
+                        } else {
+                            Picker("Client", selection: $selectedClientId) {
+                                Text("Select client").tag(String?.none)
+                                ForEach(clients) { client in
+                                    Text(clientLabel(client)).tag(Optional(client.id))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if mode == .guest {
+                    Section("Guest") {
+                        TextField("Guest name", text: $guestName)
+                        Stepper("Seats: \(quantity)", value: $quantity, in: 1...20)
+                    }
+                }
+
+                if mode == .createClient {
+                    Section("New client") {
+                        TextField("Full name", text: $clientName)
+                        TextField("Email", text: $clientEmail)
+                            .textInputAutocapitalization(.never)
+#if os(iOS)
+                            .keyboardType(.emailAddress)
+#endif
+                        TextField("Phone", text: $clientPhone)
+                    }
+                }
+
+                if mode == .existingExternal || mode == .guest || mode == .createClient {
+                    Section("Payment") {
+                        TextField("Amount", text: $amountText)
+#if os(iOS)
+                            .keyboardType(.decimalPad)
+#endif
+                        Text("Leave blank to use the class price.")
+                            .font(.footnote)
+                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    }
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .foregroundStyle(Color.red)
+                    }
+                }
+            }
+            .navigationTitle("Add booking")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSubmitting ? "Adding..." : "Add") {
+                        Task { await submit() }
+                    }
+                    .disabled(!canSubmit)
+                }
+            }
+            .task { await loadClientsIfNeeded() }
+        }
+    }
+
+    private func loadClientsIfNeeded() async {
+        guard clients.isEmpty else { return }
+        isLoadingClients = true
+        defer { isLoadingClients = false }
+        do {
+            let response = try await NativeFeatureClient().fetchClients(baseURL: context.baseURL, bearerToken: context.token, search: nil, status: "active", sort: "name", limit: 5000)
+            clients = response.clients
+            selectedClientId = selectedClientId ?? clients.first?.id
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func submit() async {
+        errorMessage = nil
+        let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines))
+        let request = NativeStaffBookingRequest(
+            mode: mode.rawValue,
+            clientId: needsExistingClient ? selectedClientId : nil,
+            clientName: mode == .createClient ? clientName : nil,
+            clientEmail: mode == .createClient ? clientEmail : nil,
+            clientPhone: mode == .createClient ? clientPhone : nil,
+            guestName: mode == .guest ? guestName : nil,
+            amount: amount,
+            currency: session?.classType.price == nil ? nil : nil,
+            quantity: quantity
+        )
+        await onSubmit(request)
+    }
+
+    private func clientLabel(_ client: MobileClientSummary) -> String {
+        let name = "\(client.firstName) \(client.lastName)"
+        guard let email = client.email, !email.isEmpty else { return name }
+        return "\(name) - \(email)"
+    }
+}
+
+private struct ClientCreateSheet: View {
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let isSubmitting: Bool
+    let onCancel: () -> Void
+    let onSubmit: (NativeClientCreateRequest) async -> Void
+
+    @State private var firstName = ""
+    @State private var lastName = ""
+    @State private var email = ""
+    @State private var phone = ""
+    @State private var credits = 0
+    @State private var marketingEmailOptIn = false
+    @State private var marketingSmsOptIn = false
+
+    private var canSubmit: Bool {
+        !isSubmitting &&
+        !firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        email.contains("@")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Client") {
+                    TextField("First name", text: $firstName)
+                    TextField("Last name", text: $lastName)
+                    TextField("Email", text: $email)
+                        .textInputAutocapitalization(.never)
+#if os(iOS)
+                        .keyboardType(.emailAddress)
+#endif
+                    TextField("Phone", text: $phone)
+                }
+
+                Section("Credits") {
+                    Stepper("Starting credits: \(credits)", value: $credits, in: 0...200)
+                }
+
+                Section("Marketing") {
+                    Toggle("Email opt-in", isOn: $marketingEmailOptIn)
+                    Toggle("SMS opt-in", isOn: $marketingSmsOptIn)
+                }
+            }
+            .navigationTitle("Add client")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSubmitting ? "Adding..." : "Add") {
+                        Task {
+                            await onSubmit(
+                                NativeClientCreateRequest(
+                                    firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    phone: phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : phone.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    credits: credits,
+                                    marketingEmailOptIn: marketingEmailOptIn,
+                                    marketingSmsOptIn: marketingSmsOptIn
+                                )
+                            )
+                        }
+                    }
+                    .disabled(!canSubmit)
+                }
+            }
+        }
+    }
+}
+
+struct NativeAttendanceButton: View {
+    let title: String
+    let systemImage: String
+    let theme: StudioTheme
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct NativeAttendanceActionsRow: View {
+    let theme: StudioTheme
+    let onCheckIn: () -> Void
+    let onNoShow: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            NativeAttendanceButton(title: "Check in", systemImage: "checkmark.circle.fill", theme: theme, action: onCheckIn)
+            NativeAttendanceButton(title: "No show", systemImage: "xmark.circle.fill", theme: theme, action: onNoShow)
+        }
+    }
+}
+
 struct ClientPlansLiveScreen: View {
     let context: NativeAuthenticatedContext
     let theme: StudioTheme
     let typography: StudioTypography
     @StateObject private var store: ClientPlansStore
+    @State private var managingPlan: NativeBookingCard?
 
     init(context: NativeAuthenticatedContext, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -547,13 +1202,39 @@ struct ClientPlansLiveScreen: View {
                 typography: typography,
                 mutatingPlanId: store.mutatingPlanId,
                 onPlanAction: { plan in
-                    Task {
-                        guard plan.actionKind == .cancel else { return }
-                        _ = await store.cancel(planId: plan.id)
-                    }
+                    guard plan.actionKind == .managePlan else { return }
+                    managingPlan = plan
                 }
             )
         }
+        .confirmationDialog(
+            "Manage membership",
+            isPresented: Binding(
+                get: { managingPlan != nil },
+                set: { if !$0 { managingPlan = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Pause next billing period") {
+                guard let plan = managingPlan else { return }
+                managingPlan = nil
+                Task {
+                    _ = await store.pause(planId: plan.id, periodOffset: 1)
+                }
+            }
+            Button("Cancel auto-renew", role: .destructive) {
+                guard let plan = managingPlan else { return }
+                managingPlan = nil
+                Task {
+                    _ = await store.cancel(planId: plan.id)
+                }
+            }
+            Button("Keep membership", role: .cancel) {
+                managingPlan = nil
+            }
+        } message: {
+            Text("Choose whether to pause the next period or cancel future renewals. Current access remains governed by the membership terms.")
+                    }
         .task { if store.snapshot == nil { await store.load() } }
     }
 }
@@ -673,6 +1354,7 @@ private struct WorkspaceModuleLiveScreen: View {
     private var liveMode: WorkspaceEntityListLiveScreen.Mode? {
         switch (role, module.id) {
         case (.owner, "clients"): return .clients
+        case (.teacher, "clients"): return .clients
         case (.owner, "teachers"): return .teachers
         case (.owner, "classes"): return .classes
         case (.owner, "locations"): return .locations
@@ -701,6 +1383,38 @@ private struct WorkspaceModuleLiveScreen: View {
 private struct WorkspaceEntityListLiveScreen: View {
     enum Mode {
         case clients, teachers, classes, locations, marketing, leaderboards, store, invoices, vault, teacherInbox, teacherVault, teacherInvoices
+    }
+
+    private enum ClientStatusFilter: String, CaseIterable, Identifiable {
+        case all
+        case active
+        case inactive
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .all: return "All"
+            case .active: return "Active"
+            case .inactive: return "Inactive"
+            }
+        }
+    }
+
+    private enum ClientSortFilter: String, CaseIterable, Identifiable {
+        case recent
+        case name
+        case newest
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .recent: return "Recent"
+            case .name: return "Name"
+            case .newest: return "Newest"
+            }
+        }
     }
 
     private enum DetailRoute: Hashable, Identifiable {
@@ -747,6 +1461,10 @@ private struct WorkspaceEntityListLiveScreen: View {
     @StateObject private var vaultStore: TeacherVaultStore
     @StateObject private var invoiceStore: TeacherInvoicesStore
     @State private var selectedDetail: DetailRoute?
+    @State private var isShowingCreateClient = false
+    @State private var clientSearchText = ""
+    @State private var clientStatusFilter: ClientStatusFilter = .all
+    @State private var clientSortFilter: ClientSortFilter = .recent
 
     init(context: NativeAuthenticatedContext, module: NativeModuleCard, mode: Mode, theme: StudioTheme, typography: StudioTypography) {
         self.context = context
@@ -797,19 +1515,89 @@ private struct WorkspaceEntityListLiveScreen: View {
                             summary: snapshot.summary,
                             theme: theme,
                             typography: typography,
-                            trailingDetail: countLabel(for: snapshot.rows.count)
+                            trailingDetail: countLabel(for: snapshot)
                         )
+
+                        if mode == .clients {
+                            NativeSection(title: "Find clients", theme: theme) {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "magnifyingglass")
+                                            .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                                        TextField("Search name, email, or phone", text: $clientSearchText)
+                                            .font(NativeTypographyResolver.font(for: .body, typography: typography))
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                            .submitLabel(.search)
+                                            .onSubmit {
+                                                Task { await loadClientsWithFilters() }
+                                            }
+                                    }
+                                    .padding(14)
+                                    .background(Color(studioHex: theme.surfaceColorHex))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                                    )
+
+                                    Picker("Status", selection: $clientStatusFilter) {
+                                        ForEach(ClientStatusFilter.allCases) { option in
+                                            Text(option.title).tag(option)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .onChange(of: clientStatusFilter) { _, _ in
+                                        Task { await loadClientsWithFilters() }
+                                    }
+
+                                    HStack(spacing: 12) {
+                                        Picker("Sort", selection: $clientSortFilter) {
+                                            ForEach(ClientSortFilter.allCases) { option in
+                                                Text(option.title).tag(option)
+                                            }
+                                        }
+                                        .pickerStyle(.menu)
+                                        .onChange(of: clientSortFilter) { _, _ in
+                                            Task { await loadClientsWithFilters() }
+                                        }
+
+                                        Button {
+                                            Task { await loadClientsWithFilters() }
+                                        } label: {
+                                            Text("Apply")
+                                                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                                .foregroundStyle(.white)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 12)
+                                                .background(Color(studioHex: theme.primaryColorHex))
+                                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
 
                         NativeSection(title: sectionTitle, theme: theme) {
                             VStack(spacing: 12) {
-                                ForEach(snapshot.rows) { row in
-                                    Button {
-                                        selectedDetail = detailRoute(for: row)
-                                    } label: {
-                                        NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                                if snapshot.rows.isEmpty {
+                                    NativeInlineMessageRow(
+                                        systemImage: mode == .clients ? "person.crop.circle.badge.questionmark" : "tray",
+                                        label: emptyStateLabel,
+                                        theme: theme,
+                                        typography: typography
+                                    )
+                                } else {
+                                    ForEach(snapshot.rows) { row in
+                                        Button {
+                                            selectedDetail = detailRoute(for: row)
+                                        } label: {
+                                            NativeEntityListRowCard(row: row, theme: theme, typography: typography)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(detailRoute(for: row) == nil)
                                     }
-                                    .buttonStyle(.plain)
-                                    .disabled(detailRoute(for: row) == nil)
                                 }
                             }
                         }
@@ -823,6 +1611,32 @@ private struct WorkspaceEntityListLiveScreen: View {
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+        .toolbar {
+            if mode == .clients {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        isShowingCreateClient = true
+                    } label: {
+                        Image(systemName: "person.badge.plus")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $isShowingCreateClient) {
+            ClientCreateSheet(
+                theme: theme,
+                typography: typography,
+                isSubmitting: entityStore.isLoading,
+                onCancel: { isShowingCreateClient = false },
+                onSubmit: { request in
+                    let succeeded = await entityStore.createClient(request)
+                    if succeeded {
+                        isShowingCreateClient = false
+                        await loadClientsWithFilters()
+                    }
+                }
+            )
+        }
         .navigationDestination(item: $selectedDetail) { route in
             switch route {
             case let .client(id, title):
@@ -873,7 +1687,11 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teacherInvoices:
             await invoiceStore.load()
         default:
-            await entityStore.load()
+            if mode == .clients {
+                await loadClientsWithFilters()
+            } else {
+                await entityStore.load()
+            }
         }
     }
 
@@ -884,7 +1702,13 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teacherInvoices:
             if invoiceStore.snapshot == nil { await invoiceStore.load() }
         case .clients, .teachers, .classes, .locations, .marketing, .leaderboards, .store, .invoices, .vault, .teacherInbox:
-            if entityStore.snapshot == nil { await entityStore.load() }
+            if entityStore.snapshot == nil {
+                if mode == .clients {
+                    await loadClientsWithFilters()
+                } else {
+                    await entityStore.load()
+                }
+            }
         }
     }
 
@@ -896,8 +1720,28 @@ private struct WorkspaceEntityListLiveScreen: View {
         switch mode {
         case .teacherVault: return "Courses"
         case .teacherInbox: return "Threads"
+        case .clients: return clientStatusFilter == .all ? "Clients" : "\(clientStatusFilter.title) clients"
         default: return "All"
         }
+    }
+
+    private var emptyStateLabel: String {
+        switch mode {
+        case .clients:
+            return clientSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "No clients match this filter."
+                : "No clients match that search."
+        default:
+            return "Nothing to show yet."
+        }
+    }
+
+    private func loadClientsWithFilters() async {
+        await entityStore.load(
+            search: clientSearchText,
+            status: clientStatusFilter.rawValue,
+            sort: clientSortFilter.rawValue
+        )
     }
 
     private func countLabel(for count: Int) -> String {
@@ -915,6 +1759,18 @@ private struct WorkspaceEntityListLiveScreen: View {
         case .teacherVault: return count == 1 ? "1 course" : "\(count) courses"
         case .teacherInvoices: return count == 1 ? "1 invoice" : "\(count) invoices"
         }
+    }
+
+    private func countLabel(for snapshot: NativeEntityListSnapshot) -> String {
+        if mode == .clients {
+            if let filtered = snapshot.filteredCount, let total = snapshot.totalCount, filtered != total {
+                return "\(filtered) of \(total)"
+            }
+            if let total = snapshot.totalCount {
+                return total == 1 ? "1 client" : "\(total) clients"
+            }
+        }
+        return countLabel(for: snapshot.rows.count)
     }
 
     private func detailRoute(for row: NativeEntityListRow) -> DetailRoute? {
@@ -1507,6 +2363,7 @@ private struct ClientVaultLessonDetailScreen: View {
 
 struct LiveProfileScreen: View {
     let role: AppRole
+    let context: NativeAuthenticatedContext?
     let user: MobileSessionUser?
     let appMetadata: BrandingFoundation.AppMetadata?
     let appLinks: AppLinks?
@@ -1515,64 +2372,76 @@ struct LiveProfileScreen: View {
     let onSignOut: (() -> Void)?
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
-                ProfileRootScreen(
-                    snapshot: snapshot,
-                    theme: theme,
-                    typography: typography
-                )
+        if role == .client, let context {
+            ClientProfileHubLiveScreen(
+                context: context,
+                user: user,
+                appMetadata: appMetadata,
+                appLinks: appLinks,
+                theme: theme,
+                typography: typography,
+                onSignOut: onSignOut
+            )
+        } else {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    ProfileRootScreen(
+                        snapshot: snapshot,
+                        theme: theme,
+                        typography: typography
+                    )
 
-                if let supportSectionItems, !supportSectionItems.isEmpty {
-                    NativeSection(title: "Help & policies", theme: theme) {
-                        VStack(spacing: 12) {
-                            ForEach(supportSectionItems) { item in
-                                if let url = URL(string: item.url) {
-                                    Link(destination: url) {
-                                        NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
-                                            .environment(\.nativeTypography, typography)
+                    if let supportSectionItems, !supportSectionItems.isEmpty {
+                        NativeSection(title: "Help & policies", theme: theme) {
+                            VStack(spacing: 12) {
+                                ForEach(supportSectionItems) { item in
+                                    if let url = URL(string: item.url) {
+                                        Link(destination: url) {
+                                            NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
+                                                .environment(\.nativeTypography, typography)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
                         }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
-                }
 
-                if let webSectionItems, !webSectionItems.isEmpty {
-                    NativeSection(title: "On the web", theme: theme) {
-                        VStack(spacing: 12) {
-                            ForEach(webSectionItems) { item in
-                                if let url = URL(string: item.url) {
-                                    Link(destination: url) {
-                                        NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
-                                            .environment(\.nativeTypography, typography)
+                    if let webSectionItems, !webSectionItems.isEmpty {
+                        NativeSection(title: "On the web", theme: theme) {
+                            VStack(spacing: 12) {
+                                ForEach(webSectionItems) { item in
+                                    if let url = URL(string: item.url) {
+                                        Link(destination: url) {
+                                            NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
+                                                .environment(\.nativeTypography, typography)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
                         }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
-                }
 
-                if let onSignOut {
-                    Button(action: onSignOut) {
-                        Text("Sign out")
-                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(Color(studioHex: theme.primaryColorHex))
-                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    if let onSignOut {
+                        Button(action: onSignOut) {
+                            Text("Sign out")
+                                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(Color(studioHex: theme.primaryColorHex))
+                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 28)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 28)
                 }
+                .padding(.top, 28)
             }
-            .padding(.top, 28)
         }
     }
 
@@ -1674,6 +2543,362 @@ private struct ProfileLinkItem: Identifiable {
     let label: String
     let value: String
     let url: String
+}
+
+struct ClientProfileHubLiveScreen: View {
+    let context: NativeAuthenticatedContext
+    let user: MobileSessionUser?
+    let appMetadata: BrandingFoundation.AppMetadata?
+    let appLinks: AppLinks?
+    let theme: StudioTheme
+    let typography: StudioTypography
+    let onSignOut: (() -> Void)?
+
+    @StateObject private var bookingsStore: ClientBookingsStore
+    @StateObject private var plansStore: ClientPlansStore
+
+    init(
+        context: NativeAuthenticatedContext,
+        user: MobileSessionUser?,
+        appMetadata: BrandingFoundation.AppMetadata?,
+        appLinks: AppLinks?,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        onSignOut: (() -> Void)?
+    ) {
+        self.context = context
+        self.user = user
+        self.appMetadata = appMetadata
+        self.appLinks = appLinks
+        self.theme = theme
+        self.typography = typography
+        self.onSignOut = onSignOut
+        _bookingsStore = StateObject(wrappedValue: ClientBookingsStore(baseURL: context.baseURL, token: context.token))
+        _plansStore = StateObject(wrappedValue: ClientPlansStore(baseURL: context.baseURL, token: context.token))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    NativeHeroCard(
+                        eyebrow: "Profile",
+                        title: displayName,
+                        summary: "Bookings, memberships, payments, and account details.",
+                        theme: theme,
+                        typography: typography,
+                        trailingDetail: studioName
+                    )
+
+                    NativeSection(title: "Account", theme: theme) {
+                        VStack(spacing: 12) {
+                            NativeProfileItemCard(item: .init(id: "client-account", label: "Email", value: user?.email ?? ""), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                            NativeProfileItemCard(item: .init(id: "client-studio", label: "Studio", value: studioName), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                            NativeProfileItemCard(item: .init(id: "client-credits", label: "Credits", value: user?.credits.map(String.init) ?? "0"), theme: theme)
+                                .environment(\.nativeTypography, typography)
+                        }
+                    }
+
+                    NativeSection(title: "Manage", theme: theme) {
+                        VStack(spacing: 12) {
+                            NavigationLink {
+                                ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
+                            } label: {
+                                ClientProfileActionCard(
+                                    systemImage: "calendar.badge.plus",
+                                    title: "Bookings and schedule",
+                                    subtitle: "See upcoming classes, book from the schedule, cancel where allowed, and complete payment.",
+                                    theme: theme,
+                                    typography: typography
+                                )
+                            }
+                            .buttonStyle(.plain)
+
+                            NavigationLink {
+                                ClientPlansLiveScreen(context: context, theme: theme, typography: typography)
+                            } label: {
+                                ClientProfileActionCard(
+                                    systemImage: "creditcard.and.123",
+                                    title: "Memberships and packs",
+                                    subtitle: "Review credits, pause the next period, or cancel auto-renew.",
+                                    theme: theme,
+                                    typography: typography
+                                )
+                            }
+                            .buttonStyle(.plain)
+
+                            if let paymentUrl {
+                                Link(destination: paymentUrl) {
+                                    ClientProfileActionCard(
+                                        systemImage: "creditcard",
+                                        title: "Update payment details",
+                                        subtitle: "Open your secure account page for saved cards and billing information.",
+                                        theme: theme,
+                                        typography: typography
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    NativeSection(title: "Upcoming bookings", theme: theme) {
+                        VStack(spacing: 12) {
+                            if bookingsStore.isLoading, bookingsStore.snapshot == nil {
+                                NativeInlineProgressRow(label: "Loading bookings", theme: theme, typography: typography)
+                            } else if let errorMessage = bookingsStore.errorMessage {
+                                NativeInlineMessageRow(systemImage: "exclamationmark.circle.fill", label: errorMessage, theme: theme, typography: typography)
+                            } else if let upcoming = bookingsStore.snapshot?.upcoming, !upcoming.isEmpty {
+                                ForEach(upcoming.prefix(3)) { booking in
+                                    NativeBookingCardView(card: booking, theme: theme, isBusy: false, onAction: nil)
+                                        .environment(\.nativeTypography, typography)
+                                }
+                            } else {
+                                NativeInlineMessageRow(systemImage: "calendar", label: "No upcoming bookings yet.", theme: theme, typography: typography)
+                            }
+
+                            NavigationLink {
+                                ClientBookingsLiveScreen(context: context, theme: theme, typography: typography)
+                            } label: {
+                                ClientProfileCompactLink(title: "Open full booking flow", theme: theme, typography: typography)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    NativeSection(title: "Memberships", theme: theme) {
+                        VStack(spacing: 12) {
+                            if plansStore.isLoading, plansStore.snapshot == nil {
+                                NativeInlineProgressRow(label: "Loading memberships", theme: theme, typography: typography)
+                            } else if let errorMessage = plansStore.errorMessage {
+                                NativeInlineMessageRow(systemImage: "exclamationmark.circle.fill", label: errorMessage, theme: theme, typography: typography)
+                            } else if let snapshot = plansStore.snapshot {
+                                NativeProfileItemCard(item: .init(id: "plan-summary", label: "Status", value: snapshot.statusSummary), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                                ForEach(snapshot.plans.prefix(2)) { plan in
+                                    NativeBookingCardView(card: plan, theme: theme, isBusy: false, onAction: nil)
+                                        .environment(\.nativeTypography, typography)
+                                }
+                            } else {
+                                NativeInlineMessageRow(systemImage: "creditcard.and.123", label: "No active memberships found.", theme: theme, typography: typography)
+                            }
+                        }
+                    }
+
+                    if let accountDeletionUrl {
+                        Link(destination: accountDeletionUrl) {
+                            ClientProfileActionCard(
+                                systemImage: "person.crop.circle.badge.xmark",
+                                title: "Account deletion request",
+                                subtitle: "Open account settings to request deletion.",
+                                theme: theme,
+                                typography: typography
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    supportLinks
+
+                    if let onSignOut {
+                        Button(action: onSignOut) {
+                            Text("Sign out")
+                                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(Color(studioHex: theme.primaryColorHex))
+                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 28)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 28)
+            }
+            .navigationTitle("Profile")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .task {
+            if bookingsStore.snapshot == nil { await bookingsStore.load() }
+            if plansStore.snapshot == nil { await plansStore.load() }
+        }
+    }
+
+    private var displayName: String {
+        let fullName = [user?.firstName, user?.lastName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return fullName.isEmpty ? "Your account" : fullName
+    }
+
+    private var studioName: String {
+        user?.studio.name ?? appMetadata?.appDisplayName ?? "Current"
+    }
+
+    private var paymentUrl: URL? {
+        guard let accountUrl = appLinks?.accountUrl else { return nil }
+        return URL(string: mobileIntentUrl(accountUrl, intent: "payment-methods"))
+    }
+
+    private var accountDeletionUrl: URL? {
+        guard let appLinks else { return nil }
+        let url = appLinks.accountDeletionUrl ?? mobileIntentUrl(appLinks.accountUrl, intent: "deletion-request")
+        return URL(string: url)
+    }
+
+    @ViewBuilder
+    private var supportLinks: some View {
+        let items = supportSectionItems
+        if !items.isEmpty {
+            NativeSection(title: "Help & policies", theme: theme) {
+                VStack(spacing: 12) {
+                    ForEach(items) { item in
+                        if let url = URL(string: item.url) {
+                            Link(destination: url) {
+                                NativeProfileItemCard(item: .init(id: item.id, label: item.label, value: item.value), theme: theme)
+                                    .environment(\.nativeTypography, typography)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var supportSectionItems: [ProfileLinkItem] {
+        var items: [ProfileLinkItem] = []
+        if let supportEmail = appMetadata?.supportEmail, !supportEmail.isEmpty {
+            items.append(.init(id: "support-email", label: "Email support", value: supportEmail, url: "mailto:\(supportEmail)"))
+        }
+        if let supportURL = appMetadata?.supportUrl, !supportURL.isEmpty {
+            items.append(.init(id: "support-url", label: "Support centre", value: supportURL, url: supportURL))
+        }
+        if let privacyURL = appMetadata?.privacyPolicyUrl, !privacyURL.isEmpty {
+            items.append(.init(id: "privacy-url", label: "Privacy policy", value: "View policy", url: privacyURL))
+        }
+        if let termsURL = appMetadata?.termsUrl, !termsURL.isEmpty {
+            items.append(.init(id: "terms-url", label: "Terms", value: "View terms", url: termsURL))
+        }
+        return items
+    }
+
+    private func mobileIntentUrl(_ url: String, intent: String) -> String {
+        let separator = url.contains("?") ? "&" : "?"
+        return "\(url)\(separator)source=mobile&intent=\(intent)"
+    }
+}
+
+private struct ClientProfileActionCard: View {
+    let systemImage: String
+    let title: String
+    let subtitle: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                .frame(width: 38, height: 38)
+                .background(Color(studioHex: theme.primaryColorHex).opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(NativeTypographyResolver.font(for: .cardTitle, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
+                Text(subtitle)
+                    .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .padding(.top, 8)
+        }
+        .padding(18)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+        )
+    }
+}
+
+private struct ClientProfileCompactLink: View {
+    let title: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+            Spacer(minLength: 12)
+            Image(systemName: "arrow.right")
+                .font(.system(size: 13, weight: .semibold))
+        }
+        .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .background(Color(studioHex: theme.primaryColorHex).opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private struct NativeInlineProgressRow: View {
+    let label: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+                .tint(Color(studioHex: theme.primaryColorHex))
+            Text(label)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private struct NativeInlineMessageRow: View {
+    let systemImage: String
+    let label: String
+    let theme: StudioTheme
+    let typography: StudioTypography
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: systemImage)
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            Text(label)
+                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
+                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(studioHex: theme.surfaceColorHex))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
 }
 
 struct TeacherGrowthLiveScreen: View {
@@ -2272,6 +3497,28 @@ private struct NativeRecentBookingCard: View {
     let booking: MobileScheduleDetailRecentBooking
     let theme: StudioTheme
     let typography: StudioTypography
+    let isBusy: Bool
+    let onCheckIn: (() -> Void)?
+    let onNoShow: (() -> Void)?
+    let onCancel: (() -> Void)?
+
+    init(
+        booking: MobileScheduleDetailRecentBooking,
+        theme: StudioTheme,
+        typography: StudioTypography,
+        isBusy: Bool = false,
+        onCheckIn: (() -> Void)? = nil,
+        onNoShow: (() -> Void)? = nil,
+        onCancel: (() -> Void)? = nil
+    ) {
+        self.booking = booking
+        self.theme = theme
+        self.typography = typography
+        self.isBusy = isBusy
+        self.onCheckIn = onCheckIn
+        self.onNoShow = onNoShow
+        self.onCancel = onCancel
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -2292,6 +3539,32 @@ private struct NativeRecentBookingCard: View {
                 Text(NativeLiveMapper.relativeTime(booking.createdAt))
                     .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                     .foregroundStyle(Color(studioHex: theme.textMutedHex))
+            }
+
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                HStack(spacing: 10) {
+                    if let onCheckIn {
+                        NativeAttendanceButton(title: "Check in", systemImage: "checkmark.circle.fill", theme: theme, action: onCheckIn)
+                    }
+                    if let onNoShow {
+                        NativeAttendanceButton(title: "No show", systemImage: "xmark.circle.fill", theme: theme, action: onNoShow)
+                    }
+                    Spacer(minLength: 0)
+                    if let onCancel {
+                        Button(role: .destructive, action: onCancel) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.red)
+                                .frame(width: 34, height: 34)
+                                .background(Color.red.opacity(0.1))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
         .padding(18)

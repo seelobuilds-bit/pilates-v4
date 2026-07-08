@@ -325,6 +325,7 @@ export default function ClientDetailPage({
   const [showAllBookings, setShowAllBookings] = useState(false)
   const [showAllSubscriptions, setShowAllSubscriptions] = useState(false)
   const [showAllPayments, setShowAllPayments] = useState(false)
+  const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
   const [updatingLocationCredits, setUpdatingLocationCredits] = useState(false)
@@ -773,6 +774,33 @@ export default function ClientDetailPage({
       console.error("Failed to send message:", messageError)
     } finally {
       setSendingMessage(false)
+    }
+  }
+
+  async function cancelBookingPlan(plan: BookingPlanSummary) {
+    if (!client) return
+    if (!plan.autoRenew || plan.status === "cancelled") return
+
+    const label = plan.kind === "MEMBERSHIP" ? "membership rebilling" : "class pack auto-renew"
+    if (!confirm(`Cancel ${label} for ${client.firstName} ${client.lastName}? Current usable credits stay on the profile.`)) {
+      return
+    }
+
+    setCancellingPlanId(plan.id)
+    try {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}/booking-plans/${plan.id}/cancel`, {
+        method: "POST",
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to cancel plan")
+      }
+      await fetchClient()
+    } catch (error) {
+      console.error("Failed to cancel booking plan:", error)
+      alert(error instanceof Error ? error.message : "Failed to cancel plan")
+    } finally {
+      setCancellingPlanId(null)
     }
   }
 
@@ -1790,6 +1818,28 @@ export default function ClientDetailPage({
                               </p>
                             </div>
                           </div>
+                          {plan.cancelledAt ? (
+                            <p className="mt-3 text-xs text-gray-500">
+                              Cancelled {new Date(plan.cancelledAt).toLocaleString()}
+                            </p>
+                          ) : null}
+                          {plan.autoRenew && plan.status !== "cancelled" ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="mt-4 w-full border-red-200 text-red-600 hover:bg-red-50 sm:w-auto"
+                              disabled={cancellingPlanId === plan.id}
+                              onClick={() => void cancelBookingPlan(plan)}
+                            >
+                              {cancellingPlanId === plan.id ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <X className="mr-2 h-4 w-4" />
+                              )}
+                              {plan.kind === "MEMBERSHIP" ? "Cancel Membership" : "Cancel Auto-Renew"}
+                            </Button>
+                          ) : null}
                         </div>
                       )
                     }

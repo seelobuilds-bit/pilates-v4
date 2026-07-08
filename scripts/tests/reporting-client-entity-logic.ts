@@ -29,7 +29,22 @@ const reportBookings = [
   {
     status: "CANCELLED",
     paidAmount: null,
-    payment: null,
+    payment: {
+      status: "REFUNDED",
+      refundedAmount: 30,
+      refundedAt: new Date("2026-03-05T13:00:00.000Z"),
+      currency: "gbp",
+    },
+    cancelledAt: new Date("2026-03-05T12:30:00.000Z"),
+    cancellationReason: "Client cancelled (FREE)",
+    creditLedger: [
+      {
+        delta: 1,
+        reason: "booking_cancellation_restore",
+        source: "client_cancellation",
+        createdAt: new Date("2026-03-05T12:31:00.000Z"),
+      },
+    ],
     createdAt: new Date("2026-03-05T12:00:00.000Z"),
     classSession: {
       startTime: new Date("2026-03-06T09:00:00.000Z"),
@@ -56,6 +71,9 @@ assert.equal(stats.teacherBreakdown.length, 2)
 assert.equal(stats.locationBreakdown.length, 2)
 assert.equal(stats.monthlyBookings.length, 6)
 assert.equal(stats.activityTimeline.length, 3)
+assert.match(stats.activityTimeline[2].details, /Cancelled by client/)
+assert.match(stats.activityTimeline[2].details, /Refunded GBP 30\.00/)
+assert.match(stats.activityTimeline[2].details, /1 credit added back/)
 
 const communications = mapClientCommunications([
   {

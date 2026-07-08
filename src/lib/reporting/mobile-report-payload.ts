@@ -11,6 +11,10 @@ export type MobileReportsPayload = {
   }
   periodDays: number
   generatedAt: string
+  displayCurrency?: string
+  availableCurrencies?: string[]
+  selectedLocationId?: string | null
+  locations?: Array<{ id: string; name: string; isActive?: boolean }>
   range: {
     start: string
     end: string
@@ -32,6 +36,10 @@ export function buildMobileReportsPayload(args: {
   periodEnd: Date
   rangeStart: Date
   rangeEnd: Date
+  displayCurrency?: string
+  availableCurrencies?: string[]
+  selectedLocationId?: string | null
+  locations?: Array<{ id: string; name: string; isActive?: boolean }>
   metrics: MobileReportMetric[]
   highlights: MobileReportsPayload["highlights"]
   series: MobileReportsPayload["series"]
@@ -41,6 +49,10 @@ export function buildMobileReportsPayload(args: {
     studio: args.studio,
     periodDays: args.periodDays,
     generatedAt: args.periodEnd.toISOString(),
+    displayCurrency: args.displayCurrency,
+    availableCurrencies: args.availableCurrencies,
+    selectedLocationId: args.selectedLocationId ?? null,
+    locations: args.locations ?? [],
     range: {
       start: args.rangeStart.toISOString(),
       end: args.rangeEnd.toISOString(),

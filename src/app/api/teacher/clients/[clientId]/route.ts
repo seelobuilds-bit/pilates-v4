@@ -94,7 +94,7 @@ export async function GET(
       take: 5
     })
 
-    const [messages, notes] = await Promise.all([
+    const [messages, notes, bookingPlans] = await Promise.all([
       // Get ALL messages for this client (shared inbox)
       // This includes messages from HQ, other teachers, studio admins, etc.
       db.message.findMany({
@@ -115,6 +115,25 @@ export async function GET(
         orderBy: {
           createdAt: "desc",
         },
+      }),
+      db.clientBookingPlan.findMany({
+        where: {
+          clientId,
+          studioId: client.studioId,
+        },
+        select: {
+          id: true,
+          kind: true,
+          status: true,
+          title: true,
+          autoRenew: true,
+          pricePerCycle: true,
+          currency: true,
+          nextChargeAt: true,
+          cancelledAt: true,
+          locationName: true,
+        },
+        orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       }),
     ])
 
@@ -154,7 +173,12 @@ export async function GET(
           id: b.id,
           date: b.classSession.startTime.toISOString(),
           className: b.classSession.classType.name
-        }))
+        })),
+        bookingPlans: bookingPlans.map((plan) => ({
+          ...plan,
+          nextChargeAt: plan.nextChargeAt?.toISOString() || null,
+          cancelledAt: plan.cancelledAt?.toISOString() || null,
+        })),
       },
       messages: moduleAccess.teacherInboxEnabled ? formattedMessages : [],
       teacherInboxEnabled: moduleAccess.teacherInboxEnabled,
@@ -264,7 +288,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Failed to update credits" }, { status: 500 })
   }
 }
-
 
 
 

@@ -64,6 +64,28 @@ const summary = buildStudioOwnerWindowMetrics({
       payment: { status: "SUCCEEDED", refundedAmount: 0 },
     },
   ],
+  currentStandalonePayments: [
+    {
+      id: "payment-1",
+      amount: 2500,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "LegitFit membership",
+      createdAt: new Date("2026-03-11T12:00:00.000Z"),
+    },
+  ],
+  previousStandalonePayments: [
+    {
+      id: "payment-prev",
+      amount: 1000,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: null,
+      description: "LegitFit plan",
+      createdAt: new Date("2026-02-11T12:00:00.000Z"),
+    },
+  ],
   currentSessions: [
     {
       capacity: 10,
@@ -85,8 +107,8 @@ const summary = buildStudioOwnerWindowMetrics({
   periodEnd: new Date("2026-03-15T12:00:00.000Z"),
 })
 
-assert.equal(summary.currentRevenue, 75)
-assert.equal(summary.previousRevenue, 12)
+assert.equal(summary.currentRevenue, 100)
+assert.equal(summary.previousRevenue, 22)
 assert.equal(summary.currentBooked, 3)
 assert.equal(summary.previousBooked, 1)
 assert.equal(summary.currentClasses, 2)

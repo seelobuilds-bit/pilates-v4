@@ -47,6 +47,15 @@ interface Client {
     id: string
     name: string
   }>
+  bookingPlans?: Array<{
+    id: string
+    kind: string
+    status: string
+    title: string
+    autoRenew: boolean
+    locationId: string | null
+    locationName: string | null
+  }>
   isActive: boolean
   createdAt: string
   lastBookingAt?: string | null
@@ -195,6 +204,7 @@ export default function ClientsPage() {
   )
   const [bookingsFilter, setBookingsFilter] = useState<"all" | "0" | "1-5" | "5-10" | "10+">("all")
   const [locationFilter, setLocationFilter] = useState<string>("all")
+  const [packageFilter, setPackageFilter] = useState<string>("all")
   const [segmentFilter, setSegmentFilter] = useState<string>(
     initialFilter === "at-risk" ? "at-risk" :
     initialFilter === "new" ? "new" : "all"
@@ -213,6 +223,20 @@ export default function ClientsPage() {
     [deferredSearchQuery]
   )
   const now = useMemo(() => Date.now(), [clients])
+  const packageFilterOptions = useMemo(() => {
+    const options = new Map<string, string>()
+    for (const client of clients) {
+      for (const plan of client.bookingPlans || []) {
+        if (!["active", "ending", "pending_payment"].includes(plan.status)) continue
+        const key = `${plan.kind}:${plan.title}`
+        const labelPrefix = plan.kind === "MEMBERSHIP" ? "Membership" : plan.kind === "PACK" ? "Pack" : plan.kind
+        options.set(key, `${labelPrefix}: ${plan.title}`)
+      }
+    }
+    return Array.from(options.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  }, [clients])
 
   // Fetch clients
   useEffect(() => {
@@ -292,9 +316,15 @@ export default function ClientsPage() {
         locationFilter === "all" ? true :
         client.locations?.some((location) => location.id === locationFilter) === true
 
+      const matchesPackage =
+        packageFilter === "all" ? true :
+        packageFilter === "memberships" ? client.bookingPlans?.some((plan) => plan.kind === "MEMBERSHIP" && ["active", "ending", "pending_payment"].includes(plan.status)) === true :
+        packageFilter === "packs" ? client.bookingPlans?.some((plan) => plan.kind === "PACK" && ["active", "ending", "pending_payment"].includes(plan.status)) === true :
+        client.bookingPlans?.some((plan) => `${plan.kind}:${plan.title}` === packageFilter && ["active", "ending", "pending_payment"].includes(plan.status)) === true
+
       const matchesSegment = segmentFilter === "all" ? true : clientInSegment(client, segmentFilter)
 
-      return matchesSearch && matchesStatus && matchesBookings && matchesLocation && matchesSegment
+      return matchesSearch && matchesStatus && matchesBookings && matchesLocation && matchesPackage && matchesSegment
     })
 
     return next.sort((a, b) => {
@@ -311,7 +341,7 @@ export default function ClientsPage() {
           return 0
       }
     })
-  }, [bookingsFilter, clientInSegment, clients, locationFilter, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
+  }, [bookingsFilter, clientInSegment, clients, locationFilter, normalizedSearchQuery, packageFilter, segmentFilter, sortBy, statusFilter])
 
   const totalPages = Math.max(1, Math.ceil(filteredClients.length / CLIENTS_PAGE_SIZE))
   const safeCurrentPage = Math.min(currentPage, totalPages)
@@ -324,7 +354,7 @@ export default function ClientsPage() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [bookingsFilter, locationFilter, normalizedSearchQuery, segmentFilter, sortBy, statusFilter])
+  }, [bookingsFilter, locationFilter, normalizedSearchQuery, packageFilter, segmentFilter, sortBy, statusFilter])
 
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages)
@@ -347,6 +377,13 @@ export default function ClientsPage() {
   const updateLocationFilter = (value: string) => {
     startFilterTransition(() => {
       setLocationFilter(value)
+      setCurrentPage(1)
+    })
+  }
+
+  const updatePackageFilter = (value: string) => {
+    startFilterTransition(() => {
+      setPackageFilter(value)
       setCurrentPage(1)
     })
   }
@@ -414,12 +451,13 @@ export default function ClientsPage() {
       setStatusFilter("all")
       setBookingsFilter("all")
       setLocationFilter("all")
+      setPackageFilter("all")
       setSegmentFilter("all")
       setSortBy("newest")
     })
   }
 
-  const hasActiveFilters = statusFilter !== "all" || bookingsFilter !== "all" || locationFilter !== "all" || segmentFilter !== "all"
+  const hasActiveFilters = statusFilter !== "all" || bookingsFilter !== "all" || locationFilter !== "all" || packageFilter !== "all" || segmentFilter !== "all"
 
   const selectedVisibleCount = visibleClients.filter((client) => selectedClients.has(client.id)).length
   const isAllSelected = visibleClients.length > 0 && selectedVisibleCount === visibleClients.length
@@ -500,7 +538,7 @@ export default function ClientsPage() {
           {/* Filter Panel */}
           {showFilters && (
             <div className="mt-4 pt-4 border-t border-gray-100">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-5 md:items-end">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-6 md:items-end">
                 <div>
                   <Label className="text-sm text-gray-500 mb-1.5 block">Status</Label>
                   <Select value={statusFilter} onValueChange={(v) => updateStatusFilter(v as typeof statusFilter)}>
@@ -558,6 +596,25 @@ export default function ClientsPage() {
                       {availableSegments.map(segment => (
                         <SelectItem key={segment.id} value={segment.id}>
                           {segment.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <Label className="text-sm text-gray-500 mb-1.5 block">Membership / package</Label>
+                  <Select value={packageFilter} onValueChange={updatePackageFilter}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Plans</SelectItem>
+                      <SelectItem value="memberships">Any Membership</SelectItem>
+                      <SelectItem value="packs">Any Pack</SelectItem>
+                      {packageFilterOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
                         </SelectItem>
                       ))}
                     </SelectContent>

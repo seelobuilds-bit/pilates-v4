@@ -31,14 +31,17 @@ export async function fetchTeacherPerformanceWindow(args: {
   teacherId: string
   startDate: Date
   endDate: Date
+  locationId?: string
+  currency?: string
 }) {
-  const { studioId, teacherId, startDate, endDate } = args
+  const { studioId, teacherId, startDate, endDate, locationId, currency } = args
 
   const [sessions, bookings] = await Promise.all([
     db.classSession.findMany({
       where: {
         studioId,
         teacherId,
+        ...(locationId ? { locationId } : {}),
         startTime: {
           gte: startDate,
           lt: endDate,
@@ -62,9 +65,11 @@ export async function fetchTeacherPerformanceWindow(args: {
     db.booking.findMany({
       where: {
         studioId,
+        ...(currency ? { payment: { currency } } : {}),
         classSession: {
           teacherId,
           studioId,
+          ...(locationId ? { locationId } : {}),
           startTime: {
             gte: startDate,
             lt: endDate,

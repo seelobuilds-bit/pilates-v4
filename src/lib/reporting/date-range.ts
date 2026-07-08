@@ -4,6 +4,9 @@ export type ReportRangeInput = {
   days?: string | null
   startDate?: string | null
   endDate?: string | null
+  displayCurrency?: string | null
+  locationId?: string | null
+  currency?: string | null
 }
 
 export type ResolvedReportRange = {

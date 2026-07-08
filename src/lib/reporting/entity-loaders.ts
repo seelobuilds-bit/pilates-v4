@@ -243,6 +243,17 @@ export async function loadClientEntityReport(args: {
         payment: {
           select: {
             status: true,
+            refundedAmount: true,
+            refundedAt: true,
+            currency: true,
+          },
+        },
+        creditLedger: {
+          select: {
+            delta: true,
+            reason: true,
+            source: true,
+            createdAt: true,
           },
         },
         classSession: {

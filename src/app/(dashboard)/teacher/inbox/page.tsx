@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -107,8 +107,6 @@ export default function TeacherInboxPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [filterType, setFilterType] = useState<"all" | "chat" | "email" | "sms">("all")
   const [composeType, setComposeType] = useState<"chat" | "email" | "sms">("chat")
-  const [newMessage, setNewMessage] = useState("")
-  const [newSubject, setNewSubject] = useState("")
   const [sending, setSending] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -147,6 +145,9 @@ export default function TeacherInboxPage() {
   const [socialComposeAccountId, setSocialComposeAccountId] = useState("")
   const [socialPlatformFilter, setSocialPlatformFilter] = useState<"all" | "INSTAGRAM" | "TIKTOK">("all")
   const [socialSearchQuery, setSocialSearchQuery] = useState("")
+  const deferredSearchQuery = useDeferredValue(searchQuery)
+  const deferredClientSearch = useDeferredValue(clientSearch)
+  const deferredSocialSearchQuery = useDeferredValue(socialSearchQuery)
 
   // Fetch conversations (clients with messages)
   const fetchConversations = useCallback(async () => {
@@ -387,13 +388,14 @@ export default function TeacherInboxPage() {
   }
 
   // Filter social conversations
-  const filteredSocialConversations = socialConversations.filter(conv => {
+  const filteredSocialConversations = useMemo(() => socialConversations.filter(conv => {
     const matchesPlatform = socialPlatformFilter === "all" || conv.account?.platform === socialPlatformFilter
-    const matchesSearch = !socialSearchQuery || 
-      conv.platformUsername?.toLowerCase().includes(socialSearchQuery.toLowerCase()) ||
-      conv.lastMessage?.content?.toLowerCase().includes(socialSearchQuery.toLowerCase())
+    const search = deferredSocialSearchQuery.toLowerCase()
+    const matchesSearch = !search ||
+      conv.platformUsername?.toLowerCase().includes(search) ||
+      conv.lastMessage?.content?.toLowerCase().includes(search)
     return matchesPlatform && matchesSearch
-  })
+  }), [deferredSocialSearchQuery, socialConversations, socialPlatformFilter])
 
   useEffect(() => {
     if (inboxTab === "social" && socialEnabled) {
@@ -404,22 +406,23 @@ export default function TeacherInboxPage() {
   if (!loading && !moduleEnabled) return null
 
   // Filter clients based on search
-  const filteredClients = clients.filter(client => {
+  const filteredClients = useMemo(() => clients.filter(client => {
     const fullName = `${client.firstName} ${client.lastName}`.toLowerCase()
-    const search = clientSearch.toLowerCase()
+    const search = deferredClientSearch.toLowerCase()
     return fullName.includes(search) || client.email.toLowerCase().includes(search)
-  })
+  }), [clients, deferredClientSearch])
 
   // Filter conversations
-  const filteredConversations = conversations.filter(conv => {
+  const filteredConversations = useMemo(() => conversations.filter(conv => {
     if (!conv.client) return false
+    const search = deferredSearchQuery.toLowerCase()
     const matchesSearch = 
-      `${conv.client.firstName} ${conv.client.lastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      conv.client.email.toLowerCase().includes(searchQuery.toLowerCase())
+      `${conv.client.firstName} ${conv.client.lastName}`.toLowerCase().includes(search) ||
+      conv.client.email.toLowerCase().includes(search)
     
     if (filterType === "all") return matchesSearch
     return matchesSearch && conv.lastMessage?.channel?.toLowerCase() === filterType
-  })
+  }), [conversations, deferredSearchQuery, filterType])
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -438,8 +441,6 @@ export default function TeacherInboxPage() {
     })
     setSelectedClient(null)
     setClientSearch("")
-    setNewMessage("")
-    setNewSubject("")
     setConversationMessages([])
   }
 
@@ -469,8 +470,6 @@ export default function TeacherInboxPage() {
     setSelectedConversation(null)
     setSelectedClient(null)
     setClientSearch("")
-    setNewMessage("")
-    setNewSubject("")
   }
 
   const handleSelectConversation = (conv: Conversation) => {
@@ -484,8 +483,8 @@ export default function TeacherInboxPage() {
     }
   }
 
-  const handleSendMessage = async () => {
-    if (!selectedClient || !newMessage.trim()) return
+  const handleSendMessage = async (payload: { message: string; subject?: string }) => {
+    if (!selectedClient || !payload.message.trim()) return false
     
     setSending(true)
     setError(null)
@@ -497,16 +496,14 @@ export default function TeacherInboxPage() {
         body: JSON.stringify({
           type: composeType,
           clientId: selectedClient.id,
-          subject: composeType === "email" ? newSubject : undefined,
-          message: newMessage
+          subject: composeType === "email" ? payload.subject : undefined,
+          message: payload.message
         })
       })
       
       if (res.ok) {
         await fetchConversations()
         await fetchMessages(selectedClient.id)
-        setNewMessage("")
-        setNewSubject("")
         
         if (selectedConversation?.isDraft) {
           const updatedConv = conversations.find(c => c.clientId === selectedClient.id)
@@ -514,24 +511,18 @@ export default function TeacherInboxPage() {
             setSelectedConversation(updatedConv)
           }
         }
+        return true
       } else {
         const data = await res.json()
         setError(data.error || "Failed to send message")
+        return false
       }
     } catch (err) {
       console.error("Failed to send message:", err)
       setError("Failed to send message")
+      return false
     } finally {
       setSending(false)
-    }
-  }
-
-  const applyQuickMessageTemplate = (template: QuickMessageTemplate) => {
-    const firstName = selectedClient?.firstName?.trim() || "there"
-    setNewMessage(template.body(firstName))
-
-    if (composeType === "email" && !newSubject.trim()) {
-      setNewSubject(template.subject)
     }
   }
 
@@ -959,59 +950,15 @@ export default function TeacherInboxPage() {
                     </button>
                   </div>
 
-                  <div className="mb-3 flex flex-wrap gap-2">
-                    {quickMessageTemplates.map((template) => (
-                      <Button
-                        key={template.label}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 rounded-full border-violet-100 bg-violet-50 px-3 text-xs text-violet-700 hover:bg-violet-100"
-                        onClick={() => applyQuickMessageTemplate(template)}
-                      >
-                        {template.label}
-                      </Button>
-                    ))}
-                  </div>
-                  
-                  {composeType === "email" && (
-                    <Input
-                      placeholder="Subject"
-                      value={newSubject}
-                      onChange={(e) => setNewSubject(e.target.value)}
-                      className="mb-2"
-                    />
-                  )}
-                  
-                  <div className="flex gap-2">
-                    <Textarea
-                      placeholder={`Type your ${composeType === 'chat' ? 'chat' : composeType === 'email' ? 'email' : 'SMS'} message...`}
-                      value={newMessage}
-                      onChange={(e) => setNewMessage(e.target.value)}
-                      rows={3}
-                      className="flex-1"
-                    />
-                    <Button 
-                      onClick={handleSendMessage}
-                      disabled={!newMessage.trim() || sending || !selectedClient}
-                      className={`self-end shrink-0 ${
-                        composeType === 'email'
-                          ? 'bg-blue-600 hover:bg-blue-700'
-                          : composeType === 'sms'
-                            ? 'bg-green-600 hover:bg-green-700'
-                            : 'bg-violet-600 hover:bg-violet-700'
-                      }`}
-                    >
-                      {sending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Send className="h-4 w-4" />
-                      )}
-                    </Button>
-                  </div>
-                  {composeType === "sms" && (
-                    <p className="text-xs text-gray-400 mt-1">{newMessage.length}/160 characters</p>
-                  )}
+                  <InboxMessageComposer
+                    draftKey={selectedClient?.id || "none"}
+                    composeType={composeType}
+                    disabled={!selectedClient}
+                    sending={sending}
+                    firstName={selectedClient?.firstName || "there"}
+                    templates={quickMessageTemplates}
+                    onSend={handleSendMessage}
+                  />
                 </div>
               </>
             ) : (
@@ -1439,3 +1386,100 @@ export default function TeacherInboxPage() {
     </div>
   )
 }
+
+const InboxMessageComposer = memo(function InboxMessageComposer({
+  draftKey,
+  composeType,
+  disabled,
+  sending,
+  firstName,
+  templates,
+  onSend,
+}: {
+  draftKey: string
+  composeType: "chat" | "email" | "sms"
+  disabled: boolean
+  sending: boolean
+  firstName: string
+  templates: QuickMessageTemplate[]
+  onSend: (payload: { message: string; subject?: string }) => Promise<boolean>
+}) {
+  const [message, setMessage] = useState("")
+  const [subject, setSubject] = useState("")
+
+  useEffect(() => {
+    setMessage("")
+    setSubject("")
+  }, [composeType, disabled, draftKey])
+
+  const handleSend = async () => {
+    if (!message.trim() || disabled || sending) return
+    const sent = await onSend({
+      message,
+      subject: composeType === "email" ? subject : undefined,
+    })
+    if (sent) {
+      setMessage("")
+      setSubject("")
+    }
+  }
+
+  const applyTemplate = (template: QuickMessageTemplate) => {
+    setMessage(template.body(firstName || "there"))
+    if (composeType === "email" && !subject.trim()) {
+      setSubject(template.subject)
+    }
+  }
+
+  return (
+    <>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {templates.map((template) => (
+          <Button
+            key={template.label}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-full border-violet-100 bg-violet-50 px-3 text-xs text-violet-700 hover:bg-violet-100"
+            onClick={() => applyTemplate(template)}
+          >
+            {template.label}
+          </Button>
+        ))}
+      </div>
+
+      {composeType === "email" && (
+        <Input
+          placeholder="Subject"
+          value={subject}
+          onChange={(event) => setSubject(event.target.value)}
+          className="mb-2"
+        />
+      )}
+
+      <div className="flex gap-2">
+        <Textarea
+          placeholder={`Type your ${composeType === "chat" ? "chat" : composeType === "email" ? "email" : "SMS"} message...`}
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          rows={3}
+          className="flex-1"
+        />
+        <Button
+          onClick={handleSend}
+          disabled={!message.trim() || sending || disabled}
+          className={`self-end shrink-0 ${
+            composeType === "email"
+              ? "bg-blue-600 hover:bg-blue-700"
+              : composeType === "sms"
+                ? "bg-green-600 hover:bg-green-700"
+                : "bg-violet-600 hover:bg-violet-700"
+          }`}
+        >
+          {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        </Button>
+      </div>
+      {composeType === "sms" && <p className="text-xs text-gray-400 mt-1">{message.length}/160 characters</p>}
+    </>
+  )
+})

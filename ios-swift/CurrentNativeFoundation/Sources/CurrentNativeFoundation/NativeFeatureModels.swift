@@ -78,11 +78,17 @@ public struct NativeEntityListSnapshot: Equatable, Sendable {
     public let title: String
     public let summary: String
     public let rows: [NativeEntityListRow]
+    public let totalCount: Int?
+    public let filteredCount: Int?
+    public let returnedCount: Int?
 
-    public init(title: String, summary: String, rows: [NativeEntityListRow]) {
+    public init(title: String, summary: String, rows: [NativeEntityListRow], totalCount: Int? = nil, filteredCount: Int? = nil, returnedCount: Int? = nil) {
         self.title = title
         self.summary = summary
         self.rows = rows
+        self.totalCount = totalCount
+        self.filteredCount = filteredCount
+        self.returnedCount = returnedCount
     }
 }
 
@@ -115,11 +121,31 @@ public struct OwnerReportsSnapshot: Equatable, Sendable {
     public let dateLabel: String
     public let metrics: [NativeMetricPanel]
     public let upcomingClassesSummary: [NativeScheduleBlock]
+    public let displayCurrency: String
+    public let availableCurrencies: [String]
+    public let selectedLocationId: String?
+    public let locations: [NativeReportLocation]
 
-    public init(dateLabel: String, metrics: [NativeMetricPanel], upcomingClassesSummary: [NativeScheduleBlock]) {
+    public init(dateLabel: String, metrics: [NativeMetricPanel], upcomingClassesSummary: [NativeScheduleBlock], displayCurrency: String = "GBP", availableCurrencies: [String] = ["gbp"], selectedLocationId: String? = nil, locations: [NativeReportLocation] = []) {
         self.dateLabel = dateLabel
         self.metrics = metrics
         self.upcomingClassesSummary = upcomingClassesSummary
+        self.displayCurrency = displayCurrency
+        self.availableCurrencies = availableCurrencies
+        self.selectedLocationId = selectedLocationId
+        self.locations = locations
+    }
+}
+
+public struct NativeReportLocation: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let isActive: Bool
+
+    public init(id: String, name: String, isActive: Bool = true) {
+        self.id = id
+        self.name = name
+        self.isActive = isActive
     }
 }
 

@@ -14,6 +14,10 @@ import {
   presentTeacherName,
   resolveBookingFlowPresentationConfig,
 } from "../../src/lib/booking-flow-presentation"
+import {
+  getEffectiveMaxAdvanceBookingDays,
+  isDateWithinAdvanceBookingWindow,
+} from "../../src/lib/booking-window"
 
 function assertApprox(actual: number, expected: number) {
   assert.ok(Math.abs(actual - expected) < 0.000001, `expected ${actual} to be approximately ${expected}`)
@@ -411,6 +415,29 @@ const memberBookingWindowFlow = parseStudioBookingFlowConfig({
 })
 assert.equal(memberBookingWindowFlow.normal.maxAdvanceBookingDays, 14)
 assert.equal(memberBookingWindowFlow.normal.memberMaxAdvanceBookingDays, 45)
+assert.equal(getEffectiveMaxAdvanceBookingDays({ normal: memberBookingWindowFlow.normal }), 14)
+assert.equal(getEffectiveMaxAdvanceBookingDays({ normal: memberBookingWindowFlow.normal }, { hasActiveMembership: true }), 45)
+assert.equal(
+  isDateWithinAdvanceBookingWindow({
+    date: "2026-07-30",
+    timeZone: "Europe/Dublin",
+    maxAdvanceBookingDays: getEffectiveMaxAdvanceBookingDays({ normal: memberBookingWindowFlow.normal }),
+    now: new Date("2026-07-01T10:00:00.000Z"),
+  }),
+  false
+)
+assert.equal(
+  isDateWithinAdvanceBookingWindow({
+    date: "2026-07-30",
+    timeZone: "Europe/Dublin",
+    maxAdvanceBookingDays: getEffectiveMaxAdvanceBookingDays(
+      { normal: memberBookingWindowFlow.normal },
+      { hasActiveMembership: true }
+    ),
+    now: new Date("2026-07-01T10:00:00.000Z"),
+  }),
+  true
+)
 
 const memberBookingWindowFallbackFlow = parseStudioBookingFlowConfig({
   normal: {

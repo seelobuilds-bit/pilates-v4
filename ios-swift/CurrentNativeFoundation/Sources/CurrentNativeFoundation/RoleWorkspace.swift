@@ -59,6 +59,9 @@ public enum RoleWorkspaceFactory {
             return RoleWorkspace(role: role, tabs: tabs)
         case .teacher:
             var tabs: [RootTab] = [.schedule]
+            if features.teacherReportsEnabled {
+                tabs.append(.reports)
+            }
             if features.socialEnabled || features.communityEnabled {
                 tabs.append(.growthAcademy)
             }

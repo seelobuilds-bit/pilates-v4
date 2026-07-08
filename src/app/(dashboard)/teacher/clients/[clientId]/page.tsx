@@ -55,6 +55,18 @@ interface ClientDetail {
     date: string
     className: string
   }[]
+  bookingPlans: {
+    id: string
+    kind: string
+    status: string
+    title: string
+    autoRenew: boolean
+    pricePerCycle: number | null
+    currency: string
+    nextChargeAt: string | null
+    cancelledAt: string | null
+    locationName: string | null
+  }[]
 }
 
 interface Message {
@@ -106,6 +118,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   const [loadingUpcomingClasses, setLoadingUpcomingClasses] = useState(false)
   const [profileBookingSubmitting, setProfileBookingSubmitting] = useState(false)
   const [profileBookingError, setProfileBookingError] = useState<string | null>(null)
+  const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
   
   // Message compose
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
@@ -250,6 +263,37 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   ].filter((note): note is ClientLegacyNoteRecord => note !== null)
 
   const selectedUpcomingClass = upcomingClasses.find((classOption) => classOption.id === selectedClassSessionId) || null
+
+  function formatPlanPrice(plan: NonNullable<ClientDetail["bookingPlans"]>[number]) {
+    if (plan.pricePerCycle === null) return "Included"
+    return `${(plan.currency || "usd").toUpperCase()} ${plan.pricePerCycle.toFixed(2)}`
+  }
+
+  async function cancelBookingPlan(plan: NonNullable<ClientDetail["bookingPlans"]>[number]) {
+    if (!client || !plan.autoRenew || plan.status === "cancelled") return
+
+    const label = plan.kind === "MEMBERSHIP" ? "membership rebilling" : "class pack auto-renew"
+    if (!confirm(`Cancel ${label} for ${client.firstName} ${client.lastName}? Current usable credits stay on the profile.`)) {
+      return
+    }
+
+    setCancellingPlanId(plan.id)
+    try {
+      const res = await fetch(`/api/studio/clients/${clientId}/booking-plans/${plan.id}/cancel`, {
+        method: "POST",
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to cancel plan")
+      }
+      await fetchClient()
+    } catch (error) {
+      console.error("Failed to cancel booking plan:", error)
+      alert(error instanceof Error ? error.message : "Failed to cancel plan")
+    } finally {
+      setCancellingPlanId(null)
+    }
+  }
 
   async function openBookClientModal() {
     setShowBookClientModal(true)
@@ -890,6 +934,64 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 </div>
               </CardContent>
             </Card>
+
+            {client.bookingPlans?.length > 0 ? (
+              <Card className="border-0 shadow-sm">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <CreditCard className="h-4 w-4" />
+                    Memberships & Packs
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {client.bookingPlans.slice(0, 4).map((plan) => (
+                    <div key={plan.id} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-gray-900">{plan.title}</p>
+                          <p className="text-xs text-gray-500">
+                            {plan.kind === "MEMBERSHIP" ? "Membership" : "Class pack"} • {plan.autoRenew ? "Auto-renews" : "Manual"}
+                          </p>
+                          {plan.locationName ? <p className="text-xs text-gray-500">{plan.locationName}</p> : null}
+                        </div>
+                        <Badge variant={plan.status === "active" ? "success" : "secondary"}>{plan.status}</Badge>
+                      </div>
+                      <div className="mt-2 grid gap-2 text-xs text-gray-600">
+                        <div className="flex justify-between gap-2">
+                          <span>Price</span>
+                          <span className="font-medium text-gray-900">{formatPlanPrice(plan)}</span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span>{plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}</span>
+                          <span className="font-medium text-gray-900">
+                            {plan.nextChargeAt ? new Date(plan.nextChargeAt).toLocaleDateString() : "Not scheduled"}
+                          </span>
+                        </div>
+                      </div>
+                      {plan.cancelledAt ? (
+                        <p className="mt-2 text-xs text-gray-500">Cancelled {new Date(plan.cancelledAt).toLocaleString()}</p>
+                      ) : null}
+                      {plan.autoRenew && plan.status !== "cancelled" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="mt-3 w-full border-red-200 text-red-600 hover:bg-red-50"
+                          disabled={cancellingPlanId === plan.id}
+                          onClick={() => void cancelBookingPlan(plan)}
+                        >
+                          {cancellingPlanId === plan.id ? (
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          ) : (
+                            <X className="mr-2 h-4 w-4" />
+                          )}
+                          {plan.kind === "MEMBERSHIP" ? "Cancel Membership" : "Cancel Auto-Renew"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            ) : null}
 
             {/* Booking Stats */}
             <Card className="border-0 shadow-sm">

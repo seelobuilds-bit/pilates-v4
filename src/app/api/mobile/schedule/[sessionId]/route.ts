@@ -6,6 +6,7 @@ import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
+import { buildMobileBookingOptions } from "@/lib/mobile-booking-options"
 
 const ACTIVE_BOOKING_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
 
@@ -112,6 +113,7 @@ export async function GET(
             description: true,
             duration: true,
             price: true,
+            bookingFlowConfig: true,
           },
         },
         teacher: {
@@ -266,6 +268,10 @@ export async function GET(
             }
           : null,
         ...bookingAction,
+        bookingOptions: buildMobileBookingOptions({
+          studio,
+          classSession: session,
+        }),
       })
     }
 

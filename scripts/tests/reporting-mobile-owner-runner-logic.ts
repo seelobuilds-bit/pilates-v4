@@ -27,6 +27,17 @@ const response = runMobileOwnerReport({
       },
     ],
     previousBookings: [],
+    standalonePayments: [
+      {
+        id: "payment-1",
+        amount: 3000,
+        currency: "eur",
+        status: "SUCCEEDED",
+        refundedAmount: null,
+        description: "LegitFit membership",
+        createdAt: new Date("2026-03-02T09:00:00.000Z"),
+      },
+    ],
     classSessions: [
       {
         startTime: new Date("2026-03-01T08:00:00.000Z"),
@@ -44,6 +55,7 @@ const response = runMobileOwnerReport({
 
 assert.equal(response.role, "OWNER")
 assert.equal(response.metrics.length, 5)
+assert.equal(response.metrics.find((metric) => metric.id === "revenue")?.value, 30)
 assert.equal(response.series.length, 4)
 
 console.log("Reporting mobile owner runner logic passed")

@@ -6,6 +6,7 @@ import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
+import { buildMobileBookingOptions } from "@/lib/mobile-booking-options"
 
 const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -33,7 +34,7 @@ function mapSession(session: {
   endTime: Date
   capacity: number
   teacherId: string
-  classType: { id: string; name: string; price: number }
+  classType: { id: string; name: string; price: number; bookingFlowConfig?: unknown }
   teacher: { user: { firstName: string; lastName: string } }
   location: { id: string; name: string }
   _count: { bookings: number }
@@ -194,7 +195,7 @@ export async function GET(request: NextRequest) {
           },
           include: {
             classType: {
-              select: { id: true, name: true, price: true },
+              select: { id: true, name: true, price: true, bookingFlowConfig: true },
             },
             teacher: {
               include: {
@@ -278,6 +279,10 @@ export async function GET(request: NextRequest) {
             futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
             bookingStatus: booking?.status,
           }),
+          bookingOptions: buildMobileBookingOptions({
+            studio,
+            classSession: session,
+          }),
         }
       }))
 
@@ -307,7 +312,7 @@ export async function GET(request: NextRequest) {
         classSession: {
           include: {
             classType: {
-              select: { id: true, name: true, price: true },
+              select: { id: true, name: true, price: true, bookingFlowConfig: true },
             },
             teacher: {
               include: {

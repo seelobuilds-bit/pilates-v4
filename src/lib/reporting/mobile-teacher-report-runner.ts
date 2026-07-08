@@ -19,6 +19,10 @@ export function runMobileTeacherReport(args: {
   responseEnd: Date
   currentWindow: TeacherWindow
   previousWindow: TeacherWindow
+  displayCurrency?: string
+  availableCurrencies?: string[]
+  selectedLocationId?: string | null
+  locations?: MobileReportsPayload["locations"]
 }): MobileReportsPayload {
   const teacherMetrics = buildTeacherWindowMetrics({
     currentSessions: args.currentWindow.sessions,
@@ -44,5 +48,9 @@ export function runMobileTeacherReport(args: {
     metrics: teacherMetrics,
     sessions: args.currentWindow.sessions,
     series: teacherSeries,
+    displayCurrency: args.displayCurrency,
+    availableCurrencies: args.availableCurrencies,
+    selectedLocationId: args.selectedLocationId,
+    locations: args.locations,
   })
 }

@@ -39,16 +39,46 @@ interface StripeStatus {
   payoutsEnabled: boolean
   detailsSubmitted: boolean
   onboardingComplete: boolean
+  currency?: string
+  email?: string
+  businessName?: string
 }
 
 type StripeConnectInstance = Awaited<ReturnType<typeof loadConnectAndInitialize>>
+
+type StudioStripeAccountRecord = {
+  id: string
+  label: string
+  stripeAccountId: string
+  isDraft?: boolean
+  currency: string
+  country: string | null
+  businessName: string | null
+  isDefault: boolean
+  status: "PENDING" | "ACTIVE" | "RESTRICTED" | "DISABLED"
+  chargesEnabled: boolean
+  payoutsEnabled: boolean
+  detailsSubmitted: boolean
+  onboardingComplete: boolean
+  disabledAt: string | null
+  locationId: string | null
+}
+
+function maskStripeAccountId(accountId: string | null | undefined) {
+  if (!accountId) return "Not connected"
+  if (accountId.startsWith("pending_")) return "Draft account"
+  return `acct_...${accountId.slice(-4)}`
+}
 
 export default function PaymentsPage() {
   const { data: session } = useSession()
   const router = useRouter()
   const isDemoSession = session?.user?.isDemoSession === true
   const [stripeStatus, setStripeStatus] = useState<StripeStatus | null>(null)
+  const [stripeAccounts, setStripeAccounts] = useState<StudioStripeAccountRecord[]>([])
+  const [selectedAccountRecordId, setSelectedAccountRecordId] = useState("")
   const [loading, setLoading] = useState(true)
+  const [accountsLoading, setAccountsLoading] = useState(true)
   const [stripeConnectInstance, setStripeConnectInstance] = useState<StripeConnectInstance | null>(null)
   const [activeTab, setActiveTab] = useState<"overview" | "payments" | "payouts" | "collection">("overview")
   const [connectingStripe, setConnectingStripe] = useState(false)
@@ -61,9 +91,31 @@ export default function PaymentsPage() {
   const [submittingCharge, setSubmittingCharge] = useState(false)
   const [chargeFeedback, setChargeFeedback] = useState<string | null>(null)
 
-  const fetchAccountSession = useCallback(async () => {
+  const activeStripeAccounts = stripeAccounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt)
+  const selectedStripeAccount =
+    activeStripeAccounts.find((account) => account.id === selectedAccountRecordId) ||
+    activeStripeAccounts.find((account) => account.isDefault) ||
+    activeStripeAccounts[0] ||
+    null
+  const selectedSessionAccountRecordId =
+    selectedStripeAccount && !selectedStripeAccount.isDraft && selectedStripeAccount.stripeAccountId !== stripeStatus?.accountId
+      ? selectedStripeAccount.id
+      : null
+  const hasPaymentAccount = Boolean(stripeStatus?.connected || selectedStripeAccount)
+  const selectedAccountReady = selectedStripeAccount
+    ? selectedStripeAccount.onboardingComplete && !selectedStripeAccount.isDraft
+    : stripeStatus?.onboardingComplete === true
+  const selectedChargesEnabled = selectedStripeAccount?.chargesEnabled ?? stripeStatus?.chargesEnabled ?? false
+  const selectedPayoutsEnabled = selectedStripeAccount?.payoutsEnabled ?? stripeStatus?.payoutsEnabled ?? false
+  const selectedDetailsSubmitted = selectedStripeAccount?.detailsSubmitted ?? stripeStatus?.detailsSubmitted ?? false
+
+  const fetchAccountSession = useCallback(async (accountRecordId?: string | null) => {
     const res = await fetch("/api/studio/stripe/account-session", {
       method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(accountRecordId ? { accountRecordId } : {}),
     })
     if (!res.ok) {
       throw new Error("Failed to create account session")
@@ -74,19 +126,22 @@ export default function PaymentsPage() {
 
   useEffect(() => {
     fetchStripeStatus()
+    fetchStripeAccounts()
   }, [])
 
   useEffect(() => {
-    if (stripeStatus?.connected && stripeStatus?.onboardingComplete) {
-      initializeStripeConnect()
+    if (selectedAccountReady) {
+      initializeStripeConnect(selectedSessionAccountRecordId)
+    } else {
+      setStripeConnectInstance(null)
     }
-  }, [stripeStatus])
+  }, [selectedAccountReady, selectedSessionAccountRecordId])
 
   useEffect(() => {
-    if (stripeStatus?.connected && stripeStatus?.onboardingComplete) {
+    if (selectedAccountReady) {
       void fetchClients(clientSearch)
     }
-  }, [stripeStatus, clientSearch])
+  }, [selectedAccountReady, clientSearch])
 
   const fetchStripeStatus = async () => {
     try {
@@ -102,11 +157,31 @@ export default function PaymentsPage() {
     }
   }
 
-  const initializeStripeConnect = async () => {
+  const fetchStripeAccounts = async () => {
+    setAccountsLoading(true)
+    try {
+      const res = await fetch("/api/studio/stripe/accounts", { cache: "no-store" })
+      if (!res.ok) return
+      const data = await res.json()
+      const accounts = Array.isArray(data.accounts) ? data.accounts as StudioStripeAccountRecord[] : []
+      setStripeAccounts(accounts)
+      setSelectedAccountRecordId((current) => {
+        if (current && accounts.some((account) => account.id === current)) return current
+        const activeAccounts = accounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt)
+        return activeAccounts.find((account) => account.isDefault)?.id || activeAccounts[0]?.id || ""
+      })
+    } catch (error) {
+      console.error("Error fetching Stripe accounts:", error)
+    } finally {
+      setAccountsLoading(false)
+    }
+  }
+
+  const initializeStripeConnect = async (accountRecordId?: string | null) => {
     try {
       const instance = await loadConnectAndInitialize({
         publishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!,
-        fetchClientSecret: fetchAccountSession,
+        fetchClientSecret: () => fetchAccountSession(accountRecordId),
         appearance: {
           overlays: "dialog",
           variables: {
@@ -222,9 +297,15 @@ export default function PaymentsPage() {
     }
     setConnectingStripe(true)
     try {
-      const res = await fetch("/api/studio/stripe/connect", {
-        method: "POST",
-      })
+      const useSelectedAccountOnboarding =
+        selectedStripeAccount && selectedStripeAccount.stripeAccountId !== stripeStatus?.accountId
+      const res = useSelectedAccountOnboarding
+        ? await fetch(`/api/studio/stripe/accounts/${selectedStripeAccount.id}`, {
+            method: "POST",
+          })
+        : await fetch("/api/studio/stripe/connect", {
+            method: "POST",
+          })
       
       if (res.ok) {
         const data = await res.json()
@@ -277,8 +358,16 @@ export default function PaymentsPage() {
     )
   }
 
+  if (accountsLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+      </div>
+    )
+  }
+
   // Not connected
-  if (!stripeStatus?.connected) {
+  if (!hasPaymentAccount && !accountsLoading) {
     return (
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
         <div className="mb-8">
@@ -344,7 +433,7 @@ export default function PaymentsPage() {
   }
 
   // Onboarding incomplete
-  if (!stripeStatus.onboardingComplete) {
+  if (!selectedAccountReady) {
     return (
       <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
         <div className="mb-8">
@@ -365,13 +454,13 @@ export default function PaymentsPage() {
             </div>
             <h2 className="text-xl font-semibold text-gray-900 mb-2">Complete Your Setup</h2>
             <p className="text-gray-500 mb-6 max-w-md mx-auto">
-              Your Stripe account is connected but setup isn&apos;t complete. 
+              Your Stripe account is connected but setup isn&apos;t complete.
               Finish the onboarding to start accepting payments.
             </p>
 
             <div className="mb-6 grid max-w-xs grid-cols-1 gap-4 text-left mx-auto sm:grid-cols-2">
               <div className="flex items-center gap-2">
-                {stripeStatus.chargesEnabled ? (
+                {selectedChargesEnabled ? (
                   <CheckCircle className="h-4 w-4 text-emerald-500" />
                 ) : (
                   <div className="h-4 w-4 rounded-full border-2 border-gray-300" />
@@ -379,7 +468,7 @@ export default function PaymentsPage() {
                 <span className="text-sm text-gray-600">Payments</span>
               </div>
               <div className="flex items-center gap-2">
-                {stripeStatus.payoutsEnabled ? (
+                {selectedPayoutsEnabled ? (
                   <CheckCircle className="h-4 w-4 text-emerald-500" />
                 ) : (
                   <div className="h-4 w-4 rounded-full border-2 border-gray-300" />
@@ -387,7 +476,7 @@ export default function PaymentsPage() {
                 <span className="text-sm text-gray-600">Payouts</span>
               </div>
               <div className="flex items-center gap-2">
-                {stripeStatus.detailsSubmitted ? (
+                {selectedDetailsSubmitted ? (
                   <CheckCircle className="h-4 w-4 text-emerald-500" />
                 ) : (
                   <div className="h-4 w-4 rounded-full border-2 border-gray-300" />
@@ -443,6 +532,55 @@ export default function PaymentsPage() {
           </Button>
         </div>
       </div>
+
+      <Card className="mb-6 border-0 shadow-sm">
+        <CardContent className="p-4 sm:p-5">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <p className="font-semibold text-gray-900">
+                  {selectedStripeAccount?.label || stripeStatus?.businessName || "Primary Stripe account"}
+                </p>
+                <Badge className="bg-emerald-100 text-emerald-700">
+                  <CheckCircle className="h-3 w-3 mr-1" />
+                  Active
+                </Badge>
+                {selectedStripeAccount?.isDefault && <Badge variant="outline">Default</Badge>}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
+                <span>{maskStripeAccountId(selectedStripeAccount?.stripeAccountId || stripeStatus?.accountId)}</span>
+                <span>Currency: {(selectedStripeAccount?.currency || stripeStatus?.currency || "usd").toUpperCase()}</span>
+                {(selectedStripeAccount?.businessName || stripeStatus?.email) && (
+                  <span>{selectedStripeAccount?.businessName || stripeStatus?.email}</span>
+                )}
+              </div>
+            </div>
+
+            {activeStripeAccounts.length > 1 && (
+              <div className="w-full lg:w-80">
+                <Label htmlFor="stripe-account-view" className="mb-2 block text-xs font-medium uppercase text-gray-500">
+                  View Stripe account
+                </Label>
+                <select
+                  id="stripe-account-view"
+                  value={selectedStripeAccount?.id || ""}
+                  onChange={(event) => {
+                    setStripeConnectInstance(null)
+                    setSelectedAccountRecordId(event.target.value)
+                  }}
+                  className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                >
+                  {activeStripeAccounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.label} · {account.currency.toUpperCase()} · {maskStripeAccountId(account.stripeAccountId)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Tabs */}
       <div className="mb-6 flex gap-2 overflow-x-auto whitespace-nowrap">

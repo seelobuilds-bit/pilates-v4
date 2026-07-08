@@ -300,3 +300,7 @@ public struct NativeLoginResponse: Decodable, Equatable, Sendable {
     public let expiresIn: Int
     public let user: MobileSessionUser
 }
+
+public struct NativePasswordResetResponse: Decodable, Equatable, Sendable {
+    public let message: String
+}

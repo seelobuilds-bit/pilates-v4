@@ -59,7 +59,6 @@ type RevenueSummary = {
 }
 
 function resolveReportedBookingRevenue(booking: RevenueBookingLike, refundMode: RevenueRefundMode) {
-  if (booking.payment) return 0
   const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
   if (refundMode === "gross") return gross
   return gross

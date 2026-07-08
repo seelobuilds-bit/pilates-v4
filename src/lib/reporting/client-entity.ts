@@ -15,7 +15,18 @@ export type ClientEntityBookingLike = {
   createdAt: Date
   payment?: {
     status?: string | null
+    refundedAmount?: number | null
+    refundedAt?: Date | null
+    currency?: string | null
   } | null
+  cancelledAt?: Date | null
+  cancellationReason?: string | null
+  creditLedger?: Array<{
+    delta: number
+    reason: string
+    source?: string | null
+    createdAt: Date
+  }>
   classSession: {
     startTime: Date
     classType: {
@@ -50,6 +61,41 @@ function resolveActivityAction(status: string) {
   if (status === "NO_SHOW") return "No Show"
   if (status === "PENDING") return "Pending"
   return "Updated"
+}
+
+function resolveCancellationActor(reason: string | null | undefined) {
+  const normalized = (reason || "").toLowerCase()
+  if (normalized.includes("client cancelled") || normalized.includes("mobile_client_cancellation")) return "client"
+  if (
+    normalized.includes("staff cancelled") ||
+    normalized.includes("studio") ||
+    normalized.includes("class cancelled by studio") ||
+    normalized.includes("owner")
+  ) {
+    return "studio"
+  }
+  return "not recorded"
+}
+
+function formatRefundForTimeline(payment: ClientEntityBookingLike["payment"]) {
+  const amount = payment?.refundedAmount
+  if (!amount || amount <= 0) return null
+  const currency = (payment?.currency || "usd").toUpperCase()
+  const refundedAt = payment.refundedAt ? ` at ${payment.refundedAt.toLocaleString()}` : ""
+  return `Refunded ${currency} ${amount.toFixed(2)}${refundedAt}`
+}
+
+function formatCreditsForTimeline(booking: ClientEntityBookingLike) {
+  const restoredCredits = (booking.creditLedger || [])
+    .filter((entry) => entry.delta > 0 && entry.reason.toLowerCase().includes("cancellation"))
+    .reduce((sum, entry) => sum + entry.delta, 0)
+
+  if (restoredCredits <= 0) return null
+  const latestRestore = (booking.creditLedger || [])
+    .filter((entry) => entry.delta > 0 && entry.reason.toLowerCase().includes("cancellation"))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]
+  const restoredAt = latestRestore ? ` at ${latestRestore.createdAt.toLocaleString()}` : ""
+  return `${restoredCredits} credit${restoredCredits === 1 ? "" : "s"} added back${restoredAt}`
 }
 
 export function buildClientEntityStats(params: {
@@ -128,9 +174,25 @@ export function buildClientEntityStats(params: {
 
   const activityTimeline = reportBookings.slice(0, 10).map((booking) => {
     const classDate = new Date(booking.classSession.startTime)
+    const action = resolveActivityAction(booking.status)
+    if (booking.status === "CANCELLED") {
+      const cancelledAt = booking.cancelledAt || booking.createdAt
+      const cancellationParts = [
+        `Cancelled by ${resolveCancellationActor(booking.cancellationReason)}`,
+        formatRefundForTimeline(booking.payment),
+        formatCreditsForTimeline(booking),
+      ].filter(Boolean)
+
+      return {
+        date: cancelledAt.toLocaleString(),
+        action,
+        details: `${booking.classSession.classType.name} - ${classDate.toLocaleDateString()} ${classDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ${cancellationParts.join(". ")}`,
+      }
+    }
+
     return {
       date: new Date(booking.createdAt).toLocaleDateString(),
-      action: resolveActivityAction(booking.status),
+      action,
       details: `${booking.classSession.classType.name} - ${classDate.toLocaleDateString()} ${classDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
     }
   })
