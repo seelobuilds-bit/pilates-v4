@@ -546,38 +546,32 @@ export default function ClientDetailPage({
 
     setUpdatingCredits(true)
     try {
-      const nextCredits = Math.max(0, client.credits + delta)
-      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
+      const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}/credits`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          firstName: client.firstName,
-          lastName: client.lastName,
-          phone: client.phone,
-          credits: nextCredits,
-          isActive: client.isActive,
-        }),
+        body: JSON.stringify({ delta }),
       })
 
+      const data = await res.json().catch(() => null)
       if (!res.ok) {
-        throw new Error("Failed to update credits")
+        throw new Error(data?.error || "Failed to update credits")
       }
 
-      const updatedClient = await res.json()
-      setClient((prev) => (prev ? { ...prev, credits: updatedClient.credits } : prev))
+      setClient((prev) => (prev ? { ...prev, credits: data.totalCredits } : prev))
       setStats((prev) =>
         prev
           ? {
               ...prev,
               membershipType:
-                updatedClient.credits > 0
-                  ? `${updatedClient.credits} active credit${updatedClient.credits === 1 ? "" : "s"}`
+                data.totalCredits > 0
+                  ? `${data.totalCredits} active credit${data.totalCredits === 1 ? "" : "s"}`
                   : "No active credits",
             }
           : prev
       )
     } catch (creditError) {
       console.error("Failed to update credits:", creditError)
+      window.alert(creditError instanceof Error ? creditError.message : "Failed to update credits")
     } finally {
       setUpdatingCredits(false)
     }
@@ -677,7 +671,6 @@ export default function ClientDetailPage({
           firstName: client.firstName,
           lastName: client.lastName,
           phone: client.phone,
-          credits: client.credits,
           isActive: client.isActive,
           healthIssues: nextHealthNotes,
         }),
@@ -715,7 +708,6 @@ export default function ClientDetailPage({
           firstName: client.firstName,
           lastName: client.lastName,
           phone: client.phone,
-          credits: client.credits,
           isActive: client.isActive,
           ...nextValues,
         }),

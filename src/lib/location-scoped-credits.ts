@@ -180,6 +180,60 @@ async function updateFastBalance(
   return adjusted.credits
 }
 
+async function reconcileFastBalanceWithActiveGrants(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    locationId?: string | null
+  }
+) {
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  if (locationScoped && !input.locationId) {
+    throw new Error("Location is required for location-scoped credits")
+  }
+
+  const activeCredits = await tx.clientCreditGrant.aggregate({
+    where: activeGrantWhere({
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: input.locationId,
+      locationScoped,
+    }),
+    _sum: { remainingCredits: true },
+  })
+  const total = activeCredits._sum.remainingCredits || 0
+
+  // Callers acquire the fast-balance row first via updateFastBalance. Keeping
+  // that lock while aggregating prevents a concurrent grant writer from being
+  // overwritten by this reconciliation.
+  if (locationScoped) {
+    await tx.clientLocationCreditBalance.upsert({
+      where: {
+        clientId_locationId: {
+          clientId: input.clientId,
+          locationId: input.locationId!,
+        },
+      },
+      create: {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        locationId: input.locationId!,
+        credits: total,
+      },
+      update: { credits: total },
+    })
+  } else {
+    await tx.client.update({
+      where: { id: input.clientId },
+      data: { credits: total },
+    })
+  }
+
+  return total
+}
+
 export async function getClientCreditBalance(
   tx: CreditTx,
   input: {
@@ -322,6 +376,7 @@ export async function grantClientCredits(
     amount: number
     ledger: CreditLedgerInput
     grant?: CreditGrantInput | null
+    reconcileFastBalanceWithGrants?: boolean
   }
 ) {
   const amount = Math.max(0, Math.trunc(input.amount))
@@ -353,7 +408,10 @@ export async function grantClientCredits(
     select: { id: true },
   })
 
-  const balanceAfter = await updateFastBalance(tx, { ...input, delta: amount })
+  const fastBalanceAfter = await updateFastBalance(tx, { ...input, delta: amount })
+  const balanceAfter = input.reconcileFastBalanceWithGrants
+    ? await reconcileFastBalanceWithActiveGrants(tx, input)
+    : fastBalanceAfter
 
   await tx.clientCreditLedger.create({
     data: {
@@ -391,6 +449,7 @@ export async function decrementClientCredit(
     clientId: string
     locationId?: string | null
     ledger: CreditLedgerInput
+    reconcileFastBalanceWithGrants?: boolean
   }
 ) {
   const locationScoped = usesLocationScopedCredits(input.studio)
@@ -412,14 +471,31 @@ export async function decrementClientCredit(
   })
 
   if (grant) {
-    const updatedGrant = await tx.clientCreditGrant.update({
-      where: { id: grant.id },
+    const claimedGrant = await tx.clientCreditGrant.updateMany({
+      where: {
+        id: grant.id,
+        status: "ACTIVE",
+        remainingCredits: { gt: 0 },
+      },
       data: { remainingCredits: { decrement: 1 } },
+    })
+
+    // Another transaction may have consumed the selected grant while this one
+    // was waiting. Retry selection so a credit can never be decremented below 0.
+    if (claimedGrant.count !== 1) {
+      return decrementClientCredit(tx, input)
+    }
+
+    const updatedGrant = await tx.clientCreditGrant.findUniqueOrThrow({
+      where: { id: grant.id },
       select: { remainingCredits: true },
     })
     await markGrantStatusAfterUse(tx, grant.id, updatedGrant.remainingCredits)
 
-    const balanceAfter = await updateFastBalance(tx, { ...input, delta: -1 })
+    const fastBalanceAfter = await updateFastBalance(tx, { ...input, delta: -1 })
+    const balanceAfter = input.reconcileFastBalanceWithGrants
+      ? await reconcileFastBalanceWithActiveGrants(tx, input)
+      : fastBalanceAfter
 
     if (grant.clientBookingPlanId) {
       await tx.clientBookingPlan.update({
@@ -568,9 +644,20 @@ export async function decrementClientCreditGrant(
 
   if (!grant) return { ok: false as const, balanceAfter: await getClientCreditBalance(tx, input) }
 
-  const updatedGrant = await tx.clientCreditGrant.update({
-    where: { id: grant.id },
+  const claimedGrant = await tx.clientCreditGrant.updateMany({
+    where: {
+      id: grant.id,
+      status: "ACTIVE",
+      remainingCredits: { gt: 0 },
+    },
     data: { remainingCredits: { decrement: 1 } },
+  })
+  if (claimedGrant.count !== 1) {
+    return { ok: false as const, balanceAfter: await getClientCreditBalance(tx, input) }
+  }
+
+  const updatedGrant = await tx.clientCreditGrant.findUniqueOrThrow({
+    where: { id: grant.id },
     select: { remainingCredits: true },
   })
   await markGrantStatusAfterUse(tx, grant.id, updatedGrant.remainingCredits)
@@ -614,6 +701,7 @@ export async function incrementClientCredit(
     amount?: number
     ledger: CreditLedgerInput
     grant?: CreditGrantInput | null
+    reconcileFastBalanceWithGrants?: boolean
   }
 ) {
   return grantClientCredits(tx, {

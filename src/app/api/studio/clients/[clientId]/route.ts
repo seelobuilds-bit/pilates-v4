@@ -84,7 +84,6 @@ export async function PATCH(
         lastName: body.lastName,
         phone: body.phone,
         birthday: parseOptionalBirthday(body.birthday, existingClient.birthday),
-        credits: body.credits,
         isActive: body.isActive,
         healthIssues:
           typeof body.healthIssues === "string"

@@ -3,6 +3,7 @@ import { buildClassTypeEntityStats } from "@/lib/reporting/class-type-entity"
 import { buildClientEntityStats, mapClientCommunications } from "@/lib/reporting/client-entity"
 import { buildLocationEntityStats } from "@/lib/reporting/location-entity"
 import { buildTeacherEntityReportSummary } from "@/lib/reporting/teacher-entity"
+import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 
 function pickMostCommonCurrency(
   currencyCounts: Array<{ currency: string; _count: { currency: number } }>,
@@ -470,17 +471,27 @@ export async function loadClientEntityReport(args: {
     }),
   ])
 
+  const visibleCredits = studio && !studio.locationScopedCreditsEnabled
+    ? (
+        await getClientCreditSummary(db, {
+          studio,
+          studioId: args.studioId,
+          clientId: client.id,
+        })
+      ).total
+    : client.credits
+  const visibleClient = visibleCredits === client.credits ? client : { ...client, credits: visibleCredits }
   const communications = mapClientCommunications(messages)
   const stats = buildClientEntityStats({
     reportBookings,
     reportPayments,
     endDate: args.endDate,
-    credits: client.credits,
+    credits: visibleCredits,
     displayCurrency: studio?.stripeCurrency || "usd",
   })
 
   return {
-    client,
+    client: visibleClient,
     bookings: recentBookings,
     stats,
     communications,
