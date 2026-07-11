@@ -10,6 +10,13 @@ import {
   normalizeWaitingPositions,
   processWaitlistQueue,
 } from "@/lib/waitlist"
+import {
+  clientHasActiveMembershipForBookingWindow,
+  getBookingStartDate,
+  getEffectiveMaxAdvanceBookingDays,
+  isInstantWithinAdvanceBookingWindow,
+} from "@/lib/booking-window"
+import { resolveClassSessionTimeZone } from "@/lib/timezone"
 
 async function notifyPromotedWaitlistClient(args: {
   subdomain: string
@@ -97,7 +104,13 @@ export async function POST(
 
     const studio = await db.studio.findUnique({
       where: { subdomain },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        country: true,
+        timezone: true,
+        appConfig: { select: { bookingFlowConfig: true } },
+      },
     })
 
     if (!studio) {
@@ -135,6 +148,29 @@ export async function POST(
 
       if (!classSession) return { kind: "NOT_FOUND" as const }
       if (new Date(classSession.startTime) < new Date()) return { kind: "STARTED" as const }
+
+      const bookingWindowTimeZone = resolveClassSessionTimeZone({
+        classSessionTimeZone: classSession.timezone,
+        locationTimeZone: classSession.location.timezone,
+        studioTimeZone: studio.timezone,
+        country: studio.country,
+      })
+      const hasActiveMembership = await clientHasActiveMembershipForBookingWindow(tx, {
+        studioId: studio.id,
+        clientId: decoded.clientId,
+        locationId: classSession.location.id,
+      })
+      const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
+        hasActiveMembership,
+      })
+      if (!isInstantWithinAdvanceBookingWindow({
+        instant: classSession.startTime,
+        timeZone: bookingWindowTimeZone,
+        maxAdvanceBookingDays,
+        bookingStartDate: getBookingStartDate(studio.appConfig?.bookingFlowConfig),
+      })) {
+        return { kind: "OUTSIDE_BOOKING_WINDOW" as const }
+      }
 
       const existingBooking = await tx.booking.findFirst({
         where: {
@@ -243,6 +279,9 @@ export async function POST(
     }
     if (result.kind === "STARTED") {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })
+    }
+    if (result.kind === "OUTSIDE_BOOKING_WINDOW") {
+      return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
     }
     if (result.kind === "ALREADY_BOOKED") {
       return NextResponse.json({ error: "You already have a booking for this class" }, { status: 400 })

@@ -24,6 +24,7 @@ import {
 } from "@/lib/booking-flow-config"
 import {
   clientHasActiveMembershipForBookingWindow,
+  getBookingStartDate,
   getEffectiveMaxAdvanceBookingDays,
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
@@ -221,10 +222,12 @@ export async function POST(
       const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
         hasActiveMembership,
       })
+      const bookingStartDate = getBookingStartDate(studio.appConfig?.bookingFlowConfig)
       if (orderedClassSessions.some((session) => !isInstantWithinAdvanceBookingWindow({
         instant: session.startTime,
         timeZone: bookingWindowTimeZone,
         maxAdvanceBookingDays,
+        bookingStartDate,
       }))) {
         throw new Error("This class is outside the studio booking window")
       }

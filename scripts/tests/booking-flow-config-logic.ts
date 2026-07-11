@@ -7,6 +7,7 @@ import {
   resolveClassBookingFlow,
   resolveClassBookingFlowForLocation,
   sanitizeClassBookingFlowOverrideInput,
+  sanitizeStudioBookingFlowConfigInput,
 } from "../../src/lib/booking-flow-config"
 import {
   presentClassTypeName,
@@ -15,8 +16,11 @@ import {
   resolveBookingFlowPresentationConfig,
 } from "../../src/lib/booking-flow-presentation"
 import {
+  buildAdvanceBookingDateOptions,
+  getBookingStartDate,
   getEffectiveMaxAdvanceBookingDays,
   isDateWithinAdvanceBookingWindow,
+  resolveAdvanceBookingDateRange,
 } from "../../src/lib/booking-window"
 
 function assertApprox(actual: number, expected: number) {
@@ -31,6 +35,7 @@ const studioFlow = parseStudioBookingFlowConfig({
       mode: "recurring",
       offerId: "monthly-unlimited",
     },
+    bookingStartDate: "2026-07-15",
     maxAdvanceBookingDays: 45,
     memberMaxAdvanceBookingDays: 90,
     hideClassTypeNames: true,
@@ -144,6 +149,8 @@ assert.deepEqual(studioFlow.normal.defaultSelection, {
 })
 assert.equal(studioFlow.normal.maxAdvanceBookingDays, 45)
 assert.equal(studioFlow.normal.memberMaxAdvanceBookingDays, 90)
+assert.equal(studioFlow.normal.bookingStartDate, "2026-07-15")
+assert.equal(getBookingStartDate({ normal: studioFlow.normal }), "2026-07-15")
 assert.equal(studioFlow.normal.hideClassTypeNames, true)
 assert.equal(studioFlow.normal.hideTeacherNames, true)
 assert.equal(studioFlow.normal.singleOffers[1].fixedPrice, 12.35)
@@ -293,6 +300,7 @@ const donegalFlow = resolveClassBookingFlowForLocation({
   studioConfig: studioFlow,
   locationName: "Donegal Town",
 })
+assert.equal(donegalFlow.bookingStartDate, "2026-07-15")
 assert.equal(resolveBookingFlowOffer(donegalFlow, "single", "donegal-drop-in")?.id, "donegal-drop-in")
 assert.equal(calculateBookingFlowPrice({
   basePrice: 17,
@@ -335,6 +343,7 @@ const classLocationFlow = resolveClassBookingFlowForLocation({
     ],
   },
 })
+assert.equal(classLocationFlow.bookingStartDate, "2026-07-15")
 assert.equal(calculateBookingFlowPrice({
   basePrice: 17,
   bookingType: "single",
@@ -366,6 +375,7 @@ const classFlow = resolveClassBookingFlow({
 
 assert.deepEqual(classFlow.enabledModes, ["pack"])
 assert.equal(classFlow.defaultMode, "pack")
+assert.equal(classFlow.bookingStartDate, "2026-07-15")
 assert.deepEqual(classFlow.defaultSelection, { mode: "pack", offerId: "pack-4" })
 assert.equal(isBookingTypeAllowed(classFlow, "single"), false)
 assert.equal(isBookingTypeAllowed(classFlow, "pack"), true)
@@ -396,6 +406,7 @@ assert.equal(legacyFlow.normal.subscriptionOffers[0].label, "Legacy Weekly")
 assert.equal(legacyFlow.normal.subscriptionOffers[0].discountPercent, 17.8)
 assert.equal(legacyFlow.normal.maxAdvanceBookingDays, 14)
 assert.equal(legacyFlow.normal.memberMaxAdvanceBookingDays, 14)
+assert.equal(legacyFlow.normal.bookingStartDate, null)
 assert.deepEqual(legacyFlow.normal.packSizes, [5, 10])
 assert.deepEqual(legacyFlow.normal.packDiscountPercentBySize, { "5": 12, "10": 22 })
 
@@ -437,6 +448,192 @@ assert.equal(
     now: new Date("2026-07-01T10:00:00.000Z"),
   }),
   true
+)
+
+const invalidBookingStartDateFlow = parseStudioBookingFlowConfig({
+  normal: {
+    bookingStartDate: "2026-02-30",
+  },
+})
+assert.equal(invalidBookingStartDateFlow.normal.bookingStartDate, null)
+assert.equal(
+  parseStudioBookingFlowConfig({ normal: { bookingStartDate: "2026-07-20T00:00:00.000Z" } }).normal
+    .bookingStartDate,
+  null
+)
+assert.equal(
+  parseStudioBookingFlowConfig({ normal: { bookingStartDate: " 2026-07-20 " } }).normal.bookingStartDate,
+  "2026-07-20"
+)
+assert.equal(
+  sanitizeStudioBookingFlowConfigInput({ normal: { bookingStartDate: " 2026-07-20 " } }).normal
+    .bookingStartDate,
+  "2026-07-20"
+)
+assert.equal(
+  sanitizeStudioBookingFlowConfigInput(
+    { normal: { maxAdvanceBookingDays: 30 } },
+    { existingValue: { normal: { bookingStartDate: "2026-08-01" } } }
+  ).normal.bookingStartDate,
+  "2026-08-01"
+)
+assert.equal(
+  sanitizeStudioBookingFlowConfigInput(
+    { normal: { bookingStartDate: "   " } },
+    { existingValue: { normal: { bookingStartDate: "2026-08-01" } } }
+  ).normal.bookingStartDate,
+  null
+)
+assert.equal(
+  sanitizeStudioBookingFlowConfigInput(
+    { normal: { bookingStartDate: null } },
+    { existingValue: { normal: { bookingStartDate: "2026-08-01" } } }
+  ).normal.bookingStartDate,
+  null
+)
+assert.throws(
+  () => sanitizeStudioBookingFlowConfigInput({ normal: { bookingStartDate: "2026-02-30" } }),
+  /Booking start date must be a valid date in YYYY-MM-DD format/
+)
+assert.throws(
+  () => sanitizeStudioBookingFlowConfigInput({ normal: { bookingStartDate: 20260720 } }),
+  /Booking start date must be a valid date in YYYY-MM-DD format/
+)
+
+const futureBookingStartFlow = parseStudioBookingFlowConfig({
+  normal: {
+    bookingStartDate: "2026-07-20",
+    maxAdvanceBookingDays: 14,
+    memberMaxAdvanceBookingDays: 45,
+  },
+})
+const futureStandardRange = resolveAdvanceBookingDateRange({
+  timeZone: "Europe/Dublin",
+  bookingStartDate: futureBookingStartFlow.normal.bookingStartDate,
+  maxAdvanceBookingDays: getEffectiveMaxAdvanceBookingDays({ normal: futureBookingStartFlow.normal }),
+  now: new Date("2026-07-01T10:00:00.000Z"),
+})
+assert.deepEqual(futureStandardRange, {
+  today: "2026-07-01",
+  startDate: "2026-07-20",
+  endDate: "2026-08-02",
+  maxAdvanceBookingDays: 14,
+})
+assert.equal(
+  isDateWithinAdvanceBookingWindow({
+    date: "2026-07-19",
+    timeZone: "Europe/Dublin",
+    bookingStartDate: futureBookingStartFlow.normal.bookingStartDate,
+    maxAdvanceBookingDays: futureBookingStartFlow.normal.maxAdvanceBookingDays,
+    now: new Date("2026-07-01T10:00:00.000Z"),
+  }),
+  false
+)
+for (const date of ["2026-07-20", "2026-08-02"]) {
+  assert.equal(
+    isDateWithinAdvanceBookingWindow({
+      date,
+      timeZone: "Europe/Dublin",
+      bookingStartDate: futureBookingStartFlow.normal.bookingStartDate,
+      maxAdvanceBookingDays: futureBookingStartFlow.normal.maxAdvanceBookingDays,
+      now: new Date("2026-07-01T10:00:00.000Z"),
+    }),
+    true
+  )
+}
+assert.equal(
+  isDateWithinAdvanceBookingWindow({
+    date: "2026-08-03",
+    timeZone: "Europe/Dublin",
+    bookingStartDate: futureBookingStartFlow.normal.bookingStartDate,
+    maxAdvanceBookingDays: futureBookingStartFlow.normal.maxAdvanceBookingDays,
+    now: new Date("2026-07-01T10:00:00.000Z"),
+  }),
+  false
+)
+
+const futureMemberRange = resolveAdvanceBookingDateRange({
+  timeZone: "Europe/Dublin",
+  bookingStartDate: futureBookingStartFlow.normal.bookingStartDate,
+  maxAdvanceBookingDays: getEffectiveMaxAdvanceBookingDays(
+    { normal: futureBookingStartFlow.normal },
+    { hasActiveMembership: true }
+  ),
+  now: new Date("2026-07-01T10:00:00.000Z"),
+})
+assert.equal(futureMemberRange.startDate, "2026-07-20")
+assert.equal(futureMemberRange.endDate, "2026-09-02")
+
+const futureDateOptions = buildAdvanceBookingDateOptions({
+  timeZone: "Europe/Dublin",
+  bookingStartDate: futureBookingStartFlow.normal.bookingStartDate,
+  maxAdvanceBookingDays: futureBookingStartFlow.normal.maxAdvanceBookingDays,
+  now: new Date("2026-07-01T10:00:00.000Z"),
+})
+assert.equal(futureDateOptions.length, 14)
+assert.deepEqual(futureDateOptions[0], {
+  date: "2026-07-20",
+  label: "Mon, Jul 20",
+  isToday: false,
+  isTomorrow: false,
+})
+assert.equal(futureDateOptions.at(-1)?.date, "2026-08-02")
+
+const elapsedStartRange = resolveAdvanceBookingDateRange({
+  timeZone: "Europe/Dublin",
+  bookingStartDate: "2026-06-01",
+  maxAdvanceBookingDays: 14,
+  now: new Date("2026-07-01T10:00:00.000Z"),
+})
+assert.equal(elapsedStartRange.startDate, "2026-07-01")
+assert.equal(elapsedStartRange.endDate, "2026-07-14")
+
+const currentDateOptions = buildAdvanceBookingDateOptions({
+  timeZone: "Europe/Dublin",
+  maxAdvanceBookingDays: 2,
+  now: new Date("2026-07-01T10:00:00.000Z"),
+})
+assert.equal(currentDateOptions[0]?.label, "Today")
+assert.equal(currentDateOptions[1]?.label, "Tomorrow")
+
+const dstDateOptions = buildAdvanceBookingDateOptions({
+  timeZone: "Europe/Dublin",
+  bookingStartDate: "2026-03-28",
+  maxAdvanceBookingDays: 4,
+  now: new Date("2026-03-01T12:00:00.000Z"),
+})
+assert.deepEqual(dstDateOptions.map((option) => option.date), [
+  "2026-03-28",
+  "2026-03-29",
+  "2026-03-30",
+  "2026-03-31",
+])
+assert.equal(
+  isDateWithinAdvanceBookingWindow({
+    date: "not-a-date",
+    timeZone: "Europe/Dublin",
+    maxAdvanceBookingDays: 14,
+    now: new Date("2026-07-01T10:00:00.000Z"),
+  }),
+  false
+)
+
+const timezoneBoundaryNow = new Date("2026-07-01T23:30:00.000Z")
+assert.equal(
+  resolveAdvanceBookingDateRange({
+    timeZone: "Europe/Dublin",
+    maxAdvanceBookingDays: 2,
+    now: timezoneBoundaryNow,
+  }).startDate,
+  "2026-07-02"
+)
+assert.equal(
+  resolveAdvanceBookingDateRange({
+    timeZone: "America/Los_Angeles",
+    maxAdvanceBookingDays: 2,
+    now: timezoneBoundaryNow,
+  }).startDate,
+  "2026-07-01"
 )
 
 const memberBookingWindowFallbackFlow = parseStudioBookingFlowConfig({

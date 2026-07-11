@@ -18,6 +18,7 @@
     "test:membership:rebilling": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-rebilling-retry-logic.ts",
     "test:booking": "TEST_BOOKING_SUBDOMAIN=${TEST_BOOKING_SUBDOMAIN:-zenith} node scripts/tests/booking-payment-subscription.mjs",
     "test:booking:flow-config": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-config-logic.ts",
+    "test:booking:start-date-server": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-start-date-server-logic.ts",
     "test:booking:plan-savings": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-plan-savings-logic.ts",
     "test:booking:selection-price-display": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-selection-price-display-logic.ts",
     "test:booking:multi-seat": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-multi-seat-regression-logic.ts",

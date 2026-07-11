@@ -5,6 +5,12 @@ import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
 import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import {
+  getBookingStartDate,
+  getMaxAdvanceBookingDays,
+  isInstantWithinAdvanceBookingWindow,
+} from "@/lib/booking-window"
+import { resolveClassSessionTimeZone } from "@/lib/timezone"
 
 // POST - Create a checkout session for booking
 export async function POST(
@@ -38,6 +44,8 @@ export async function POST(
       select: {
         id: true,
         name: true,
+        country: true,
+        timezone: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
@@ -45,6 +53,7 @@ export async function POST(
         stripeCurrency: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
+        appConfig: { select: { bookingFlowConfig: true } },
         stripeAccounts: {
           orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
           select: {
@@ -86,6 +95,21 @@ export async function POST(
 
     if (new Date(classSession.startTime) < new Date()) {
       return NextResponse.json({ error: "This class has already started" }, { status: 400 })
+    }
+
+    const bookingWindowTimeZone = resolveClassSessionTimeZone({
+      classSessionTimeZone: classSession.timezone,
+      locationTimeZone: classSession.location.timezone,
+      studioTimeZone: studio.timezone,
+      country: studio.country,
+    })
+    if (!isInstantWithinAdvanceBookingWindow({
+      instant: classSession.startTime,
+      timeZone: bookingWindowTimeZone,
+      maxAdvanceBookingDays: getMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig),
+      bookingStartDate: getBookingStartDate(studio.appConfig?.bookingFlowConfig),
+    })) {
+      return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
     }
 
     const paymentAccount = resolveStripeAccountFromStudio(studio, {

@@ -14,6 +14,7 @@ import {
 } from "@/lib/booking-flow-presentation"
 import {
   clientHasActiveMembershipForBookingWindow,
+  getBookingStartDate,
   getEffectiveMaxAdvanceBookingDays,
   isDateWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
@@ -93,6 +94,7 @@ export async function GET(
     const maxAdvanceBookingDays = getEffectiveMaxAdvanceBookingDays(studio.appConfig?.bookingFlowConfig, {
       hasActiveMembership,
     })
+    const bookingStartDate = getBookingStartDate(studio.appConfig?.bookingFlowConfig)
     if (
       date &&
       !classSessionId &&
@@ -100,6 +102,7 @@ export async function GET(
         date,
         timeZone: slotTimeZone,
         maxAdvanceBookingDays,
+        bookingStartDate,
       })
     ) {
       return NextResponse.json([], {

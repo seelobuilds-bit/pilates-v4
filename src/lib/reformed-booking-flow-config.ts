@@ -55,6 +55,7 @@ export function buildReformedBookingFlowConfig(): StudioBookingFlowConfig {
       defaultPublicView: "guided",
       publicViewToggleEnabled: true,
       buyCreditsOnlyEnabled: true,
+      bookingStartDate: null,
       maxAdvanceBookingDays: 14,
       memberMaxAdvanceBookingDays: 14,
       hideClassTypeNames: false,

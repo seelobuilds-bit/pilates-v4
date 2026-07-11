@@ -68,6 +68,7 @@ export type StudioNormalBookingFlow = {
   defaultPublicView: "guided" | "schedule"
   publicViewToggleEnabled: boolean
   buyCreditsOnlyEnabled: boolean
+  bookingStartDate: string | null
   maxAdvanceBookingDays: number
   memberMaxAdvanceBookingDays: number
   hideClassTypeNames: boolean
@@ -129,6 +130,7 @@ export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
     defaultPublicView: "guided",
     publicViewToggleEnabled: true,
     buyCreditsOnlyEnabled: true,
+    bookingStartDate: null,
     maxAdvanceBookingDays: 14,
     memberMaxAdvanceBookingDays: 14,
     hideClassTypeNames: false,
@@ -291,6 +293,16 @@ function normalizeOptionalText(value: unknown) {
   if (value === undefined || value === null) return null
   const text = String(value).trim()
   return text.length > 0 ? text : null
+}
+
+function normalizeDateOnly(value: unknown) {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null
+
+  const parsed = new Date(`${trimmed}T00:00:00.000Z`)
+  if (Number.isNaN(parsed.getTime())) return null
+  return parsed.toISOString().slice(0, 10) === trimmed ? trimmed : null
 }
 
 function normalizeStringList(value: unknown) {
@@ -764,6 +776,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
         typeof normalSource.buyCreditsOnlyEnabled === "boolean"
           ? normalSource.buyCreditsOnlyEnabled
           : DEFAULT_STUDIO_BOOKING_FLOW_CONFIG.normal.buyCreditsOnlyEnabled,
+      bookingStartDate: normalizeDateOnly(normalSource.bookingStartDate),
       maxAdvanceBookingDays,
       memberMaxAdvanceBookingDays,
       hideClassTypeNames:
@@ -864,6 +877,7 @@ function mergeLocationOverride(
     defaultPublicView: base.defaultPublicView,
     publicViewToggleEnabled: base.publicViewToggleEnabled,
     buyCreditsOnlyEnabled: base.buyCreditsOnlyEnabled,
+    bookingStartDate: base.bookingStartDate,
     maxAdvanceBookingDays: base.maxAdvanceBookingDays,
     memberMaxAdvanceBookingDays: base.memberMaxAdvanceBookingDays,
     hideClassTypeNames: base.hideClassTypeNames,
@@ -1001,6 +1015,7 @@ export function resolveClassBookingFlow(args: {
     defaultPublicView: studioConfig.normal.defaultPublicView,
     publicViewToggleEnabled: studioConfig.normal.publicViewToggleEnabled,
     buyCreditsOnlyEnabled: studioConfig.normal.buyCreditsOnlyEnabled,
+    bookingStartDate: studioConfig.normal.bookingStartDate,
     maxAdvanceBookingDays: studioConfig.normal.maxAdvanceBookingDays,
     memberMaxAdvanceBookingDays: studioConfig.normal.memberMaxAdvanceBookingDays,
     hideClassTypeNames: studioConfig.normal.hideClassTypeNames,
@@ -1054,8 +1069,37 @@ export function resolveClassBookingFlowForLocation(args: {
   return override ? mergeLocationOverride(base, override) : base
 }
 
-export function sanitizeStudioBookingFlowConfigInput(value: unknown) {
-  return parseStudioBookingFlowConfig(value)
+export function sanitizeStudioBookingFlowConfigInput(
+  value: unknown,
+  options?: { existingValue?: unknown }
+) {
+  const parsed = parseJsonish<Record<string, unknown>>(value)
+  const normalSource = isRecord(parsed?.normal) ? parsed.normal : null
+  const hasBookingStartDate = Boolean(
+    normalSource && Object.prototype.hasOwnProperty.call(normalSource, "bookingStartDate")
+  )
+  const bookingStartDate = normalSource?.bookingStartDate
+
+  if (
+    hasBookingStartDate &&
+    bookingStartDate !== undefined &&
+    bookingStartDate !== null &&
+    !(typeof bookingStartDate === "string" && bookingStartDate.trim() === "") &&
+    normalizeDateOnly(bookingStartDate) === null
+  ) {
+    throw new Error("Booking start date must be a valid date in YYYY-MM-DD format")
+  }
+
+  const sanitized = parseStudioBookingFlowConfig(value)
+  if (hasBookingStartDate || !options) return sanitized
+
+  return {
+    ...sanitized,
+    normal: {
+      ...sanitized.normal,
+      bookingStartDate: parseStudioBookingFlowConfig(options.existingValue).normal.bookingStartDate,
+    },
+  }
 }
 
 export function sanitizeClassBookingFlowOverrideInput(value: unknown) {

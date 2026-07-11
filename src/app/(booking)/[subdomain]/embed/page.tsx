@@ -17,7 +17,8 @@ import { Switch } from "@/components/ui/switch"
 import { resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveEmbedFontFamily, resolveEmbedFontGoogleHref, resolveEmbedFontKey } from "@/lib/embed-fonts"
 import { startEmbedAutoResize } from "@/lib/embed-resize"
-import { formatDateInTimeZone, formatTimeInTimeZone, getDatePartsInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
+import { formatDateInTimeZone, formatTimeInTimeZone, resolveLocationTimeZone } from "@/lib/timezone"
+import { buildAdvanceBookingDateOptions } from "@/lib/booking-window"
 import {
   type BookingFlowIntroOffer,
   type BookingFlowMode,
@@ -1109,8 +1110,6 @@ export default function BookingPage() {
   }
 
   function getAvailableDates() {
-    const dates: { date: string; label: string; subLabel?: string; isToday: boolean; isTomorrow: boolean }[] = []
-    const today = new Date()
     const calendarTimeZone =
       selectedLocation?.timezone ||
       studioData?.timezone ||
@@ -1120,33 +1119,26 @@ export default function BookingPage() {
         ? scheduleLocationId
         : selectedLocation?.id || null
     const maxAdvanceBookingDays = resolveClientMaxAdvanceBookingDays(studioData, client, bookingWindowLocationId)
-    for (let i = 0; i < maxAdvanceBookingDays; i++) {
-      const date = new Date(today)
-      date.setDate(today.getDate() + i)
-      const dateStr = getDatePartsInTimeZone(date, calendarTimeZone).date
-      const weekday = formatDateInTimeZone(date, calendarTimeZone, { weekday: "short" })
-      const monthDay = formatDateInTimeZone(date, calendarTimeZone, { month: "short", day: "numeric" })
-      dates.push({
-        date: dateStr,
-        label: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${weekday}, ${monthDay}`,
-        subLabel: i <= 1 ? undefined : undefined,
-        isToday: i === 0,
-        isTomorrow: i === 1
-      })
-    }
-    return dates
+    return buildAdvanceBookingDateOptions({
+      timeZone: calendarTimeZone,
+      maxAdvanceBookingDays,
+      bookingStartDate: studioData?.bookingFlowConfig?.normal.bookingStartDate,
+    })
   }
 
   const availableDates = getAvailableDates()
-  const tomorrowDate = availableDates.find((d) => d.isTomorrow)?.date ?? availableDates[0]?.date ?? ""
+  const preferredInitialDate = availableDates.find((d) => d.isTomorrow)?.date ?? availableDates[0]?.date ?? ""
+  const scheduleDateIsAvailable = availableDates.some((date) => date.date === scheduleDate)
+  const selectedDateIsAvailable = availableDates.some((date) => date.date === selectedDate)
   const visibleDateCount = isCompactMobile ? 3 : 5
   const maxDateOffset = Math.max(0, availableDates.length - visibleDateCount)
   const visibleDates = availableDates.slice(dateOffset, dateOffset + visibleDateCount)
 
   useEffect(() => {
-    if (bookingView !== "schedule" || step === "checkout" || scheduleDate || !tomorrowDate) return
-    setScheduleDate(tomorrowDate)
-  }, [bookingView, scheduleDate, step, tomorrowDate])
+    if (bookingView !== "schedule" || step === "checkout" || !preferredInitialDate) return
+    if (scheduleDateIsAvailable) return
+    setScheduleDate(preferredInitialDate)
+  }, [bookingView, preferredInitialDate, scheduleDateIsAvailable, step])
 
   useEffect(() => {
     if (bookingView !== "schedule" || step === "checkout" || !scheduleDate) return
@@ -1160,10 +1152,11 @@ export default function BookingPage() {
   }, [dateOffset, maxDateOffset])
 
   useEffect(() => {
-    if (step !== "time" || selectedDate || !tomorrowDate) return
-    setSelectedDate(tomorrowDate)
+    if (step !== "time" || !preferredInitialDate) return
+    if (selectedDateIsAvailable) return
+    setSelectedDate(preferredInitialDate)
     setDateOffset(0)
-  }, [step, selectedDate, tomorrowDate])
+  }, [preferredInitialDate, selectedDateIsAvailable, step])
 
   function selectLocationAndContinue(loc: Location) {
     setCheckoutIntent("booking")
@@ -1200,7 +1193,7 @@ export default function BookingPage() {
     setSelectedScheduleSlots([])
     setSelectedTeacher(t)
     setSelectedSlot(null)
-    setSelectedDate((prev) => prev || tomorrowDate)
+    setSelectedDate((prev) => prev || preferredInitialDate)
     setDateOffset(0)
     setWaitlistIntent(false)
     setWaitlistClaim(null)

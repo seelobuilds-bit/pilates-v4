@@ -9,6 +9,7 @@ import {
 import { buildReformedBookingFlowConfig } from "../../src/lib/reformed-booking-flow-config"
 
 const studioConfig = parseStudioBookingFlowConfig(buildReformedBookingFlowConfig())
+assert.equal(studioConfig.normal.bookingStartDate, null, "Reformed should not have a booking start-date restriction")
 
 function flowFor(locationName: string) {
   return resolveClassBookingFlowForLocation({

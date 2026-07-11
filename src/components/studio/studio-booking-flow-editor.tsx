@@ -617,7 +617,28 @@ export function StudioBookingFlowEditor(props: {
           </div>
           <div className="space-y-2">
             <Label htmlFor="maxAdvanceBookingDays">Book ahead window</Label>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="rounded-xl border border-gray-200 bg-white p-4">
+                <Label htmlFor="bookingStartDate" className="text-sm font-semibold text-gray-900">
+                  First bookable class date
+                </Label>
+                <Input
+                  id="bookingStartDate"
+                  type="date"
+                  value={value.normal.bookingStartDate || ""}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    setNormal((normal) => ({
+                      ...normal,
+                      bookingStartDate: event.target.value || null,
+                    }))
+                  }}
+                  className="mt-2"
+                />
+                <p className="mt-2 text-xs text-gray-500">
+                  Leave blank to start from today. The booking window runs from the later of today or this date.
+                </p>
+              </div>
               <div className="rounded-xl border border-gray-200 bg-white p-4">
                 <Label htmlFor="maxAdvanceBookingDays" className="text-sm font-semibold text-gray-900">
                   Standard clients

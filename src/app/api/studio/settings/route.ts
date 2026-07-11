@@ -232,7 +232,11 @@ export async function PATCH(request: NextRequest) {
     const [currentStudio, isDemoStudio] = await Promise.all([
       db.studio.findUnique({
         where: { id: auth.studioId },
-        select: { id: true, country: true },
+        select: {
+          id: true,
+          country: true,
+          appConfig: { select: { bookingFlowConfig: true } },
+        },
       }),
       isDemoStudioId(auth.studioId),
     ])
@@ -353,10 +357,20 @@ export async function PATCH(request: NextRequest) {
       appConfig?.featureVisibilityConfig === undefined
         ? undefined
         : sanitizeStudioFeatureVisibilityInput(appConfig.featureVisibilityConfig)
-    const nextBookingFlowConfig =
-      appConfig?.bookingFlowConfig === undefined
-        ? undefined
-        : sanitizeStudioBookingFlowConfigInput(appConfig.bookingFlowConfig)
+    let nextBookingFlowConfig: ReturnType<typeof sanitizeStudioBookingFlowConfigInput> | undefined
+    try {
+      nextBookingFlowConfig =
+        appConfig?.bookingFlowConfig === undefined
+          ? undefined
+          : sanitizeStudioBookingFlowConfigInput(appConfig.bookingFlowConfig, {
+              existingValue: currentStudio.appConfig?.bookingFlowConfig,
+            })
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Invalid booking flow configuration" },
+        { status: 400 }
+      )
+    }
 
     const studio = await db.studio.update({
       where: { id: auth.studioId },
