@@ -1,0 +1,103 @@
+import { toMinorCurrencyAmount } from "./currency-minor-units"
+
+export type BookingCashAllocation = {
+  classSessionId: string
+  seatNumber: number
+  amountMinor: number
+}
+
+export type BookingSeatPrice = {
+  classSessionId: string
+  seatNumber: number
+  priceMajor: number
+}
+
+function requireSafeMinorAmount(value: unknown) {
+  const amount = Number(value)
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    throw new Error("Booking cash allocation must be a non-negative minor-unit integer")
+  }
+  return amount
+}
+
+function allocationKey(classSessionId: string, seatNumber: number) {
+  return `${classSessionId}:${seatNumber}`
+}
+
+export function buildBookingCashAllocations(input: {
+  seats: readonly BookingSeatPrice[]
+  creditFundedSeatCount: number
+  currency: string
+}) {
+  const creditFundedSeatCount = Math.min(
+    input.seats.length,
+    Math.max(0, Math.trunc(input.creditFundedSeatCount))
+  )
+
+  return input.seats.map((seat, index): BookingCashAllocation => ({
+    classSessionId: seat.classSessionId,
+    seatNumber: seat.seatNumber,
+    amountMinor:
+      index < creditFundedSeatCount
+        ? 0
+        : toMinorCurrencyAmount(seat.priceMajor, input.currency),
+  }))
+}
+
+export function parseBookingCashAllocations(value: unknown) {
+  if (!Array.isArray(value)) return null
+
+  const seen = new Set<string>()
+  return value.map((entry): BookingCashAllocation => {
+    if (!entry || typeof entry !== "object") {
+      throw new Error("Booking cash allocation entry is invalid")
+    }
+    const record = entry as Record<string, unknown>
+    const classSessionId = String(record.classSessionId || "").trim()
+    const seatNumber = Number(record.seatNumber)
+    if (!classSessionId || !Number.isSafeInteger(seatNumber) || seatNumber <= 0) {
+      throw new Error("Booking cash allocation identity is invalid")
+    }
+    const key = allocationKey(classSessionId, seatNumber)
+    if (seen.has(key)) throw new Error("Booking cash allocation contains a duplicate seat")
+    seen.add(key)
+
+    return {
+      classSessionId,
+      seatNumber,
+      amountMinor: requireSafeMinorAmount(record.amountMinor),
+    }
+  })
+}
+
+export function findBookingCashAllocationMinor(
+  value: unknown,
+  classSessionId: string,
+  seatNumber: number
+) {
+  const allocations = parseBookingCashAllocations(value)
+  if (!allocations) return null
+  const allocation = allocations.find(
+    (entry) =>
+      entry.classSessionId === classSessionId && entry.seatNumber === seatNumber
+  )
+  if (!allocation) throw new Error("Payment is missing a booking cash allocation")
+  return allocation.amountMinor
+}
+
+/**
+ * Existing single-booking payments are safe to infer from the whole Payment.
+ * Historical shared payments are deliberately left unknown instead of using
+ * the old averaged Booking.paidAmount value.
+ */
+export function resolveRefundableBookingCashMinor(input: {
+  cashPaidAmountMinor?: number | null
+  paymentAmountMinor: number
+  paymentBookingCount: number
+}) {
+  if (input.cashPaidAmountMinor !== null && input.cashPaidAmountMinor !== undefined) {
+    return requireSafeMinorAmount(input.cashPaidAmountMinor)
+  }
+  const paymentAmountMinor = requireSafeMinorAmount(input.paymentAmountMinor)
+  return input.paymentBookingCount === 1 ? paymentAmountMinor : null
+}

@@ -32,7 +32,9 @@ function run() {
   assert.match(scheduleConfirmPaymentRoute, /stripe\.paymentIntents\.retrieve/)
   assert.match(scheduleConfirmPaymentRoute, /getStripeRequestOptions\(runtime\)/)
   assert.match(scheduleConfirmPaymentRoute, /lockClassSession/)
-  assert.match(scheduleConfirmPaymentRoute, /stripe\.refunds\.create/)
+  assert.match(scheduleConfirmPaymentRoute, /reservePaymentRefundAttempt/)
+  assert.match(scheduleConfirmPaymentRoute, /executeReservedPaymentRefund/)
+  assert.doesNotMatch(scheduleConfirmPaymentRoute, /stripe\.refunds\.create/)
 
   const scheduleDetailRoute = read("src/app/api/mobile/schedule/[sessionId]/route.ts")
   assert.match(scheduleDetailRoute, /function resolveClientBookingAction/)

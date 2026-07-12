@@ -29,6 +29,9 @@ Project: Pilates v4
   - `checkout.session.completed`
   - `payment_intent.succeeded`
   - `payment_intent.payment_failed`
+  - `refund.created`
+  - `refund.updated`
+  - `refund.failed`
   - `charge.refunded`
   - `account.updated`
   - `customer.subscription.updated`

@@ -32,6 +32,7 @@ import {
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
+import { buildBookingCashAllocations } from "@/lib/booking-cash-allocation"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -418,7 +419,7 @@ export async function POST(
 
     const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
-    const singleSeatPrices = orderedClassSessions.flatMap((session) => {
+    const bookingSeatPrices = orderedClassSessions.flatMap((session) => {
       const sessionFlow = resolveClassBookingFlowForLocation({
         studioConfig: studio.appConfig?.bookingFlowConfig,
         classOverride: session.classType.bookingFlowConfig,
@@ -436,8 +437,13 @@ export async function POST(
         flow: sessionFlow,
         offerId: sessionOffer?.id,
       })
-      return Array.from({ length: quantityForSession(session.id) }, () => price)
+      return Array.from({ length: quantityForSession(session.id) }, (_, index) => ({
+        classSessionId: session.id,
+        seatNumber: index + 1,
+        priceMajor: price,
+      }))
     })
+    const singleSeatPrices = bookingSeatPrices.map((entry) => entry.priceMajor)
     const existingCreditBalance = bookingType === "single" && rawUseCredit !== true
       ? 0
       : await db.$transaction((tx) =>
@@ -456,8 +462,6 @@ export async function POST(
         .slice(Math.max(0, includedCredits + existingCreditsApplied))
         .reduce((sum, price) => sum + price, 0)
     }
-    const singleCheckoutAmount = singleSeatPrices.reduce((sum, price) => sum + price, 0)
-
     if (bookingType === "recurring") {
       if (!("billingInterval" in bookingOffer)) {
         return NextResponse.json({ error: "This class does not have a matching membership offer" }, { status: 400 })
@@ -499,6 +503,11 @@ export async function POST(
       const existingCreditsApplied = existingCreditsAppliedFor(creditsPerInterval)
       const recurringTotalAmount = recurringBaseAmount + extraDropInAmountAfterExistingCredits(creditsPerInterval)
       const recurringAmountMinor = toMinorCurrencyAmount(recurringTotalAmount, currency)
+      const bookingCashAllocations = buildBookingCashAllocations({
+        seats: bookingSeatPrices,
+        creditFundedSeatCount: creditsPerInterval + existingCreditsApplied,
+        currency,
+      })
       const paymentIntent = await stripe.paymentIntents.create(
         {
           amount: recurringAmountMinor,
@@ -557,6 +566,7 @@ export async function POST(
           stripeConnectedAccountId: paymentRoute.accountScopeId,
           stripeProcessor: paymentRoute.processor,
           description: `${classSession.classType.name} - ${recurringLabel}`,
+          bookingCashAllocations,
           studioId: studio.id,
           clientId: client.id,
         },
@@ -596,6 +606,14 @@ export async function POST(
       ? singleSeatPrices.slice(existingCreditsApplied).reduce((sum, price) => sum + price, 0)
       : baseTotalAmount + extraDropInAmountAfterExistingCredits(creditsPurchased)
     const amountMinor = toMinorCurrencyAmount(totalAmount, currency)
+    const bookingCashAllocations = buildBookingCashAllocations({
+      seats: bookingSeatPrices,
+      creditFundedSeatCount:
+        bookingType === "single"
+          ? existingCreditsApplied
+          : creditsPurchased + existingCreditsApplied,
+      currency,
+    })
 
     if (amountMinor <= 0) {
       return NextResponse.json(
@@ -660,6 +678,7 @@ export async function POST(
         stripeConnectedAccountId: paymentRoute.accountScopeId,
         stripeProcessor: paymentRoute.processor,
         description: `${classSession.classType.name} - ${bookingOffer.label}`,
+        bookingCashAllocations,
         studioId: studio.id,
         clientId: client.id,
       },

@@ -367,7 +367,13 @@ try {
       `Payment should persist ${settlementField} as durable backup settlement evidence`
     )
   }
-  assert.doesNotMatch(schema, /@@index\(\[stripeProcessor(?:,|\])/)
+  for (const modelName of ["Payment", "ClientStripeCustomer", "ClientBookingPlan", "VaultSubscriber"]) {
+    assert.doesNotMatch(
+      modelBlock(schema, modelName),
+      /@@index\(\[stripeProcessor(?:,|\])/,
+      `${modelName} should not gain a broad processor-only rollout index`
+    )
+  }
 
   const sql = readFileSync(join(root, "prisma/sql/add_backup_stripe_processor.sql"), "utf8")
   for (const tableName of ["Payment", "ClientStripeCustomer", "ClientBookingPlan", "VaultSubscriber"]) {
@@ -522,9 +528,10 @@ try {
     "src/app/api/booking/[subdomain]/confirm-payment/route.ts",
     "src/app/api/mobile/schedule/confirm-payment/route.ts",
   ]) {
+    const refundSource = readFileSync(join(root, refundPath), "utf8")
     assert.match(
-      readFileSync(join(root, refundPath), "utf8"),
-      /idempotencyKey: `[^`]*refund:/,
+      refundSource,
+      /(?:idempotencyKey: `[^`]*refund:|requestPaymentRefund\(|reservePaymentRefundAttempt\()/,
       `${refundPath} should make automatic refund retries idempotent`
     )
   }
@@ -585,7 +592,8 @@ try {
     "payment, checkout, refund, subscription, and invoice webhook handlers should enforce account scope"
   )
   assert.match(webhookSource, /handlePaymentSucceeded\(paymentIntent, webhookContext\)/)
-  assert.match(webhookSource, /handleRefund\(charge, webhookContext\)/)
+  assert.match(webhookSource, /handleRefundLifecycle\(refund, event, webhookContext\)/)
+  assert.match(webhookSource, /handleChargeRefunded\(charge, event, webhookContext\)/)
   assert.match(webhookSource, /handleInvoicePaymentSucceeded\(invoice, webhookContext\)/)
 
   for (const lookupPattern of [
@@ -599,14 +607,18 @@ try {
       "Stripe webhook object lookups should respect the persisted processor namespace"
     )
   }
+  const refundServiceSource = readFileSync(
+    join(root, "src/lib/payment-refund-service.ts"),
+    "utf8"
+  )
   assert.match(
-    webhookSource,
-    /handleRefund[\s\S]*where: \{\s*stripeProcessor: context\.processor,\s*OR: \[[\s\S]*stripeChargeId: charge\.id[\s\S]*stripePaymentIntentId: paymentIntentId/,
+    refundServiceSource,
+    /findStrictlyScopedPayment[\s\S]*stripeProcessor: input\.processor[\s\S]*stripePaymentIntentId[\s\S]*stripeChargeId/,
     "refund webhook lookup should stay processor-scoped while supporting charge or PaymentIntent reconciliation"
   )
   assert.match(
     webhookSource,
-    /stripeConnectedAccountId: payment\.stripeConnectedAccountId \|\| context\.accountScopeId/,
+    /stripeConnectedAccountId:\s*(?:currentPayment|payment)\.stripeConnectedAccountId \|\| context\.accountScopeId/,
     "webhooks should preserve an existing owning-account pin before using the verified event scope"
   )
   assert.ok(
@@ -624,8 +636,8 @@ try {
   )
   assert.match(
     webhookSource,
-    /lockClassSession\(tx, classSessionId\)[\s\S]*existingPaymentBookingInTransaction[\s\S]*DUPLICATE_PAYMENT/,
-    "parallel webhook deliveries should recheck payment booking idempotency inside the class lock"
+    /lockClassSession\(tx, classSessionId\)[\s\S]*paymentBookings[\s\S]*PAYMENT_REPLAY/,
+    "parallel webhook deliveries should recheck fulfilled payment bookings inside the class lock"
   )
   assert.match(
     webhookSource,

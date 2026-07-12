@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
+  classifyBookingFunding,
   getNonRefundableCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
 import { hasRestorableCreditForUntrackedBooking } from "@/lib/location-scoped-credits"
+import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { resolveRefundableBookingCashMinor } from "@/lib/booking-cash-allocation"
+import { isPaymentSafelySettledForCancellation } from "@/lib/customer-booking-cancellation-safety"
 
 export async function GET(
   request: NextRequest,
@@ -21,6 +25,7 @@ export async function GET(
         id: true,
         nonRefundableCancellationHours: true,
         locationScopedCreditsEnabled: true,
+        stripeCurrency: true,
       },
     })
 
@@ -46,17 +51,30 @@ export async function GET(
       include: {
         payment: {
           select: {
+            amount: true,
             currency: true,
+            status: true,
+            _count: { select: { bookings: true } },
           },
         },
         creditLedger: {
           where: {
             OR: [
-              { delta: { lt: 0 }, reason: { in: ["booking", "mobile_booking", "membership_future_booking_settled"] } },
+              { delta: { lt: 0 } },
               { reason: "membership_future_booking" },
             ],
           },
           select: { id: true, delta: true, reason: true },
+        },
+        refunds: {
+          where: { source: "BOOKING_CANCELLATION" },
+          orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+          take: 1,
+          select: {
+            amountMinor: true,
+            reason: true,
+            status: true,
+          },
         },
         classSession: {
           include: {
@@ -74,13 +92,18 @@ export async function GET(
 
     // Add cancellation policy info to each booking
     const bookingsWithPolicy = await Promise.all(bookings.map(async (booking) => {
-      const { payment, creditLedger, ...bookingResponse } = booking
+      const { payment, creditLedger, refunds, ...bookingResponse } = booking
+      const existingCancellationRefund = refunds[0] || null
       const classStartTime = new Date(booking.classSession.startTime)
       const now = new Date()
       const hoursUntilClass = (classStartTime.getTime() - now.getTime()) / (1000 * 60 * 60)
-      const hasFutureReservation = creditLedger.some((entry) => entry.reason === "membership_future_booking")
-      const hasSettledFutureReservation = creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
-      const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
+      const funding = classifyBookingFunding({
+        paymentId: booking.paymentId,
+        hasPaymentRecord: Boolean(payment),
+        paidAmount: booking.paidAmount,
+        creditLedger,
+      })
+      const isUnsettledFutureReservation = funding.isUnsettledFutureCreditReservation
       
       let canCancel = false
       let cancellationInfo = ""
@@ -88,21 +111,82 @@ export async function GET(
         type: "FREE" | "LATE" | "NO_REFUND"
         lateFeePercent: number
         refundAmount: number
+        refundCurrency: string
         refundStatus: string
         creditRestored: boolean
       } | null = null
       
       if (booking.status === "CANCELLED") {
         cancellationInfo = "Already cancelled"
-      } else if (classStartTime < now) {
+      } else if (classStartTime < now && !existingCancellationRefund) {
         cancellationInfo = "Class has passed"
       } else {
         const nonRefundableCancellationHours = getNonRefundableCancellationHours(studio.nonRefundableCancellationHours)
-        const hasSpentCreditLedger = creditLedger.some((entry) => entry.delta < 0)
+        if (existingCancellationRefund) {
+          const persistedType = existingCancellationRefund.reason?.match(
+            /^CLIENT_(FREE|LATE|NO_REFUND)_V1$/
+          )?.[1] as "FREE" | "LATE" | "NO_REFUND" | undefined
+          const refundCurrency = payment?.currency || studio.stripeCurrency || "usd"
+          if (!persistedType) {
+            return {
+              ...bookingResponse,
+              canCancel: false,
+              cancellationInfo:
+                "This refund needs studio review before cancellation can continue.",
+              cancellationPolicy: null,
+              hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+            }
+          }
+          const cancellationInfoByStatus: Record<string, string> = {
+            SUCCEEDED:
+              "Your refund succeeded. Continue to finish the booking cancellation.",
+            REQUESTING:
+              "Your original refund request is being reconciled. Continue to check it safely.",
+            PENDING:
+              "Your refund is pending with Stripe. Continue to check its status safely.",
+            REQUIRES_ACTION:
+              "Your refund needs additional action. Continue for the latest status.",
+            FAILED:
+              "Your original refund did not complete. Continue to retry the same cancellation safely.",
+            CANCELED:
+              "Your original refund was cancelled. Continue to retry the same cancellation safely.",
+          }
+          return {
+            ...bookingResponse,
+            canCancel: true,
+            cancellationInfo:
+              cancellationInfoByStatus[existingCancellationRefund.status] ||
+              "Continue to reconcile your original cancellation.",
+            cancellationPolicy: {
+              type: persistedType,
+              lateFeePercent:
+                persistedType === "LATE" ? 50 : persistedType === "NO_REFUND" ? 100 : 0,
+              refundAmount: toMajorCurrencyAmount(
+                existingCancellationRefund.amountMinor,
+                refundCurrency
+              ),
+              refundCurrency,
+              refundStatus: existingCancellationRefund.status,
+              creditRestored: false,
+            },
+            hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+          }
+        }
+        if (payment && !isPaymentSafelySettledForCancellation(payment.status)) {
+          return {
+            ...bookingResponse,
+            membershipCreditStatus: bookingResponse.membershipCreditStatus,
+            canCancel: false,
+            cancellationInfo:
+              "This payment is still being finalized. You can cancel once payment processing is complete.",
+            cancellationPolicy: null,
+            hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+          }
+        }
         const hasRestorableUntrackedCreditBooking =
           !booking.paymentId &&
           !payment &&
-          !hasSpentCreditLedger &&
+          !funding.hasSpentCreditLedger &&
           !isUnsettledFutureReservation &&
           (booking.paidAmount || 0) <= 0
             ? await hasRestorableCreditForUntrackedBooking(db, {
@@ -114,18 +198,46 @@ export async function GET(
                 bookingCreatedAt: booking.createdAt,
               })
             : false
-        const isCreditBooking =
-          !booking.paymentId &&
-          !payment &&
-          ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation || hasRestorableUntrackedCreditBooking)
-        const isSpentCreditBooking = isCreditBooking && !isUnsettledFutureReservation
-        const previewRefundAmount = (booking.paidAmount || 0) * 0.5
+        const isSpentCreditBooking =
+          funding.hasSpentCreditLedger ||
+          hasRestorableUntrackedCreditBooking ||
+          // Preserve the legacy imported-booking behaviour: a paidAmount with
+          // no Payment row is not safe evidence of a refundable Stripe charge.
+          (!funding.hasLinkedPayment && (booking.paidAmount || 0) > 0)
+        const refundCurrency = payment?.currency || studio.stripeCurrency || "usd"
+        const refundableCashMinor =
+          funding.kind === "DIRECT_PAYMENT" && payment
+            ? resolveRefundableBookingCashMinor({
+                cashPaidAmountMinor: booking.cashPaidAmountMinor,
+                paymentAmountMinor: payment.amount,
+                paymentBookingCount: payment._count.bookings,
+              })
+            : 0
+
+        if (funding.kind === "DIRECT_PAYMENT" && refundableCashMinor === null) {
+          return {
+            ...bookingResponse,
+            membershipCreditStatus: bookingResponse.membershipCreditStatus,
+            canCancel: false,
+            cancellationInfo:
+              "This older shared payment needs to be reviewed by the studio before it can be refunded safely.",
+            cancellationPolicy: null,
+            hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+          }
+        }
+
+        const policyPaidAmount =
+          funding.kind === "DIRECT_PAYMENT"
+            ? toMajorCurrencyAmount(refundableCashMinor || 0, refundCurrency)
+            : booking.paidAmount
+        const previewRefundAmount = (policyPaidAmount || 0) * 0.5
         const outcome = resolveBookingCancellationOutcome({
           hoursUntilClass,
           nonRefundableCancellationHours,
-          paidAmount: booking.paidAmount,
+          paidAmount: policyPaidAmount,
           isCreditBooking: isSpentCreditBooking,
-          formattedRefundAmount: formatCurrency(previewRefundAmount, payment?.currency || "usd"),
+          formattedRefundAmount: formatCurrency(previewRefundAmount, refundCurrency),
+          preview: true,
         })
 
         canCancel = true
@@ -136,6 +248,7 @@ export async function GET(
           type: outcome.cancellationType,
           lateFeePercent: outcome.lateFeePercent,
           refundAmount: outcome.refundAmount,
+          refundCurrency,
           refundStatus: outcome.refundStatus,
           creditRestored: isUnsettledFutureReservation ? false : outcome.shouldRestoreCredit,
         }

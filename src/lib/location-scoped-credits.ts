@@ -5,6 +5,8 @@ type CreditTx = Pick<
   "client" | "clientLocationCreditBalance" | "clientCreditLedger" | "clientBookingPlan" | "clientCreditGrant"
 >
 
+type BookingCreditReversalTx = CreditTx & Pick<Prisma.TransactionClient, "$queryRaw">
+
 type StudioCreditMode = {
   locationScopedCreditsEnabled?: boolean | null
 }
@@ -29,6 +31,8 @@ type CreditGrantInput = {
   sourceRow?: number | null
   metadata?: Prisma.InputJsonValue | null
 }
+
+export const BOOKING_CREDIT_DEBIT_REVERSAL_REASON = "booking_credit_debit_reversal"
 
 export function usesLocationScopedCredits(studio: StudioCreditMode | null | undefined) {
   return studio?.locationScopedCreditsEnabled === true
@@ -689,6 +693,205 @@ export async function decrementClientCreditGrant(
   })
 
   return { ok: true as const, balanceAfter }
+}
+
+/**
+ * Reverse the credit debit attached to a booking without minting a replacement
+ * grant. Grant-backed debits are returned to the exact grant they came from,
+ * retaining its location, plan, payment, and expiry. The canonical reversal
+ * ledger reason makes the operation idempotent for each booking.
+ */
+export async function reverseClientCreditDebitForBooking(
+  tx: BookingCreditReversalTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    bookingId: string
+    source: string
+    metadata?: Prisma.InputJsonValue | null
+    now?: Date
+  }
+) {
+  const debit = await tx.clientCreditLedger.findFirst({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      bookingId: input.bookingId,
+      delta: { lt: 0 },
+    },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      delta: true,
+      reason: true,
+      locationId: true,
+      paymentId: true,
+      clientBookingPlanId: true,
+      clientCreditGrantId: true,
+    },
+  })
+
+  if (!debit) {
+    return {
+      kind: "NO_DEBIT" as const,
+      restoredAmount: 0,
+      balanceAfter: null,
+      grantId: null,
+    }
+  }
+
+  // Serialise all reversal attempts for this booking before checking the
+  // idempotency ledger marker. A second transaction observes the first marker
+  // after it acquires this row lock.
+  await tx.$queryRaw(
+    Prisma.sql`SELECT id FROM "ClientCreditLedger" WHERE id = ${debit.id} FOR UPDATE`
+  )
+
+  const existingReversal = await tx.clientCreditLedger.findFirst({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      bookingId: input.bookingId,
+      reason: BOOKING_CREDIT_DEBIT_REVERSAL_REASON,
+    },
+    select: {
+      delta: true,
+      balanceAfter: true,
+      clientCreditGrantId: true,
+    },
+  })
+
+  if (existingReversal) {
+    return {
+      kind: "ALREADY_REVERSED" as const,
+      restoredAmount: existingReversal.delta,
+      balanceAfter: existingReversal.balanceAfter,
+      grantId: existingReversal.clientCreditGrantId,
+    }
+  }
+
+  const requestedRestoreAmount = Math.abs(debit.delta)
+  let restoredAmount = requestedRestoreAmount
+  let balanceAfter: number
+  let grantId: string | null = null
+  let clientBookingPlanId = debit.clientBookingPlanId
+  let locationId = debit.locationId
+
+  if (debit.clientCreditGrantId) {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE id = ${debit.clientCreditGrantId} FOR UPDATE`
+    )
+
+    const grant = await tx.clientCreditGrant.findUnique({
+      where: { id: debit.clientCreditGrantId },
+      select: {
+        id: true,
+        status: true,
+        totalCredits: true,
+        remainingCredits: true,
+        expiresAt: true,
+        locationId: true,
+        clientBookingPlanId: true,
+      },
+    })
+
+    if (!grant) {
+      throw new Error("The original credit grant for this booking no longer exists")
+    }
+
+    const availableRestoreCapacity = Math.max(0, grant.totalCredits - grant.remainingCredits)
+    restoredAmount = Math.min(requestedRestoreAmount, availableRestoreCapacity)
+    if (restoredAmount !== requestedRestoreAmount) {
+      throw new Error("Reversing this booking debit would exceed the original credit grant")
+    }
+
+    const now = input.now || new Date()
+    const isPastExpiry = Boolean(grant.expiresAt && grant.expiresAt <= now)
+    const restoredStatus =
+      grant.status === "ACTIVE" || grant.status === "USED"
+        ? isPastExpiry
+          ? "EXPIRED"
+          : "ACTIVE"
+        : grant.status
+
+    await tx.clientCreditGrant.update({
+      where: { id: grant.id },
+      data: {
+        remainingCredits: { increment: restoredAmount },
+        status: restoredStatus,
+      },
+    })
+
+    grantId = grant.id
+    clientBookingPlanId = grant.clientBookingPlanId || clientBookingPlanId
+    locationId = grant.locationId
+
+    // Lock the cached balance, then reconcile it against usable grants. This
+    // avoids making an already-expired restored credit appear spendable.
+    await updateFastBalance(tx, {
+      studio: input.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId,
+      delta: restoredAmount,
+    })
+    balanceAfter = await reconcileFastBalanceWithActiveGrants(tx, {
+      studio: input.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId,
+    })
+  } else {
+    // Older debit rows predate grant attribution. Reverse those against the
+    // original balance/location and keep them grant-free rather than inventing
+    // a new grant with different commercial terms.
+    balanceAfter = await updateFastBalance(tx, {
+      studio: input.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId,
+      delta: restoredAmount,
+    })
+  }
+
+  if (clientBookingPlanId) {
+    await tx.clientBookingPlan.updateMany({
+      where: {
+        id: clientBookingPlanId,
+        creditsUsedInInterval: { gte: restoredAmount },
+      },
+      data: { creditsUsedInInterval: { decrement: restoredAmount } },
+    })
+  }
+
+  await tx.clientCreditLedger.create({
+    data: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId,
+      delta: restoredAmount,
+      balanceAfter,
+      reason: BOOKING_CREDIT_DEBIT_REVERSAL_REASON,
+      source: input.source,
+      bookingId: input.bookingId,
+      paymentId: debit.paymentId,
+      clientBookingPlanId,
+      clientCreditGrantId: grantId,
+      metadata: {
+        reversalOfLedgerId: debit.id,
+        originalReason: debit.reason,
+        ...(input.metadata ? { context: input.metadata } : {}),
+      },
+    },
+  })
+
+  return {
+    kind: "REVERSED" as const,
+    restoredAmount,
+    balanceAfter,
+    grantId,
+  }
 }
 
 export async function incrementClientCredit(

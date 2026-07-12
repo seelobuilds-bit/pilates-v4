@@ -1,0 +1,81 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import {
+  buildBookingCashAllocations,
+  findBookingCashAllocationMinor,
+  parseBookingCashAllocations,
+  resolveRefundableBookingCashMinor,
+} from "../../src/lib/booking-cash-allocation"
+
+const allocations = buildBookingCashAllocations({
+  seats: [
+    { classSessionId: "class_a", seatNumber: 1, priceMajor: 17 },
+    { classSessionId: "class_a", seatNumber: 2, priceMajor: 17 },
+    { classSessionId: "class_b", seatNumber: 1, priceMajor: 24 },
+  ],
+  creditFundedSeatCount: 1,
+  currency: "eur",
+})
+
+assert.deepEqual(allocations, [
+  { classSessionId: "class_a", seatNumber: 1, amountMinor: 0 },
+  { classSessionId: "class_a", seatNumber: 2, amountMinor: 1_700 },
+  { classSessionId: "class_b", seatNumber: 1, amountMinor: 2_400 },
+])
+assert.equal(findBookingCashAllocationMinor(allocations, "class_b", 1), 2_400)
+assert.equal(findBookingCashAllocationMinor(null, "class_b", 1), null)
+assert.throws(
+  () =>
+    parseBookingCashAllocations([
+      allocations[0],
+      allocations[0],
+    ]),
+  /duplicate seat/
+)
+assert.equal(
+  resolveRefundableBookingCashMinor({
+    cashPaidAmountMinor: 1_700,
+    paymentAmountMinor: 4_100,
+    paymentBookingCount: 3,
+  }),
+  1_700
+)
+assert.equal(
+  resolveRefundableBookingCashMinor({
+    cashPaidAmountMinor: null,
+    paymentAmountMinor: 2_400,
+    paymentBookingCount: 1,
+  }),
+  2_400
+)
+assert.equal(
+  resolveRefundableBookingCashMinor({
+    cashPaidAmountMinor: null,
+    paymentAmountMinor: 4_100,
+    paymentBookingCount: 3,
+  }),
+  null,
+  "historical shared payments must not use the old averaged paidAmount"
+)
+
+const root = process.cwd()
+const source = (path: string) => readFileSync(join(root, path), "utf8")
+const createIntent = source("src/app/api/booking/[subdomain]/create-payment-intent/route.ts")
+const confirmWeb = source("src/app/api/booking/[subdomain]/confirm-payment/route.ts")
+const confirmMobile = source("src/app/api/mobile/schedule/confirm-payment/route.ts")
+const webhook = source("src/app/api/webhooks/stripe/route.ts")
+const webCancel = source("src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts")
+const mobileCancel = source("src/app/api/mobile/schedule/cancel/route.ts")
+
+assert.match(createIntent, /bookingCashAllocations/)
+assert.match(confirmWeb, /cashPaidAmountMinor/)
+assert.match(confirmMobile, /cashPaidAmountMinor/)
+assert.match(webhook, /findBookingCashAllocationMinor/)
+for (const route of [webCancel, mobileCancel]) {
+  assert.match(route, /resolveRefundableBookingCashMinor/)
+  assert.match(route, /REFUND_ALLOCATION_UNKNOWN/)
+  assert.doesNotMatch(route, /cumulativeRefundedAmount/)
+}
+
+console.log("Booking cash allocation logic passed")

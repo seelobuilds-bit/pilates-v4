@@ -22,6 +22,61 @@ assert.match(source, /cancelFutureMembershipReservationBookings/, "final failure
 assert.match(source, /metadata: mergeMembershipRebillingState\(plan\.metadata, null\)/, "successful renewal should clear retry state")
 assert.match(source, /futureBookingsCancelled/, "cron result should expose released future booking count")
 
+const cancellationStart = source.indexOf(
+  "async function cancelFutureMembershipReservationBookings"
+)
+const cancellationEnd = source.indexOf(
+  "function scheduleCancelledReservationJobs",
+  cancellationStart
+)
+const cancellationSource = source.slice(cancellationStart, cancellationEnd)
+const cancellationLock = cancellationSource.indexOf('SELECT id FROM "Booking"')
+const authoritativeReread = cancellationSource.indexOf("const lockedReservations")
+const settledDebitCheck = cancellationSource.indexOf("const settledDebit")
+const exactDebitReversal = cancellationSource.indexOf(
+  "await reverseClientCreditDebitForBooking"
+)
+const bookingCancellation = cancellationSource.indexOf(
+  "const cancelled = await tx.booking.updateMany"
+)
+assert.ok(cancellationStart >= 0 && cancellationEnd > cancellationStart)
+assert.match(
+  cancellationSource,
+  /bookingIds[\s\S]*\.sort\(\)[\s\S]*FOR UPDATE/,
+  "future reservation cancellation should lock booking rows in deterministic order"
+)
+assert.ok(
+  cancellationLock >= 0 &&
+    authoritativeReread > cancellationLock &&
+    settledDebitCheck > authoritativeReread &&
+    exactDebitReversal > settledDebitCheck &&
+    bookingCancellation > exactDebitReversal,
+  "future reservation cancellation should lock, re-read, reverse a committed settlement debit, then cancel"
+)
+assert.match(
+  cancellationSource,
+  /reason: "membership_future_booking_settled"[\s\S]*delta: \{ lt: 0 \}/,
+  "only a committed settlement debit should trigger exact credit reversal"
+)
+
+const scheduledPauseStart = source.indexOf(
+  "const cancelledBookingIds = await db.$transaction",
+  source.indexOf("const scheduledPause")
+)
+const scheduledPauseCancellation = source.indexOf(
+  "await cancelFutureMembershipReservationBookings",
+  scheduledPauseStart
+)
+const scheduledPauseGrantExpiry = source.indexOf(
+  "await expireClientCreditGrants",
+  scheduledPauseStart
+)
+assert.ok(
+  scheduledPauseCancellation >= 0 &&
+    scheduledPauseGrantExpiry > scheduledPauseCancellation,
+  "scheduled pause should lock/cancel reservations before any grant expiry mutation"
+)
+
 assert.match(bookPage, /still fails after retries/, "booking page should explain future reservations are released after retries")
 assert.match(embedPage, /still fails after retries/, "embed booking page should explain future reservations are released after retries")
 assert.match(cronInventory, /five daily retries/, "cron inventory should document the retry policy")

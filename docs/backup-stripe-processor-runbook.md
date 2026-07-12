@@ -40,9 +40,9 @@ The switch fails closed:
 
    `https://<production-host>/api/webhooks/stripe`
 
-4. Subscribe it to the same required payment, checkout, refund, account, subscription, and invoice events as the primary endpoint.
+4. Subscribe it to the same required payment, checkout, refund, account, subscription, and invoice events as the primary endpoint. Refund reconciliation specifically requires `refund.created`, `refund.updated`, `refund.failed`, and `charge.refunded` on both endpoints.
 5. Store that endpoint's signing secret as `STRIPE_BACKUP_WEBHOOK_SECRET`. The shared route verifies the primary secret first and then the backup secret. Successful backup-secret verification selects `BACKUP` and synthesizes the standalone account scope because direct-account webhook events have no Connect `event.account` value.
-6. Apply `prisma/sql/add_backup_stripe_processor.sql`, then `prisma/sql/add_studio_backup_stripe_toggle.sql`, before deploying code that writes `stripeProcessor` or reads the HQ toggle. Both use a five-second lock timeout. The processor migration creates no processor-only indexes and adds its checks as `NOT VALID`; a busy database fails quickly instead of waiting behind payment traffic. Re-run an idempotent migration in a quieter window if it times out.
+6. Apply `prisma/sql/add_backup_stripe_processor.sql`, then `prisma/sql/add_studio_backup_stripe_toggle.sql`, before deploying code that writes `stripeProcessor` or reads the HQ toggle. Apply `prisma/sql/add_payment_refund_ledger.sql` before deploying the durable cancellation/refund flow. These migrations use a five-second lock timeout. The processor migration creates no processor-only indexes and adds its checks as `NOT VALID`; a busy database fails quickly instead of waiting behind payment traffic. Re-run an idempotent migration in a quieter window if it times out.
 7. After the migrations are present, validate the processor checks in a quiet maintenance window. Validation may scan the affected tables, so it is deliberately separate from the rollout transaction:
 
    ```sql
@@ -60,6 +60,8 @@ The switch fails closed:
 
    ```sh
    pnpm test:stripe:backup-processor
+   pnpm test:stripe:refund-ledger
+   pnpm test:stripe:refund-service
    pnpm test:multi-stripe-routing
    pnpm test:stripe:card-on-file
    pnpm test:membership:rebilling

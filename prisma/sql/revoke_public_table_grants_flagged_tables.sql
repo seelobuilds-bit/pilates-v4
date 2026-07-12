@@ -15,4 +15,5 @@ REVOKE ALL PRIVILEGES ON TABLE public."StudioStripeAccount" FROM anon, authentic
 REVOKE ALL PRIVILEGES ON TABLE public."ClientStripeCustomer" FROM anon, authenticated;
 REVOKE ALL PRIVILEGES ON TABLE public."ClientLocationCreditBalance" FROM anon, authenticated;
 REVOKE ALL PRIVILEGES ON TABLE public."ClientCreditLedger" FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public."PaymentRefund" FROM anon, authenticated;
 REVOKE ALL PRIVILEGES ON TABLE public."WebsiteCopySubmission" FROM anon, authenticated;

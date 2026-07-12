@@ -1,17 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
-import { ClientCreditGrantKind } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
 import {
-  getStripeRequestOptions,
-  getStripeRuntime,
-  normalizeStripeProcessor,
-} from "@/lib/stripe-payment-processor"
-import {
   type CancellationRefundStatus,
+  classifyBookingFunding,
   getNonRefundableCancellationHours,
   resolveBookingCancellationOutcome,
 } from "@/lib/cancellation-policy"
@@ -19,7 +15,25 @@ import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-min
 import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
-import { grantClientCredits, hasRestorableCreditForUntrackedBooking } from "@/lib/location-scoped-credits"
+import {
+  grantClientCredits,
+  hasRestorableCreditForUntrackedBooking,
+  reverseClientCreditDebitForBooking,
+} from "@/lib/location-scoped-credits"
+import { resolveRefundableBookingCashMinor } from "@/lib/booking-cash-allocation"
+import { buildBookingCancellationRefundOperationKey } from "@/lib/stripe-refunds"
+import {
+  PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
+  PaymentRefundRequestError,
+  executeReservedPaymentRefund,
+  reservePaymentRefundAttempt,
+} from "@/lib/payment-refund-service"
+import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
+import { lockClassSession } from "@/lib/db-locks"
+import {
+  hasCommittedUnmappedRefund,
+  isPaymentSafelySettledForCancellation,
+} from "@/lib/customer-booking-cancellation-safety"
 
 function formatStartTime(value: Date) {
   return new Intl.DateTimeFormat("en-US", {
@@ -86,13 +100,16 @@ export async function POST(request: NextRequest) {
         status: true,
         notes: true,
         paidAmount: true,
+        cashPaidAmountMinor: true,
         paymentId: true,
         createdAt: true,
-        payment: true,
+        payment: {
+          include: { _count: { select: { bookings: true } } },
+        },
         creditLedger: {
           where: {
             OR: [
-              { delta: { lt: 0 }, reason: { in: ["booking", "mobile_booking", "membership_future_booking_settled"] } },
+              { delta: { lt: 0 } },
               { reason: "membership_future_booking" },
             ],
           },
@@ -145,11 +162,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Booking not found" }, { status: 404 })
     }
 
+    const refundOperationKey = buildBookingCancellationRefundOperationKey(
+      booking.id,
+      "client-cancellation-policy-v1"
+    )
+    const existingRefundAttempt = booking.paymentId
+      ? await db.paymentRefund.findFirst({
+          where: {
+            paymentId: booking.paymentId,
+            operationKey: refundOperationKey,
+            source: PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
+            bookingId: booking.id,
+          },
+          orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+        })
+      : null
+
     if (booking.status === "CANCELLED") {
       return NextResponse.json({ success: true, bookingId: booking.id, status: booking.status })
     }
 
-    if (booking.classSession.startTime < new Date()) {
+    if (booking.classSession.startTime < new Date() && !existingRefundAttempt) {
       return NextResponse.json({ error: "Cannot cancel a past class booking" }, { status: 400 })
     }
 
@@ -158,14 +191,17 @@ export async function POST(request: NextRequest) {
     const nonRefundableCancellationHours = getNonRefundableCancellationHours(
       studio.nonRefundableCancellationHours
     )
-    const hasFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking")
-    const hasSettledFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
-    const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
-    const hasSpentCreditLedger = booking.creditLedger.some((entry) => entry.delta < 0)
+    const funding = classifyBookingFunding({
+      paymentId: booking.paymentId,
+      hasPaymentRecord: Boolean(booking.payment),
+      paidAmount: booking.paidAmount,
+      creditLedger: booking.creditLedger,
+    })
+    const isUnsettledFutureReservation = funding.isUnsettledFutureCreditReservation
     const hasRestorableUntrackedCreditBooking =
       !booking.paymentId &&
       !booking.payment &&
-      !hasSpentCreditLedger &&
+      !funding.hasSpentCreditLedger &&
       !isUnsettledFutureReservation &&
       (booking.paidAmount || 0) <= 0
         ? await hasRestorableCreditForUntrackedBooking(db, {
@@ -177,22 +213,48 @@ export async function POST(request: NextRequest) {
             bookingCreatedAt: booking.createdAt,
           })
         : false
+    const isLegacyPaidAmountCredit =
+      !funding.hasLinkedPayment && (booking.paidAmount || 0) > 0
     const isCreditBooking =
-      !booking.paymentId &&
-      !booking.payment &&
-      ((booking.paidAmount || 0) > 0 || hasSpentCreditLedger || isUnsettledFutureReservation || hasRestorableUntrackedCreditBooking)
-    const isSpentCreditBooking = isCreditBooking && !isUnsettledFutureReservation
+      funding.isCreditFundedBooking ||
+      isLegacyPaidAmountCredit ||
+      hasRestorableUntrackedCreditBooking
+    const isSpentCreditBooking =
+      funding.hasSpentCreditLedger ||
+      isLegacyPaidAmountCredit ||
+      hasRestorableUntrackedCreditBooking
+    const refundableCashMinor =
+      funding.kind === "DIRECT_PAYMENT" && booking.payment
+        ? resolveRefundableBookingCashMinor({
+            cashPaidAmountMinor: booking.cashPaidAmountMinor,
+            paymentAmountMinor: booking.payment.amount,
+            paymentBookingCount: booking.payment._count.bookings,
+          })
+        : 0
+    if (funding.kind === "DIRECT_PAYMENT" && refundableCashMinor === null) {
+      return NextResponse.json(
+        {
+          error:
+            "This older shared payment needs studio review before it can be refunded safely.",
+          code: "REFUND_ALLOCATION_UNKNOWN",
+        },
+        { status: 409 }
+      )
+    }
+    const policyPaidAmount =
+      funding.kind === "DIRECT_PAYMENT"
+        ? toMajorCurrencyAmount(refundableCashMinor || 0, booking.payment?.currency || "usd")
+        : booking.paidAmount
     const outcome = resolveBookingCancellationOutcome({
       hoursUntilClass,
       nonRefundableCancellationHours,
-      paidAmount: booking.paidAmount,
+      paidAmount: policyPaidAmount,
       isCreditBooking: isSpentCreditBooking,
     })
 
-    const cancellationType = outcome.cancellationType
+    let cancellationType = outcome.cancellationType
     let refundAmount = outcome.refundAmount
-    const lateFeePercent = outcome.lateFeePercent
-    const shouldRestoreCredit = isUnsettledFutureReservation ? false : outcome.shouldRestoreCredit
+    let lateFeePercent = outcome.lateFeePercent
     let refundStatus: CancellationRefundStatus = outcome.refundStatus
     let message = outcome.message
     let refundReference: string | null = null
@@ -208,73 +270,309 @@ export async function POST(request: NextRequest) {
       )}.`
     }
 
-    if (refundAmount > 0) {
+    const persistedCancellationType = existingRefundAttempt?.reason?.match(
+      /^CLIENT_(FREE|LATE|NO_REFUND)_V1$/
+    )?.[1] as typeof cancellationType | undefined
+    if (persistedCancellationType) {
+      cancellationType = persistedCancellationType
+      lateFeePercent = persistedCancellationType === "LATE" ? 50 : persistedCancellationType === "NO_REFUND" ? 100 : 0
+    }
+
+    if (existingRefundAttempt && funding.kind !== "DIRECT_PAYMENT") {
+      return NextResponse.json(
+        {
+          error: "This booking's refund history conflicts with its credit ledger. Please contact the studio.",
+          code: "REFUND_FUNDING_CONFLICT",
+        },
+        { status: 409 }
+      )
+    }
+
+    if (existingRefundAttempt && funding.kind === "DIRECT_PAYMENT" && booking.payment) {
+      refundAmount = toMajorCurrencyAmount(
+        existingRefundAttempt.amountMinor,
+        booking.payment.currency
+      )
+    }
+
+    if (
+      booking.payment &&
+      !isPaymentSafelySettledForCancellation(booking.payment.status)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This payment is still being finalized, so the booking cannot be cancelled yet. Please try again shortly.",
+          code: "PAYMENT_NOT_SETTLED",
+        },
+        { status: 409 }
+      )
+    }
+
+    if (refundAmount > 0 || existingRefundAttempt) {
       if (!booking.payment || !booking.paymentId) {
         return NextResponse.json(
           { error: "Unable to process refund automatically for this booking (missing payment record)." },
           { status: 400 }
         )
       }
+      const refundPaymentId = booking.payment.id
 
-      if (booking.payment.status === "REFUNDED") {
-        refundStatus = "ALREADY_REFUNDED"
-        refundAmount = booking.payment.refundedAmount ?? refundAmount
-      } else {
-        const accountScopeId = booking.payment.stripeConnectedAccountId || studio.stripeAccountId
-        if (!accountScopeId || !booking.payment.stripePaymentIntentId) {
-          return NextResponse.json(
-            { error: "Unable to process refund automatically for this booking." },
-            { status: 400 }
-          )
-        }
+      if (booking.payment.status === "REFUNDED" && !existingRefundAttempt) {
+        return NextResponse.json(
+          {
+            error:
+              "This payment was refunded outside this booking cancellation flow, so the studio must verify which booking it applies to before cancelling.",
+            code: "REFUND_BOOKING_UNVERIFIED",
+          },
+          { status: 409 }
+        )
+      }
 
-        try {
-          const stripeProcessor = normalizeStripeProcessor(booking.payment.stripeProcessor)
-          const runtime = getStripeRuntime(stripeProcessor, accountScopeId)
-          const paymentAmount = toMajorCurrencyAmount(booking.payment.amount || 0, booking.payment.currency)
-          const alreadyRefundedAmount = Math.max(0, booking.payment.refundedAmount || 0)
-          const remainingRefundableAmount = Math.max(0, paymentAmount - alreadyRefundedAmount)
-          const nextRefundAmount = Math.min(refundAmount, remainingRefundableAmount)
-
-          if (nextRefundAmount <= 0) {
-            refundStatus = "ALREADY_REFUNDED"
-            refundAmount = alreadyRefundedAmount
-            refundReference = booking.payment.stripeRefundId
-          } else {
-            const refundAmountMinor = toMinorCurrencyAmount(nextRefundAmount, booking.payment.currency)
-            const refund = await runtime.stripe.refunds.create(
-              {
-                payment_intent: booking.payment.stripePaymentIntentId,
-                amount: refundAmountMinor,
-              },
-              getStripeRequestOptions(runtime, {
-                idempotencyKey: `mobile-booking-cancel-refund:${booking.id}:${refundAmountMinor}`,
-              })
+      try {
+          const refundAmountMinor =
+            existingRefundAttempt?.amountMinor ??
+            toMinorCurrencyAmount(refundAmount, booking.payment.currency)
+          const reservationDecision = await db.$transaction(async (tx) => {
+            await lockClassSession(tx, booking.classSession.id)
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM "Booking" WHERE id = ${booking.id} FOR UPDATE`
             )
-
-            const refundedAmount = toMajorCurrencyAmount(refund.amount || refundAmountMinor, booking.payment.currency)
-            const cumulativeRefundedAmount = alreadyRefundedAmount + refundedAmount
-            const isFullRefund = cumulativeRefundedAmount >= paymentAmount
-
-            await db.payment.update({
-              where: { id: booking.payment.id },
-              data: {
-                status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
-                stripeRefundId: refund.id,
-                stripeConnectedAccountId: accountScopeId,
-                stripeProcessor,
-                refundedAmount: cumulativeRefundedAmount,
-                refundedAt: new Date(),
-                failureMessage: null,
+            const current = await tx.booking.findUnique({
+              where: { id: booking.id },
+              select: {
+                status: true,
+                classSessionId: true,
+                paymentId: true,
+                paidAmount: true,
+                creditLedger: {
+                  where: {
+                    OR: [{ delta: { lt: 0 } }, { reason: "membership_future_booking" }],
+                  },
+                  select: { delta: true, reason: true },
+                },
               },
             })
+            if (!current || current.status === "CANCELLED") {
+              return { kind: "ALREADY_CANCELLED" as const }
+            }
+            if (
+              current.classSessionId !== booking.classSession.id ||
+              current.paymentId !== refundPaymentId
+            ) {
+              throw new Error("Booking identity changed before the refund could be reserved")
+            }
 
-            refundReference = refund.id
-            refundStatus = "PROCESSED"
-            refundAmount = refundedAmount
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM "Payment" WHERE id = ${refundPaymentId} FOR UPDATE`
+            )
+            const currentPayment = await tx.payment.findUnique({
+              where: { id: refundPaymentId },
+              include: { _count: { select: { bookings: true } } },
+            })
+            if (
+              !currentPayment ||
+              !isPaymentSafelySettledForCancellation(currentPayment.status)
+            ) {
+              return { kind: "PAYMENT_NOT_SETTLED" as const }
+            }
+
+            const currentFunding = classifyBookingFunding({
+              paymentId: current.paymentId,
+              hasPaymentRecord: true,
+              paidAmount: current.paidAmount,
+              creditLedger: current.creditLedger,
+            })
+            if (currentFunding.kind !== "DIRECT_PAYMENT") {
+              throw new Error("Booking funding changed before the refund could be reserved")
+            }
+
+            const [currentExactAttempt, committedRefunds] = await Promise.all([
+              tx.paymentRefund.findFirst({
+                where: {
+                  paymentId: refundPaymentId,
+                  operationKey: refundOperationKey,
+                  source: PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
+                  bookingId: booking.id,
+                },
+                orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+              }),
+              tx.paymentRefund.findMany({
+                where: {
+                  paymentId: refundPaymentId,
+                  status: {
+                    in: ["REQUESTING", "PENDING", "REQUIRES_ACTION", "SUCCEEDED"],
+                  },
+                },
+                select: { status: true, source: true, bookingId: true },
+              }),
+            ])
+            const mayStillCreateProviderRefund =
+              !currentExactAttempt ||
+              currentExactAttempt.status === "FAILED" ||
+              currentExactAttempt.status === "CANCELED" ||
+              (currentExactAttempt.status === "REQUESTING" &&
+                !currentExactAttempt.stripeRefundId)
+            if (
+              mayStillCreateProviderRefund &&
+              (hasCommittedUnmappedRefund({
+                refunds: committedRefunds,
+              }) ||
+                ((currentPayment.status === "PARTIALLY_REFUNDED" ||
+                  currentPayment.status === "REFUNDED") &&
+                  committedRefunds.length === 0))
+            ) {
+              return { kind: "UNMAPPED_SHARED_REFUND" as const }
+            }
+
+            const reservation = await reservePaymentRefundAttempt(tx, {
+              paymentId: refundPaymentId,
+              bookingId: booking.id,
+              amountMinor: currentExactAttempt?.amountMinor ?? refundAmountMinor,
+              operationKey: refundOperationKey,
+              source: PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
+              reason:
+                currentExactAttempt?.reason || `CLIENT_${cancellationType}_V1`,
+            })
+            return { kind: "RESERVED" as const, reservation }
+          })
+          if (reservationDecision.kind === "ALREADY_CANCELLED") {
+            return NextResponse.json({
+              success: true,
+              bookingId: booking.id,
+              status: "CANCELLED",
+              bookingCancelled: true,
+              refundAmount: 0,
+              refundStatus: "NONE",
+              message: "Booking was already cancelled. No duplicate refund was issued.",
+            })
+          }
+          if (reservationDecision.kind === "PAYMENT_NOT_SETTLED") {
+            return NextResponse.json(
+              {
+                error:
+                  "This payment is still being finalized, so the booking remains active. Please try again shortly.",
+                code: "PAYMENT_NOT_SETTLED",
+              },
+              { status: 409 }
+            )
+          }
+          if (reservationDecision.kind === "UNMAPPED_SHARED_REFUND") {
+            return NextResponse.json(
+              {
+                error:
+                  "This payment already has a refund that is not mapped to this booking's cancellation policy. The studio must review it before another refund can be issued.",
+                code: "REFUND_BOOKING_UNVERIFIED",
+              },
+              { status: 409 }
+            )
+          }
+          {
+            const reservation = reservationDecision.reservation
+            const result = await executeReservedPaymentRefund(reservation.attempt.id)
+
+            if (
+              result.attempt.status === "PENDING" ||
+              result.attempt.status === "REQUESTING" ||
+              result.attempt.status === "REQUIRES_ACTION"
+            ) {
+              const requiresAction = result.attempt.status === "REQUIRES_ACTION"
+              return NextResponse.json(
+                {
+                  error: requiresAction
+                    ? "The refund needs additional action before this booking can be cancelled. Please contact the studio."
+                    : "Your refund is pending with Stripe, so the booking remains active for now. We will complete the cancellation automatically when Stripe confirms it.",
+                  code: requiresAction ? "REFUND_REQUIRES_ACTION" : "REFUND_PENDING",
+                  refundStatus: result.attempt.status,
+                },
+                { status: 409 }
+              )
+            }
+            if (
+              result.attempt.status === "FAILED" ||
+              result.attempt.status === "CANCELED"
+            ) {
+              return NextResponse.json(
+                {
+                  error: "Stripe did not complete the refund. The booking remains active.",
+                  code: "REFUND_FAILED",
+                },
+                { status: 502 }
+              )
+            }
+
+            refundReference = result.attempt.stripeRefundId
+            refundStatus = existingRefundAttempt?.status === "SUCCEEDED"
+              ? "ALREADY_REFUNDED"
+              : "PROCESSED"
+            refundAmount = toMajorCurrencyAmount(
+              result.attempt.amountMinor,
+              booking.payment.currency
+            )
+            message = `Booking cancelled successfully. Your ${formatCurrency(
+              refundAmount,
+              booking.payment.currency
+            )} refund has been processed.`
+
+            try {
+              const finalization = await finalizeSucceededBookingCancellationRefund(
+                result.attempt.id
+              )
+              if (finalization.ignored) {
+                throw new Error(finalization.reason)
+              }
+            } catch (finalizationError) {
+              console.error(
+                "Mobile refund succeeded but booking cancellation finalization is still retrying:",
+                finalizationError
+              )
+              const latestBooking = await db.booking.findUnique({
+                where: { id: booking.id },
+                select: { status: true },
+              })
+              const bookingCancelled = latestBooking?.status === "CANCELLED"
+              return NextResponse.json(
+                {
+                  success: bookingCancelled,
+                  bookingId: booking.id,
+                  bookingCancelled,
+                  status: bookingCancelled ? "CANCELLED" : booking.status,
+                  cancellationType,
+                  refundAmount,
+                  refundStatus,
+                  refundReference,
+                  lateFeePercent,
+                  error: bookingCancelled
+                    ? undefined
+                    : "Your refund was processed, but the booking is still active while cancellation is finalized. Please try again shortly or contact the studio.",
+                  message:
+                    bookingCancelled
+                      ? "Your refund and booking cancellation are complete. Some follow-up notifications are still being finalized automatically."
+                      : "Your refund was processed, but the booking is still active while cancellation is finalized. Please try again shortly or contact the studio.",
+                  finalizationPending: true,
+                },
+                { status: bookingCancelled ? 202 : 409 }
+              )
+            }
+
+            return NextResponse.json({
+              success: true,
+              bookingId: booking.id,
+              status: "CANCELLED",
+              bookingCancelled: true,
+              cancellationType,
+              hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
+              refundAmount,
+              refundStatus,
+              refundReference,
+              lateFeePercent,
+              message,
+              waitlistProcessed: true,
+            })
           }
         } catch (refundError) {
-          const details = refundError instanceof Error ? refundError.message : "Unknown refund error"
+          const details =
+            refundError instanceof Error ? refundError.message : "Unknown refund error"
           await db.payment.update({
             where: { id: booking.payment.id },
             data: {
@@ -282,40 +580,128 @@ export async function POST(request: NextRequest) {
             },
           })
           return NextResponse.json(
-            { error: "Failed to process refund. Cancellation was not completed." },
-            { status: 500 }
+            {
+              error:
+                refundError instanceof PaymentRefundRequestError &&
+                refundError.kind === "AMBIGUOUS_RESULT"
+                  ? "Stripe has not confirmed the refund result yet. The booking remains active; please try again shortly."
+                  : "Failed to process refund. Cancellation was not completed.",
+              code:
+                refundError instanceof PaymentRefundRequestError
+                  ? refundError.kind === "AMBIGUOUS_RESULT"
+                    ? "REFUND_RESULT_UNCERTAIN"
+                    : "REFUND_FAILED"
+                  : "REFUND_FAILED",
+            },
+            { status: 502 }
           )
-        }
       }
     }
 
-    if (refundStatus === "ALREADY_REFUNDED") {
-      message = "Booking cancelled successfully. Your refund was already processed."
-    }
+    const buildCancellationAudit = (input: {
+      isCreditBooking: boolean
+      isUnsettledFutureReservation: boolean
+    }) =>
+      [
+        `Client cancelled via mobile (${cancellationType})`,
+        `hoursUntilClass=${Math.round(hoursUntilClass * 10) / 10}`,
+        `nonRefundableWindowHours=${nonRefundableCancellationHours}`,
+        `refundStatus=${refundStatus}`,
+        `refundAmount=${refundAmount.toFixed(2)}`,
+        input.isCreditBooking ? "creditBooking=true" : null,
+        hasRestorableUntrackedCreditBooking ? "untrackedImportedCreditBooking=true" : null,
+        input.isUnsettledFutureReservation ? "membershipFutureReservation=true" : null,
+        refundReference ? `stripeRefundId=${refundReference}` : null,
+      ]
+        .filter(Boolean)
+        .join("; ")
 
-    const cancellationAudit = [
-      `Client cancelled via mobile (${cancellationType})`,
-      `hoursUntilClass=${Math.round(hoursUntilClass * 10) / 10}`,
-      `nonRefundableWindowHours=${nonRefundableCancellationHours}`,
-      `refundStatus=${refundStatus}`,
-      `refundAmount=${refundAmount.toFixed(2)}`,
-      isCreditBooking ? "creditBooking=true" : null,
-      hasRestorableUntrackedCreditBooking ? "untrackedImportedCreditBooking=true" : null,
-      isUnsettledFutureReservation ? "membershipFutureReservation=true" : null,
-      refundReference ? `stripeRefundId=${refundReference}` : null,
-    ]
-      .filter(Boolean)
-      .join("; ")
+    const cancellationResult = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, booking.classSession.id)
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Booking" WHERE id = ${booking.id} FOR UPDATE`
+      )
+      const lockedIdentity = await tx.booking.findUnique({
+        where: { id: booking.id },
+        select: { classSessionId: true, paymentId: true },
+      })
+      if (!lockedIdentity) throw new Error("Booking disappeared during cancellation")
+      if (lockedIdentity.classSessionId !== booking.classSession.id) {
+        throw new Error("Booking class changed during cancellation")
+      }
+      if (lockedIdentity.paymentId) {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "Payment" WHERE id = ${lockedIdentity.paymentId} FOR UPDATE`
+        )
+      }
+      const currentBooking = await tx.booking.findUnique({
+        where: { id: booking.id },
+        select: {
+          id: true,
+          status: true,
+          notes: true,
+          paidAmount: true,
+          paymentId: true,
+          payment: true,
+          creditLedger: {
+            where: {
+              OR: [{ delta: { lt: 0 } }, { reason: "membership_future_booking" }],
+            },
+            select: { delta: true, reason: true },
+          },
+        },
+      })
+      if (!currentBooking) throw new Error("Booking disappeared during cancellation")
+      if (currentBooking.status === "CANCELLED") {
+        return {
+          kind: "CANCELLED" as const,
+          booking: currentBooking,
+          newlyCancelled: false,
+          creditRestored: false,
+        }
+      }
+      if (
+        currentBooking.payment &&
+        !isPaymentSafelySettledForCancellation(currentBooking.payment.status)
+      ) {
+        return { kind: "PAYMENT_NOT_SETTLED" as const }
+      }
 
-    const cancelled = await db.$transaction(async (tx) => {
+      const currentFunding = classifyBookingFunding({
+        paymentId: currentBooking.paymentId,
+        hasPaymentRecord: Boolean(currentBooking.payment),
+        paidAmount: currentBooking.paidAmount,
+        creditLedger: currentBooking.creditLedger,
+      })
+      const currentIsSpentCreditBooking =
+        currentFunding.hasSpentCreditLedger ||
+        currentFunding.kind === "LEGACY_IMPORTED_CREDIT" ||
+        hasRestorableUntrackedCreditBooking
+      const currentOutcome = resolveBookingCancellationOutcome({
+        hoursUntilClass,
+        nonRefundableCancellationHours,
+        paidAmount: currentBooking.paidAmount,
+        isCreditBooking: currentIsSpentCreditBooking,
+      })
+      const currentShouldRestoreCredit =
+        !currentFunding.isUnsettledFutureCreditReservation &&
+        currentOutcome.shouldRestoreCredit
+      const cancellationAudit = buildCancellationAudit({
+        isCreditBooking:
+          currentFunding.isCreditFundedBooking ||
+          hasRestorableUntrackedCreditBooking,
+        isUnsettledFutureReservation:
+          currentFunding.isUnsettledFutureCreditReservation,
+      })
+
       const updatedBooking = await tx.booking.update({
         where: { id: booking.id },
         data: {
           status: "CANCELLED",
           cancelledAt: new Date(),
           cancellationReason: cancellationAudit,
-          notes: booking.notes
-            ? `${booking.notes}\n[${new Date().toISOString()}] ${cancellationAudit}`
+          notes: currentBooking.notes
+            ? `${currentBooking.notes}\n[${new Date().toISOString()}] ${cancellationAudit}`
             : `[${new Date().toISOString()}] ${cancellationAudit}`,
         },
         select: {
@@ -324,60 +710,109 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      if (shouldRestoreCredit) {
-        await grantClientCredits(tx, {
-          studio,
-          studioId: studio.id,
-          clientId,
-          locationId: booking.classSession.location.id,
-          amount: 1,
-          ledger: {
-            reason: "booking_cancellation_restore",
-            source: "mobile_client_cancellation",
+      if (currentShouldRestoreCredit) {
+        if (currentFunding.hasSpentCreditLedger) {
+          const reversal = await reverseClientCreditDebitForBooking(tx, {
+            studio,
+            studioId: studio.id,
+            clientId,
             bookingId: booking.id,
-          },
-          grant: {
-            kind: ClientCreditGrantKind.REFUND,
-            title: "Cancelled booking credit",
-            startsAt: new Date(),
-            expiresAt: null,
-            metadata: {
-              originalBookingId: booking.id,
-              cancellationType,
+            source: "mobile_client_cancellation",
+            metadata: { cancellationType },
+          })
+          if (reversal.kind === "NO_DEBIT") {
+            throw new Error("Unable to restore the credit used for this booking")
+          }
+        } else {
+          await grantClientCredits(tx, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: booking.classSession.location.id,
+            amount: 1,
+            ledger: {
+              reason: "booking_cancellation_restore",
+              source: "mobile_client_cancellation",
+              bookingId: booking.id,
             },
-          },
-        })
+            grant: {
+              kind: ClientCreditGrantKind.REFUND,
+              title: "Cancelled booking credit",
+              startsAt: new Date(),
+              expiresAt: null,
+              metadata: {
+                originalBookingId: booking.id,
+                cancellationType,
+              },
+            },
+          })
+        }
       }
 
-      return updatedBooking
+      return {
+        kind: "CANCELLED" as const,
+        booking: updatedBooking,
+        newlyCancelled: true,
+        creditRestored: currentShouldRestoreCredit,
+      }
     })
+    if (cancellationResult.kind === "PAYMENT_NOT_SETTLED") {
+      return NextResponse.json(
+        {
+          error:
+            "This payment is still being finalized, so the booking remains active. Please try again shortly.",
+          code: "PAYMENT_NOT_SETTLED",
+        },
+        { status: 409 }
+      )
+    }
+    const cancelled = cancellationResult.booking
+    if (!cancellationResult.newlyCancelled) {
+      message = "Booking was already cancelled. No duplicate refund or credit was issued."
+    } else if (cancellationResult.creditRestored) {
+      message = "Booking cancelled successfully. Your class credit has been restored."
+    }
 
-    sendBookingCancellationEmail({
-      studioId: studio.id,
-      studioName: studio.name,
-      clientEmail: booking.client.email,
-      clientName: booking.client.firstName,
-      booking: {
-        bookingId: booking.id,
-        className: booking.classSession.classType.name,
-        teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
-        locationName: booking.classSession.location.name,
-        startTime: booking.classSession.startTime,
-        endTime: booking.classSession.endTime,
-        timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
-        status: cancelled.status,
-      },
-      refundAmount,
-      refundCurrency: booking.payment?.currency || "usd",
-      cancellationType,
-    }).catch((emailError) => {
-      console.error("Failed to send mobile cancellation email:", emailError)
-    })
+    if (cancellationResult.newlyCancelled) {
+      sendBookingCancellationEmail({
+        studioId: studio.id,
+        studioName: studio.name,
+        clientEmail: booking.client.email,
+        clientName: booking.client.firstName,
+        booking: {
+          bookingId: booking.id,
+          className: booking.classSession.classType.name,
+          teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+          locationName: booking.classSession.location.name,
+          startTime: booking.classSession.startTime,
+          endTime: booking.classSession.endTime,
+          timeZone: booking.classSession.timezone || booking.classSession.location.timezone || undefined,
+          status: cancelled.status,
+        },
+        refundAmount,
+        refundCurrency: booking.payment?.currency || "usd",
+        cancellationType,
+      }).catch((emailError) => {
+        console.error("Failed to send mobile cancellation email:", emailError)
+      })
+    }
 
-    const { notified } = await processWaitlistQueue(db, {
-      classSessionId: booking.classSession.id,
-      studioId: studio.id,
-    })
+    const waitlistResult = cancellationResult.newlyCancelled
+      ? await processWaitlistQueue(db, {
+          classSessionId: booking.classSession.id,
+          studioId: studio.id,
+        }).catch((waitlistError) => {
+          // The cancellation/credit transaction is already committed. Keep the
+          // financial result successful even if waitlist follow-up must retry
+          // operationally.
+          console.error(
+            "Failed to process waitlist after mobile cancellation:",
+            waitlistError
+          )
+          return { promoted: null, notified: [] }
+        })
+      : { promoted: null, notified: [] }
+    const { notified } = waitlistResult
 
     if (notified.length > 0) {
       void Promise.all(
@@ -408,34 +843,39 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    try {
-      const targetUserIds = Array.from(new Set([studio.ownerId, booking.classSession.teacher.userId]))
-      await sendMobilePushNotification({
-        studioId: studio.id,
-        userIds: targetUserIds,
-        category: "BOOKINGS",
-        title: "Booking cancelled",
-        body: `${booking.client.firstName} ${booking.client.lastName} cancelled ${booking.classSession.classType.name} (${formatStartTime(booking.classSession.startTime)})`,
-        data: {
-          type: "mobile_booking_cancelled",
-          bookingId: cancelled.id,
-          classSessionId: booking.classSession.id,
-          clientId: booking.client.id,
-        },
-      })
-    } catch (pushError) {
-      console.error("Mobile booking cancellation push failed:", pushError)
+    if (cancellationResult.newlyCancelled) {
+      try {
+        const targetUserIds = Array.from(new Set([studio.ownerId, booking.classSession.teacher.userId]))
+        await sendMobilePushNotification({
+          studioId: studio.id,
+          userIds: targetUserIds,
+          category: "BOOKINGS",
+          title: "Booking cancelled",
+          body: `${booking.client.firstName} ${booking.client.lastName} cancelled ${booking.classSession.classType.name} (${formatStartTime(booking.classSession.startTime)})`,
+          data: {
+            type: "mobile_booking_cancelled",
+            bookingId: cancelled.id,
+            classSessionId: booking.classSession.id,
+            clientId: booking.client.id,
+          },
+        })
+      } catch (pushError) {
+        console.error("Mobile booking cancellation push failed:", pushError)
+      }
     }
 
-    void scheduleAutomationJobsForBookingCancelled(cancelled.id).catch((automationError) => {
-      console.error("Failed to schedule mobile cancellation automation jobs:", automationError)
-    })
+    if (cancellationResult.newlyCancelled) {
+      void scheduleAutomationJobsForBookingCancelled(cancelled.id).catch((automationError) => {
+        console.error("Failed to schedule mobile cancellation automation jobs:", automationError)
+      })
+    }
 
     return NextResponse.json({
       success: true,
       bookingId: cancelled.id,
       status: cancelled.status,
-      creditRestored: shouldRestoreCredit,
+      bookingCancelled: true,
+      creditRestored: cancellationResult.creditRestored,
       cancellationType,
       hoursUntilClass: Math.round(hoursUntilClass * 10) / 10,
       refundAmount,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { headers } from "next/headers"
 import { randomUUID } from "node:crypto"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { getBackupStripe, getStripe } from "@/lib/stripe"
@@ -18,11 +19,20 @@ import { lockClassSession } from "@/lib/db-locks"
 import { restoreVariantStock, type StockReservation } from "@/lib/store/inventory-reservations"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import {
+  executeReservedPaymentRefund,
+  PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+  reconcileStripeChargeRefunded,
+  reconcileStripeRefundEvent,
+  PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
+  reservePaymentRefundAttempt,
+} from "@/lib/payment-refund-service"
+import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
+import {
   resyncMembershipExpiringAutomationJobsForClient,
-  scheduleAutomationJobsForBookingCancelled,
   scheduleAutomationJobsForBookingCreated,
 } from "@/lib/automation-jobs"
 import Stripe from "stripe"
+import { findBookingCashAllocationMinor } from "@/lib/booking-cash-allocation"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
@@ -82,6 +92,76 @@ function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return 1
   return Math.min(10, Math.max(1, Math.trunc(parsed)))
+}
+
+const COMMITTED_REFUND_STATUSES = [
+  "REQUESTING",
+  "PENDING",
+  "REQUIRES_ACTION",
+  "SUCCEEDED",
+] as const
+
+function bookingConfirmationRollbackOperationKey(paymentId: string) {
+  return `booking-confirm:${paymentId}:rollback:v1`
+}
+
+function stripeObjectId(value: string | { id: string } | null | undefined) {
+  return typeof value === "string" ? value : value?.id || null
+}
+
+function assertExactSucceededPaymentIntentForPayment(
+  paymentIntent: Stripe.PaymentIntent,
+  payment: {
+    amount: number
+    currency: string
+    stripePaymentIntentId: string | null
+    stripeChargeId: string | null
+  }
+) {
+  if (paymentIntent.status !== "succeeded") {
+    throw new Error("Stripe PaymentIntent is not succeeded")
+  }
+  if (
+    !Number.isSafeInteger(payment.amount) ||
+    payment.amount <= 0 ||
+    paymentIntent.amount !== payment.amount ||
+    paymentIntent.amount_received !== payment.amount
+  ) {
+    throw new Error("Stripe PaymentIntent amount does not match the Payment record")
+  }
+  if (
+    normalizeCurrencyCode(paymentIntent.currency) !==
+    normalizeCurrencyCode(payment.currency)
+  ) {
+    throw new Error("Stripe PaymentIntent currency does not match the Payment record")
+  }
+  if (
+    payment.stripePaymentIntentId &&
+    payment.stripePaymentIntentId !== paymentIntent.id
+  ) {
+    throw new Error("Stripe PaymentIntent identity does not match the Payment record")
+  }
+
+  const chargeId = stripeObjectId(paymentIntent.latest_charge)
+  if (!chargeId) {
+    throw new Error("Succeeded Stripe PaymentIntent has no latest charge")
+  }
+  if (payment.stripeChargeId && payment.stripeChargeId !== chargeId) {
+    throw new Error("Stripe charge identity does not match the Payment record")
+  }
+
+  return { chargeId }
+}
+
+async function executeBookingConfirmationRollback(attemptId: string, source: string) {
+  const result = await executeReservedPaymentRefund(attemptId)
+  console.log("[WEBHOOK] Booking recovery rollback reconciled", {
+    source,
+    paymentRefundId: result.attempt.id,
+    stripeRefundId: result.attempt.stripeRefundId,
+    status: result.attempt.status,
+    paymentId: result.paymentId,
+  })
 }
 
 export async function POST(request: NextRequest) {
@@ -201,9 +281,17 @@ export async function POST(request: NextRequest) {
         break
       }
 
+      case "refund.created":
+      case "refund.updated":
+      case "refund.failed": {
+        const refund = event.data.object as Stripe.Refund
+        await handleRefundLifecycle(refund, event, webhookContext)
+        break
+      }
+
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge
-        await handleRefund(charge, webhookContext)
+        await handleChargeRefunded(charge, event, webhookContext)
         break
       }
 
@@ -261,153 +349,301 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, context:
     return
   }
 
-  // Update payment record
   const payment = await db.payment.findFirst({
     where: { stripeCheckoutSessionId: session.id, stripeProcessor: context.processor },
   })
 
-  if (payment) {
-    if (!guardWebhookAccountScope(
-      context,
-      payment.stripeConnectedAccountId,
-      "Payment",
-      payment.id
-    )) {
-      return
-    }
-    const sessionCurrency = normalizeCurrencyCode(session.currency || payment.currency)
-    const sessionAmount = toMajorCurrencyAmount(session.amount_total || 0, sessionCurrency)
-    // Mark payment succeeded (idempotent)
-    if (payment.status !== "SUCCEEDED") {
-      await db.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: "SUCCEEDED",
-          stripePaymentIntentId: session.payment_intent as string,
-          stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
-          stripeProcessor: context.processor,
-        },
-      })
-    }
+  if (!payment) return
+  if (!guardWebhookAccountScope(
+    context,
+    payment.stripeConnectedAccountId,
+    "Payment",
+    payment.id
+  )) {
+    return
+  }
 
-    // Create the booking atomically (avoid duplicates / overbooking)
-    const result = await db.$transaction(async (tx) => {
-      await lockClassSession(tx, classSessionId)
+  const paymentIntentId = stripeObjectId(session.payment_intent)
+  if (!paymentIntentId || session.payment_status !== "paid") {
+    throw new Error("Completed Stripe Checkout session is not an exact paid PaymentIntent")
+  }
+  const paymentIntent = await context.runtime.stripe.paymentIntents.retrieve(
+    paymentIntentId,
+    { expand: ["latest_charge"] },
+    getStripeRequestOptions(context.runtime)
+  )
+  const { chargeId } = assertExactSucceededPaymentIntentForPayment(paymentIntent, payment)
+  if (
+    session.amount_total !== payment.amount ||
+    normalizeCurrencyCode(session.currency) !== normalizeCurrencyCode(payment.currency)
+  ) {
+    throw new Error("Stripe Checkout amount or currency does not match the Payment record")
+  }
+  if (
+    payment.studioId !== studioId ||
+    payment.clientId !== clientId ||
+    paymentIntent.metadata?.studioId !== studioId ||
+    paymentIntent.metadata?.clientId !== clientId ||
+    paymentIntent.metadata?.classSessionId !== classSessionId
+  ) {
+    throw new Error("Stripe Checkout booking metadata does not match its Payment record")
+  }
 
-      const existingPaymentBookingInTransaction = await tx.booking.findFirst({
+  const sessionCurrency = normalizeCurrencyCode(session.currency)
+  const sessionAmount = toMajorCurrencyAmount(session.amount_total, sessionCurrency)
+  const latestCharge =
+    typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
+      ? paymentIntent.latest_charge
+      : null
+
+  const result = await db.$transaction(async (tx) => {
+    await lockClassSession(tx, classSessionId)
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
+    )
+
+    const [
+      currentPayment,
+      paymentBookings,
+      committedRefund,
+      existingRollbackAttempt,
+    ] = await Promise.all([
+      tx.payment.findUnique({ where: { id: payment.id } }),
+      tx.booking.findMany({
         where: { paymentId: payment.id },
-        select: { id: true },
-      })
-      if (existingPaymentBookingInTransaction) {
-        return { kind: "DUPLICATE_PAYMENT" as const }
-      }
-
-      const classSession = await tx.classSession.findFirst({
-        where: { id: classSessionId, studioId },
-        include: {
-          classType: true,
-          teacher: { include: { user: true } },
-          location: true,
-        },
-      })
-
-      if (!classSession) return { kind: "NO_CLASS" as const }
-
-      const existingBooking = await tx.booking.findFirst({
+        select: { id: true, status: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+      tx.paymentRefund.findFirst({
         where: {
-          clientId,
-          classSessionId,
-          status: { in: ["CONFIRMED", "PENDING"] },
-        },
-        select: { id: true },
-      })
-      if (existingBooking) return { kind: "DUPLICATE" as const, bookingId: existingBooking.id }
-
-      const activeBookingsCount = await tx.booking.count({
-        where: {
-          classSessionId,
-          status: { in: ["CONFIRMED", "PENDING"] },
-        },
-      })
-      if (activeBookingsCount >= classSession.capacity) return { kind: "FULL" as const }
-
-      const booking = await tx.booking.create({
-        data: {
-          status: "CONFIRMED",
-          paidAmount: sessionAmount,
-          studioId,
-          clientId,
-          classSessionId,
           paymentId: payment.id,
+          status: { in: [...COMMITTED_REFUND_STATUSES] },
         },
-        include: {
-          client: true,
-          classSession: {
-            include: {
-              classType: true,
-              teacher: { include: { user: true } },
-              location: true,
-            },
-          },
+        select: { id: true, source: true, status: true },
+        orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+      }),
+      tx.paymentRefund.findFirst({
+        where: {
+          paymentId: payment.id,
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+        },
+        orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+      }),
+    ])
+    if (!currentPayment) throw new Error("Checkout Payment disappeared during recovery")
+    if (
+      currentPayment.stripeProcessor !== context.processor ||
+      !webhookAccountScopeMatches(context, currentPayment.stripeConnectedAccountId) ||
+      currentPayment.studioId !== studioId ||
+      currentPayment.clientId !== clientId
+    ) {
+      throw new Error("Checkout Payment identity changed during recovery")
+    }
+    assertExactSucceededPaymentIntentForPayment(paymentIntent, currentPayment)
+    if (
+      session.amount_total !== currentPayment.amount ||
+      normalizeCurrencyCode(session.currency) !==
+        normalizeCurrencyCode(currentPayment.currency)
+    ) {
+      throw new Error("Checkout provider amount changed during recovery")
+    }
+
+    const fulfilledBooking = paymentBookings.find(
+      (booking) =>
+        booking.status === "CONFIRMED" || booking.status === "COMPLETED"
+    )
+    const stopPendingPaymentBookings = async (reason: string) => {
+      await tx.booking.updateMany({
+        where: {
+          id: { in: paymentBookings.map((booking) => booking.id) },
+          status: "PENDING",
+        },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          cancellationReason: reason,
         },
       })
+    }
+    if (
+      currentPayment.status === "REFUNDED" ||
+      currentPayment.status === "PARTIALLY_REFUNDED"
+    ) {
+      if (!fulfilledBooking) {
+        await stopPendingPaymentBookings(
+          "Checkout booking stopped because its payment is refunded"
+        )
+      }
+      return { kind: "REFUND_COMMITTED" as const }
+    }
+    if (committedRefund) {
+      if (!fulfilledBooking) {
+        await stopPendingPaymentBookings(
+          "Checkout booking stopped because a refund is committed"
+        )
+      }
+      if (
+        committedRefund.source ===
+          PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK &&
+        !fulfilledBooking
+      ) {
+        return {
+          kind: "ROLLBACK_COMMITTED" as const,
+          refundAttemptId: committedRefund.id,
+        }
+      }
+      return { kind: "REFUND_COMMITTED" as const }
+    }
 
-      return { kind: "BOOKED" as const, booking }
+    await tx.payment.update({
+      where: { id: currentPayment.id },
+      data: {
+        status: "SUCCEEDED",
+        stripePaymentIntentId: paymentIntent.id,
+        stripeChargeId: chargeId,
+        stripeConnectedAccountId:
+          currentPayment.stripeConnectedAccountId || context.accountScopeId,
+        stripeProcessor: context.processor,
+        netAmount: paymentIntent.amount_received,
+        receiptUrl: latestCharge?.receipt_url || currentPayment.receiptUrl,
+      },
     })
 
-    if (result.kind === "BOOKED") {
-      if (trackingCode) {
-        void trackSocialLinkConversion({
-          studioId,
-          trackingCode,
-          bookingId: result.booking.id,
-          revenue: sessionAmount,
-          fingerprint: result.booking.id
-        }).catch((trackingError) => {
-          console.error("[WEBHOOK] Failed to track social conversion:", trackingError)
-        })
-      }
-
-      const studioRecord = await db.studio.findUnique({
-        where: { id: studioId },
-        select: { name: true, subdomain: true },
+    const reserveRollback = async (reason: string) => {
+      const reservation = await reservePaymentRefundAttempt(tx, {
+        paymentId: currentPayment.id,
+        amountMinor: existingRollbackAttempt?.amountMinor ?? currentPayment.amount,
+        operationKey:
+          existingRollbackAttempt?.operationKey ||
+          bookingConfirmationRollbackOperationKey(currentPayment.id),
+        source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+        reason: existingRollbackAttempt ? existingRollbackAttempt.reason : reason,
       })
-      const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
-      const manageBookingUrl = studioRecord?.subdomain
-        ? `${baseUrl}/${studioRecord.subdomain}/account`
-        : `${baseUrl}/account`
-
-      try {
-        await sendBookingConfirmationEmail({
-          studioId,
-          studioName: studioRecord?.name || "Studio",
-          clientEmail: result.booking.client.email,
-          clientName: result.booking.client.firstName,
-          booking: {
-            bookingId: result.booking.id,
-            className: result.booking.classSession.classType.name,
-            teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
-            locationName: result.booking.classSession.location.name,
-            locationAddress: result.booking.classSession.location.address || undefined,
-            startTime: result.booking.classSession.startTime,
-            endTime: result.booking.classSession.endTime,
-            timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
-            amount: sessionAmount,
-            status: result.booking.status,
-          },
-          manageBookingUrl,
-        })
-      } catch (e) {
-        console.error("Failed to send booking confirmation email:", e)
+      return {
+        kind: "ROLLBACK_RESERVED" as const,
+        refundAttemptId: reservation.attempt.id,
       }
-
-      void scheduleAutomationJobsForBookingCreated(result.booking.id).catch((automationError) => {
-        console.error("[WEBHOOK] Failed to schedule automation jobs:", automationError)
-      })
-    } else {
-      console.log("[WEBHOOK] checkout.session.completed booking skipped:", result.kind)
     }
+
+    if (fulfilledBooking) return { kind: "PAYMENT_REPLAY" as const }
+    if (paymentBookings.length > 0) {
+      await stopPendingPaymentBookings(
+        "Checkout completed after its pending booking was stopped"
+      )
+      return reserveRollback("BOOKING_CANCELLED_BEFORE_CHECKOUT_RECOVERY")
+    }
+
+    const classSession = await tx.classSession.findFirst({
+      where: { id: classSessionId, studioId },
+      include: {
+        classType: true,
+        teacher: { include: { user: true } },
+        location: true,
+      },
+    })
+    if (!classSession) return reserveRollback("NOT_FOUND")
+    if (classSession.startTime < new Date()) return reserveRollback("STARTED")
+
+    const existingBooking = await tx.booking.findFirst({
+      where: {
+        clientId,
+        classSessionId,
+        status: { in: ["CONFIRMED", "PENDING"] },
+      },
+      select: { id: true },
+    })
+    if (existingBooking) return reserveRollback("DUPLICATE")
+
+    const activeBookingsCount = await tx.booking.count({
+      where: {
+        classSessionId,
+        status: { in: ["CONFIRMED", "PENDING"] },
+      },
+    })
+    if (activeBookingsCount >= classSession.capacity) return reserveRollback("FULL")
+
+    const booking = await tx.booking.create({
+      data: {
+        status: "CONFIRMED",
+        paidAmount: sessionAmount,
+        cashPaidAmountMinor: currentPayment.amount,
+        studioId,
+        clientId,
+        classSessionId,
+        paymentId: currentPayment.id,
+      },
+      include: {
+        client: true,
+        classSession: {
+          include: {
+            classType: true,
+            teacher: { include: { user: true } },
+            location: true,
+          },
+        },
+      },
+    })
+
+    return { kind: "BOOKED" as const, booking }
+  })
+
+  if (result.kind === "ROLLBACK_RESERVED" || result.kind === "ROLLBACK_COMMITTED") {
+    await executeBookingConfirmationRollback(result.refundAttemptId, "checkout.session.completed")
+    return
   }
+  if (result.kind !== "BOOKED") {
+    console.log("[WEBHOOK] checkout.session.completed booking skipped:", result.kind)
+    return
+  }
+
+  if (trackingCode) {
+    void trackSocialLinkConversion({
+      studioId,
+      trackingCode,
+      bookingId: result.booking.id,
+      revenue: sessionAmount,
+      fingerprint: result.booking.id
+    }).catch((trackingError) => {
+      console.error("[WEBHOOK] Failed to track social conversion:", trackingError)
+    })
+  }
+
+  const studioRecord = await db.studio.findUnique({
+    where: { id: studioId },
+    select: { name: true, subdomain: true },
+  })
+  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const manageBookingUrl = studioRecord?.subdomain
+    ? `${baseUrl}/${studioRecord.subdomain}/account`
+    : `${baseUrl}/account`
+
+  try {
+    await sendBookingConfirmationEmail({
+      studioId,
+      studioName: studioRecord?.name || "Studio",
+      clientEmail: result.booking.client.email,
+      clientName: result.booking.client.firstName,
+      booking: {
+        bookingId: result.booking.id,
+        className: result.booking.classSession.classType.name,
+        teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
+        locationName: result.booking.classSession.location.name,
+        locationAddress: result.booking.classSession.location.address || undefined,
+        startTime: result.booking.classSession.startTime,
+        endTime: result.booking.classSession.endTime,
+        timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
+        amount: sessionAmount,
+        status: result.booking.status,
+      },
+      manageBookingUrl,
+    })
+  } catch (e) {
+    console.error("Failed to send booking confirmation email:", e)
+  }
+
+  void scheduleAutomationJobsForBookingCreated(result.booking.id).catch((automationError) => {
+    console.error("[WEBHOOK] Failed to schedule automation jobs:", automationError)
+  })
 }
 
 async function buildMerchOrderStockReservations(orderId: string): Promise<StockReservation[]> {
@@ -483,13 +719,27 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
   }
 
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`
+    )
     const order = await tx.merchOrder.findUnique({
       where: { id: orderId },
       select: { id: true, paymentStatus: true, paymentId: true },
     })
     const payment = await tx.payment.findUnique({
       where: { id: paymentId },
-      select: { stripeProcessor: true, stripeConnectedAccountId: true },
+      select: {
+        status: true,
+        stripeProcessor: true,
+        stripeConnectedAccountId: true,
+      },
+    })
+    const committedRefund = await tx.paymentRefund.findFirst({
+      where: {
+        paymentId,
+        status: { in: [...COMMITTED_REFUND_STATUSES] },
+      },
+      select: { id: true },
     })
 
     if (
@@ -510,6 +760,14 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
         webhookProcessor: context.processor,
         paymentProcessor: payment?.stripeProcessor,
       })
+      return
+    }
+    if (
+      committedRefund ||
+      order.paymentStatus === "refunded" ||
+      payment.status === "REFUNDED" ||
+      payment.status === "PARTIALLY_REFUNDED"
+    ) {
       return
     }
 
@@ -556,14 +814,21 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, context: 
   })
   const payment = await db.payment.findUnique({
     where: { id: paymentId },
-    select: { stripeProcessor: true, stripeConnectedAccountId: true },
+    select: {
+      status: true,
+      stripeProcessor: true,
+      stripeConnectedAccountId: true,
+    },
   })
 
   if (
     !order ||
     order.paymentId !== paymentId ||
-    order.paymentStatus === "paid" ||
+    (order.paymentStatus === "paid" || order.paymentStatus === "refunded") ||
     !payment ||
+    payment.status === "SUCCEEDED" ||
+    payment.status === "REFUNDED" ||
+    payment.status === "PARTIALLY_REFUNDED" ||
     payment.stripeProcessor !== context.processor ||
     !guardWebhookAccountScope(
       context,
@@ -601,52 +866,29 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, context: 
 }
 
 async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
-  const latestCharge = paymentIntent.latest_charge
-  const receiptUrl =
-    latestCharge && typeof latestCharge !== "string"
-      ? latestCharge.receipt_url || null
-      : null
-
   const payment = await db.payment.findFirst({
     where: { stripePaymentIntentId: paymentIntent.id, stripeProcessor: context.processor },
   })
 
-  if (payment) {
-    if (!guardWebhookAccountScope(
-      context,
-      payment.stripeConnectedAccountId,
-      "Payment",
-      payment.id
-    )) {
-      return
-    }
-    const updatedPayment = await db.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "SUCCEEDED",
-        netAmount: paymentIntent.amount_received,
-        receiptUrl,
-        stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
-        stripeProcessor: context.processor,
-      },
-    })
-
-    await recoverSucceededBookingPaymentIntent(paymentIntent, updatedPayment)
+  if (!payment) return
+  if (!guardWebhookAccountScope(
+    context,
+    payment.stripeConnectedAccountId,
+    "Payment",
+    payment.id
+  )) {
+    return
   }
-}
-
-async function recoverSucceededBookingPaymentIntent(
-  paymentIntent: Stripe.PaymentIntent,
-  payment: Awaited<ReturnType<typeof db.payment.update>>
-) {
-  if (paymentIntent.metadata?.source === "public_store_checkout") return
-  if (payment.origin !== "BOOKING") return
+  assertExactSucceededPaymentIntentForPayment(paymentIntent, payment)
 
   const { clientId, studioId, classSessionId } = paymentIntent.metadata || {}
-  if (!clientId || !studioId || !classSessionId) return
-  if (payment.clientId !== clientId || payment.studioId !== studioId) {
-    console.error("[WEBHOOK] Booking recovery skipped due to payment metadata mismatch", {
-      paymentId: payment.id,
+  const isBookingRecovery =
+    payment.origin === "BOOKING" &&
+    Boolean(clientId && studioId && classSessionId) &&
+    paymentIntent.metadata?.source !== "public_store_checkout"
+
+  if (isBookingRecovery && clientId && studioId && classSessionId) {
+    await recoverSucceededBookingPaymentIntent(paymentIntent, payment, context, {
       clientId,
       studioId,
       classSessionId,
@@ -654,161 +896,392 @@ async function recoverSucceededBookingPaymentIntent(
     return
   }
 
-  const existingPaymentBooking = await db.booking.findFirst({
-    where: { paymentId: payment.id },
-    select: { id: true },
+  // Non-class PaymentIntents have no ClassSession lock to take. They still
+  // serialize on Payment and fail closed around every committed refund before
+  // applying provider success fields.
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
+    )
+    const [currentPayment, committedRefund] = await Promise.all([
+      tx.payment.findUnique({ where: { id: payment.id } }),
+      tx.paymentRefund.findFirst({
+        where: {
+          paymentId: payment.id,
+          status: { in: [...COMMITTED_REFUND_STATUSES] },
+        },
+        select: { id: true },
+      }),
+    ])
+    if (!currentPayment) throw new Error("Payment disappeared during webhook success")
+    if (
+      currentPayment.stripeProcessor !== context.processor ||
+      !webhookAccountScopeMatches(context, currentPayment.stripeConnectedAccountId)
+    ) {
+      throw new Error("Payment provider scope changed during webhook success")
+    }
+    const { chargeId } = assertExactSucceededPaymentIntentForPayment(
+      paymentIntent,
+      currentPayment
+    )
+    if (
+      committedRefund ||
+      currentPayment.status === "REFUNDED" ||
+      currentPayment.status === "PARTIALLY_REFUNDED"
+    ) {
+      return
+    }
+    const latestCharge =
+      typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
+        ? paymentIntent.latest_charge
+        : null
+    await tx.payment.update({
+      where: { id: currentPayment.id },
+      data: {
+        status: "SUCCEEDED",
+        stripePaymentIntentId: paymentIntent.id,
+        stripeChargeId: chargeId,
+        netAmount: paymentIntent.amount_received,
+        receiptUrl: latestCharge?.receipt_url || currentPayment.receiptUrl,
+        stripeConnectedAccountId:
+          currentPayment.stripeConnectedAccountId || context.accountScopeId,
+        stripeProcessor: context.processor,
+      },
+    })
   })
-  if (existingPaymentBooking) return
+}
 
+async function recoverSucceededBookingPaymentIntent(
+  paymentIntent: Stripe.PaymentIntent,
+  payment: NonNullable<Awaited<ReturnType<typeof db.payment.findFirst>>>,
+  context: StripeWebhookContext,
+  identity: { clientId: string; studioId: string; classSessionId: string }
+) {
+  const { clientId, studioId, classSessionId } = identity
+  if (payment.clientId !== clientId || payment.studioId !== studioId) {
+    throw new Error("Booking recovery metadata does not match the Payment record")
+  }
   const bookingType = paymentIntent.metadata?.bookingType || "single"
-  if (bookingType !== "single") {
-    console.error("[WEBHOOK] Booking recovery skipped for non-single booking payment", {
+  const seatQuantity = normalizeSeatQuantity(paymentIntent.metadata?.quantity)
+  const rawClassSessionIds = paymentIntent.metadata?.classSessionIds
+  let isSingleSessionRecovery = true
+  if (rawClassSessionIds) {
+    try {
+      const parsed = JSON.parse(rawClassSessionIds)
+      isSingleSessionRecovery =
+        Array.isArray(parsed) &&
+        parsed.length === 1 &&
+        String(parsed[0]) === classSessionId
+    } catch {
+      isSingleSessionRecovery = false
+    }
+  }
+  const metadataTotalBookedSeats = Number.parseInt(
+    paymentIntent.metadata?.totalBookedSeats || "",
+    10
+  )
+  const seatMetadataMatches =
+    !Number.isFinite(metadataTotalBookedSeats) ||
+    metadataTotalBookedSeats === seatQuantity
+  const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
+  const unitBookingAmount = paymentAmount / seatQuantity
+  const latestCharge =
+    typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
+      ? paymentIntent.latest_charge
+      : null
+
+  const result = await db.$transaction(async (tx) => {
+    await lockClassSession(tx, classSessionId)
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
+    )
+
+    const [
+      currentPayment,
+      paymentBookings,
+      committedRefund,
+      existingRollbackAttempt,
+    ] = await Promise.all([
+      tx.payment.findUnique({ where: { id: payment.id } }),
+      tx.booking.findMany({
+        where: { paymentId: payment.id },
+        select: { id: true, status: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+      tx.paymentRefund.findFirst({
+        where: {
+          paymentId: payment.id,
+          status: { in: [...COMMITTED_REFUND_STATUSES] },
+        },
+        select: { id: true, source: true, status: true },
+        orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+      }),
+      tx.paymentRefund.findFirst({
+        where: {
+          paymentId: payment.id,
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+        },
+        orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+      }),
+    ])
+    if (!currentPayment) throw new Error("Booking Payment disappeared during recovery")
+    if (
+      currentPayment.stripeProcessor !== context.processor ||
+      !webhookAccountScopeMatches(context, currentPayment.stripeConnectedAccountId) ||
+      currentPayment.studioId !== studioId ||
+      currentPayment.clientId !== clientId
+    ) {
+      throw new Error("Booking Payment identity changed during webhook recovery")
+    }
+    const { chargeId } = assertExactSucceededPaymentIntentForPayment(
+      paymentIntent,
+      currentPayment
+    )
+
+    const fulfilledBooking = paymentBookings.find(
+      (booking) =>
+        booking.status === "CONFIRMED" || booking.status === "COMPLETED"
+    )
+    const stopPendingPaymentBookings = async (reason: string) => {
+      await tx.booking.updateMany({
+        where: {
+          id: { in: paymentBookings.map((booking) => booking.id) },
+          status: "PENDING",
+        },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          cancellationReason: reason,
+        },
+      })
+    }
+    if (
+      currentPayment.status === "REFUNDED" ||
+      currentPayment.status === "PARTIALLY_REFUNDED"
+    ) {
+      if (!fulfilledBooking) {
+        await stopPendingPaymentBookings(
+          "PaymentIntent booking stopped because its payment is refunded"
+        )
+      }
+      return { kind: "REFUND_COMMITTED" as const }
+    }
+    if (committedRefund) {
+      if (!fulfilledBooking) {
+        await stopPendingPaymentBookings(
+          "PaymentIntent booking stopped because a refund is committed"
+        )
+      }
+      if (
+        committedRefund.source ===
+          PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK &&
+        !fulfilledBooking
+      ) {
+        return {
+          kind: "ROLLBACK_COMMITTED" as const,
+          refundAttemptId: committedRefund.id,
+        }
+      }
+      return { kind: "REFUND_COMMITTED" as const }
+    }
+
+    await tx.payment.update({
+      where: { id: currentPayment.id },
+      data: {
+        status: "SUCCEEDED",
+        stripePaymentIntentId: paymentIntent.id,
+        stripeChargeId: chargeId,
+        netAmount: paymentIntent.amount_received,
+        receiptUrl: latestCharge?.receipt_url || currentPayment.receiptUrl,
+        stripeConnectedAccountId:
+          currentPayment.stripeConnectedAccountId || context.accountScopeId,
+        stripeProcessor: context.processor,
+      },
+    })
+
+    const reserveRollback = async (reason: string) => {
+      const reservation = await reservePaymentRefundAttempt(tx, {
+        paymentId: currentPayment.id,
+        amountMinor: existingRollbackAttempt?.amountMinor ?? currentPayment.amount,
+        operationKey:
+          existingRollbackAttempt?.operationKey ||
+          bookingConfirmationRollbackOperationKey(currentPayment.id),
+        source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+        reason: existingRollbackAttempt ? existingRollbackAttempt.reason : reason,
+      })
+      return {
+        kind: "ROLLBACK_RESERVED" as const,
+        refundAttemptId: reservation.attempt.id,
+      }
+    }
+
+    if (fulfilledBooking) return { kind: "PAYMENT_REPLAY" as const }
+    if (paymentBookings.length > 0) {
+      await stopPendingPaymentBookings(
+        "PaymentIntent completed after its pending booking was stopped"
+      )
+      return reserveRollback("BOOKING_CANCELLED_BEFORE_PAYMENT_WEBHOOK_RECOVERY")
+    }
+    if (
+      bookingType !== "single" ||
+      !isSingleSessionRecovery ||
+      !seatMetadataMatches
+    ) {
+      return reserveRollback("NON_SINGLE_PAYMENT_WEBHOOK_RECOVERY_UNSAFE")
+    }
+
+    let cashAmountsMinor: Array<number | null>
+    try {
+      cashAmountsMinor = Array.from({ length: seatQuantity }, (_, index) =>
+        findBookingCashAllocationMinor(
+          currentPayment.bookingCashAllocations,
+          classSessionId,
+          index + 1
+        )
+      )
+    } catch {
+      return reserveRollback("BOOKING_CASH_ALLOCATION_INVALID")
+    }
+    if (seatQuantity > 1 && cashAmountsMinor.some((amount) => amount === null)) {
+      return reserveRollback("BOOKING_CASH_ALLOCATION_UNKNOWN")
+    }
+    const resolvedCashAmountsMinor = cashAmountsMinor.map(
+      (amount) => amount ?? Math.trunc(currentPayment.amount)
+    )
+    if (
+      resolvedCashAmountsMinor.some((amount) => amount <= 0) ||
+      resolvedCashAmountsMinor.reduce((sum, amount) => sum + amount, 0) !==
+        currentPayment.amount
+    ) {
+      // A zero-cash seat needs an exact credit debit/grant flow. Webhook
+      // recovery cannot safely reconstruct that commercial state, so refund
+      // the charge rather than create a free or partially funded booking.
+      return reserveRollback("BOOKING_CASH_ALLOCATION_REQUIRES_CREDIT_RECOVERY")
+    }
+
+    const classSession = await tx.classSession.findFirst({
+      where: { id: classSessionId, studioId },
+      include: {
+        classType: true,
+        teacher: { include: { user: true } },
+        location: true,
+      },
+    })
+    if (!classSession) return reserveRollback("NOT_FOUND")
+    if (classSession.startTime < new Date()) return reserveRollback("STARTED")
+
+    const existingClientBooking = await tx.booking.findFirst({
+      where: {
+        clientId,
+        classSessionId,
+        status: { in: ["CONFIRMED", "PENDING"] },
+      },
+      select: { id: true },
+    })
+    if (existingClientBooking) return reserveRollback("DUPLICATE")
+
+    const activeBookingsCount = await tx.booking.count({
+      where: {
+        classSessionId,
+        status: { in: ["CONFIRMED", "PENDING"] },
+      },
+    })
+    if (activeBookingsCount + seatQuantity > classSession.capacity) {
+      return reserveRollback("FULL")
+    }
+
+    const bookingGroupId = seatQuantity > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
+    const bookings = []
+    for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
+      const booking = await tx.booking.create({
+        data: {
+          status: "CONFIRMED",
+          paidAmount: unitBookingAmount,
+          cashPaidAmountMinor: resolvedCashAmountsMinor[seatIndex],
+          studioId,
+          clientId,
+          classSessionId,
+          paymentId: currentPayment.id,
+          bookingGroupId,
+          seatNumber: seatIndex + 1,
+          attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
+          isPrimarySeat: seatIndex === 0,
+        },
+        include: {
+          client: true,
+          classSession: {
+            include: {
+              classType: true,
+              teacher: { include: { user: true } },
+              location: true,
+            },
+          },
+        },
+      })
+      bookings.push(booking)
+    }
+
+    return { kind: "BOOKED" as const, booking: bookings[0], bookings }
+  }, {
+    maxWait: 10000,
+    timeout: 30000,
+  })
+
+  if (result.kind === "ROLLBACK_RESERVED" || result.kind === "ROLLBACK_COMMITTED") {
+    await executeBookingConfirmationRollback(result.refundAttemptId, "payment_intent.succeeded")
+    return
+  }
+  if (result.kind !== "BOOKED") {
+    console.log("[WEBHOOK] Booking recovery skipped:", result.kind, {
       paymentId: payment.id,
-      bookingType,
     })
     return
   }
 
-  const seatQuantity = normalizeSeatQuantity(paymentIntent.metadata?.quantity)
-  const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
-  const unitBookingAmount = paymentAmount / seatQuantity
+  const studio = await db.studio.findUnique({
+    where: { id: studioId },
+    select: { name: true, subdomain: true },
+  })
+  const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
+  const manageBookingUrl = studio?.subdomain
+    ? `${baseUrl}/${studio.subdomain}/account`
+    : `${baseUrl}/account`
 
   try {
-    const result = await db.$transaction(async (tx) => {
-      await lockClassSession(tx, classSessionId)
-
-      const existingPaymentBookingInTransaction = await tx.booking.findFirst({
-        where: { paymentId: payment.id },
-        select: { id: true },
-      })
-      if (existingPaymentBookingInTransaction) {
-        return { kind: "DUPLICATE_PAYMENT" as const }
-      }
-
-      const classSession = await tx.classSession.findFirst({
-        where: { id: classSessionId, studioId },
-        include: {
-          classType: true,
-          teacher: { include: { user: true } },
-          location: true,
-        },
-      })
-
-      if (!classSession) return { kind: "NO_CLASS" as const }
-
-      const activeBookingsCount = await tx.booking.count({
-        where: {
-          classSessionId,
-          status: { in: ["CONFIRMED", "PENDING"] },
-        },
-      })
-      if (activeBookingsCount + seatQuantity > classSession.capacity) return { kind: "FULL" as const }
-
-      const bookingGroupId = seatQuantity > 1 ? `bg_${randomUUID().replace(/-/g, "")}` : null
-      const bookings = []
-      for (let seatIndex = 0; seatIndex < seatQuantity; seatIndex += 1) {
-        const booking = await tx.booking.create({
-          data: {
-            status: "CONFIRMED",
-            paidAmount: unitBookingAmount,
-            studioId,
-            clientId,
-            classSessionId,
-            paymentId: payment.id,
-            bookingGroupId,
-            seatNumber: seatIndex + 1,
-            attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
-            isPrimarySeat: seatIndex === 0,
-          },
-          include: {
-            client: true,
-            classSession: {
-              include: {
-                classType: true,
-                teacher: { include: { user: true } },
-                location: true,
-              },
-            },
-          },
-        })
-        bookings.push(booking)
-      }
-
-      return { kind: "BOOKED" as const, booking: bookings[0], bookings }
-    }, {
-      maxWait: 10000,
-      timeout: 30000,
-    })
-
-    if (result.kind === "DUPLICATE_PAYMENT") {
-      return
-    }
-
-    if (result.kind !== "BOOKED") {
-      await db.payment.update({
-        where: { id: payment.id },
-        data: {
-          failureMessage: `Stripe payment succeeded but automatic booking recovery skipped: ${result.kind}.`,
-        },
-      })
-      console.error("[WEBHOOK] Booking recovery skipped:", result.kind, { paymentId: payment.id })
-      return
-    }
-
-    const studio = await db.studio.findUnique({
-      where: { id: studioId },
-      select: { name: true, subdomain: true },
-    })
-    const baseUrl = (process.env.NEXTAUTH_URL || "https://thecurrent.app").replace(/\/$/, "")
-    const manageBookingUrl = studio?.subdomain
-      ? `${baseUrl}/${studio.subdomain}/account`
-      : `${baseUrl}/account`
-
-    try {
-      await sendBookingConfirmationEmail({
-        studioId,
-        studioName: studio?.name || "Studio",
-        clientEmail: result.booking.client.email,
-        clientName: result.booking.client.firstName,
-        booking: {
-          bookingId: result.booking.id,
-          className: result.booking.classSession.classType.name,
-          teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
-          locationName: result.booking.classSession.location.name,
-          locationAddress: result.booking.classSession.location.address || undefined,
-          startTime: result.booking.classSession.startTime,
-          endTime: result.booking.classSession.endTime,
-          timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
-          amount: paymentAmount,
-          status: result.booking.status,
-        },
-        manageBookingUrl,
-      })
-    } catch (error) {
-      console.error("[WEBHOOK] Failed to send recovered booking confirmation:", error)
-    }
-
-    for (const booking of result.bookings) {
-      void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
-        console.error("[WEBHOOK] Failed to schedule recovered booking automation jobs:", automationError)
-      })
-    }
-
-    console.log("[WEBHOOK] Recovered booking from succeeded payment intent", {
-      paymentId: payment.id,
-      paymentIntentId: paymentIntent.id,
-      bookingIds: result.bookings.map((booking) => booking.id),
+    await sendBookingConfirmationEmail({
+      studioId,
+      studioName: studio?.name || "Studio",
+      clientEmail: result.booking.client.email,
+      clientName: result.booking.client.firstName,
+      booking: {
+        bookingId: result.booking.id,
+        className: result.booking.classSession.classType.name,
+        teacherName: `${result.booking.classSession.teacher.user.firstName} ${result.booking.classSession.teacher.user.lastName}`,
+        locationName: result.booking.classSession.location.name,
+        locationAddress: result.booking.classSession.location.address || undefined,
+        startTime: result.booking.classSession.startTime,
+        endTime: result.booking.classSession.endTime,
+        timeZone: result.booking.classSession.timezone || result.booking.classSession.location.timezone || undefined,
+        amount: paymentAmount,
+        status: result.booking.status,
+      },
+      manageBookingUrl,
     })
   } catch (error) {
-    console.error("[WEBHOOK] Booking recovery failed:", error)
-    await db.payment.update({
-      where: { id: payment.id },
-      data: {
-        failureMessage:
-          "Stripe payment succeeded but automatic booking recovery failed; manual intervention required.",
-      },
+    console.error("[WEBHOOK] Failed to send recovered booking confirmation:", error)
+  }
+
+  for (const booking of result.bookings) {
+    void scheduleAutomationJobsForBookingCreated(booking.id).catch((automationError) => {
+      console.error("[WEBHOOK] Failed to schedule recovered booking automation jobs:", automationError)
     })
   }
+
+  console.log("[WEBHOOK] Recovered booking from succeeded payment intent", {
+    paymentId: payment.id,
+    paymentIntentId: paymentIntent.id,
+    bookingIds: result.bookings.map((booking) => booking.id),
+  })
 }
 
 async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
@@ -830,14 +1303,49 @@ async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, context:
     )) {
       return
     }
-    await db.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "FAILED",
-        failureMessage: paymentIntent.last_payment_error?.message,
-        stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
-        stripeProcessor: context.processor,
-      },
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
+      )
+      const [currentPayment, committedRefund] = await Promise.all([
+        tx.payment.findUnique({ where: { id: payment.id } }),
+        tx.paymentRefund.findFirst({
+          where: {
+            paymentId: payment.id,
+            status: { in: [...COMMITTED_REFUND_STATUSES] },
+          },
+          select: { id: true },
+        }),
+      ])
+      if (!currentPayment) return
+      if (
+        currentPayment.stripeProcessor !== context.processor ||
+        !webhookAccountScopeMatches(
+          context,
+          currentPayment.stripeConnectedAccountId
+        ) ||
+        currentPayment.stripePaymentIntentId !== paymentIntent.id
+      ) {
+        throw new Error("Failed PaymentIntent no longer matches its Payment scope")
+      }
+      if (
+        committedRefund ||
+        currentPayment.status === "SUCCEEDED" ||
+        currentPayment.status === "REFUNDED" ||
+        currentPayment.status === "PARTIALLY_REFUNDED"
+      ) {
+        return
+      }
+      await tx.payment.update({
+        where: { id: currentPayment.id },
+        data: {
+          status: "FAILED",
+          failureMessage: paymentIntent.last_payment_error?.message,
+          stripeConnectedAccountId:
+            currentPayment.stripeConnectedAccountId || context.accountScopeId,
+          stripeProcessor: context.processor,
+        },
+      })
     })
   }
 }
@@ -857,14 +1365,21 @@ async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, con
   })
   const payment = await db.payment.findUnique({
     where: { id: paymentId },
-    select: { stripeProcessor: true, stripeConnectedAccountId: true },
+    select: {
+      status: true,
+      stripeProcessor: true,
+      stripeConnectedAccountId: true,
+    },
   })
 
   if (
     !order ||
     order.paymentId !== paymentId ||
-    order.paymentStatus === "paid" ||
+    (order.paymentStatus === "paid" || order.paymentStatus === "refunded") ||
     !payment ||
+    payment.status === "SUCCEEDED" ||
+    payment.status === "REFUNDED" ||
+    payment.status === "PARTIALLY_REFUNDED" ||
     payment.stripeProcessor !== context.processor ||
     !guardWebhookAccountScope(
       context,
@@ -901,84 +1416,86 @@ async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, con
   })
 }
 
-async function handleRefund(charge: Stripe.Charge, context: StripeWebhookContext) {
-  const paymentIntentId =
-    typeof charge.payment_intent === "string"
-      ? charge.payment_intent
-      : charge.payment_intent?.id || null
-  const payment = await db.payment.findFirst({
-    where: {
-      stripeProcessor: context.processor,
-      OR: [
-        { stripeChargeId: charge.id },
-        ...(paymentIntentId ? [{ stripePaymentIntentId: paymentIntentId }] : []),
-      ],
-    },
+async function handleRefundLifecycle(
+  refund: Stripe.Refund,
+  event: Stripe.Event,
+  context: StripeWebhookContext
+) {
+  if (!context.accountScopeId) {
+    throw new Error("Refund webhook is missing a verified Stripe account scope")
+  }
+  const result = await reconcileStripeRefundEvent({
+    refund,
+    eventId: event.id,
+    eventCreated: event.created,
+    eventType: event.type as "refund.created" | "refund.updated" | "refund.failed",
+    processor: context.processor,
+    accountScopeId: context.accountScopeId,
+    runtime: context.runtime,
   })
-
-  if (payment) {
-    if (!guardWebhookAccountScope(
-      context,
-      payment.stripeConnectedAccountId,
-      "Payment",
-      payment.id
-    )) {
-      return
-    }
-    const refundedAmount = charge.amount_refunded
-    const isFullRefund = refundedAmount >= charge.amount
-    const refundCurrency = normalizeCurrencyCode(charge.currency || payment.currency)
-    const refundedMajor = toMajorCurrencyAmount(refundedAmount, refundCurrency)
-
-    await db.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
-        stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
-        stripeProcessor: context.processor,
-        refundedAmount: refundedMajor,
-        refundedAt: new Date(),
-        failureMessage: `Stripe webhook refund processed (charge=${charge.id}, refunded=${refundedMajor.toFixed(2)} ${refundCurrency.toUpperCase()})`,
-      },
+  if (result.ignored) {
+    console.log("[WEBHOOK] Ignoring refund without a scoped application payment", {
+      refundId: refund.id,
+      processor: context.processor,
+      accountScopeId: context.accountScopeId,
     })
+    return
+  }
 
-    // If full refund, cancel the booking
-    if (isFullRefund) {
-      const booking = await db.booking.findFirst({
-        where: { paymentId: payment.id },
+  await finalizeSucceededBookingCancellationRefund(result.attempt.id)
+}
+
+async function handleChargeRefunded(
+  charge: Stripe.Charge,
+  event: Stripe.Event,
+  context: StripeWebhookContext
+) {
+  if (!context.accountScopeId) {
+    throw new Error("Refunded charge webhook is missing a verified Stripe account scope")
+  }
+  const result = await reconcileStripeChargeRefunded({
+    charge,
+    eventId: event.id,
+    eventCreated: event.created,
+    processor: context.processor,
+    accountScopeId: context.accountScopeId,
+    runtime: context.runtime,
+  })
+  if (result.ignored) return
+
+  // Persist the authoritative commerce state before any non-critical booking
+  // notifications. A mail/provider failure must not hold a merch refund open.
+  if (result.fullyRefunded) {
+    const merchOrder = await db.merchOrder.findFirst({
+      where: { paymentId: result.paymentId },
+      select: { id: true },
+    })
+    if (merchOrder) {
+      await db.merchOrder.update({
+        where: { id: merchOrder.id },
+        data: {
+          paymentStatus: "refunded",
+          status: "REFUNDED",
+        },
       })
-
-      if (booking) {
-        const cancelled = await db.booking.update({
-          where: { id: booking.id },
-          data: {
-            status: "CANCELLED",
-            cancelledAt: new Date(),
-            cancellationReason: "Cancelled after Stripe refund webhook (full refund)",
-          },
-          select: { id: true },
-        })
-
-        void scheduleAutomationJobsForBookingCancelled(cancelled.id).catch((automationError) => {
-          console.error("[WEBHOOK] Failed to schedule cancellation automation jobs:", automationError)
-        })
-      }
-
-      const merchOrder = await db.merchOrder.findFirst({
-        where: { paymentId: payment.id },
-        select: { id: true },
-      })
-
-      if (merchOrder) {
-        await db.merchOrder.update({
-          where: { id: merchOrder.id },
-          data: {
-            paymentStatus: "refunded",
-            status: "REFUNDED",
-          },
-        })
-      }
     }
+  }
+
+  // Charge reconciliation can update several exact refund rows. Finalize only
+  // succeeded cancellation rows that already carry their own bookingId; never
+  // choose a booking merely because it shares this Payment.
+  const cancellationAttempts = await db.paymentRefund.findMany({
+    where: {
+      paymentId: result.paymentId,
+      source: PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
+      status: "SUCCEEDED",
+      bookingId: { not: null },
+    },
+    select: { id: true },
+    orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+  })
+  for (const attempt of cancellationAttempts) {
+    await finalizeSucceededBookingCancellationRefund(attempt.id)
   }
 }
 

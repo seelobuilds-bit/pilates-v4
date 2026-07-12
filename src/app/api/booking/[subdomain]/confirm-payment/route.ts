@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "node:crypto"
-import { ClientCreditGrantKind } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
-import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import { setCustomerDefaultCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
 import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
@@ -17,6 +17,12 @@ import {
 } from "@/lib/waitlist"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { decrementClientCredit, grantClientCredits } from "@/lib/location-scoped-credits"
+import { findBookingCashAllocationMinor } from "@/lib/booking-cash-allocation"
+import {
+  PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+  executeReservedPaymentRefund,
+  reservePaymentRefundAttempt,
+} from "@/lib/payment-refund-service"
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -69,6 +75,10 @@ function parsePositiveMoney(value: unknown, fallback: number) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
 }
 
+function bookingConfirmationRollbackOperationKey(paymentId: string) {
+  return `booking-confirm:${paymentId}:rollback:v1`
+}
+
 // POST - Confirm payment succeeded and create booking
 export async function POST(
   request: NextRequest,
@@ -116,7 +126,7 @@ export async function POST(
       return NextResponse.json({ error: "Payment does not belong to this studio" }, { status: 400 })
     }
 
-    if (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== paymentIntentId) {
+    if (payment.stripePaymentIntentId !== paymentIntentId) {
       const intentPayment = await db.payment.findUnique({
         where: { stripePaymentIntentId: paymentIntentId },
       })
@@ -148,18 +158,6 @@ export async function POST(
         status: paymentIntent.status
       }, { status: 400 })
     }
-
-    // Update payment status
-    await db.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "SUCCEEDED",
-        stripeChargeId: paymentIntent.latest_charge as string,
-        stripePaymentIntentId: paymentIntentId,
-        stripeConnectedAccountId: runtime.accountScopeId,
-        stripeProcessor: runtime.processor,
-      },
-    })
 
     // Get class session ID from metadata
     const classSessionId = paymentIntent.metadata.classSessionId
@@ -217,6 +215,39 @@ export async function POST(
     if (!classSessionId || classSessionIds.length === 0 || !clientId) {
       return NextResponse.json({ error: "Missing booking information" }, { status: 400 })
     }
+    const receivedAmountMinor = paymentIntent.amount_received
+    const intentCurrency = normalizeCurrencyCode(paymentIntent.currency)
+    if (
+      paymentIntent.id !== paymentIntentId ||
+      paymentIntent.amount !== payment.amount ||
+      !Number.isSafeInteger(receivedAmountMinor) ||
+      receivedAmountMinor <= 0 ||
+      receivedAmountMinor !== payment.amount ||
+      intentCurrency !== normalizeCurrencyCode(payment.currency) ||
+      paymentIntent.metadata.studioId !== studio.id ||
+      clientId !== payment.clientId
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "The confirmed Stripe amount or currency does not match the payment record. No booking or automatic refund was attempted.",
+        },
+        { status: 409 }
+      )
+    }
+    const latestChargeId =
+      typeof paymentIntent.latest_charge === "string"
+        ? paymentIntent.latest_charge
+        : paymentIntent.latest_charge?.id || null
+    if (!latestChargeId) {
+      return NextResponse.json(
+        {
+          error:
+            "Stripe confirmed the payment without a charge reference. No booking or automatic refund was attempted.",
+        },
+        { status: 409 }
+      )
+    }
 
     if (stripePaymentMethodId && stripeCustomerId) {
       try {
@@ -233,8 +264,128 @@ export async function POST(
     let decision
     try {
       decision = await db.$transaction(async (tx) => {
-      for (const id of classSessionIds) {
+      for (const id of [...classSessionIds].sort()) {
         await lockClassSession(tx, id)
+      }
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
+      )
+      const [
+        currentPayment,
+        paymentBookings,
+        existingRollbackAttempt,
+        committedRefunds,
+      ] = await Promise.all([
+        tx.payment.findUnique({ where: { id: payment.id } }),
+        tx.booking.findMany({
+          where: { paymentId: payment.id },
+          include: {
+            classSession: {
+              include: {
+                classType: true,
+                teacher: { include: { user: true } },
+                location: true,
+              },
+            },
+            client: true,
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        }),
+        tx.paymentRefund.findFirst({
+          where: {
+            paymentId: payment.id,
+            source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          },
+          orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+        }),
+        tx.paymentRefund.findMany({
+          where: {
+            paymentId: payment.id,
+            status: {
+              in: ["REQUESTING", "PENDING", "REQUIRES_ACTION", "SUCCEEDED"],
+            },
+          },
+          select: { id: true },
+        }),
+      ])
+      if (!currentPayment) throw new Error("Payment disappeared during confirmation")
+
+      const invalidPaymentBooking = paymentBookings.some(
+        (entry) =>
+          entry.studioId !== studio.id ||
+          entry.clientId !== clientId ||
+          !classSessionIds.includes(entry.classSessionId)
+      )
+      const hasConflictingCommittedRefund = committedRefunds.some(
+        (refund) => refund.id !== existingRollbackAttempt?.id
+      )
+      if (
+        invalidPaymentBooking ||
+        hasConflictingCommittedRefund ||
+        (existingRollbackAttempt && paymentBookings.length > 0)
+      ) {
+        return { kind: "PAYMENT_STATE_CONFLICT" as const }
+      }
+
+      if (existingRollbackAttempt) {
+        const reservation = await reservePaymentRefundAttempt(tx, {
+          paymentId: payment.id,
+          amountMinor: existingRollbackAttempt.amountMinor,
+          operationKey: existingRollbackAttempt.operationKey,
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          reason: existingRollbackAttempt.reason,
+        })
+        return {
+          kind: "ROLLBACK_RESERVED" as const,
+          refundAttemptId: reservation.attempt.id,
+          originalReason: existingRollbackAttempt.reason,
+        }
+      }
+
+      const fulfilledPaymentBooking = paymentBookings.find(
+        (entry) => entry.status !== "CANCELLED"
+      )
+      if (fulfilledPaymentBooking) {
+        if (currentPayment.status === "REFUNDED") {
+          return { kind: "PAYMENT_STATE_CONFLICT" as const }
+        }
+        return {
+          kind: "ALREADY_BOOKED" as const,
+          booking: fulfilledPaymentBooking,
+        }
+      }
+      if (
+        paymentBookings.length > 0 ||
+        currentPayment.status === "REFUNDED" ||
+        currentPayment.status === "PARTIALLY_REFUNDED"
+      ) {
+        return { kind: "PAYMENT_ALREADY_CONSUMED" as const }
+      }
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "SUCCEEDED",
+          stripeChargeId: latestChargeId,
+          stripePaymentIntentId: paymentIntentId,
+          stripeConnectedAccountId: runtime.accountScopeId,
+          stripeProcessor: runtime.processor,
+        },
+      })
+
+      const reserveRollback = async (reason: string) => {
+        const reservation = await reservePaymentRefundAttempt(tx, {
+          paymentId: payment.id,
+          amountMinor: receivedAmountMinor,
+          operationKey: bookingConfirmationRollbackOperationKey(payment.id),
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          reason,
+        })
+        return {
+          kind: "ROLLBACK_RESERVED" as const,
+          refundAttemptId: reservation.attempt.id,
+          originalReason: reason,
+        }
       }
 
       const classSessions = await tx.classSession.findMany({
@@ -249,11 +400,11 @@ export async function POST(
       const classSession = orderedClassSessions[0]
 
       if (!classSession || orderedClassSessions.length !== classSessionIds.length) {
-        return { kind: "NOT_FOUND" as const }
+        return reserveRollback("NOT_FOUND")
       }
 
       if (orderedClassSessions.some((session) => new Date(session.startTime) < new Date())) {
-        return { kind: "STARTED" as const }
+        return reserveRollback("STARTED")
       }
 
       for (const session of orderedClassSessions) {
@@ -270,7 +421,7 @@ export async function POST(
         : null
 
       if (waitlistClaimId && !validWaitlistClaim) {
-        return { kind: "CLAIM_INVALID" as const }
+        return reserveRollback("CLAIM_INVALID")
       }
 
       // Duplicate booking check (any payment)
@@ -297,7 +448,7 @@ export async function POST(
           return { kind: "ALREADY_BOOKED" as const, booking: existingActiveBooking }
         }
         if (classSessionIds.length > 1 || totalBookedSeats === 1) {
-          return { kind: "DUPLICATE" as const, existingBookingId: existingActiveBooking.id }
+          return reserveRollback("DUPLICATE")
         }
       }
 
@@ -312,7 +463,7 @@ export async function POST(
         })
 
         if (previousBooking) {
-          return { kind: "INTRO_INELIGIBLE" as const }
+          return reserveRollback("INTRO_INELIGIBLE")
         }
       }
 
@@ -321,7 +472,7 @@ export async function POST(
           ignoreWaitlistId: validWaitlistClaim?.id || null,
         })
         if (!availability || availability.spotsLeft < quantityForSession(session.id)) {
-          return { kind: "FULL" as const }
+          return reserveRollback("FULL")
         }
       }
 
@@ -332,6 +483,22 @@ export async function POST(
         const sessionQuantity = quantityForSession(session.id)
         for (let seatIndex = 0; seatIndex < sessionQuantity; seatIndex += 1) {
           globalSeatIndex += 1
+          const isCreditFundedSeat =
+            bookingType === "single"
+              ? globalSeatIndex <= existingCreditsApplied
+              : globalSeatIndex <= creditsPurchased + existingCreditsApplied
+          const persistedCashAmountMinor = findBookingCashAllocationMinor(
+            payment.bookingCashAllocations,
+            session.id,
+            seatIndex + 1
+          )
+          const cashPaidAmountMinor =
+            persistedCashAmountMinor ??
+            (isCreditFundedSeat
+              ? 0
+              : totalBookedSeats === 1
+                ? Math.trunc(payment.amount)
+                : null)
           const booking = await tx.booking.create({
             data: {
               clientId,
@@ -340,6 +507,7 @@ export async function POST(
               status: "CONFIRMED",
               paymentId: payment.id,
               paidAmount: unitBookingAmount,
+              cashPaidAmountMinor,
               bookingGroupId,
               seatNumber: seatIndex + 1,
               attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
@@ -463,41 +631,132 @@ export async function POST(
     } catch (bookingError) {
       console.error("[BOOKING] Payment succeeded but booking creation failed:", bookingError)
 
-      try {
-        const refund = await stripe.refunds.create(
-          { payment_intent: paymentIntentId },
-          getStripeRequestOptions(runtime, {
-            idempotencyKey: `booking-confirm-refund:${payment.id}:creation-error`,
-          })
+      // A transaction error can be an ambiguous commit result. Re-acquire the
+      // same locks and prove whether the booking committed before reserving any
+      // refund; otherwise a successful booking could be refunded in full.
+      decision = await db.$transaction(async (tx) => {
+        for (const id of [...classSessionIds].sort()) {
+          await lockClassSession(tx, id)
+        }
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`
         )
 
-        await db.payment.update({
-          where: { id: payment.id },
-          data: {
-            status: "REFUNDED",
-            stripeRefundId: refund.id,
-            refundedAmount: toMajorCurrencyAmount(refund.amount || paymentIntent.amount_received || 0, payment.currency),
-            refundedAt: new Date(),
-            failureMessage: "Payment was automatically refunded because booking creation failed after Stripe confirmed payment.",
-          },
-        })
-      } catch (refundErr) {
-        console.error("[BOOKING] Refund failed after booking creation error:", refundErr)
-        await db.payment.update({
-          where: { id: payment.id },
-          data: {
-            failureMessage: "Stripe payment succeeded but booking creation failed and automatic refund failed; manual intervention required.",
-          },
-        })
-      }
+        const [
+          currentPayment,
+          paymentBookings,
+          existingRollbackAttempt,
+          committedRefunds,
+        ] = await Promise.all([
+          tx.payment.findUnique({ where: { id: payment.id } }),
+          tx.booking.findMany({
+            where: { paymentId: payment.id },
+            include: {
+              classSession: {
+                include: {
+                  classType: true,
+                  teacher: { include: { user: true } },
+                  location: true,
+                },
+              },
+              client: true,
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          }),
+          tx.paymentRefund.findFirst({
+            where: {
+              paymentId: payment.id,
+              source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+            },
+            orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+          }),
+          tx.paymentRefund.findMany({
+            where: {
+              paymentId: payment.id,
+              status: {
+                in: ["REQUESTING", "PENDING", "REQUIRES_ACTION", "SUCCEEDED"],
+              },
+            },
+            select: { id: true },
+          }),
+        ])
 
-      return NextResponse.json(
-        {
-          error:
-            "Payment completed but the booking could not be created. We have started an automatic refund; please try again in a moment.",
-        },
-        { status: 500 }
-      )
+        if (!currentPayment) {
+          return { kind: "PAYMENT_STATE_CONFLICT" as const }
+        }
+
+        const invalidPaymentBooking = paymentBookings.some(
+          (entry) =>
+            entry.studioId !== studio.id ||
+            entry.clientId !== clientId ||
+            !classSessionIds.includes(entry.classSessionId)
+        )
+        const hasConflictingCommittedRefund = committedRefunds.some(
+          (refund) => refund.id !== existingRollbackAttempt?.id
+        )
+        if (
+          invalidPaymentBooking ||
+          hasConflictingCommittedRefund ||
+          (existingRollbackAttempt && paymentBookings.length > 0)
+        ) {
+          return { kind: "PAYMENT_STATE_CONFLICT" as const }
+        }
+
+        const fulfilledPaymentBooking = paymentBookings.find(
+          (entry) => entry.status !== "CANCELLED"
+        )
+        if (fulfilledPaymentBooking) {
+          if (currentPayment.status === "REFUNDED") {
+            return { kind: "PAYMENT_STATE_CONFLICT" as const }
+          }
+          return {
+            kind: "ALREADY_BOOKED" as const,
+            booking: fulfilledPaymentBooking,
+          }
+        }
+
+        if (paymentBookings.length > 0) {
+          return { kind: "PAYMENT_ALREADY_CONSUMED" as const }
+        }
+
+        if (existingRollbackAttempt) {
+          const reservation = await reservePaymentRefundAttempt(tx, {
+            paymentId: payment.id,
+            amountMinor: existingRollbackAttempt.amountMinor,
+            operationKey: existingRollbackAttempt.operationKey,
+            source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+            reason: existingRollbackAttempt.reason,
+          })
+          return {
+            kind: "ROLLBACK_RESERVED" as const,
+            refundAttemptId: reservation.attempt.id,
+            originalReason: existingRollbackAttempt.reason,
+          }
+        }
+
+        if (
+          currentPayment.status === "REFUNDED" ||
+          currentPayment.status === "PARTIALLY_REFUNDED"
+        ) {
+          return { kind: "PAYMENT_ALREADY_CONSUMED" as const }
+        }
+
+        const reservation = await reservePaymentRefundAttempt(tx, {
+          paymentId: payment.id,
+          amountMinor: receivedAmountMinor,
+          operationKey: bookingConfirmationRollbackOperationKey(payment.id),
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          reason: "CREATION_ERROR",
+        })
+        return {
+          kind: "ROLLBACK_RESERVED" as const,
+          refundAttemptId: reservation.attempt.id,
+          originalReason: "CREATION_ERROR",
+        }
+      }, {
+        maxWait: 10000,
+        timeout: 30000,
+      })
     }
 
     if (decision.kind === "ALREADY_BOOKED") {
@@ -514,66 +773,57 @@ export async function POST(
       })
     }
 
-    if (decision.kind !== "BOOKED") {
-      // Payment succeeded but we couldn't create a booking. Refund immediately.
+    if (decision.kind === "PAYMENT_STATE_CONFLICT") {
+      return NextResponse.json(
+        { error: "This payment has conflicting booking and refund records. No new booking was created." },
+        { status: 409 }
+      )
+    }
+
+    if (decision.kind === "PAYMENT_ALREADY_CONSUMED") {
+      return NextResponse.json(
+        { error: "This payment has already been used or refunded and cannot create another booking." },
+        { status: 409 }
+      )
+    }
+
+    if (decision.kind === "ROLLBACK_RESERVED") {
+      const messageByReason: Record<string, string> = {
+        DUPLICATE: "You have already booked this class",
+        FULL: "Class is full",
+        CLAIM_INVALID: "Waitlist claim is no longer available",
+        INTRO_INELIGIBLE: "Sorry, intro offers are only available for your first booking.",
+        STARTED: "This class has already started",
+        NOT_FOUND: "Class not found",
+        CREATION_ERROR: "The booking could not be created",
+      }
+      const reason = decision.originalReason || "CREATION_ERROR"
+      const domainMessage = messageByReason[reason] || "The booking could not be created"
       try {
-        const refund = await stripe.refunds.create(
-          { payment_intent: paymentIntentId },
-          getStripeRequestOptions(runtime, {
-            idempotencyKey: `booking-confirm-refund:${payment.id}:${decision.kind}`,
-          })
-        )
-
-        await db.payment.update({
-          where: { id: payment.id },
-          data: {
-            status: "REFUNDED",
-            stripeRefundId: refund.id,
-            refundedAmount: toMajorCurrencyAmount(refund.amount || paymentIntent.amount_received || 0, payment.currency),
-            refundedAt: new Date(),
+        const refund = await executeReservedPaymentRefund(decision.refundAttemptId)
+        const refundMessage =
+          refund.attempt.status === "SUCCEEDED"
+            ? "The payment has been refunded."
+            : refund.attempt.status === "PENDING" || refund.attempt.status === "REQUESTING"
+              ? "The automatic refund is pending with Stripe."
+              : "The automatic refund requires manual attention."
+        return NextResponse.json(
+          {
+            error: `${domainMessage}. ${refundMessage}`,
+            refundStatus: refund.attempt.status,
           },
-        })
-      } catch (refundErr) {
-        console.error("[BOOKING] Refund failed:", refundErr)
-        // Keep payment as SUCCEEDED if refund fails; manual intervention required.
-      }
-
-      if (decision.kind === "DUPLICATE") {
+          { status: reason === "NOT_FOUND" ? 404 : 400 }
+        )
+      } catch (refundError) {
+        console.error("[BOOKING] Reserved rollback refund failed:", refundError)
         return NextResponse.json(
-          { error: "You have already booked this class" },
-          { status: 400 }
+          {
+            error: `${domainMessage}. The automatic refund needs manual attention.`,
+            refundStatus: "FAILED",
+          },
+          { status: 500 }
         )
       }
-
-      if (decision.kind === "FULL") {
-        return NextResponse.json(
-          { error: "Class is full" },
-          { status: 400 }
-        )
-      }
-
-      if (decision.kind === "CLAIM_INVALID") {
-        return NextResponse.json(
-          { error: "Waitlist claim is no longer available" },
-          { status: 400 }
-        )
-      }
-
-      if (decision.kind === "INTRO_INELIGIBLE") {
-        return NextResponse.json(
-          { error: "Sorry, intro offers are only available for your first booking." },
-          { status: 400 }
-        )
-      }
-
-      if (decision.kind === "STARTED") {
-        return NextResponse.json(
-          { error: "This class has already started" },
-          { status: 400 }
-        )
-      }
-
-      return NextResponse.json({ error: "Class not found" }, { status: 404 })
     }
 
     const booking = decision.booking

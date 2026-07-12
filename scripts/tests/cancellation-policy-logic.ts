@@ -67,6 +67,31 @@ function run() {
   assert.equal(windowCard.refundAmount, 24)
   assert.match(windowCard.message, /Full refund/)
 
+  const windowCardPreview = resolveBookingCancellationOutcome({
+    hoursUntilClass: 18,
+    nonRefundableCancellationHours: 12,
+    paidAmount: 24,
+    isCreditBooking: false,
+    preview: true,
+  })
+  assert.equal(
+    windowCardPreview.message,
+    "If you cancel this booking, a full refund will be processed."
+  )
+  assert.doesNotMatch(windowCardPreview.message, /cancelled successfully/i)
+
+  const freeCreditPreview = resolveBookingCancellationOutcome({
+    hoursUntilClass: 18,
+    nonRefundableCancellationHours: 12,
+    paidAmount: 24,
+    isCreditBooking: true,
+    preview: true,
+  })
+  assert.equal(
+    freeCreditPreview.message,
+    "If you cancel this booking, your class credit will be restored."
+  )
+
   const freeNoPayment = resolveBookingCancellationOutcome({
     hoursUntilClass: 30,
     nonRefundableCancellationHours: 12,
@@ -97,6 +122,18 @@ function run() {
   assert.equal(noRefundCard.refundAmount, 0)
   assert.equal(noRefundCard.lateFeePercent, 100)
 
+  const noRefundCardPreview = resolveBookingCancellationOutcome({
+    hoursUntilClass: 2,
+    nonRefundableCancellationHours: 12,
+    paidAmount: 24,
+    isCreditBooking: false,
+    preview: true,
+  })
+  assert.equal(
+    noRefundCardPreview.message,
+    "If you cancel within 12 hours of class, no refund will be available."
+  )
+
   const myBookingsRoute = readFileSync(
     join(repoRoot, "src/app/api/booking/[subdomain]/my-bookings/route.ts"),
     "utf8"
@@ -104,12 +141,22 @@ function run() {
   assert.match(myBookingsRoute, /resolveBookingCancellationOutcome/)
   assert.match(myBookingsRoute, /cancellationPolicy/)
   assert.match(myBookingsRoute, /creditLedger/)
-  assert.match(myBookingsRoute, /const \{ payment, creditLedger, \.\.\.bookingResponse \} = booking/)
+  assert.match(
+    myBookingsRoute,
+    /const \{ payment, creditLedger, refunds, \.\.\.bookingResponse \} = booking/
+  )
   assert.match(
     myBookingsRoute,
     /creditRestored: isUnsettledFutureReservation \? false : outcome\.shouldRestoreCredit/
   )
   assert.match(myBookingsRoute, /refundStatus: outcome\.refundStatus/)
+  assert.match(myBookingsRoute, /stripeCurrency: true/)
+  assert.match(
+    myBookingsRoute,
+    /const refundCurrency = payment\?\.currency \|\| studio\.stripeCurrency \|\| "usd"/
+  )
+  assert.match(myBookingsRoute, /preview: true/)
+  assert.match(myBookingsRoute, /refundCurrency,/)
 
   const ownerClassRoute = readFileSync(
     join(repoRoot, "src/app/api/studio/schedule/[classId]/route.ts"),
@@ -143,6 +190,17 @@ function run() {
   assert.match(accountPage, /We couldn't load your bookings/, "client account should not render booking load failures as an empty state")
   assert.match(accountPage, /onClick=\{fetchBookings\}/, "client account should let clients retry loading bookings")
   assert.match(accountPage, /setCancelBookingError\(error instanceof Error/, "client cancellation should surface API errors in the modal")
+  assert.match(accountPage, /refundCurrency: string/)
+  assert.match(
+    accountPage,
+    /formatCurrency\([\s\S]*?bookingToCancel\.cancellationPolicy\.refundAmount,[\s\S]*?bookingToCancel\.cancellationPolicy\.refundCurrency[\s\S]*?\)/,
+    "client cancellation preview should format the refund in the payment currency"
+  )
+  assert.doesNotMatch(
+    accountPage,
+    /formatCurrency\(bookingToCancel\.cancellationPolicy\.refundAmount,\s*"usd"\)/,
+    "client cancellation preview should not hardcode USD"
+  )
 
   console.log("Cancellation policy logic passed")
 }

@@ -280,6 +280,21 @@ const readinessChecks: SqlReadinessCheck[] = [
     probes: [{ kind: "column", table: "Studio", column: "backupStripeEnabled" }],
   },
   {
+    sqlFile: "prisma/sql/add_payment_refund_ledger.sql",
+    probes: [
+      { kind: "enum", name: "PaymentRefundStatus" },
+      { kind: "table", table: "PaymentRefund" },
+      { kind: "column", table: "PaymentRefund", column: "attemptNumber" },
+      { kind: "column", table: "PaymentRefund", column: "stripeAccountScopeId" },
+      { kind: "column", table: "Booking", column: "cashPaidAmountMinor" },
+      { kind: "column", table: "Payment", column: "bookingCashAllocations" },
+      { kind: "constraint", name: "PaymentRefund_paymentId_fkey" },
+      { kind: "constraint", name: "PaymentRefund_lifecycle_check" },
+      { kind: "constraint", name: "Booking_cashPaidAmountMinor_check" },
+      { kind: "index", name: "PaymentRefund_paymentId_operationKey_attemptNumber_key" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_location_scoped_credits.sql",
     probes: [
       { kind: "column", table: "Studio", column: "locationScopedCreditsEnabled" },
@@ -413,6 +428,7 @@ const flaggedGrantTables = [
   "ClientStripeCustomer",
   "ClientLocationCreditBalance",
   "ClientCreditLedger",
+  "PaymentRefund",
 ]
 
 function describeProbe(probe: Probe) {
