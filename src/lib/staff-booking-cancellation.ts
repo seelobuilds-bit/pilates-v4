@@ -1,8 +1,14 @@
-import { ClientCreditGrantKind, type BookingStatus } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma, type BookingStatus } from "@prisma/client"
 import { db } from "@/lib/db"
 import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
-import { grantClientCredits, hasRestorableCreditForUntrackedBooking } from "@/lib/location-scoped-credits"
+import { classifyBookingFunding } from "@/lib/cancellation-policy"
+import {
+  grantClientCredits,
+  hasRestorableCreditForUntrackedBooking,
+  reverseClientCreditDebitForBooking,
+} from "@/lib/location-scoped-credits"
+import { finalizeSucceededBookingCancellationRefund } from "@/lib/refunded-booking-cancellation"
 
 const CANCELLABLE_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
@@ -27,6 +33,7 @@ type StaffCancelBookingResult =
         | "BOOKING_NOT_FOUND"
         | "PAST_CLASS"
         | "ALREADY_CANCELLED"
+        | "REFUND_IN_PROGRESS"
       message?: string
     }
 
@@ -43,107 +50,189 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
     return { kind: "BOOKING_NOT_FOUND", message: "Booking not found" }
   }
 
-  const booking = await db.booking.findFirst({
-    where: {
-      id: input.bookingId,
-      studioId: input.studioId,
-      classSessionId: input.classSessionId,
-      ...(input.allowedTeacherId ? { classSession: { teacherId: input.allowedTeacherId } } : {}),
-    },
-    include: {
-      payment: true,
-      creditLedger: {
-        where: {
-          OR: [
-            { delta: { lt: 0 } },
-            { reason: "membership_future_booking" },
-          ],
-        },
-        select: { id: true, delta: true, reason: true },
-      },
-      classSession: {
-        include: {
-          location: true,
-        },
-      },
-    },
-  })
+  const transactionResult = await db.$transaction(async (tx) => {
+    // Keep the lock order aligned with booking creation and whole-class
+    // cancellation. The Booking row lock also serialises this path with client
+    // cancellation and future-membership settlement.
+    await lockClassSession(tx, input.classSessionId)
+    await tx.$queryRaw(
+      Prisma.sql`
+        SELECT id
+        FROM "Booking"
+        WHERE id = ${input.bookingId}
+          AND "studioId" = ${input.studioId}
+          AND "classSessionId" = ${input.classSessionId}
+        FOR UPDATE
+      `
+    )
 
-  if (!booking) {
-    return { kind: "BOOKING_NOT_FOUND", message: "Booking not found" }
-  }
+    const booking = await tx.booking.findFirst({
+      where: {
+        id: input.bookingId,
+        studioId: input.studioId,
+        classSessionId: input.classSessionId,
+        ...(input.allowedTeacherId ? { classSession: { teacherId: input.allowedTeacherId } } : {}),
+      },
+      include: {
+        payment: true,
+        creditLedger: {
+          where: {
+            OR: [
+              { delta: { lt: 0 } },
+              { reason: "membership_future_booking" },
+            ],
+          },
+          select: { id: true, delta: true, reason: true },
+        },
+        refunds: {
+          where: {
+            source: "BOOKING_CANCELLATION",
+            status: {
+              in: ["REQUESTING", "PENDING", "REQUIRES_ACTION", "SUCCEEDED"],
+            },
+          },
+          orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+          take: 1,
+          select: { id: true, status: true },
+        },
+        classSession: {
+          include: {
+            location: true,
+          },
+        },
+      },
+    })
 
-  if (booking.status === "CANCELLED") {
-    return {
-      kind: "CANCELLED",
-      restoredCredit: false,
-      bookingId: booking.id,
-      clientId: booking.clientId,
+    if (!booking) {
+      return {
+        result: { kind: "BOOKING_NOT_FOUND", message: "Booking not found" } as const,
+        newlyCancelled: false,
+      }
     }
-  }
 
-  if (!CANCELLABLE_BOOKING_STATUSES.includes(booking.status)) {
-    return { kind: "BOOKING_NOT_FOUND", message: "Booking not found" }
-  }
-
-  if (booking.classSession.startTime < new Date()) {
-    return { kind: "PAST_CLASS", message: "Cannot cancel a booking for a class that has already started" }
-  }
-
-  const hasSpentCreditLedger = booking.creditLedger.some((entry) => entry.delta < 0)
-  const hasFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking")
-  const hasSettledFutureReservation = booking.creditLedger.some((entry) => entry.reason === "membership_future_booking_settled")
-  const isUnsettledFutureReservation = hasFutureReservation && !hasSettledFutureReservation
-  const isStaffCompBooking = booking.notes?.includes("Booked by staff without charge") === true
-  const hasRestorableUntrackedCreditBooking =
-    !booking.paymentId &&
-    !booking.payment &&
-    !hasSpentCreditLedger &&
-    !isUnsettledFutureReservation &&
-    !isStaffCompBooking &&
-    (booking.paidAmount || 0) <= 0
-      ? await hasRestorableCreditForUntrackedBooking(db, {
-          studio,
-          studioId: input.studioId,
+    if (booking.status === "CANCELLED") {
+      return {
+        result: {
+          kind: "CANCELLED",
+          restoredCredit: false,
+          bookingId: booking.id,
           clientId: booking.clientId,
-          locationId: booking.classSession.locationId,
-          classStartTime: booking.classSession.startTime,
-          bookingCreatedAt: booking.createdAt,
-        })
-      : false
-  const shouldRestoreCredit =
-    !isUnsettledFutureReservation &&
-    !booking.paymentId &&
-    !booking.payment &&
-    (hasSpentCreditLedger || hasRestorableUntrackedCreditBooking)
+        } as const,
+        newlyCancelled: false,
+      }
+    }
 
-  const cancellationReason = [
-    "Staff removed client from class",
-    `source=${input.source}`,
-    `actorUserId=${input.actorUserId}`,
-    shouldRestoreCredit ? "creditRestored=true" : null,
-    booking.paymentId ? "paymentNotAutomaticallyRefunded=true" : null,
-    isUnsettledFutureReservation ? "membershipFutureReservationReleased=true" : null,
-  ]
-    .filter(Boolean)
-    .join("; ")
+    if (!CANCELLABLE_BOOKING_STATUSES.includes(booking.status)) {
+      return {
+        result: { kind: "BOOKING_NOT_FOUND", message: "Booking not found" } as const,
+        newlyCancelled: false,
+      }
+    }
 
-  await db.$transaction(async (tx) => {
-    await lockClassSession(tx, booking.classSessionId)
+    const clientRefundClaim = booking.refunds[0]
+    if (clientRefundClaim?.status === "SUCCEEDED") {
+      return {
+        result: {
+          kind: "CANCELLED",
+          restoredCredit: false,
+          bookingId: booking.id,
+          clientId: booking.clientId,
+        } as const,
+        newlyCancelled: false,
+        finalizeRefundId: clientRefundClaim.id,
+      }
+    }
+    if (clientRefundClaim) {
+      return {
+        result: {
+          kind: "REFUND_IN_PROGRESS",
+          message:
+            "The client's refund is still being processed. Retry after Stripe confirms it.",
+        } as const,
+        newlyCancelled: false,
+      }
+    }
+
+    if (booking.classSession.startTime < new Date()) {
+      return {
+        result: {
+          kind: "PAST_CLASS",
+          message: "Cannot cancel a booking for a class that has already started",
+        } as const,
+        newlyCancelled: false,
+      }
+    }
+
+    const funding = classifyBookingFunding({
+      paymentId: booking.paymentId,
+      hasPaymentRecord: Boolean(booking.payment),
+      paidAmount: booking.paidAmount,
+      creditLedger: booking.creditLedger,
+    })
+    const isStaffCompBooking = booking.notes?.includes("Booked by staff without charge") === true
+    const hasRestorableUntrackedCreditBooking =
+      !booking.paymentId &&
+      !booking.payment &&
+      !funding.hasSpentCreditLedger &&
+      !funding.isUnsettledFutureCreditReservation &&
+      funding.kind !== "LEGACY_IMPORTED_CREDIT" &&
+      !isStaffCompBooking &&
+      (booking.paidAmount || 0) <= 0
+        ? await hasRestorableCreditForUntrackedBooking(tx, {
+            studio,
+            studioId: input.studioId,
+            clientId: booking.clientId,
+            locationId: booking.classSession.locationId,
+            classStartTime: booking.classSession.startTime,
+            bookingCreatedAt: booking.createdAt,
+          })
+        : false
+    const shouldRestoreCredit =
+      !funding.isUnsettledFutureCreditReservation &&
+      (funding.hasSpentCreditLedger ||
+        funding.kind === "LEGACY_IMPORTED_CREDIT" ||
+        hasRestorableUntrackedCreditBooking)
+    const cancellationReason = [
+      "Staff removed client from class",
+      `source=${input.source}`,
+      `actorUserId=${input.actorUserId}`,
+      shouldRestoreCredit ? "creditRestored=true" : null,
+      booking.paymentId ? "paymentNotAutomaticallyRefunded=true" : null,
+      funding.kind === "LEGACY_IMPORTED_CREDIT" ? "legacyImportedCreditBooking=true" : null,
+      funding.isUnsettledFutureCreditReservation ? "membershipFutureReservationReleased=true" : null,
+    ]
+      .filter(Boolean)
+      .join("; ")
+    const cancelledAt = new Date()
 
     await tx.booking.update({
       where: { id: booking.id },
       data: {
         status: "CANCELLED",
-        cancelledAt: new Date(),
+        cancelledAt,
         cancellationReason,
         notes: booking.notes
-          ? `${booking.notes}\n[${new Date().toISOString()}] ${cancellationReason}`
-          : `[${new Date().toISOString()}] ${cancellationReason}`,
+          ? `${booking.notes}\n[${cancelledAt.toISOString()}] ${cancellationReason}`
+          : `[${cancelledAt.toISOString()}] ${cancellationReason}`,
       },
     })
 
-    if (shouldRestoreCredit) {
+    if (funding.hasSpentCreditLedger && shouldRestoreCredit) {
+      const reversal = await reverseClientCreditDebitForBooking(tx, {
+        studio,
+        studioId: input.studioId,
+        clientId: booking.clientId,
+        bookingId: booking.id,
+        source: input.source,
+        metadata: {
+          actorUserId: input.actorUserId,
+          cancellation: "staff_booking_cancellation",
+        },
+      })
+      if (reversal.kind === "NO_DEBIT") {
+        throw new Error("Unable to restore the credit used for this booking")
+      }
+    } else if (shouldRestoreCredit) {
       await grantClientCredits(tx, {
         studio,
         studioId: input.studioId,
@@ -158,27 +247,57 @@ export async function cancelStaffClassBooking(input: StaffCancelBookingInput): P
         grant: {
           kind: ClientCreditGrantKind.REFUND,
           title: "Staff cancelled booking credit",
-          startsAt: new Date(),
+          startsAt: cancelledAt,
           expiresAt: null,
           metadata: {
             originalBookingId: booking.id,
             source: input.source,
+            legacyImportedCredit: funding.kind === "LEGACY_IMPORTED_CREDIT",
           },
         },
       })
     }
+
+    return {
+      result: {
+        kind: "CANCELLED",
+        restoredCredit: shouldRestoreCredit,
+        bookingId: booking.id,
+        clientId: booking.clientId,
+      } as const,
+      newlyCancelled: true,
+    }
   })
 
-  void scheduleAutomationJobsForBookingCancelled(booking.id).catch((automationError) => {
-    console.error("Failed to schedule staff cancellation automation jobs:", automationError)
-  })
-
-  return {
-    kind: "CANCELLED",
-    restoredCredit: shouldRestoreCredit,
-    bookingId: booking.id,
-    clientId: booking.clientId,
+  if ("finalizeRefundId" in transactionResult && transactionResult.finalizeRefundId) {
+    try {
+      const finalized = await finalizeSucceededBookingCancellationRefund(
+        transactionResult.finalizeRefundId
+      )
+      if (finalized.ignored) {
+        return {
+          kind: "REFUND_IN_PROGRESS",
+          message: finalized.reason,
+        }
+      }
+      return transactionResult.result
+    } catch (error) {
+      console.error("Failed to finalize the client's succeeded refund cancellation:", error)
+      return {
+        kind: "REFUND_IN_PROGRESS",
+        message:
+          "The refund succeeded, but booking cancellation is still being finalized. Retry shortly.",
+      }
+    }
   }
+
+  if (transactionResult.newlyCancelled && transactionResult.result.kind === "CANCELLED") {
+    void scheduleAutomationJobsForBookingCancelled(transactionResult.result.bookingId).catch((automationError) => {
+      console.error("Failed to schedule staff cancellation automation jobs:", automationError)
+    })
+  }
+
+  return transactionResult.result
 }
 
 export function staffCancelBookingErrorResponse(result: Exclude<StaffCancelBookingResult, { kind: "CANCELLED" }>) {
@@ -187,11 +306,13 @@ export function staffCancelBookingErrorResponse(result: Exclude<StaffCancelBooki
     BOOKING_NOT_FOUND: 404,
     PAST_CLASS: 400,
     ALREADY_CANCELLED: 400,
+    REFUND_IN_PROGRESS: 409,
   }
   const defaultMessages: Partial<Record<typeof result.kind, string>> = {
     BOOKING_NOT_FOUND: "Booking not found",
     PAST_CLASS: "Cannot cancel a booking for a class that has already started",
     ALREADY_CANCELLED: "Booking is already cancelled",
+    REFUND_IN_PROGRESS: "The client's refund is still being finalized",
   }
 
   return {

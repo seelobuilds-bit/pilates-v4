@@ -1,9 +1,12 @@
-import { ClientCreditGrantKind, PrismaClient } from "@prisma/client"
+import { ClientCreditGrantKind, Prisma, PrismaClient } from "@prisma/client"
+import { classifyBookingFunding } from "@/lib/cancellation-policy"
+import { lockClassSession } from "@/lib/db-locks"
 import { sendSystemTemplateEmail } from "@/lib/email"
-import { grantClientCredits } from "@/lib/location-scoped-credits"
+import { grantClientCredits, reverseClientCreditDebitForBooking } from "@/lib/location-scoped-credits"
 import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
 
 const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED"] as const
+const CLASS_CANCELLATION_AUDIT_MARKER = "Class cancelled by studio"
 
 function appendAuditNote(existingNotes: string | null | undefined, audit: string, now: Date) {
   return existingNotes ? `${existingNotes}\n[${now.toISOString()}] ${audit}` : `[${now.toISOString()}] ${audit}`
@@ -12,9 +15,8 @@ function appendAuditNote(existingNotes: string | null | undefined, audit: string
 function shouldGrantReplacementCredit(booking: {
   paidAmount: number | null
   paymentId: string | null
-  creditLedger: { id: string }[]
 }) {
-  return Boolean(booking.paymentId) || (booking.paidAmount || 0) > 0 || booking.creditLedger.length > 0
+  return Boolean(booking.paymentId) || (booking.paidAmount || 0) > 0
 }
 
 export async function cancelClassSessionsForStudio(
@@ -41,145 +43,155 @@ export async function cancelClassSessionsForStudio(
   }
 
   const now = new Date()
+  const orderedClassSessionIds = [...uniqueClassSessionIds].sort()
+  const cancellationResult = await dbClient.$transaction(async (tx) => {
+    // Every booking flow takes the ClassSession lock before testing capacity.
+    // Lock all requested sessions in a stable order, then lock their existing
+    // Booking rows before touching grants. This prevents new bookings and avoids
+    // a booking/grant lock-order deadlock with concurrent self cancellation.
+    for (const classSessionId of orderedClassSessionIds) {
+      await lockClassSession(tx, classSessionId)
+    }
+    await tx.$queryRaw(
+      Prisma.sql`
+        SELECT id
+        FROM "Booking"
+        WHERE "studioId" = ${args.studioId}
+          AND "classSessionId" IN (${Prisma.join(orderedClassSessionIds)})
+        ORDER BY id
+        FOR UPDATE
+      `
+    )
 
-  const sessions = await dbClient.classSession.findMany({
-    where: {
-      id: { in: uniqueClassSessionIds },
-      studioId: args.studioId,
-    },
-    include: {
-      studio: {
-        select: {
-          id: true,
-          name: true,
-          timezone: true,
-          country: true,
-          locationScopedCreditsEnabled: true,
-        },
+    const queriedSessions = await tx.classSession.findMany({
+      where: {
+        id: { in: orderedClassSessionIds },
+        studioId: args.studioId,
       },
-      classType: { select: { name: true } },
-      teacher: { include: { user: { select: { firstName: true, lastName: true } } } },
-      location: { select: { id: true, name: true, timezone: true } },
-      bookings: {
-        where: { status: { in: [...ACTIVE_BOOKING_STATUSES] } },
-        include: {
-          client: { select: { id: true, email: true, firstName: true, lastName: true } },
-          creditLedger: {
-            where: {
-              delta: { lt: 0 },
-              reason: { in: ["booking", "mobile_booking"] },
+      include: {
+        studio: {
+          select: {
+            id: true,
+            name: true,
+            timezone: true,
+            country: true,
+            locationScopedCreditsEnabled: true,
+          },
+        },
+        classType: { select: { name: true } },
+        teacher: { include: { user: { select: { firstName: true, lastName: true } } } },
+        location: { select: { id: true, name: true, timezone: true } },
+        bookings: {
+          where: { status: { in: [...ACTIVE_BOOKING_STATUSES] } },
+          include: {
+            client: { select: { id: true, email: true, firstName: true, lastName: true } },
+            creditLedger: {
+              where: {
+                OR: [
+                  { delta: { lt: 0 } },
+                  { reason: "membership_future_booking" },
+                ],
+              },
+              select: { id: true, delta: true, reason: true },
             },
-            select: { id: true },
-            take: 1,
+            refunds: {
+              where: {
+                source: "BOOKING_CANCELLATION",
+                status: {
+                  in: ["REQUESTING", "PENDING", "REQUIRES_ACTION", "SUCCEEDED"],
+                },
+              },
+              orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+              take: 1,
+              select: { id: true, status: true },
+            },
+          },
+        },
+        waitlists: {
+          where: { status: { in: ["WAITING", "NOTIFIED"] } },
+          include: {
+            client: { select: { id: true, email: true, firstName: true, lastName: true } },
+          },
+        },
+        _count: {
+          select: {
+            bookings: true,
+            reviews: true,
+            automationJobs: true,
+            swapRequests: true,
           },
         },
       },
-      waitlists: {
-        where: { status: { in: ["WAITING", "NOTIFIED"] } },
-        include: {
-          client: { select: { id: true, email: true, firstName: true, lastName: true } },
-        },
-      },
-      _count: {
-        select: {
-          bookings: true,
-          reviews: true,
-          automationJobs: true,
-          swapRequests: true,
-        },
-      },
-    },
-  })
-
-  const foundIds = new Set(sessions.map((session) => session.id))
-  const missingClassSessionIds = uniqueClassSessionIds.filter((id) => !foundIds.has(id))
-
-  const notifiableBookings: Array<{
-    bookingId: string
-    clientId: string
-    clientEmail: string
-    clientName: string
-    className: string
-    date: string
-    time: string
-    locationName: string
-    teacherName: string
-    studioName: string
-  }> = []
-  const notifiableWaitlists: Array<{
-    clientId: string
-    clientEmail: string
-    clientName: string
-    className: string
-    date: string
-    time: string
-    locationName: string
-    teacherName: string
-    studioName: string
-  }> = []
-
-  for (const session of sessions) {
-    const timeZone = resolveClassSessionTimeZone({
-      classSessionTimeZone: session.timezone,
-      locationTimeZone: session.location.timezone,
-      studioTimeZone: session.studio.timezone,
-      country: session.studio.country,
     })
-    const date = formatDateInTimeZone(session.startTime, timeZone, {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-    })
-    const time = formatTimeInTimeZone(session.startTime, timeZone, { hour12: true })
-    const teacherName = `${session.teacher.user.firstName} ${session.teacher.user.lastName}`
+    const sessionOrder = new Map(orderedClassSessionIds.map((id, index) => [id, index]))
+    const sessions = queriedSessions.sort(
+      (left, right) => (sessionOrder.get(left.id) ?? 0) - (sessionOrder.get(right.id) ?? 0)
+    )
+    const foundIds = new Set(sessions.map((session) => session.id))
+    const missingClassSessionIds = uniqueClassSessionIds.filter((id) => !foundIds.has(id))
+    const notifiableBookings: Array<{
+      bookingId: string
+      clientId: string
+      clientEmail: string
+      clientName: string
+      className: string
+      date: string
+      time: string
+      locationName: string
+      teacherName: string
+      studioName: string
+    }> = []
+    const notifiableWaitlists: Array<{
+      clientId: string
+      clientEmail: string
+      clientName: string
+      className: string
+      date: string
+      time: string
+      locationName: string
+      teacherName: string
+      studioName: string
+    }> = []
+    let replacementCreditsGranted = 0
+    let deletedEmptyClasses = 0
+    let preservedCancelledClasses = 0
+    let cancelledClasses = 0
 
-    for (const booking of session.bookings) {
-      notifiableBookings.push({
-        bookingId: booking.id,
-        clientId: booking.client.id,
-        clientEmail: booking.client.email,
-        clientName: booking.client.firstName,
-        className: session.classType.name,
-        date,
-        time,
-        locationName: session.location.name,
-        teacherName,
-        studioName: session.studio.name,
-      })
-    }
-
-    for (const waitlist of session.waitlists) {
-      notifiableWaitlists.push({
-        clientId: waitlist.client.id,
-        clientEmail: waitlist.client.email,
-        clientName: waitlist.client.firstName,
-        className: session.classType.name,
-        date,
-        time,
-        locationName: session.location.name,
-        teacherName,
-        studioName: session.studio.name,
-      })
-    }
-  }
-
-  let replacementCreditsGranted = 0
-  let deletedEmptyClasses = 0
-  let preservedCancelledClasses = 0
-
-  await dbClient.$transaction(async (tx) => {
     for (const session of sessions) {
       const audit = [
-        "Class cancelled by studio",
+        CLASS_CANCELLATION_AUDIT_MARKER,
         args.actorUserId ? `actorUserId=${args.actorUserId}` : null,
         args.reason ? `reason=${args.reason}` : null,
       ]
         .filter(Boolean)
         .join("; ")
+      const alreadyCancelled = session.notes?.includes(CLASS_CANCELLATION_AUDIT_MARKER) === true
+      const timeZone = resolveClassSessionTimeZone({
+        classSessionTimeZone: session.timezone,
+        locationTimeZone: session.location.timezone,
+        studioTimeZone: session.studio.timezone,
+        country: session.studio.country,
+      })
+      const date = formatDateInTimeZone(session.startTime, timeZone, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      })
+      const time = formatTimeInTimeZone(session.startTime, timeZone, { hour12: true })
+      const teacherName = `${session.teacher.user.firstName} ${session.teacher.user.lastName}`
 
       for (const booking of session.bookings) {
-        await tx.booking.update({
-          where: { id: booking.id },
+        const clientRefundClaim = booking.refunds[0]
+        if (
+          clientRefundClaim &&
+          clientRefundClaim.status !== "SUCCEEDED"
+        ) {
+          throw new Error(
+            "A client refund is currently being processed for this class. Please retry the class cancellation shortly."
+          )
+        }
+        const cancelled = await tx.booking.updateMany({
+          where: { id: booking.id, status: { in: [...ACTIVE_BOOKING_STATUSES] } },
           data: {
             status: "CANCELLED",
             cancelledAt: now,
@@ -187,8 +199,38 @@ export async function cancelClassSessionsForStudio(
             notes: appendAuditNote(booking.notes, audit, now),
           },
         })
+        if (cancelled.count !== 1) continue
 
-        if (shouldGrantReplacementCredit(booking)) {
+        const funding = classifyBookingFunding({
+          paymentId: booking.paymentId,
+          paidAmount: booking.paidAmount,
+          creditLedger: booking.creditLedger,
+        })
+
+        if (funding.hasSpentCreditLedger) {
+          const reversal = await reverseClientCreditDebitForBooking(tx, {
+            studio: session.studio,
+            studioId: args.studioId,
+            clientId: booking.clientId,
+            bookingId: booking.id,
+            source: "owner_class_cancellation",
+            metadata: {
+              actorUserId: args.actorUserId || null,
+              classSessionId: session.id,
+              cancellation: "studio_class_cancellation",
+            },
+          })
+          if (reversal.kind === "NO_DEBIT") {
+            throw new Error("Unable to restore the credit used for a cancelled class booking")
+          }
+          if (reversal.kind === "REVERSED") {
+            replacementCreditsGranted += 1
+          }
+        } else if (
+          !clientRefundClaim &&
+          !funding.isUnsettledFutureCreditReservation &&
+          shouldGrantReplacementCredit(booking)
+        ) {
           await grantClientCredits(tx, {
             studio: session.studio,
             studioId: args.studioId,
@@ -209,20 +251,45 @@ export async function cancelClassSessionsForStudio(
               metadata: {
                 originalBookingId: booking.id,
                 classSessionId: session.id,
+                legacyImportedCredit: funding.kind === "LEGACY_IMPORTED_CREDIT",
               },
             },
           })
           replacementCreditsGranted += 1
         }
+
+        notifiableBookings.push({
+          bookingId: booking.id,
+          clientId: booking.client.id,
+          clientEmail: booking.client.email,
+          clientName: booking.client.firstName,
+          className: session.classType.name,
+          date,
+          time,
+          locationName: session.location.name,
+          teacherName,
+          studioName: session.studio.name,
+        })
       }
 
-      await tx.waitlist.updateMany({
-        where: { classSessionId: session.id, status: { in: ["WAITING", "NOTIFIED"] } },
-        data: {
-          status: "CANCELLED",
-          expiresAt: null,
-        },
-      })
+      for (const waitlist of session.waitlists) {
+        const cancelled = await tx.waitlist.updateMany({
+          where: { id: waitlist.id, status: { in: ["WAITING", "NOTIFIED"] } },
+          data: { status: "CANCELLED", expiresAt: null },
+        })
+        if (cancelled.count !== 1) continue
+        notifiableWaitlists.push({
+          clientId: waitlist.client.id,
+          clientEmail: waitlist.client.email,
+          clientName: waitlist.client.firstName,
+          className: session.classType.name,
+          date,
+          time,
+          locationName: session.location.name,
+          teacherName,
+          studioName: session.studio.name,
+        })
+      }
 
       const canHardDeleteSession =
         session._count.bookings === 0 &&
@@ -239,13 +306,33 @@ export async function cancelClassSessionsForStudio(
           where: { id: session.id },
           data: {
             capacity: 0,
-            notes: appendAuditNote(session.notes, audit, now),
+            notes: alreadyCancelled ? session.notes : appendAuditNote(session.notes, audit, now),
           },
         })
-        preservedCancelledClasses += 1
+        if (!alreadyCancelled) preservedCancelledClasses += 1
       }
+      if (!alreadyCancelled) cancelledClasses += 1
+    }
+
+    return {
+      cancelledClasses,
+      deletedEmptyClasses,
+      preservedCancelledClasses,
+      replacementCreditsGranted,
+      missingClassSessionIds,
+      notifiableBookings,
+      notifiableWaitlists,
     }
   })
+  const {
+    cancelledClasses,
+    deletedEmptyClasses,
+    preservedCancelledClasses,
+    replacementCreditsGranted,
+    missingClassSessionIds,
+    notifiableBookings,
+    notifiableWaitlists,
+  } = cancellationResult
 
   await Promise.all(
     notifiableBookings.map(async (booking) => {
@@ -314,7 +401,7 @@ export async function cancelClassSessionsForStudio(
   )
 
   return {
-    cancelledClasses: sessions.length,
+    cancelledClasses,
     deletedEmptyClasses,
     preservedCancelledClasses,
     cancelledBookings: notifiableBookings.length,

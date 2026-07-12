@@ -144,6 +144,7 @@ model Studio {
   classSessions                ClassSession[]
   bookings                     Booking[]
   payments                     Payment[]
+  paymentRefunds               PaymentRefund[]
   stripeAccounts               StudioStripeAccount[]
   clientStripeCustomers        ClientStripeCustomer[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
@@ -1516,12 +1517,15 @@ enum BookingStatus {
 }
 
 model Booking {
-  id         String        @id @default(cuid())
-  status     BookingStatus @default(PENDING)
-  paidAmount Float?
-  notes      String?
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  id                  String        @id @default(cuid())
+  status              BookingStatus @default(PENDING)
+  paidAmount          Float?
+  // Exact cash attributable to this seat. Null means historical/unknown;
+  // zero means the seat was funded by a pack/membership/other credit.
+  cashPaidAmountMinor Int?
+  notes               String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
 
   studioId       String
   studio         Studio               @relation(fields: [studioId], references: [id], onDelete: Cascade)
@@ -1532,6 +1536,7 @@ model Booking {
   teacherReview  TeacherReview?
   automationJobs AutomationJob[]
   creditLedger   ClientCreditLedger[]
+  refunds        PaymentRefund[]
 
   // Payment
   paymentId String?
@@ -1545,8 +1550,8 @@ model Booking {
   isPrimarySeat  Boolean @default(true)
 
   // Membership advance booking
-  membershipCreditPlanId       String?
-  membershipCreditStatus       String?
+  membershipCreditPlanId        String?
+  membershipCreditStatus        String?
   membershipCreditIntervalStart DateTime?
   membershipCreditIntervalEnd   DateTime?
 
@@ -1606,6 +1611,15 @@ enum PaymentStatus {
   PARTIALLY_REFUNDED
 }
 
+enum PaymentRefundStatus {
+  REQUESTING
+  PENDING
+  REQUIRES_ACTION
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
 enum PaymentOrigin {
   BOOKING
   STORE
@@ -1645,6 +1659,10 @@ model Payment {
   receiptUrl     String?
   failureMessage String?
 
+  // Immutable seat-level cash allocation captured before Stripe confirmation.
+  // This prevents averaged multi-seat/pack totals from being refunded per seat.
+  bookingCashAllocations Json?
+
   // Refund tracking
   refundedAmount           Float?
   refundedAt               DateTime?
@@ -1677,12 +1695,52 @@ model Payment {
   merchOrder   MerchOrder?
   creditLedger ClientCreditLedger[]
   creditGrants ClientCreditGrant[]
+  refunds      PaymentRefund[]
 
   @@index([studioId, createdAt])
   @@index([studioId, currency, createdAt])
   @@index([studioId, status, createdAt])
   @@index([stripePaymentIntentId])
   @@index([stripeConnectedAccountId])
+}
+
+model PaymentRefund {
+  id                       String              @id @default(cuid())
+  operationKey             String
+  attemptNumber            Int                 @default(1)
+  stripeIdempotencyKey     String              @unique
+  stripeRefundId           String?
+  stripeProcessor          String
+  stripeAccountScopeId     String
+  amountMinor              Int
+  currency                 String
+  source                   String
+  reason                   String?
+  status                   PaymentRefundStatus @default(REQUESTING)
+  pendingReason            String?
+  failureReason            String?
+  lastStripeEventId        String?
+  lastStripeEventCreatedAt DateTime?
+  requestedAt              DateTime            @default(now())
+  completedAt              DateTime?
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Restrict)
+
+  bookingId String?
+  booking   Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, operationKey, attemptNumber])
+  @@unique([stripeProcessor, stripeAccountScopeId, stripeRefundId])
+  @@index([paymentId, status])
+  @@index([bookingId])
+  @@index([studioId, status, createdAt])
+  @@index([stripeProcessor, stripeAccountScopeId])
 }
 
 model StudioReportSnapshot {

@@ -12,11 +12,18 @@ import {
   type StripeProcessor,
 } from "@/lib/stripe-payment-processor"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
-import { decrementClientCreditGrant, expireClientCreditGrants, getClientCreditBalance, grantClientCredits, usesLocationScopedCredits } from "@/lib/location-scoped-credits"
+import {
+  decrementClientCreditGrant,
+  expireClientCreditGrants,
+  getClientCreditBalance,
+  grantClientCredits,
+  reverseClientCreditDebitForBooking,
+  usesLocationScopedCredits,
+} from "@/lib/location-scoped-credits"
 
 type MembershipBookingTx = Pick<
   Prisma.TransactionClient,
-  "booking" | "clientBookingPlan" | "clientCreditGrant" | "clientCreditLedger" | "clientLocationCreditBalance" | "client"
+  "$queryRaw" | "booking" | "clientBookingPlan" | "clientCreditGrant" | "clientCreditLedger" | "clientLocationCreditBalance" | "client"
 >
 
 type BillingInterval = "week" | "month"
@@ -496,31 +503,18 @@ async function settleFutureMembershipReservations(
     paymentId: string
     intervalStart: Date
     intervalEnd: Date
+    lockedBookingIds: string[]
   }
 ) {
-  const reservationRows = await tx.clientCreditLedger.findMany({
-    where: {
-      studioId: input.studioId,
-      clientId: input.clientId,
-      clientBookingPlanId: input.planId,
-      reason: "membership_future_booking",
-      bookingId: { not: null },
-      booking: {
-        status: { not: "CANCELLED" },
-        classSession: {
-          startTime: {
-            gte: input.intervalStart,
-            lt: input.intervalEnd,
-          },
-        },
-      },
-    },
-    select: { bookingId: true },
-  })
-  const bookingIds = Array.from(new Set(reservationRows.map((row) => row.bookingId).filter((id): id is string => Boolean(id))))
   let settled = 0
 
-  for (const bookingId of bookingIds) {
+  for (const bookingId of input.lockedBookingIds) {
+    const booking = await tx.booking.findUnique({
+      where: { id: bookingId },
+      select: { status: true },
+    })
+    if (!booking || booking.status === "CANCELLED") continue
+
     const alreadySettled = await tx.clientCreditLedger.findFirst({
       where: {
         studioId: input.studioId,
@@ -561,15 +555,62 @@ async function settleFutureMembershipReservations(
   return settled
 }
 
-async function cancelFutureMembershipReservationBookings(
-  tx: Pick<Prisma.TransactionClient, "booking" | "clientCreditLedger">,
+async function lockFutureMembershipReservationBookings(
+  tx: MembershipBookingTx,
   input: {
+    studioId: string
+    clientId: string
+    planId: string
+    intervalStart: Date
+    intervalEnd: Date
+  }
+) {
+  const reservationRows = await tx.clientCreditLedger.findMany({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      clientBookingPlanId: input.planId,
+      reason: "membership_future_booking",
+      bookingId: { not: null },
+      booking: {
+        status: { not: "CANCELLED" },
+        classSession: {
+          startTime: {
+            gte: input.intervalStart,
+            lt: input.intervalEnd,
+          },
+        },
+      },
+    },
+    select: { bookingId: true },
+  })
+  const bookingIds = Array.from(
+    new Set(
+      reservationRows
+        .map((row) => row.bookingId)
+        .filter((id): id is string => Boolean(id))
+    )
+  ).sort()
+
+  for (const bookingId of bookingIds) {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`
+    )
+  }
+  return bookingIds
+}
+
+async function cancelFutureMembershipReservationBookings(
+  tx: MembershipBookingTx,
+  input: {
+    studio: { locationScopedCreditsEnabled?: boolean | null }
     studioId: string
     clientId: string
     planId: string
     intervalStart: Date
     intervalEnd?: Date | null
     reason: string
+    source: string
   }
 ) {
   const reservationRows = await tx.clientCreditLedger.findMany({
@@ -591,26 +632,109 @@ async function cancelFutureMembershipReservationBookings(
     },
     select: { bookingId: true },
   })
-  const bookingIds = Array.from(new Set(reservationRows.map((row) => row.bookingId).filter((id): id is string => Boolean(id))))
+  const bookingIds = Array.from(
+    new Set(
+      reservationRows
+        .map((row) => row.bookingId)
+        .filter((id): id is string => Boolean(id))
+    )
+  ).sort()
   if (bookingIds.length === 0) return []
+
+  // Settlement and cancellation both lock reservation bookings in the same
+  // deterministic order before touching their grants. If settlement won the
+  // race, these locks make its debit visible to the authoritative re-read
+  // below; if cancellation won, settlement re-reads CANCELLED and skips it.
+  for (const bookingId of bookingIds) {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`
+    )
+  }
+
+  const lockedReservations = await tx.clientCreditLedger.findMany({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      clientBookingPlanId: input.planId,
+      reason: "membership_future_booking",
+      bookingId: { in: bookingIds },
+      booking: {
+        status: { in: ["PENDING", "CONFIRMED"] },
+        classSession: {
+          startTime: {
+            gte: input.intervalStart,
+            ...(input.intervalEnd ? { lt: input.intervalEnd } : {}),
+          },
+        },
+      },
+    },
+    select: { bookingId: true },
+  })
+  const cancellableBookingIds = Array.from(
+    new Set(
+      lockedReservations
+        .map((row) => row.bookingId)
+        .filter((id): id is string => Boolean(id))
+    )
+  ).sort()
+  if (cancellableBookingIds.length === 0) return []
 
   const cancelledAt = new Date()
   const cancellationReason = `Membership renewal did not complete; future membership booking released. ${input.reason}`
-  await tx.booking.updateMany({
-    where: {
-      id: { in: bookingIds },
-      studioId: input.studioId,
-      clientId: input.clientId,
-      status: { in: ["PENDING", "CONFIRMED"] },
-    },
-    data: {
-      status: "CANCELLED",
-      cancelledAt,
-      cancellationReason,
-    },
-  })
 
-  for (const bookingId of bookingIds) {
+  for (const bookingId of cancellableBookingIds) {
+    const settledDebit = await tx.clientCreditLedger.findFirst({
+      where: {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        clientBookingPlanId: input.planId,
+        bookingId,
+        reason: "membership_future_booking_settled",
+        delta: { lt: 0 },
+      },
+      select: { id: true },
+    })
+    if (settledDebit) {
+      const reversal = await reverseClientCreditDebitForBooking(tx, {
+        studio: input.studio,
+        studioId: input.studioId,
+        clientId: input.clientId,
+        bookingId,
+        source: input.source,
+        metadata: {
+          cancellation: "future_membership_reservation_release",
+          clientBookingPlanId: input.planId,
+          settlementLedgerId: settledDebit.id,
+          reason: input.reason,
+        },
+        now: cancelledAt,
+      })
+      if (reversal.kind === "NO_DEBIT") {
+        throw new Error(
+          "A settled future membership booking could not be reversed before cancellation"
+        )
+      }
+    }
+
+    const cancelled = await tx.booking.updateMany({
+      where: {
+        id: bookingId,
+        studioId: input.studioId,
+        clientId: input.clientId,
+        status: { in: ["PENDING", "CONFIRMED"] },
+      },
+      data: {
+        status: "CANCELLED",
+        cancelledAt,
+        cancellationReason,
+      },
+    })
+    if (cancelled.count !== 1) {
+      throw new Error(
+        "A locked future membership booking changed before cancellation completed"
+      )
+    }
+
     await tx.clientCreditLedger.create({
       data: {
         studioId: input.studioId,
@@ -618,7 +742,7 @@ async function cancelFutureMembershipReservationBookings(
         delta: 0,
         balanceAfter: 0,
         reason: "membership_future_booking_voided",
-        source: "membership_rebill",
+        source: input.source,
         bookingId,
         clientBookingPlanId: input.planId,
         metadata: {
@@ -630,7 +754,7 @@ async function cancelFutureMembershipReservationBookings(
     })
   }
 
-  return bookingIds
+  return cancellableBookingIds
 }
 
 function scheduleCancelledReservationJobs(bookingIds: string[]) {
@@ -1122,19 +1246,21 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       isPauseForInterval(scheduledPause, plannedInterval.intervalStart, plannedInterval.intervalEnd)
     ) {
       const cancelledBookingIds = await db.$transaction(async (tx) => {
-        await expireClientCreditGrants(tx, {
-          studio: plan.studio,
-          studioId: plan.studioId,
-          clientId: plan.clientId,
-          now,
-        })
         const cancelledIds = await cancelFutureMembershipReservationBookings(tx, {
+          studio: plan.studio,
           studioId: plan.studioId,
           clientId: plan.clientId,
           planId: plan.id,
           intervalStart: plannedInterval.intervalStart,
           intervalEnd: plannedInterval.intervalEnd,
           reason: "Membership paused for this billing period.",
+          source: "membership_scheduled_pause",
+        })
+        await expireClientCreditGrants(tx, {
+          studio: plan.studio,
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          now,
         })
         await tx.clientBookingPlan.update({
           where: { id: plan.id },
@@ -1197,12 +1323,14 @@ export async function processDueClientMembershipRebilling(limit = 50) {
 
       const cancelledBookingIds = await db.$transaction((tx) =>
         cancelFutureMembershipReservationBookings(tx, {
+          studio: plan.studio,
           studioId: plan.studioId,
           clientId: plan.clientId,
           planId: plan.id,
           intervalStart: plannedInterval.intervalStart,
           intervalEnd: plannedInterval.intervalEnd,
           reason: message,
+          source: "membership_rebill_final_failure",
         })
       )
       scheduleCancelledReservationJobs(cancelledBookingIds)
@@ -1341,6 +1469,17 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       }
 
       await db.$transaction(async (tx) => {
+        // Cancellation locks Booking before touching its original credit grant.
+        // Take the same lock first so renewal settlement cannot deadlock by
+        // holding a grant while cancellation holds the booking.
+        const lockedFutureBookingIds =
+          await lockFutureMembershipReservationBookings(tx, {
+            studioId: plan.studioId,
+            clientId: plan.clientId,
+            planId: plan.id,
+            intervalStart,
+            intervalEnd,
+          })
         await expireClientCreditGrants(tx, {
           studio: plan.studio,
           studioId: plan.studioId,
@@ -1404,6 +1543,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
           paymentId: payment.id,
           intervalStart,
           intervalEnd,
+          lockedBookingIds: lockedFutureBookingIds,
         })
 
         const basePlanUpdate = {
@@ -1529,6 +1669,11 @@ export async function pauseClientBookingPlan(input: {
       studioId: input.studioId,
       kind: "MEMBERSHIP",
     },
+    include: {
+      studio: {
+        select: { locationScopedCreditsEnabled: true },
+      },
+    },
   })
 
   if (!bookingPlan) {
@@ -1560,12 +1705,14 @@ export async function pauseClientBookingPlan(input: {
 
   const cancelledBookingIds = await db.$transaction(async (tx) => {
     const cancelledIds = await cancelFutureMembershipReservationBookings(tx, {
+      studio: bookingPlan.studio,
       studioId: bookingPlan.studioId,
       clientId: bookingPlan.clientId,
       planId: bookingPlan.id,
       intervalStart: pauseWindow.intervalStart,
       intervalEnd: pauseWindow.intervalEnd,
       reason: "Membership paused for this billing period.",
+      source: "membership_client_pause",
     })
     await tx.clientBookingPlan.update({
       where: { id: bookingPlan.id },

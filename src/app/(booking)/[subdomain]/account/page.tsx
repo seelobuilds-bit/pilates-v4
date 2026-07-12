@@ -768,6 +768,7 @@ interface Booking {
     type: "FREE" | "LATE" | "NO_REFUND"
     lateFeePercent: number
     refundAmount: number
+    refundCurrency: string
     refundStatus: string
     creditRestored: boolean
   } | null
@@ -1246,7 +1247,23 @@ export default function AccountPage() {
       const data = await res.json().catch(() => ({}))
 
       if (!res.ok) {
+        if (data?.finalizationPending) {
+          await fetchBookings()
+        }
         throw new Error(data?.error || "Failed to cancel booking")
+      }
+
+      if (data?.finalizationPending) {
+        await fetchBookings()
+        if (data?.bookingCancelled) {
+          setBookingToCancel(null)
+        } else {
+          setCancelBookingError(
+            data?.message ||
+              "Your refund was processed, but the booking cancellation is still being finalized."
+          )
+        }
+        return
       }
 
       setBookings(bookings.map(b =>
@@ -2009,6 +2026,8 @@ export default function AccountPage() {
                             variant="ghost" 
                             size="sm"
                             className="text-gray-400 hover:text-red-600"
+                            disabled={booking.canCancel === false}
+                            title={booking.canCancel === false ? booking.cancellationInfo : "Cancel booking"}
                             onClick={() => {
                               setCancelBookingError(null)
                               setBookingToCancel(booking)
@@ -2848,7 +2867,9 @@ export default function AccountPage() {
                 </div>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
-                {selectedBooking.status !== "CANCELLED" && new Date(selectedBooking.classSession.startTime) > new Date() && (
+                {selectedBooking.status !== "CANCELLED" &&
+                  selectedBooking.canCancel !== false &&
+                  new Date(selectedBooking.classSession.startTime) > new Date() && (
                   <Button
                     variant="outline"
                     className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
@@ -2911,7 +2932,13 @@ export default function AccountPage() {
                   {bookingToCancel.cancellationPolicy.creditRestored ? "Your class credit/session will be returned." : null}
                   {bookingToCancel.cancellationPolicy.refundStatus === "CREDIT_FORFEITED" ? "Your class credit/session will not be returned." : null}
                   {bookingToCancel.cancellationPolicy.refundAmount > 0 ? (
-                    <> Refund due: {formatCurrency(bookingToCancel.cancellationPolicy.refundAmount, "usd")}.</>
+                    <>
+                      Refund due:{" "}
+                      {formatCurrency(
+                        bookingToCancel.cancellationPolicy.refundAmount,
+                        bookingToCancel.cancellationPolicy.refundCurrency
+                      )}.
+                    </>
                   ) : null}
                 </div>
               ) : null}

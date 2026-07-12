@@ -150,8 +150,18 @@ assert.match(
 )
 assert.match(
   confirmPaymentRoute,
-  /stripe\.refunds\.create/,
+  /reservePaymentRefundAttempt[\s\S]*executeReservedPaymentRefund/,
   "confirm-payment should automatically refund if booking creation throws after payment succeeds",
+)
+assert.match(
+  confirmPaymentRoute,
+  /paymentIntent\.amount !== payment\.amount[\s\S]*receivedAmountMinor !== payment\.amount[\s\S]*intentCurrency !== normalizeCurrencyCode\(payment\.currency\)/,
+  "confirm-payment must verify the exact provider amount and currency before creating bookings",
+)
+assert.match(
+  confirmPaymentRoute,
+  /committedRefunds[\s\S]*hasConflictingCommittedRefund/,
+  "confirm-payment must not create bookings against a refund-committed payment",
 )
 assert.match(
   confirmPaymentRoute,
@@ -173,27 +183,96 @@ assert.match(
   /recoverSucceededBookingPaymentIntent/,
   "Stripe payment_intent.succeeded webhook should recover missing single-class bookings",
 )
+const paymentIntentRecovery = stripeWebhookRoute.slice(
+  stripeWebhookRoute.indexOf("async function recoverSucceededBookingPaymentIntent"),
+  stripeWebhookRoute.indexOf("async function handlePaymentFailed"),
+)
+assert.ok(
+  paymentIntentRecovery.indexOf("lockClassSession(tx, classSessionId)") <
+    paymentIntentRecovery.indexOf('SELECT id FROM "Payment"'),
+  "Stripe booking recovery should lock ClassSession before Payment",
+)
 assert.match(
-  stripeWebhookRoute,
-  /existingPaymentBooking/,
-  "Stripe booking recovery must be idempotent when bookings already exist for the payment",
+  paymentIntentRecovery,
+  /status: \{ in: \[\.\.\.COMMITTED_REFUND_STATUSES\] \}/,
+  "Stripe booking recovery should fail closed around every committed refund lifecycle state",
+)
+assert.match(
+  paymentIntentRecovery,
+  /booking\.status === "CONFIRMED" \|\| booking\.status === "COMPLETED"/,
+  "only confirmed/completed rows may count as fulfilled payment bookings",
+)
+assert.match(
+  paymentIntentRecovery,
+  /stopPendingPaymentBookings[\s\S]*status: "PENDING"[\s\S]*status: "CANCELLED"/,
+  "a charged PENDING reservation must be stopped before its exact rollback is reserved",
+)
+assert.match(
+  paymentIntentRecovery,
+  /paymentBookings\.length > 0[\s\S]*reserveRollback\("BOOKING_CANCELLED_BEFORE_PAYMENT_WEBHOOK_RECOVERY"\)/,
+  "a paid Payment with only cancelled/no-show bookings should reserve a durable rollback",
+)
+assert.match(
+  paymentIntentRecovery,
+  /bookingType !== "single"[\s\S]*!isSingleSessionRecovery[\s\S]*!seatMetadataMatches[\s\S]*reserveRollback\("NON_SINGLE_PAYMENT_WEBHOOK_RECOVERY_UNSAFE"\)/,
+  "non-single PaymentIntent recovery should refund rather than strand an unrecoverable charge",
+)
+assert.match(
+  paymentIntentRecovery,
+  /resolvedCashAmountsMinor[\s\S]*amount <= 0[\s\S]*BOOKING_CASH_ALLOCATION_REQUIRES_CREDIT_RECOVERY/,
+  "webhook recovery must refund rather than create a credit-funded seat without its debit",
+)
+assert.match(
+  paymentIntentRecovery,
+  /executeBookingConfirmationRollback\(result\.refundAttemptId, "payment_intent\.succeeded"\)/,
+  "PaymentIntent rollback should execute only after the recovery transaction commits",
+)
+
+const checkoutRecovery = stripeWebhookRoute.slice(
+  stripeWebhookRoute.indexOf("async function handleCheckoutComplete"),
+  stripeWebhookRoute.indexOf("async function buildMerchOrderStockReservations"),
+)
+assert.ok(
+  checkoutRecovery.indexOf("lockClassSession(tx, classSessionId)") <
+    checkoutRecovery.indexOf('SELECT id FROM "Payment"'),
+  "Checkout recovery should lock ClassSession before Payment",
+)
+assert.match(checkoutRecovery, /COMMITTED_REFUND_STATUSES/)
+assert.match(checkoutRecovery, /currentPayment\.status === "REFUNDED"/)
+assert.match(checkoutRecovery, /currentPayment\.status === "PARTIALLY_REFUNDED"/)
+assert.match(
+  checkoutRecovery,
+  /executeBookingConfirmationRollback\(result\.refundAttemptId, "checkout\.session\.completed"\)/,
+  "Checkout rollback should execute only after the recovery transaction commits",
+)
+
+const paymentFailedHandler = stripeWebhookRoute.slice(
+  stripeWebhookRoute.indexOf("async function handlePaymentFailed"),
+  stripeWebhookRoute.indexOf("async function handleStorePaymentFailed"),
+)
+assert.match(paymentFailedHandler, /SELECT id FROM "Payment"[\s\S]*FOR UPDATE/)
+assert.match(paymentFailedHandler, /COMMITTED_REFUND_STATUSES/)
+assert.match(
+  paymentFailedHandler,
+  /currentPayment\.status === "SUCCEEDED"[\s\S]*currentPayment\.status === "REFUNDED"[\s\S]*currentPayment\.status === "PARTIALLY_REFUNDED"/,
+  "a stale payment_failed webhook must not overwrite succeeded/refunded state",
 )
 
 for (const source of [cancellationRoute, mobileCancellationRoute]) {
   assert.match(
     source,
-    /alreadyRefundedAmount = Math\.max\(0, booking\.payment\.refundedAmount \|\| 0\)/,
-    "cancellation should allow additional partial refunds on shared multi-seat payments",
+    /resolveRefundableBookingCashMinor/,
+    "cancellation should use the exact cash allocated to the selected seat",
   )
   assert.match(
     source,
-    /cumulativeRefundedAmount = alreadyRefundedAmount \+ refundedAmount/,
-    "cancellation should store cumulative refunded amount for shared payments",
+    /reservePaymentRefundAttempt[\s\S]*executeReservedPaymentRefund/,
+    "cancellation should reserve an idempotent ledger attempt before contacting Stripe",
   )
   assert.doesNotMatch(
     source,
-    /status === "REFUNDED" \|\| booking\.payment\.status === "PARTIALLY_REFUNDED"/,
-    "PARTIALLY_REFUNDED must not block later seat refunds",
+    /cumulativeRefundedAmount|alreadyRefundedAmount/,
+    "shared-payment refunds must not increment a compatibility total blindly",
   )
 }
 

@@ -4,9 +4,72 @@ export type CancellationPolicyType = "FREE" | "LATE" | "NO_REFUND"
 export type CancellationRefundStatus =
   | "NONE"
   | "PROCESSED"
+  | "PENDING"
   | "ALREADY_REFUNDED"
   | "CREDIT_RESTORED"
   | "CREDIT_FORFEITED"
+
+export type BookingFundingLedgerEntry = {
+  delta: number
+  reason: string
+}
+
+export type BookingFundingKind =
+  | "CREDIT_DEBIT"
+  | "FUTURE_CREDIT_RESERVATION"
+  | "DIRECT_PAYMENT"
+  | "LEGACY_IMPORTED_CREDIT"
+  | "UNTRACKED"
+
+/**
+ * Classify how a booking was funded from its ledger evidence first.
+ *
+ * A Payment row can represent the purchase that supplied a pack or membership
+ * credit, so its presence must not turn a ledger-backed credit booking into a
+ * direct-card booking.
+ */
+export function classifyBookingFunding(input: {
+  paymentId?: string | null
+  hasPaymentRecord?: boolean
+  paidAmount?: number | null
+  creditLedger?: readonly BookingFundingLedgerEntry[] | null
+}) {
+  const creditLedger = input.creditLedger || []
+  const hasSpentCreditLedger = creditLedger.some((entry) => entry.delta < 0)
+  const hasFutureCreditReservation = creditLedger.some(
+    (entry) => entry.reason === "membership_future_booking"
+  )
+  const hasSettledFutureCreditReservation = creditLedger.some(
+    (entry) => entry.reason === "membership_future_booking_settled"
+  )
+  const isUnsettledFutureCreditReservation =
+    hasFutureCreditReservation && !hasSettledFutureCreditReservation
+  const hasLinkedPayment = Boolean(input.paymentId) || input.hasPaymentRecord === true
+  const hasPaidAmount = (input.paidAmount || 0) > 0
+
+  const kind: BookingFundingKind = hasSpentCreditLedger
+    ? "CREDIT_DEBIT"
+    : isUnsettledFutureCreditReservation
+      ? "FUTURE_CREDIT_RESERVATION"
+      : hasLinkedPayment
+        ? "DIRECT_PAYMENT"
+        : hasPaidAmount
+          ? "LEGACY_IMPORTED_CREDIT"
+          : "UNTRACKED"
+
+  return {
+    kind,
+    hasLinkedPayment,
+    hasSpentCreditLedger,
+    hasFutureCreditReservation,
+    hasSettledFutureCreditReservation,
+    isUnsettledFutureCreditReservation,
+    isCreditFundedBooking:
+      hasSpentCreditLedger ||
+      isUnsettledFutureCreditReservation ||
+      kind === "LEGACY_IMPORTED_CREDIT",
+  }
+}
 
 export function getNonRefundableCancellationHours(
   value: number | null | undefined
@@ -40,6 +103,7 @@ export function resolveBookingCancellationOutcome(params: {
   paidAmount: number | null | undefined
   isCreditBooking: boolean
   formattedRefundAmount?: string
+  preview?: boolean
 }) {
   const policy = resolveCancellationPolicy(params.hoursUntilClass, params.nonRefundableCancellationHours)
   const paidAmount = params.paidAmount || 0
@@ -78,6 +142,31 @@ export function resolveBookingCancellationOutcome(params: {
         policy.type === "LATE"
           ? "Late cancellation. The class credit used for this booking will not be restored."
           : `Cancellation within ${params.nonRefundableCancellationHours} hours of class. The class credit used for this booking will not be restored.`
+    }
+  }
+
+  if (params.preview) {
+    if (params.isCreditBooking) {
+      message =
+        policy.type === "FREE"
+          ? "If you cancel this booking, your class credit will be restored."
+          : policy.type === "LATE"
+            ? "If you cancel this booking, the class credit used for it will not be restored."
+            : `If you cancel within ${params.nonRefundableCancellationHours} hours of class, the class credit used for this booking will not be restored.`
+    } else if (policy.type === "FREE") {
+      message = hasCollectedPayment
+        ? "If you cancel this booking, a full refund will be processed."
+        : "If you cancel this booking, no payment will need to be refunded."
+    } else if (policy.type === "LATE") {
+      message = hasCollectedPayment
+        ? `If you cancel this booking, a 50% cancellation fee will apply and you will be refunded ${
+            params.formattedRefundAmount || refundAmount.toFixed(2)
+          }.`
+        : "If you cancel this booking, a 50% cancellation fee will apply, but no payment will need to be refunded."
+    } else {
+      message = hasCollectedPayment
+        ? `If you cancel within ${params.nonRefundableCancellationHours} hours of class, no refund will be available.`
+        : `If you cancel within ${params.nonRefundableCancellationHours} hours of class, no payment will need to be refunded.`
     }
   }
 
