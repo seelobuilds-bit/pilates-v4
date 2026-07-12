@@ -46,6 +46,8 @@ Keep this as the source of truth when rolling recent wave work to production.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_teacher_booking_multi_seat.sql` - applied for teacher-added guest bookings, multi-seat booking rows, grouped-seat metadata, external payment collection, and removal of the old one-client-one-class unique index so intentional multi-seat bookings can be represented.
 
 ## Pending production rollout
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_backup_stripe_processor.sql` - additive processor pinning plus durable backup-settlement evidence fields. It uses a short lock timeout and defers constraint validation. Apply and verify this before deploying or enabling the standalone backup Stripe processor; leave `STRIPE_BACKUP_ENABLED=false` until the ownership, webhook, and currency smoke tests in `docs/backup-stripe-processor-runbook.md` pass.
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_studio_backup_stripe_toggle.sql` - additive, default-off HQ per-studio backup Stripe control. Apply it after the processor-pinning SQL and before deploying the HQ toggle or payment routing that reads `Studio.backupStripeEnabled`.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_form_audit_events.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_demo_feature_visibility_config.sql` - do not apply to production until final production rollout approval.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_client_marketing_consent.sql` - do not apply to production until final production rollout approval.

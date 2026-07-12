@@ -49,9 +49,10 @@ interface SavedPaymentMethod {
   isDefault: boolean
 }
 
-// Stripe Payment Wrapper - loads Stripe with connected account
+// Stripe Payment Wrapper - loads Stripe with the processor selected by the server
 function StripePaymentWrapper({
   clientSecret,
+  publishableKey,
   connectedAccountId,
   subdomain,
   paymentId,
@@ -67,7 +68,8 @@ function StripePaymentWrapper({
   checkoutIntent,
 }: {
   clientSecret: string
-  connectedAccountId: string
+  publishableKey: string
+  connectedAccountId: string | null
   subdomain: string
   paymentId: string
   trackingCode: string | null
@@ -84,10 +86,10 @@ function StripePaymentWrapper({
   const stripePromise = useMemo(
     () =>
       loadStripe(
-      process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || "",
-      { stripeAccount: connectedAccountId }
+        publishableKey,
+        connectedAccountId ? { stripeAccount: connectedAccountId } : undefined
       ),
-    [connectedAccountId]
+    [publishableKey, connectedAccountId]
   )
 
   if (!stripePromise) {
@@ -101,6 +103,7 @@ function StripePaymentWrapper({
 
   return (
     <Elements 
+      key={`${publishableKey}:${connectedAccountId || "direct"}:${clientSecret}`}
       stripe={stripePromise} 
       options={{ 
         clientSecret,
@@ -694,6 +697,7 @@ export default function BookingPage() {
 
   // Stripe embedded payment state
   const [clientSecret, setClientSecret] = useState<string | null>(null)
+  const [stripePublishableKey, setStripePublishableKey] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
   const [paymentCurrency, setPaymentCurrency] = useState<string | null>(null)
@@ -1436,6 +1440,7 @@ export default function BookingPage() {
 
         const data = await res.json()
         setClientSecret(data.clientSecret)
+        setStripePublishableKey(data.publishableKey)
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
         setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
@@ -1477,6 +1482,7 @@ export default function BookingPage() {
   useEffect(() => {
     if (step !== "checkout") return
     setClientSecret(null)
+    setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
     setPaymentCurrency(null)
@@ -2853,6 +2859,7 @@ export default function BookingPage() {
                             variant="outline" 
                             onClick={() => {
                               setClientSecret(null)
+                              setStripePublishableKey(null)
                               setPaymentError(null)
                               setPaymentCurrency(null)
                             }}
@@ -2860,9 +2867,10 @@ export default function BookingPage() {
                             Try Again
                           </Button>
                         </div>
-                      ) : clientSecret && connectedAccountId ? (
+                      ) : clientSecret && stripePublishableKey ? (
                         <StripePaymentWrapper
                           clientSecret={clientSecret}
+                          publishableKey={stripePublishableKey}
                           connectedAccountId={connectedAccountId}
                           subdomain={subdomain}
                           paymentId={paymentId!}

@@ -25,12 +25,12 @@ function run() {
   assert.match(scheduleBookRoute, /collectionMethod: "CARD_ON_FILE"/)
   assert.match(scheduleBookRoute, /createMobilePaymentSheet/)
   assert.match(scheduleBookRoute, /requiresPaymentSheet: true/)
-  assert.match(scheduleBookRoute, /resolveStripeAccountFromStudio\(studio, \{[\s\S]*locationId: classSession\.locationId/)
+  assert.match(scheduleBookRoute, /resolveStripePaymentRoute\(studio, \{[\s\S]*locationId: classSession\.locationId/)
   assert.doesNotMatch(scheduleBookRoute, /Paid classes must be booked on web checkout for now/)
 
   const scheduleConfirmPaymentRoute = read("src/app/api/mobile/schedule/confirm-payment/route.ts")
   assert.match(scheduleConfirmPaymentRoute, /stripe\.paymentIntents\.retrieve/)
-  assert.match(scheduleConfirmPaymentRoute, /stripeAccount: connectedAccountId/)
+  assert.match(scheduleConfirmPaymentRoute, /getStripeRequestOptions\(runtime\)/)
   assert.match(scheduleConfirmPaymentRoute, /lockClassSession/)
   assert.match(scheduleConfirmPaymentRoute, /stripe\.refunds\.create/)
 

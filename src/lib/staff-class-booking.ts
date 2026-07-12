@@ -5,10 +5,16 @@ import { lockClassSession } from "@/lib/db-locks"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { decrementClientCredit } from "@/lib/location-scoped-credits"
-import { getStripe, isStripeConfigured } from "@/lib/stripe"
-import { requireCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
-import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
+import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
+import {
+  verifyStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntimeForRoute,
+  resolveStripePaymentRoute,
+  type StripeProcessor,
+} from "@/lib/stripe-payment-processor"
 
 export type StaffBookingMode =
   | "existing_external"
@@ -159,8 +165,10 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     where: { id: input.studioId },
     select: {
       id: true,
+      subdomain: true,
       stripeAccountId: true,
       stripeChargesEnabled: true,
+      backupStripeEnabled: true,
       stripePayoutsEnabled: true,
       stripeOnboardingComplete: true,
       stripeCurrency: true,
@@ -188,7 +196,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
 
   if (!studio) return { kind: "STUDIO_NOT_FOUND", message: "Studio not found" }
 
-  const paymentAccount = resolveStripeAccountFromStudio(studio, {
+  const paymentRoute = resolveStripePaymentRoute(studio, {
     locationId: classSession.locationId,
     currency: studio.stripeCurrency,
   })
@@ -197,8 +205,8 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   const requestedCurrency = typeof input.body.currency === "string" ? input.body.currency : null
   const currency = normalizeCurrencyCode(
     mode === "existing_card"
-      ? paymentAccount.currency || studio.stripeCurrency || requestedCurrency || "usd"
-      : requestedCurrency || paymentAccount.currency || studio.stripeCurrency || "usd"
+      ? paymentRoute.currency || studio.stripeCurrency || requestedCurrency || "usd"
+      : requestedCurrency || paymentRoute.currency || studio.stripeCurrency || "usd"
   )
   const existingClientId =
     input.fixedClientId || (typeof input.body.clientId === "string" ? input.body.clientId.trim() : "")
@@ -206,6 +214,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   const clientEmail = normalizeEmail(input.body.clientEmail)
   let cardPaymentId: string | null = null
   let cardPaymentAccountId: string | null = null
+  let cardPaymentProcessor: StripeProcessor = paymentRoute.processor
 
   const decision = await db.$transaction(async (tx) => {
     await lockClassSession(tx, classSession.id)
@@ -341,6 +350,12 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             origin: mode === "existing_card" ? "INSTRUCTOR_CHARGE" : "BOOKING",
             collectionMethod: mode === "existing_card" ? "CARD_ON_FILE" : "EXTERNAL",
             cardPresent: false,
+            ...(mode === "existing_card"
+              ? {
+                  stripeConnectedAccountId: paymentRoute.accountScopeId,
+                  stripeProcessor: paymentRoute.processor,
+                }
+              : {}),
           },
         })
       : null
@@ -440,21 +455,18 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   }
 
   if (mode === "existing_card") {
-    cardPaymentAccountId = paymentAccount.accountId
+    cardPaymentAccountId = paymentRoute.accountScopeId
+    cardPaymentProcessor = paymentRoute.processor
 
     try {
-      assertStripeAccountCanCharge(paymentAccount)
-      if (!isStripeConfigured()) {
-        throw new Error("Stripe is not configured")
-      }
+      await verifyStripePaymentRouteCanCharge(paymentRoute)
       if (!decision.payment) {
         throw new Error("Payment was not created")
       }
 
-      const stripe = getStripe()
-      const customerId = await ensureStripeCustomerForConnectedAccount({
-        stripe,
-        stripeAccountId: paymentAccount.accountId!,
+      const runtime = getStripeRuntimeForRoute(paymentRoute)
+      const customerId = await ensureStripeCustomerForRuntime({
+        runtime,
         legacyStudioStripeAccountId: studio.stripeAccountId,
         client: {
           id: decision.client.id,
@@ -465,13 +477,12 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
           stripeCustomerId: decision.client.stripeCustomerId,
         },
       })
-      const paymentMethodId = await requireCustomerCardOnFilePaymentMethod({
-        stripe,
-        stripeAccountId: paymentAccount.accountId!,
+      const paymentMethodId = await requireCustomerCardOnFilePaymentMethodForRuntime({
+        runtime,
         customerId,
       })
 
-      const intent = await stripe.paymentIntents.create(
+      const intent = await runtime.stripe.paymentIntents.create(
         {
           amount: decision.payment.amount,
           currency: decision.payment.currency,
@@ -490,10 +501,13 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             clientId: decision.client.id,
             classSessionId: classSession.id,
             source: `${input.source}_card_on_file`,
+            ...getStripeMetadata(paymentRoute.processor),
           },
           expand: ["latest_charge"],
         },
-        { stripeAccount: paymentAccount.accountId! }
+        getStripeRequestOptions(runtime, {
+          idempotencyKey: `staff-class-booking:${decision.payment.id}`,
+        })
       )
 
       const latestCharge =
@@ -509,7 +523,8 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
           data: {
             status: "SUCCEEDED",
             stripePaymentIntentId: intent.id,
-            stripeConnectedAccountId: paymentAccount.accountId,
+            stripeConnectedAccountId: paymentRoute.accountScopeId,
+            stripeProcessor: paymentRoute.processor,
             stripeChargeId: latestCharge?.id || null,
             receiptUrl: latestCharge?.receipt_url || null,
             failureMessage: null,
@@ -529,6 +544,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             status: "FAILED",
             failureMessage: message,
             stripeConnectedAccountId: cardPaymentAccountId,
+            stripeProcessor: cardPaymentProcessor,
           },
         }),
         db.booking.updateMany({

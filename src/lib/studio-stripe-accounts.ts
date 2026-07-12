@@ -14,7 +14,7 @@ export type ResolvedStudioStripeAccount = {
   source: "location" | "currency" | "default" | "legacy" | "none"
 }
 
-type StudioStripeCandidate = {
+export type StudioStripeCandidate = {
   id: string
   label: string
   stripeAccountId: string
@@ -28,7 +28,7 @@ type StudioStripeCandidate = {
   status: "PENDING" | "ACTIVE" | "RESTRICTED" | "DISABLED"
 }
 
-type LegacyStudioStripeSource = {
+export type StudioStripeRoutingSource = {
   id: string
   stripeAccountId: string | null
   stripeChargesEnabled: boolean
@@ -64,7 +64,7 @@ function fromAccount(
 }
 
 export function resolveStripeAccountFromStudio(
-  studio: LegacyStudioStripeSource,
+  studio: StudioStripeRoutingSource,
   options: { locationId?: string | null; currency?: string | null } = {}
 ): ResolvedStudioStripeAccount {
   const requestedCurrency = normalizeCurrencyCode(options.currency || studio.stripeCurrency)
@@ -110,6 +110,33 @@ export function resolveStripeAccountFromStudio(
     locationId: null,
     source: "none",
   }
+}
+
+export function resolveStripeCurrencyFromStudio(
+  studio: StudioStripeRoutingSource,
+  options: { locationId?: string | null; currency?: string | null } = {}
+) {
+  const requestedCurrency = normalizeCurrencyCode(options.currency || studio.stripeCurrency)
+  const accounts = (studio.stripeAccounts || []).filter(
+    (account) => account.disabledAt == null && account.status !== "DISABLED"
+  )
+
+  if (studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled && accounts.length > 0) {
+    const locationMatch = options.locationId
+      ? accounts.find((account) => account.locationId === options.locationId)
+      : null
+    if (locationMatch) return normalizeCurrencyCode(locationMatch.currency)
+
+    const currencyMatch = accounts.find(
+      (account) => normalizeCurrencyCode(account.currency) === requestedCurrency
+    )
+    if (currencyMatch) return normalizeCurrencyCode(currencyMatch.currency)
+
+    const defaultAccount = accounts.find((account) => account.isDefault) || accounts[0]
+    if (defaultAccount) return normalizeCurrencyCode(defaultAccount.currency)
+  }
+
+  return requestedCurrency
 }
 
 export async function resolveStudioStripeAccount(

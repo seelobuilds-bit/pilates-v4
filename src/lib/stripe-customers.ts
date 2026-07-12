@@ -1,6 +1,11 @@
 import Stripe from "stripe"
 import { db } from "@/lib/db"
 import { resolveAccountScopedStripeCustomerId } from "./stripe-customer-logic"
+import {
+  getStripeRequestOptions,
+  STRIPE_PROCESSOR_PRIMARY,
+  type StripeRuntime,
+} from "./stripe-payment-processor"
 
 export { resolveAccountScopedStripeCustomerId } from "./stripe-customer-logic"
 
@@ -18,6 +23,12 @@ type ConnectedCustomerInput = {
   }
 }
 
+type RuntimeCustomerInput = {
+  runtime: StripeRuntime
+  legacyStudioStripeAccountId?: string | null
+  client: ConnectedCustomerInput["client"]
+}
+
 function isMissingCustomerError(error: unknown) {
   if (error instanceof Stripe.errors.StripeInvalidRequestError) {
     return error.code === "resource_missing"
@@ -31,44 +42,71 @@ export async function ensureStripeCustomerForConnectedAccount({
   legacyStudioStripeAccountId,
   client,
 }: ConnectedCustomerInput) {
+  return ensureStripeCustomerForRuntime({
+    runtime: {
+      processor: STRIPE_PROCESSOR_PRIMARY,
+      stripe,
+      accountScopeId: stripeAccountId,
+      connectedAccountId: stripeAccountId,
+      publishableKey: "",
+    },
+    legacyStudioStripeAccountId,
+    client,
+  })
+}
+
+export async function ensureStripeCustomerForRuntime({
+  runtime,
+  legacyStudioStripeAccountId,
+  client,
+}: RuntimeCustomerInput) {
+  const stripeAccountScopeId = runtime.accountScopeId
+  if (!stripeAccountScopeId) {
+    throw new Error("Stripe customer account scope is missing")
+  }
+
   const mappedCustomer = await db.clientStripeCustomer.findUnique({
     where: {
       clientId_stripeConnectedAccountId: {
         clientId: client.id,
-        stripeConnectedAccountId: stripeAccountId,
+        stripeConnectedAccountId: stripeAccountScopeId,
       },
     },
     select: { stripeCustomerId: true },
   })
   let stripeCustomerId = resolveAccountScopedStripeCustomerId({
     mappedCustomerId: mappedCustomer?.stripeCustomerId,
-    legacyCustomerId: client.stripeCustomerId,
-    connectedAccountId: stripeAccountId,
+    legacyCustomerId:
+      runtime.processor === STRIPE_PROCESSOR_PRIMARY ? client.stripeCustomerId : null,
+    connectedAccountId: runtime.connectedAccountId,
     legacyStudioStripeAccountId,
   })
 
   if (stripeCustomerId) {
     try {
-      const existing = await stripe.customers.retrieve(stripeCustomerId, {
-        stripeAccount: stripeAccountId,
-      })
+      const existing = await runtime.stripe.customers.retrieve(
+        stripeCustomerId,
+        getStripeRequestOptions(runtime)
+      )
 
       if (existing && !("deleted" in existing && existing.deleted)) {
         await db.clientStripeCustomer.upsert({
           where: {
             clientId_stripeConnectedAccountId: {
               clientId: client.id,
-              stripeConnectedAccountId: stripeAccountId,
+              stripeConnectedAccountId: stripeAccountScopeId,
             },
           },
           create: {
             clientId: client.id,
             studioId: client.studioId,
-            stripeConnectedAccountId: stripeAccountId,
+            stripeConnectedAccountId: stripeAccountScopeId,
             stripeCustomerId,
+            stripeProcessor: runtime.processor,
           },
           update: {
             stripeCustomerId,
+            stripeProcessor: runtime.processor,
           },
         })
         return stripeCustomerId
@@ -81,7 +119,7 @@ export async function ensureStripeCustomerForConnectedAccount({
     }
   }
 
-  const customer = await stripe.customers.create(
+  const customer = await runtime.stripe.customers.create(
     {
       email: client.email,
       name: `${client.firstName} ${client.lastName}`,
@@ -90,9 +128,7 @@ export async function ensureStripeCustomerForConnectedAccount({
         studioId: client.studioId,
       },
     },
-    {
-      stripeAccount: stripeAccountId,
-    }
+    getStripeRequestOptions(runtime)
   )
 
   stripeCustomerId = customer.id
@@ -101,17 +137,19 @@ export async function ensureStripeCustomerForConnectedAccount({
     where: {
       clientId_stripeConnectedAccountId: {
         clientId: client.id,
-        stripeConnectedAccountId: stripeAccountId,
+        stripeConnectedAccountId: stripeAccountScopeId,
       },
     },
     create: {
       clientId: client.id,
       studioId: client.studioId,
-      stripeConnectedAccountId: stripeAccountId,
+      stripeConnectedAccountId: stripeAccountScopeId,
       stripeCustomerId,
+      stripeProcessor: runtime.processor,
     },
     update: {
       stripeCustomerId,
+      stripeProcessor: runtime.processor,
     },
   })
 

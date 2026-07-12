@@ -1,4 +1,9 @@
 import type Stripe from "stripe"
+import {
+  getStripeRequestOptions,
+  STRIPE_PROCESSOR_PRIMARY,
+  type StripeRuntime,
+} from "./stripe-payment-processor"
 
 type CardOnFileInput = {
   stripe: Stripe
@@ -7,6 +12,15 @@ type CardOnFileInput = {
 }
 
 type SetDefaultCardOnFileInput = CardOnFileInput & {
+  paymentMethodId: string
+}
+
+type RuntimeCardOnFileInput = {
+  runtime: StripeRuntime
+  customerId: string
+}
+
+type RuntimeSetDefaultCardOnFileInput = RuntimeCardOnFileInput & {
   paymentMethodId: string
 }
 
@@ -36,9 +50,8 @@ export async function resolveCustomerCardOnFilePaymentMethod({
   stripeAccountId,
   customerId,
 }: CardOnFileInput) {
-  const card = await resolveCustomerCardOnFile({
-    stripe,
-    stripeAccountId,
+  const card = await resolveCustomerCardOnFileForRuntime({
+    runtime: primaryRuntime(stripe, stripeAccountId),
     customerId,
   })
 
@@ -50,13 +63,24 @@ export async function resolveCustomerCardOnFile({
   stripeAccountId,
   customerId,
 }: CardOnFileInput): Promise<StripeCardOnFile | null> {
-  const customer = await stripe.customers.retrieve(customerId, {
-    stripeAccount: stripeAccountId,
+  return resolveCustomerCardOnFileForRuntime({
+    runtime: primaryRuntime(stripe, stripeAccountId),
+    customerId,
   })
+}
+
+export async function resolveCustomerCardOnFileForRuntime({
+  runtime,
+  customerId,
+}: RuntimeCardOnFileInput): Promise<StripeCardOnFile | null> {
+  const customer = await runtime.stripe.customers.retrieve(
+    customerId,
+    getStripeRequestOptions(runtime)
+  )
   const defaultPaymentMethodId = getDefaultPaymentMethodId(customer)
 
   if (defaultPaymentMethodId) {
-    if (typeof stripe.paymentMethods.retrieve !== "function") {
+    if (typeof runtime.stripe.paymentMethods.retrieve !== "function") {
       return {
         id: defaultPaymentMethodId,
         brand: null,
@@ -66,12 +90,10 @@ export async function resolveCustomerCardOnFile({
       }
     }
 
-    const paymentMethod = await stripe.paymentMethods.retrieve(
+    const paymentMethod = await runtime.stripe.paymentMethods.retrieve(
       defaultPaymentMethodId,
       {},
-      {
-        stripeAccount: stripeAccountId,
-      }
+      getStripeRequestOptions(runtime)
     )
     if (paymentMethod.card) {
       return {
@@ -91,15 +113,13 @@ export async function resolveCustomerCardOnFile({
     }
   }
 
-  const paymentMethods = await stripe.paymentMethods.list(
+  const paymentMethods = await runtime.stripe.paymentMethods.list(
     {
       customer: customerId,
       type: "card",
       limit: 1,
     },
-    {
-      stripeAccount: stripeAccountId,
-    }
+    getStripeRequestOptions(runtime)
   )
 
   const paymentMethod = paymentMethods.data[0]
@@ -120,26 +140,34 @@ export async function setCustomerDefaultCardOnFile({
   customerId,
   paymentMethodId,
 }: SetDefaultCardOnFileInput): Promise<StripeCardOnFile | null> {
-  const paymentMethod = await stripe.paymentMethods.retrieve(
+  return setCustomerDefaultCardOnFileForRuntime({
+    runtime: primaryRuntime(stripe, stripeAccountId),
+    customerId,
+    paymentMethodId,
+  })
+}
+
+export async function setCustomerDefaultCardOnFileForRuntime({
+  runtime,
+  customerId,
+  paymentMethodId,
+}: RuntimeSetDefaultCardOnFileInput): Promise<StripeCardOnFile | null> {
+  const paymentMethod = await runtime.stripe.paymentMethods.retrieve(
     paymentMethodId,
     {},
-    {
-      stripeAccount: stripeAccountId,
-    }
+    getStripeRequestOptions(runtime)
   )
 
   if (!paymentMethod.card) return null
 
-  await stripe.customers.update(
+  await runtime.stripe.customers.update(
     customerId,
     {
       invoice_settings: {
         default_payment_method: paymentMethod.id,
       },
     },
-    {
-      stripeAccount: stripeAccountId,
-    }
+    getStripeRequestOptions(runtime)
   )
 
   return {
@@ -159,4 +187,33 @@ export async function requireCustomerCardOnFilePaymentMethod(input: CardOnFileIn
   }
 
   return paymentMethodId
+}
+
+export async function requireCustomerCardOnFilePaymentMethodForRuntime(
+  input: RuntimeCardOnFileInput
+) {
+  const paymentMethodId = await resolveCustomerCardOnFilePaymentMethodForRuntime(input)
+
+  if (!paymentMethodId) {
+    throw new Error("No card on file for this client")
+  }
+
+  return paymentMethodId
+}
+
+export async function resolveCustomerCardOnFilePaymentMethodForRuntime(
+  input: RuntimeCardOnFileInput
+) {
+  const card = await resolveCustomerCardOnFileForRuntime(input)
+  return card?.id || null
+}
+
+function primaryRuntime(stripe: Stripe, stripeAccountId: string): StripeRuntime {
+  return {
+    processor: STRIPE_PROCESSOR_PRIMARY,
+    stripe,
+    accountScopeId: stripeAccountId,
+    connectedAccountId: stripeAccountId,
+    publishableKey: "",
+  }
 }

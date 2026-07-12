@@ -6,7 +6,11 @@ import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
-import { getStripe } from "@/lib/stripe"
+import {
+  getStripeRequestOptions,
+  getStripeRuntime,
+  normalizeStripeProcessor,
+} from "@/lib/stripe-payment-processor"
 import { decrementClientCredit, grantClientCredits } from "@/lib/location-scoped-credits"
 import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
 
@@ -74,6 +78,7 @@ export async function POST(request: NextRequest) {
         status: true,
         stripePaymentIntentId: true,
         stripeConnectedAccountId: true,
+        stripeProcessor: true,
       },
     })
 
@@ -95,6 +100,7 @@ export async function POST(request: NextRequest) {
           status: true,
           stripePaymentIntentId: true,
           stripeConnectedAccountId: true,
+          stripeProcessor: true,
         },
       })
 
@@ -105,16 +111,17 @@ export async function POST(request: NextRequest) {
       payment = intentPayment
     }
 
-    const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId
-    if (!connectedAccountId) {
+    const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
+    if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
     }
 
-    const stripe = getStripe()
-    const paymentIntent = await stripe.paymentIntents.retrieve(
+    const stripeProcessor = normalizeStripeProcessor(payment.stripeProcessor)
+    const runtime = getStripeRuntime(stripeProcessor, accountScopeId)
+    const paymentIntent = await runtime.stripe.paymentIntents.retrieve(
       paymentIntentId,
       { expand: ["latest_charge"] },
-      { stripeAccount: connectedAccountId }
+      getStripeRequestOptions(runtime)
     )
 
     if (paymentIntent.status !== "succeeded") {
@@ -309,9 +316,11 @@ export async function POST(request: NextRequest) {
 
     if (decision.kind !== "BOOKED") {
       try {
-        const refund = await stripe.refunds.create(
+        const refund = await runtime.stripe.refunds.create(
           { payment_intent: paymentIntentId },
-          { stripeAccount: connectedAccountId }
+          getStripeRequestOptions(runtime, {
+            idempotencyKey: `mobile-booking-confirm-refund:${payment.id}:${decision.kind}`,
+          })
         )
 
         await db.payment.update({
@@ -350,7 +359,8 @@ export async function POST(request: NextRequest) {
         status: "SUCCEEDED",
         stripePaymentIntentId: paymentIntent.id,
         stripeChargeId: latestCharge?.id || null,
-        stripeConnectedAccountId: connectedAccountId,
+        stripeConnectedAccountId: accountScopeId,
+        stripeProcessor,
         receiptUrl: latestCharge?.receipt_url || null,
         failureMessage: null,
       },
@@ -370,7 +380,8 @@ export async function POST(request: NextRequest) {
           pricePerCycle: paymentAmount,
           currency: payment.currency,
           stripePaymentMethodId,
-          stripeConnectedAccountId: connectedAccountId,
+          stripeConnectedAccountId: accountScopeId,
+          stripeProcessor,
           stripeCustomerId,
           expiresAfterDays: packExpiresAfterDays || undefined,
         })
@@ -397,7 +408,8 @@ export async function POST(request: NextRequest) {
           currency: payment.currency,
           stripePaymentMethodId,
           stripeCustomerId,
-          stripeConnectedAccountId: connectedAccountId,
+          stripeConnectedAccountId: accountScopeId,
+          stripeProcessor,
           billingInterval: intervalUnit,
           billingIntervalCount: intervalCount,
           creditsPerInterval,

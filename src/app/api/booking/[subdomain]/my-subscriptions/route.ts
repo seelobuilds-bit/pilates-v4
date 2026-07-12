@@ -3,7 +3,12 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { getMembershipIntervalEnd, readMembershipPauseState } from "@/lib/client-booking-plans"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
-import { getStripe } from "@/lib/stripe"
+import {
+  getStripeRequestOptions,
+  getStripeRuntime,
+  STRIPE_PROCESSOR_BACKUP,
+  STRIPE_PROCESSOR_PRIMARY,
+} from "@/lib/stripe-payment-processor"
 
 export async function GET(
   request: NextRequest,
@@ -55,43 +60,54 @@ export async function GET(
       where: {
         studioId: studio.id,
         clientId: client.id,
-        stripeConnectedAccountId: { in: Array.from(activeAccountIds) },
+        OR: [
+          { stripeProcessor: STRIPE_PROCESSOR_BACKUP },
+          {
+            stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+            stripeConnectedAccountId: { in: Array.from(activeAccountIds) },
+          },
+        ],
       },
       select: {
         stripeConnectedAccountId: true,
         stripeCustomerId: true,
+        stripeProcessor: true,
       },
     })
     const stripeSyncTargets = [
       ...customerMappings.map((mapping) => ({
-        stripeAccountId: mapping.stripeConnectedAccountId,
+        accountScopeId: mapping.stripeConnectedAccountId,
         stripeCustomerId: mapping.stripeCustomerId,
+        stripeProcessor: mapping.stripeProcessor,
       })),
       ...(studio.stripeAccountId && client.stripeCustomerId
-        ? [{ stripeAccountId: studio.stripeAccountId, stripeCustomerId: client.stripeCustomerId }]
+        ? [{
+            accountScopeId: studio.stripeAccountId,
+            stripeCustomerId: client.stripeCustomerId,
+            stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+          }]
         : []),
     ].filter(
       (target, index, all) =>
         all.findIndex(
           (candidate) =>
-            candidate.stripeAccountId === target.stripeAccountId &&
+            candidate.accountScopeId === target.accountScopeId &&
+            candidate.stripeProcessor === target.stripeProcessor &&
             candidate.stripeCustomerId === target.stripeCustomerId
         ) === index
     )
 
     if (stripeSyncTargets.length > 0) {
       try {
-        const stripe = getStripe()
         for (const syncTarget of stripeSyncTargets) {
-          const bookingSubscriptions = await stripe.subscriptions.list(
+          const runtime = getStripeRuntime(syncTarget.stripeProcessor, syncTarget.accountScopeId)
+          const bookingSubscriptions = await runtime.stripe.subscriptions.list(
             {
               customer: syncTarget.stripeCustomerId,
               status: "all",
               limit: 100,
             },
-            {
-              stripeAccount: syncTarget.stripeAccountId,
-            }
+            getStripeRequestOptions(runtime)
           )
 
           for (const subscription of bookingSubscriptions.data) {
@@ -155,7 +171,8 @@ export async function GET(
                 currentIntervalStart,
                 currentIntervalEnd,
                 nextChargeAt: currentIntervalEnd,
-                stripeConnectedAccountId: syncTarget.stripeAccountId,
+                stripeConnectedAccountId: runtime.accountScopeId,
+                stripeProcessor: runtime.processor,
               },
               create: {
                 studioId: studio.id,
@@ -181,7 +198,8 @@ export async function GET(
                 currentIntervalEnd,
                 nextChargeAt: currentIntervalEnd,
                 stripeSubscriptionId: subscription.id,
-                stripeConnectedAccountId: syncTarget.stripeAccountId,
+                stripeConnectedAccountId: runtime.accountScopeId,
+                stripeProcessor: runtime.processor,
                 source: "legacy_stripe_subscription_sync",
               },
             })

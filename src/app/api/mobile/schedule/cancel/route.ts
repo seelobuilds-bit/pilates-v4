@@ -5,7 +5,11 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
 import { sendBookingCancellationEmail, sendWaitlistNotificationEmail } from "@/lib/email"
-import { getStripe } from "@/lib/stripe"
+import {
+  getStripeRequestOptions,
+  getStripeRuntime,
+  normalizeStripeProcessor,
+} from "@/lib/stripe-payment-processor"
 import {
   type CancellationRefundStatus,
   getNonRefundableCancellationHours,
@@ -216,8 +220,8 @@ export async function POST(request: NextRequest) {
         refundStatus = "ALREADY_REFUNDED"
         refundAmount = booking.payment.refundedAmount ?? refundAmount
       } else {
-        const connectedAccountId = booking.payment.stripeConnectedAccountId || studio.stripeAccountId
-        if (!connectedAccountId || !booking.payment.stripePaymentIntentId) {
+        const accountScopeId = booking.payment.stripeConnectedAccountId || studio.stripeAccountId
+        if (!accountScopeId || !booking.payment.stripePaymentIntentId) {
           return NextResponse.json(
             { error: "Unable to process refund automatically for this booking." },
             { status: 400 }
@@ -225,7 +229,8 @@ export async function POST(request: NextRequest) {
         }
 
         try {
-          const stripe = getStripe()
+          const stripeProcessor = normalizeStripeProcessor(booking.payment.stripeProcessor)
+          const runtime = getStripeRuntime(stripeProcessor, accountScopeId)
           const paymentAmount = toMajorCurrencyAmount(booking.payment.amount || 0, booking.payment.currency)
           const alreadyRefundedAmount = Math.max(0, booking.payment.refundedAmount || 0)
           const remainingRefundableAmount = Math.max(0, paymentAmount - alreadyRefundedAmount)
@@ -237,12 +242,14 @@ export async function POST(request: NextRequest) {
             refundReference = booking.payment.stripeRefundId
           } else {
             const refundAmountMinor = toMinorCurrencyAmount(nextRefundAmount, booking.payment.currency)
-            const refund = await stripe.refunds.create(
+            const refund = await runtime.stripe.refunds.create(
               {
                 payment_intent: booking.payment.stripePaymentIntentId,
                 amount: refundAmountMinor,
               },
-              { stripeAccount: connectedAccountId }
+              getStripeRequestOptions(runtime, {
+                idempotencyKey: `mobile-booking-cancel-refund:${booking.id}:${refundAmountMinor}`,
+              })
             )
 
             const refundedAmount = toMajorCurrencyAmount(refund.amount || refundAmountMinor, booking.payment.currency)
@@ -254,7 +261,8 @@ export async function POST(request: NextRequest) {
               data: {
                 status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
                 stripeRefundId: refund.id,
-                stripeConnectedAccountId: connectedAccountId,
+                stripeConnectedAccountId: accountScopeId,
+                stripeProcessor,
                 refundedAmount: cumulativeRefundedAmount,
                 refundedAt: new Date(),
                 failureMessage: null,

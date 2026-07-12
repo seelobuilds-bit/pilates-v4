@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { getStripe } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
-import { setCustomerDefaultCardOnFile } from "@/lib/stripe-card-on-file"
+import { setCustomerDefaultCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
+import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 
 // POST - Confirm subscription payment and create subscription
@@ -19,6 +19,7 @@ export async function POST(
       where: { subdomain },
       select: {
         id: true,
+        subdomain: true,
         stripeAccountId: true,
       },
     })
@@ -65,17 +66,18 @@ export async function POST(
       return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
     }
 
-    const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId
-    if (!connectedAccountId) {
+    const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
+    if (!accountScopeId) {
       return NextResponse.json({ error: "Studio payment setup incomplete" }, { status: 400 })
     }
 
-    const stripe = getStripe()
+    const runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
+    const stripe = runtime.stripe
 
     // Verify payment intent status on the same connected account that created it.
     const paymentIntent = await stripe.paymentIntents.retrieve(
       paymentIntentId,
-      { stripeAccount: connectedAccountId }
+      getStripeRequestOptions(runtime)
     )
 
     if (paymentIntent.status !== "succeeded") {
@@ -95,9 +97,8 @@ export async function POST(
         : paymentIntent.customer?.id || null
     if (stripePaymentMethodId && stripeCustomerId) {
       try {
-        await setCustomerDefaultCardOnFile({
-          stripe,
-          stripeAccountId: connectedAccountId,
+        await setCustomerDefaultCardOnFileForRuntime({
+          runtime,
           customerId: stripeCustomerId,
           paymentMethodId: stripePaymentMethodId,
         })
@@ -113,7 +114,8 @@ export async function POST(
         status: "SUCCEEDED",
         stripeChargeId: paymentIntent.latest_charge as string,
         stripePaymentIntentId: paymentIntentId,
-        stripeConnectedAccountId: connectedAccountId,
+        stripeConnectedAccountId: runtime.accountScopeId,
+        stripeProcessor: runtime.processor,
       },
     })
 
@@ -188,7 +190,8 @@ export async function POST(
         currentPeriodStart: now,
         currentPeriodEnd: periodEnd,
         paidAmount: toMajorCurrencyAmount(payment.amount, payment.currency),
-        stripeConnectedAccountId: connectedAccountId,
+        stripeConnectedAccountId: runtime.accountScopeId,
+        stripeProcessor: runtime.processor,
       },
       include: {
         plan: {
@@ -230,7 +233,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to confirm subscription" }, { status: 500 })
   }
 }
-
 
 
 

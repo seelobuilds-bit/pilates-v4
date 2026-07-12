@@ -8,6 +8,7 @@ import {
   resolveBookingFlowPresentationConfig,
 } from "@/lib/booking-flow-presentation"
 import { inferLocationCurrency } from "@/lib/location-currency"
+import { isBackupStripeEnabledForStudio } from "@/lib/stripe-payment-processor"
 
 export const dynamic = "force-dynamic"
 
@@ -25,12 +26,14 @@ export async function GET(
       select: {
         id: true,
         name: true,
+        subdomain: true,
         primaryColor: true,
         timezone: true,
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripeOnboardingComplete: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
@@ -158,6 +161,7 @@ export async function GET(
         .filter((teacher) => !hiddenTeacherIds.has(teacher.id))
         .map((teacher) => presentTeacher(teacher, presentation)),
       stripeEnabled:
+        isBackupStripeEnabledForStudio(studio) ||
         (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
         activePaymentAccounts.length > 0,
       hasStore: studio.merchStore?.isEnabled ?? false,

@@ -1,8 +1,16 @@
 import { ClientCreditGrantKind, Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { resyncMembershipExpiringAutomationJobsForClient, scheduleAutomationJobsForBookingCancelled } from "@/lib/automation-jobs"
-import { getStripe } from "@/lib/stripe"
 import { resolveAccountScopedStripeCustomerId } from "@/lib/stripe-customer-logic"
+import {
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntime,
+  isStripeProcessorChargeEnabledForStudio,
+  normalizeStripeProcessor,
+  verifyStripeProcessorCanCharge,
+  type StripeProcessor,
+} from "@/lib/stripe-payment-processor"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { decrementClientCreditGrant, expireClientCreditGrants, getClientCreditBalance, grantClientCredits, usesLocationScopedCredits } from "@/lib/location-scoped-credits"
 
@@ -28,6 +36,7 @@ type UpsertPackPlanInput = {
   stripePaymentMethodId: string
   stripeConnectedAccountId?: string | null
   stripeCustomerId?: string | null
+  stripeProcessor?: StripeProcessor
   locationId?: string | null
   expiresAfterDays?: number | null
 }
@@ -43,6 +52,7 @@ type UpsertRecurringPlanInput = {
   stripePaymentMethodId?: string | null
   stripeConnectedAccountId?: string | null
   stripeCustomerId?: string | null
+  stripeProcessor?: StripeProcessor
   nextChargeAt: Date | null
   locationId?: string | null
   title: string
@@ -681,6 +691,7 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
     stripePaymentMethodId: input.stripePaymentMethodId,
     stripeConnectedAccountId: input.stripeConnectedAccountId || null,
     stripeCustomerId: input.stripeCustomerId || null,
+    stripeProcessor: normalizeStripeProcessor(input.stripeProcessor),
     locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
@@ -725,6 +736,7 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
     stripePaymentMethodId: input.stripePaymentMethodId || null,
     stripeConnectedAccountId: input.stripeConnectedAccountId || null,
     stripeCustomerId: input.stripeCustomerId || null,
+    stripeProcessor: normalizeStripeProcessor(input.stripeProcessor),
     locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
@@ -811,6 +823,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
           subdomain: true,
           stripeAccountId: true,
           stripeChargesEnabled: true,
+          backupStripeEnabled: true,
           locationScopedCreditsEnabled: true,
         },
       },
@@ -828,13 +841,19 @@ export async function triggerClientPackAutoRenew(planId: string) {
     locationId: plan.locationId,
   })
   if (currentCredits > 0) return { renewed: false, reason: "credits_remaining" as const }
-  const connectedAccountId = plan.stripeConnectedAccountId || plan.studio.stripeAccountId
-  if (!connectedAccountId || !plan.studio.stripeChargesEnabled) return { renewed: false, reason: "stripe_unavailable" as const }
+  const stripeProcessor = normalizeStripeProcessor(plan.stripeProcessor)
+  const accountScopeId = plan.stripeConnectedAccountId || plan.studio.stripeAccountId
+  if (
+    !accountScopeId ||
+    !isStripeProcessorChargeEnabledForStudio(stripeProcessor, plan.studio)
+  ) {
+    return { renewed: false, reason: "stripe_unavailable" as const }
+  }
 
   const stripeCustomerId = await resolveBillingCustomer({
     clientId: plan.clientId,
     stripeCustomerId: plan.stripeCustomerId,
-    stripeConnectedAccountId: connectedAccountId,
+    stripeConnectedAccountId: accountScopeId,
     studio: plan.studio,
     client: plan.client,
   })
@@ -844,7 +863,13 @@ export async function triggerClientPackAutoRenew(planId: string) {
   }
 
   const creditsPerRenewal = plan.creditsPerRenewal
-  const stripe = getStripe()
+  try {
+    await verifyStripeProcessorCanCharge(stripeProcessor, accountScopeId)
+  } catch (error) {
+    console.error("Pack auto-renew Stripe ownership verification failed:", error)
+    return { renewed: false, reason: "stripe_unavailable" as const }
+  }
+  const runtime = getStripeRuntime(stripeProcessor, accountScopeId)
   const currency = normalizeCurrencyCode(plan.currency)
   const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
 
@@ -854,14 +879,15 @@ export async function triggerClientPackAutoRenew(planId: string) {
       currency,
       status: "PENDING",
       description: `${plan.title} auto-renew`,
-      stripeConnectedAccountId: connectedAccountId,
+      stripeConnectedAccountId: accountScopeId,
+      stripeProcessor,
       studioId: plan.studioId,
       clientId: plan.clientId,
     },
   })
 
   try {
-    const paymentIntent = await stripe.paymentIntents.create(
+    const paymentIntent = await runtime.stripe.paymentIntents.create(
       {
         amount: amountMinor,
         currency,
@@ -875,9 +901,12 @@ export async function triggerClientPackAutoRenew(planId: string) {
           studioId: plan.studioId,
           bookingPlanId: plan.id,
           creditsPurchased: String(creditsPerRenewal),
+          ...getStripeMetadata(stripeProcessor),
         },
       },
-      { stripeAccount: connectedAccountId }
+      getStripeRequestOptions(runtime, {
+        idempotencyKey: `pack-auto-renew:${payment.id}`,
+      })
     )
 
     if (paymentIntent.status !== "succeeded") {
@@ -905,7 +934,8 @@ export async function triggerClientPackAutoRenew(planId: string) {
           status: "SUCCEEDED",
           stripePaymentIntentId: paymentIntent.id,
           stripeChargeId: typeof paymentIntent.latest_charge === "string" ? paymentIntent.latest_charge : null,
-          stripeConnectedAccountId: connectedAccountId,
+          stripeConnectedAccountId: accountScopeId,
+          stripeProcessor,
         },
       })
       await grantClientCredits(tx, {
@@ -988,7 +1018,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     },
     include: {
       client: { select: { stripeCustomerId: true } },
-      studio: { select: { id: true, subdomain: true, stripeAccountId: true, stripeChargesEnabled: true, locationScopedCreditsEnabled: true } },
+      studio: { select: { id: true, subdomain: true, stripeAccountId: true, stripeChargesEnabled: true, backupStripeEnabled: true, locationScopedCreditsEnabled: true } },
     },
     orderBy: { nextChargeAt: "asc" },
     take: Math.max(1, Math.min(200, limit)),
@@ -1005,6 +1035,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
   let paused = 0
 
   for (const plan of plans) {
+    const stripeProcessor = normalizeStripeProcessor(plan.stripeProcessor)
     if (
       !isMembershipRebillingDue({
         status: plan.status,
@@ -1201,7 +1232,10 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       client: plan.client,
     })
 
-    if (!stripeCustomerId || !plan.studio.stripeChargesEnabled) {
+    if (
+      !stripeCustomerId ||
+      !isStripeProcessorChargeEnabledForStudio(stripeProcessor, plan.studio)
+    ) {
       skipped += 1
       await recordMembershipFailure("Stripe customer or connected account is unavailable.")
       continue
@@ -1221,6 +1255,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         currency,
         description: `${plan.title} membership renewal`,
         stripeConnectedAccountId: plan.stripeConnectedAccountId,
+        stripeProcessor,
       },
       create: {
         id: paymentId,
@@ -1229,16 +1264,22 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         status: "PENDING",
         description: `${plan.title} membership renewal`,
         stripeConnectedAccountId: plan.stripeConnectedAccountId,
+        stripeProcessor,
         studioId: plan.studioId,
         clientId: plan.clientId,
       },
     })
 
     try {
-      const stripe = getStripe()
+      await verifyStripeProcessorCanCharge(stripeProcessor, plan.stripeConnectedAccountId)
+      const runtime = getStripeRuntime(stripeProcessor, plan.stripeConnectedAccountId)
       const paymentIntent = payment.stripePaymentIntentId
-        ? await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId, {}, { stripeAccount: plan.stripeConnectedAccountId })
-        : await stripe.paymentIntents.create(
+        ? await runtime.stripe.paymentIntents.retrieve(
+            payment.stripePaymentIntentId,
+            {},
+            getStripeRequestOptions(runtime)
+          )
+        : await runtime.stripe.paymentIntents.create(
             {
               amount: amountMinor,
               currency,
@@ -1256,12 +1297,12 @@ export async function processDueClientMembershipRebilling(limit = 50) {
                 intervalEnd: intervalEnd.toISOString(),
                 attemptNumber: String(attemptNumber),
                 maxRetries: String(MEMBERSHIP_REBILL_MAX_RETRIES),
+                ...getStripeMetadata(stripeProcessor),
               },
             },
-            {
-              stripeAccount: plan.stripeConnectedAccountId,
+            getStripeRequestOptions(runtime, {
               idempotencyKey: stripeIdempotencyKey,
-            }
+            })
           )
 
       await db.payment.update({
@@ -1269,6 +1310,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         data: {
           stripePaymentIntentId: paymentIntent.id,
           stripeConnectedAccountId: plan.stripeConnectedAccountId,
+          stripeProcessor,
           ...(paymentIntent.status === "processing" ? { status: "PROCESSING" as const } : {}),
         },
       })
@@ -1312,6 +1354,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
             stripePaymentIntentId: paymentIntent.id,
             stripeChargeId: typeof paymentIntent.latest_charge === "string" ? paymentIntent.latest_charge : null,
             stripeConnectedAccountId: plan.stripeConnectedAccountId,
+            stripeProcessor,
           },
         })
         const existingGrant = await tx.clientCreditGrant.findFirst({

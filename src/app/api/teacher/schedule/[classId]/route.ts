@@ -4,7 +4,7 @@ import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
-import { resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 
 export async function GET(
   request: Request,
@@ -137,13 +137,13 @@ export async function GET(
     ])
 
     const alertCounts = buildScheduleClientAlertCounts(classSession.bookings)
-    const paymentAccount = studio
-      ? resolveStripeAccountFromStudio(studio, {
+    const resolvedPaymentCurrency = studio
+      ? resolveStripeCurrencyFromStudio(studio, {
           locationId: classSession.location.id,
           currency: studio.stripeCurrency,
         })
       : null
-    const paymentCurrency = normalizeCurrencyCode(paymentAccount?.currency || studio?.stripeCurrency || "usd")
+    const paymentCurrency = normalizeCurrencyCode(resolvedPaymentCurrency || studio?.stripeCurrency || "usd")
 
     return NextResponse.json({
       ...classSession,
@@ -169,6 +169,5 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
 
 

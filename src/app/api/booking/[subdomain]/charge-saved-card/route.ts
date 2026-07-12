@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
-import { getStripe } from "@/lib/stripe"
-import { resolveCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
+import { resolveCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
+import {
+  getStripeRequestOptions,
+  getStripeRuntime,
+  STRIPE_PROCESSOR_PRIMARY,
+} from "@/lib/stripe-payment-processor"
 
 export async function POST(
   request: NextRequest,
@@ -23,6 +27,7 @@ export async function POST(
       where: { subdomain },
       select: {
         id: true,
+        subdomain: true,
         stripeAccountId: true,
       },
     })
@@ -47,6 +52,7 @@ export async function POST(
         status: true,
         stripePaymentIntentId: true,
         stripeConnectedAccountId: true,
+        stripeProcessor: true,
         amount: true,
         currency: true,
         client: {
@@ -62,6 +68,7 @@ export async function POST(
               select: {
                 stripeConnectedAccountId: true,
                 stripeCustomerId: true,
+                stripeProcessor: true,
               },
             },
           },
@@ -89,26 +96,30 @@ export async function POST(
       return NextResponse.json({ error: "Payment can no longer be charged" }, { status: 400 })
     }
 
-    const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId
-    if (!connectedAccountId) {
+    const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
+    if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
     }
+    const runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
 
     const mappedCustomer = payment.client.stripeCustomers.find(
-      (mapping) => mapping.stripeConnectedAccountId === connectedAccountId
+      (mapping) =>
+        mapping.stripeConnectedAccountId === runtime.accountScopeId &&
+        mapping.stripeProcessor === runtime.processor
     )
     const stripeCustomerId =
       mappedCustomer?.stripeCustomerId ||
-      (connectedAccountId === studio.stripeAccountId ? payment.client.stripeCustomerId : null)
+      (runtime.processor === STRIPE_PROCESSOR_PRIMARY && accountScopeId === studio.stripeAccountId
+        ? payment.client.stripeCustomerId
+        : null)
 
     if (!stripeCustomerId) {
       return NextResponse.json({ error: "No saved card is available for this location" }, { status: 400 })
     }
 
-    const stripe = getStripe()
-    const paymentMethodId = await resolveCustomerCardOnFilePaymentMethod({
-      stripe,
-      stripeAccountId: connectedAccountId,
+    const stripe = runtime.stripe
+    const paymentMethodId = await resolveCustomerCardOnFilePaymentMethodForRuntime({
+      runtime,
       customerId: stripeCustomerId,
     })
 
@@ -122,9 +133,7 @@ export async function POST(
         payment_method: paymentMethodId,
         return_url: `${request.nextUrl.origin}/${subdomain}/account`,
       },
-      {
-        stripeAccount: connectedAccountId,
-      }
+      getStripeRequestOptions(runtime)
     )
 
     if (paymentIntent.status === "succeeded") {

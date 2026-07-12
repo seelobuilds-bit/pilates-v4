@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { getStripe } from "@/lib/stripe"
 import { verifyClientToken } from "@/lib/client-auth"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
-import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { resolveCustomerCardOnFile } from "@/lib/stripe-card-on-file"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
+import { resolveCustomerCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
+import {
+  verifyStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntimeForRoute,
+  resolveStripePaymentRoute,
+} from "@/lib/stripe-payment-processor"
 
 // POST - Create a PaymentIntent for subscription payment
 export async function POST(
@@ -27,8 +32,10 @@ export async function POST(
       select: {
         id: true,
         name: true,
+        subdomain: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
@@ -76,9 +83,9 @@ export async function POST(
       return NextResponse.json({ error: "Invalid billing interval" }, { status: 400 })
     }
 
-    const paymentAccount = resolveStripeAccountFromStudio(studio)
+    const paymentRoute = resolveStripePaymentRoute(studio)
     try {
-      assertStripeAccountCanCharge(paymentAccount)
+      await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {
       return NextResponse.json({
         error: error instanceof Error ? error.message : "This studio has not set up payments yet"
@@ -111,11 +118,11 @@ export async function POST(
       return NextResponse.json({ error: "Already subscribed or cancellation is pending for this plan" }, { status: 400 })
     }
 
-    const stripe = getStripe()
+    const runtime = getStripeRuntimeForRoute(paymentRoute)
+    const stripe = runtime.stripe
 
-    const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
-      stripe,
-      stripeAccountId: paymentAccount.accountId!,
+    const stripeCustomerId = await ensureStripeCustomerForRuntime({
+      runtime,
       legacyStudioStripeAccountId: studio.stripeAccountId,
       client: {
         id: client.id,
@@ -126,9 +133,8 @@ export async function POST(
         stripeCustomerId: client.stripeCustomerId,
       },
     })
-    const savedCard = await resolveCustomerCardOnFile({
-      stripe,
-      stripeAccountId: paymentAccount.accountId!,
+    const savedCard = await resolveCustomerCardOnFileForRuntime({
+      runtime,
       customerId: stripeCustomerId,
     }).catch((error) => {
       console.error("Failed to resolve saved card for subscription checkout:", error)
@@ -140,7 +146,7 @@ export async function POST(
     if (!price) {
       return NextResponse.json({ error: "Plan price not configured" }, { status: 400 })
     }
-    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     const amountMinor = toMinorCurrencyAmount(price, currency)
 
     // Create PaymentIntent
@@ -160,10 +166,9 @@ export async function POST(
         planName: plan.name,
         interval,
         type: "vault_subscription",
+        ...getStripeMetadata(paymentRoute.processor),
       },
-    }, {
-      stripeAccount: paymentAccount.accountId!,
-    })
+    }, getStripeRequestOptions(runtime))
 
     // Create pending payment record
     const payment = await db.payment.create({
@@ -172,7 +177,8 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
-        stripeConnectedAccountId: paymentAccount.accountId,
+        stripeConnectedAccountId: paymentRoute.accountScopeId,
+        stripeProcessor: paymentRoute.processor,
         description: `${plan.name} - ${interval === "yearly" ? "Annual" : "Monthly"} Subscription`,
         studioId: studio.id,
         clientId: client.id,
@@ -183,7 +189,8 @@ export async function POST(
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
-      connectedAccountId: paymentAccount.accountId,
+      connectedAccountId: runtime.connectedAccountId,
+      publishableKey: runtime.publishableKey,
       amount: amountMinor,
       currency,
       savedCard,

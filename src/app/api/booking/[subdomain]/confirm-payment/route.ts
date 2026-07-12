@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "node:crypto"
 import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
-import { getStripe } from "@/lib/stripe"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
-import { setCustomerDefaultCardOnFile } from "@/lib/stripe-card-on-file"
+import { setCustomerDefaultCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
+import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
 import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
 import { buildStudioAccountUrl } from "@/lib/studio-links"
 import {
@@ -92,6 +92,7 @@ export async function POST(
       select: {
         id: true,
         name: true,
+        subdomain: true,
         stripeAccountId: true,
         locationScopedCreditsEnabled: true,
       },
@@ -127,17 +128,18 @@ export async function POST(
       payment = intentPayment
     }
 
-    const connectedAccountId = payment.stripeConnectedAccountId || studio.stripeAccountId
-    if (!connectedAccountId) {
+    const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
+    if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
     }
 
-    const stripe = getStripe()
+    const runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
+    const stripe = runtime.stripe
 
     // Verify payment intent status against the connected account used at creation time.
     const paymentIntent = await stripe.paymentIntents.retrieve(
       paymentIntentId,
-      { stripeAccount: connectedAccountId }
+      getStripeRequestOptions(runtime)
     )
 
     if (paymentIntent.status !== "succeeded") {
@@ -154,7 +156,8 @@ export async function POST(
         status: "SUCCEEDED",
         stripeChargeId: paymentIntent.latest_charge as string,
         stripePaymentIntentId: paymentIntentId,
-        stripeConnectedAccountId: connectedAccountId,
+        stripeConnectedAccountId: runtime.accountScopeId,
+        stripeProcessor: runtime.processor,
       },
     })
 
@@ -217,9 +220,8 @@ export async function POST(
 
     if (stripePaymentMethodId && stripeCustomerId) {
       try {
-        await setCustomerDefaultCardOnFile({
-          stripe,
-          stripeAccountId: connectedAccountId,
+        await setCustomerDefaultCardOnFileForRuntime({
+          runtime,
           customerId: stripeCustomerId,
           paymentMethodId: stripePaymentMethodId,
         })
@@ -464,7 +466,9 @@ export async function POST(
       try {
         const refund = await stripe.refunds.create(
           { payment_intent: paymentIntentId },
-          { stripeAccount: connectedAccountId }
+          getStripeRequestOptions(runtime, {
+            idempotencyKey: `booking-confirm-refund:${payment.id}:creation-error`,
+          })
         )
 
         await db.payment.update({
@@ -515,7 +519,9 @@ export async function POST(
       try {
         const refund = await stripe.refunds.create(
           { payment_intent: paymentIntentId },
-          { stripeAccount: connectedAccountId }
+          getStripeRequestOptions(runtime, {
+            idempotencyKey: `booking-confirm-refund:${payment.id}:${decision.kind}`,
+          })
         )
 
         await db.payment.update({
@@ -586,7 +592,8 @@ export async function POST(
           pricePerCycle: offerBaseAmount,
           currency: payment.currency,
           stripePaymentMethodId,
-          stripeConnectedAccountId: connectedAccountId,
+          stripeConnectedAccountId: runtime.accountScopeId,
+          stripeProcessor: runtime.processor,
           stripeCustomerId,
           expiresAfterDays:
             Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0 ? packExpiresAfterDays : null,
@@ -611,7 +618,8 @@ export async function POST(
           pricePerCycle: offerBaseAmount,
           currency: payment.currency,
           stripePaymentMethodId,
-          stripeConnectedAccountId: connectedAccountId,
+          stripeConnectedAccountId: runtime.accountScopeId,
+          stripeProcessor: runtime.processor,
           stripeCustomerId,
           nextChargeAt,
           title: offerLabel,

@@ -2,11 +2,16 @@ import { NextRequest, NextResponse } from "next/server"
 import { ClientCreditGrantKind } from "@prisma/client"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
-import { getStripe } from "@/lib/stripe"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
-import { resolveCustomerCardOnFile } from "@/lib/stripe-card-on-file"
-import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { resolveCustomerCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
+import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
+import {
+  verifyStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntimeForRoute,
+  resolveStripePaymentRoute,
+} from "@/lib/stripe-payment-processor"
 import {
   type BookingFlowMode,
   calculateBookingFlowPrice,
@@ -60,8 +65,10 @@ export async function POST(
       select: {
         id: true,
         name: true,
+        subdomain: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
@@ -137,12 +144,12 @@ export async function POST(
       return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
     }
 
-    const paymentAccount = resolveStripeAccountFromStudio(studio, {
+    const paymentRoute = resolveStripePaymentRoute(studio, {
       locationId: location.id,
       currency: studio.stripeCurrency,
     })
     try {
-      assertStripeAccountCanCharge(paymentAccount)
+      await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {
       return NextResponse.json(
         { error: error instanceof Error ? error.message : "This studio has not set up payments for the selected location yet" },
@@ -232,10 +239,10 @@ export async function POST(
       }
     }
 
-    const stripe = getStripe()
-    const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
-      stripe,
-      stripeAccountId: paymentAccount.accountId!,
+    const runtime = getStripeRuntimeForRoute(paymentRoute)
+    const stripe = runtime.stripe
+    const stripeCustomerId = await ensureStripeCustomerForRuntime({
+      runtime,
       legacyStudioStripeAccountId: studio.stripeAccountId,
       client: {
         id: client.id,
@@ -246,16 +253,15 @@ export async function POST(
         stripeCustomerId: client.stripeCustomerId,
       },
     })
-    const savedCard = await resolveCustomerCardOnFile({
-      stripe,
-      stripeAccountId: paymentAccount.accountId!,
+    const savedCard = await resolveCustomerCardOnFileForRuntime({
+      runtime,
       customerId: stripeCustomerId,
     }).catch((error) => {
       console.error("Failed to resolve saved card for credit checkout:", error)
       return null
     })
 
-    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     let creditsPurchased = 1
     if (bookingType === "pack" || bookingType === "intro") {
       creditsPurchased = packSize
@@ -313,11 +319,10 @@ export async function POST(
           currentIntervalStart: intervalStart.toISOString(),
           currentIntervalEnd: intervalEnd ? intervalEnd.toISOString() : "",
           nextChargeAt: intervalEnd ? intervalEnd.toISOString() : "",
+          ...getStripeMetadata(paymentRoute.processor),
         },
       },
-      {
-        stripeAccount: paymentAccount.accountId!,
-      }
+      getStripeRequestOptions(runtime)
     )
 
     const payment = await db.payment.create({
@@ -326,7 +331,8 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
-        stripeConnectedAccountId: paymentAccount.accountId,
+        stripeConnectedAccountId: paymentRoute.accountScopeId,
+        stripeProcessor: paymentRoute.processor,
         description: `${bookingOffer.label} credits - ${location.name}`,
         studioId: studio.id,
         clientId: client.id,
@@ -337,7 +343,8 @@ export async function POST(
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
-      connectedAccountId: paymentAccount.accountId,
+      connectedAccountId: runtime.connectedAccountId,
+      publishableKey: runtime.publishableKey,
       amount: amountMinor,
       currency,
       savedCard,

@@ -3,11 +3,16 @@ import { db } from "@/lib/db"
 import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
-import { requireCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
-import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { getStripe, isStripeConfigured } from "@/lib/stripe"
+import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
+import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
+import {
+  verifyStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntimeForRoute,
+  resolveStripePaymentRoute,
+} from "@/lib/stripe-payment-processor"
 
 type CollectionMethod = "CARD_ON_FILE" | "TAP_TO_PAY"
 
@@ -99,6 +104,7 @@ async function resolveAccess(clientId: string) {
         country: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
@@ -416,11 +422,11 @@ export async function POST(
     const taxAmount = 0
     const discount = 0
     const total = subtotal + shippingCost + taxAmount - discount
-    const paymentAccount = resolveStripeAccountFromStudio(access.studio, {
+    const paymentRoute = resolveStripePaymentRoute(access.studio, {
       locationId,
       currency: access.studio.stripeCurrency,
     })
-    const currency = paymentAccount.currency || (access.studio.stripeCurrency || "usd").toLowerCase()
+    const currency = paymentRoute.currency || (access.studio.stripeCurrency || "usd").toLowerCase()
     const totalInCents = toMinorCurrencyAmount(total, currency)
     const orderNumber = buildOrderNumber()
     const orderPaymentStatus = collectionMethod === "CARD_ON_FILE" ? "processing" : "pending"
@@ -441,15 +447,12 @@ export async function POST(
 
     if (collectionMethod === "CARD_ON_FILE") {
       try {
-        assertStripeAccountCanCharge(paymentAccount)
+        await verifyStripePaymentRouteCanCharge(paymentRoute)
       } catch (error) {
         return NextResponse.json(
           { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
           { status: 400 }
         )
-      }
-      if (!isStripeConfigured()) {
-        return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
       }
     }
 
@@ -515,7 +518,8 @@ export async function POST(
           origin: "STORE",
           collectionMethod,
           cardPresent: false,
-          stripeConnectedAccountId: paymentAccount.accountId,
+          stripeConnectedAccountId: paymentRoute.accountScopeId,
+          stripeProcessor: paymentRoute.processor,
         },
       })
 
@@ -531,24 +535,22 @@ export async function POST(
 
     if (collectionMethod === "CARD_ON_FILE") {
       try {
-        const stripe = getStripe()
-        const stripeAccountId = paymentAccount.accountId
-        if (!stripeAccountId) {
+        const runtime = getStripeRuntimeForRoute(paymentRoute)
+        const accountScopeId = paymentRoute.accountScopeId
+        if (!accountScopeId) {
           throw new Error("Studio is not connected to Stripe")
         }
-        const customerId = await ensureStripeCustomerForConnectedAccount({
-          stripe,
-          stripeAccountId,
+        const customerId = await ensureStripeCustomerForRuntime({
+          runtime,
           legacyStudioStripeAccountId: access.studio.stripeAccountId,
           client: access.client,
         })
-        const paymentMethodId = await requireCustomerCardOnFilePaymentMethod({
-          stripe,
-          stripeAccountId,
+        const paymentMethodId = await requireCustomerCardOnFilePaymentMethodForRuntime({
+          runtime,
           customerId,
         })
 
-        const intent = await stripe.paymentIntents.create(
+        const intent = await runtime.stripe.paymentIntents.create(
           {
             amount: totalInCents,
             currency,
@@ -566,12 +568,13 @@ export async function POST(
               studioId: access.studio.id,
               clientId: access.client.id,
               source: "client_profile_store_purchase",
+              ...getStripeMetadata(paymentRoute.processor),
             },
             expand: ["latest_charge"],
           },
-          {
-            stripeAccount: stripeAccountId,
-          }
+          getStripeRequestOptions(runtime, {
+            idempotencyKey: `client-store-purchase:${orderResult.payment.id}`,
+          })
         )
 
         const latestCharge =
@@ -582,7 +585,8 @@ export async function POST(
           data: {
             status: intent.status === "succeeded" ? "SUCCEEDED" : "PROCESSING",
             stripePaymentIntentId: intent.id,
-            stripeConnectedAccountId: stripeAccountId,
+            stripeConnectedAccountId: accountScopeId,
+            stripeProcessor: paymentRoute.processor,
             stripeChargeId: latestCharge?.id || null,
             receiptUrl: latestCharge?.receipt_url || null,
             failureMessage: intent.last_payment_error?.message || null,
