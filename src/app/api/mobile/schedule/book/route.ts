@@ -12,10 +12,17 @@ import {
 import { scheduleAutomationJobsForBookingCreated } from "@/lib/automation-jobs"
 import { lockClassSession } from "@/lib/db-locks"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
-import { requireCustomerCardOnFilePaymentMethod } from "@/lib/stripe-card-on-file"
-import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { getStripe, isStripeConfigured } from "@/lib/stripe"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { requireCustomerCardOnFilePaymentMethodForRuntime } from "@/lib/stripe-card-on-file"
+import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
+import {
+  assertStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntime,
+  resolveStripePaymentRoute,
+  verifyStripeProcessorCanCharge,
+  type StripeProcessor,
+} from "@/lib/stripe-payment-processor"
 import {
   decrementClientCredit,
   findAutoRenewPackPlanForCreditBalance,
@@ -45,6 +52,7 @@ type MobilePaidBookingStudio = {
   locationScopedCreditsEnabled: boolean
   stripeAccountId: string | null
   stripeChargesEnabled: boolean
+  backupStripeEnabled: boolean
   stripePayoutsEnabled: boolean
   stripeOnboardingComplete: boolean
   stripeCurrency: string | null
@@ -104,6 +112,9 @@ type MobileBookingSelection = {
   currency: string
   unitClassPriceMinor: number
   paymentAccountId: string
+  connectedAccountId: string | null
+  stripeProcessor: StripeProcessor
+  publishableKey: string
   packExpiresAfterDays?: number | null
 }
 
@@ -134,11 +145,11 @@ function resolveMobileBookingSelection({
   rawPackSize: unknown
   rawAutoRenew: unknown
 }) {
-  const paymentAccount = resolveStripeAccountFromStudio(studio, {
+  const paymentRoute = resolveStripePaymentRoute(studio, {
     locationId: classSession.locationId,
     currency: studio.stripeCurrency,
   })
-  assertStripeAccountCanCharge(paymentAccount)
+  assertStripePaymentRouteCanCharge(paymentRoute)
 
   const bookingFlow = resolveClassBookingFlowForLocation({
     studioConfig: studio.appConfig?.bookingFlowConfig,
@@ -178,7 +189,7 @@ function resolveMobileBookingSelection({
       : bookingType === "pack"
         ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
         : false
-  const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+  const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
   const totalPrice = calculateBookingFlowPrice({
     basePrice: classSession.classType.price,
     bookingType,
@@ -203,7 +214,10 @@ function resolveMobileBookingSelection({
     amountMinor: toMinorCurrencyAmount(totalPrice, currency),
     currency,
     unitClassPriceMinor: toMinorCurrencyAmount(classSession.classType.price, currency),
-    paymentAccountId: paymentAccount.accountId!,
+    paymentAccountId: paymentRoute.accountScopeId!,
+    connectedAccountId: paymentRoute.connectedAccountId,
+    stripeProcessor: paymentRoute.processor,
+    publishableKey: paymentRoute.publishableKey,
     packExpiresAfterDays:
       bookingType === "pack" && "expiresAfterDays" in bookingOffer ? bookingOffer.expiresAfterDays || null : null,
     bookingOffer,
@@ -223,21 +237,19 @@ async function createMobilePaymentSheet({
   stripeCustomerId: string
   selection: MobileBookingSelection
 }) {
-  const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ""
+  const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
+  const publishableKey = runtime.publishableKey
   if (!publishableKey) {
     return { kind: "ERROR" as const, status: 500, message: "Stripe publishable key is not configured" }
   }
 
-  const stripe = getStripe()
-  const paymentAccountId = selection.paymentAccountId
-  const ephemeralKey = await stripe.ephemeralKeys.create(
+  const ephemeralKey = await runtime.stripe.ephemeralKeys.create(
     { customer: stripeCustomerId },
-    {
+    getStripeRequestOptions(runtime, {
       apiVersion: "2025-12-15.clover",
-      stripeAccount: paymentAccountId,
-    }
+    })
   )
-  const paymentIntent = await stripe.paymentIntents.create(
+  const paymentIntent = await runtime.stripe.paymentIntents.create(
     {
       amount: selection.amountMinor,
       currency: selection.currency,
@@ -271,11 +283,10 @@ async function createMobilePaymentSheet({
             : "",
         unitClassPriceMinor: String(selection.unitClassPriceMinor),
         source: "mobile_payment_sheet_booking",
+        ...getStripeMetadata(selection.stripeProcessor),
       },
     },
-    {
-      stripeAccount: paymentAccountId,
-    }
+    getStripeRequestOptions(runtime)
   )
 
   const payment = await db.payment.create({
@@ -284,7 +295,8 @@ async function createMobilePaymentSheet({
       currency: selection.currency,
       status: "PENDING",
       stripePaymentIntentId: paymentIntent.id,
-      stripeConnectedAccountId: paymentAccountId,
+      stripeConnectedAccountId: selection.paymentAccountId,
+      stripeProcessor: selection.stripeProcessor,
       description: `${classSession.classType.name} - ${selection.offerLabel}`,
       studioId: studio.id,
       clientId: client.id,
@@ -303,7 +315,8 @@ async function createMobilePaymentSheet({
       customerEphemeralKeySecret: ephemeralKey.secret,
       publishableKey,
       merchantDisplayName: studio.subdomain,
-      connectedAccountId: paymentAccountId,
+      connectedAccountId: runtime.connectedAccountId || "",
+      stripeProcessor: selection.stripeProcessor,
       amount: selection.amountMinor,
       currency: selection.currency,
     },
@@ -327,19 +340,17 @@ async function createMobileSubscriptionPaymentSheet({
     return { kind: "ERROR" as const, status: 400, message: "This class does not have a matching membership offer" }
   }
 
-  const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ""
+  const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
+  const publishableKey = runtime.publishableKey
   if (!publishableKey) {
     return { kind: "ERROR" as const, status: 500, message: "Stripe publishable key is not configured" }
   }
 
-  const stripe = getStripe()
-  const paymentAccountId = selection.paymentAccountId
-  const ephemeralKey = await stripe.ephemeralKeys.create(
+  const ephemeralKey = await runtime.stripe.ephemeralKeys.create(
     { customer: stripeCustomerId },
-    {
+    getStripeRequestOptions(runtime, {
       apiVersion: "2025-12-15.clover",
-      stripeAccount: paymentAccountId,
-    }
+    })
   )
   const intervalStart = new Date()
   const intervalEnd = new Date(intervalStart)
@@ -349,7 +360,7 @@ async function createMobileSubscriptionPaymentSheet({
     intervalEnd.setDate(intervalEnd.getDate() + selection.bookingOffer.intervalCount * 7)
   }
 
-  const paymentIntent = await stripe.paymentIntents.create(
+  const paymentIntent = await runtime.stripe.paymentIntents.create(
     {
       amount: selection.amountMinor,
       currency: selection.currency,
@@ -383,9 +394,10 @@ async function createMobileSubscriptionPaymentSheet({
         currentIntervalEnd: intervalEnd.toISOString(),
         nextChargeAt: intervalEnd.toISOString(),
         source: "mobile_subscription_booking",
+        ...getStripeMetadata(selection.stripeProcessor),
       },
     },
-    { stripeAccount: paymentAccountId }
+    getStripeRequestOptions(runtime)
   )
 
   const payment = await db.payment.create({
@@ -394,7 +406,8 @@ async function createMobileSubscriptionPaymentSheet({
       currency: selection.currency,
       status: "PENDING",
       stripePaymentIntentId: paymentIntent.id,
-      stripeConnectedAccountId: paymentAccountId,
+      stripeConnectedAccountId: selection.paymentAccountId,
+      stripeProcessor: selection.stripeProcessor,
       description: `${classSession.classType.name} - ${selection.offerLabel}`,
       studioId: studio.id,
       clientId: client.id,
@@ -413,7 +426,8 @@ async function createMobileSubscriptionPaymentSheet({
       customerEphemeralKeySecret: ephemeralKey.secret,
       publishableKey,
       merchantDisplayName: studio.subdomain,
-      connectedAccountId: paymentAccountId,
+      connectedAccountId: runtime.connectedAccountId || "",
+      stripeProcessor: selection.stripeProcessor,
       amount: selection.amountMinor,
       currency: selection.currency,
     },
@@ -431,14 +445,10 @@ async function tryBookPaidClassWithSavedCard({
   classSession: MobilePaidBookingSession
   selection: ReturnType<typeof resolveMobileBookingSelection>
 }) {
-  if (!isStripeConfigured()) {
-    return { kind: "ERROR" as const, status: 500, message: "Stripe is not configured" }
-  }
-
-  const stripe = getStripe()
-  const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
-    stripe,
-    stripeAccountId: selection.paymentAccountId,
+  await verifyStripeProcessorCanCharge(selection.stripeProcessor, selection.paymentAccountId)
+  const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
+  const stripeCustomerId = await ensureStripeCustomerForRuntime({
+    runtime,
     legacyStudioStripeAccountId: studio.stripeAccountId,
     client,
   })
@@ -455,9 +465,8 @@ async function tryBookPaidClassWithSavedCard({
 
   let paymentMethodId: string | null = null
   try {
-    paymentMethodId = await requireCustomerCardOnFilePaymentMethod({
-      stripe,
-      stripeAccountId: selection.paymentAccountId,
+    paymentMethodId = await requireCustomerCardOnFilePaymentMethodForRuntime({
+      runtime,
       customerId: stripeCustomerId,
     })
   } catch (error) {
@@ -516,6 +525,7 @@ async function tryBookPaidClassWithSavedCard({
         collectionMethod: "CARD_ON_FILE",
         cardPresent: false,
         stripeConnectedAccountId: selection.paymentAccountId,
+        stripeProcessor: selection.stripeProcessor,
       },
     })
 
@@ -555,7 +565,7 @@ async function tryBookPaidClassWithSavedCard({
   }
 
   try {
-    const intent = await stripe.paymentIntents.create(
+    const intent = await runtime.stripe.paymentIntents.create(
       {
         amount: selection.amountMinor,
         currency: selection.currency,
@@ -585,12 +595,13 @@ async function tryBookPaidClassWithSavedCard({
               : "",
           unitClassPriceMinor: String(selection.unitClassPriceMinor),
           source: "mobile_card_on_file_booking",
+          ...getStripeMetadata(selection.stripeProcessor),
         },
         expand: ["latest_charge"],
       },
-      {
-        stripeAccount: selection.paymentAccountId,
-      }
+      getStripeRequestOptions(runtime, {
+        idempotencyKey: `mobile-card-booking:${reservation.payment.id}`,
+      })
     )
 
     const latestCharge =
@@ -634,6 +645,7 @@ async function tryBookPaidClassWithSavedCard({
           stripePaymentIntentId: intent.id,
           stripeChargeId: latestCharge?.id || null,
           stripeConnectedAccountId: selection.paymentAccountId,
+          stripeProcessor: selection.stripeProcessor,
           receiptUrl: latestCharge?.receipt_url || null,
           failureMessage: null,
         },
@@ -710,6 +722,7 @@ async function tryBookPaidClassWithSavedCard({
         stripePaymentMethodId: paymentMethodId,
         stripeConnectedAccountId: selection.paymentAccountId,
         stripeCustomerId,
+        stripeProcessor: selection.stripeProcessor,
         expiresAfterDays: selection.packExpiresAfterDays || undefined,
       }).catch((planError) => {
         console.error("Failed to sync mobile pack auto-renew plan:", planError)
@@ -787,6 +800,7 @@ export async function POST(request: NextRequest) {
         locationScopedCreditsEnabled: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,

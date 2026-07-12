@@ -3,7 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { cancelClientBookingPlan } from "@/lib/client-booking-plans"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
-import { getStripe } from "@/lib/stripe"
+import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
 
 // POST - Cancel a subscription
 export async function POST(
@@ -24,6 +24,7 @@ export async function POST(
       where: { subdomain },
       select: {
         id: true,
+        subdomain: true,
         stripeAccountId: true,
       },
     })
@@ -108,13 +109,14 @@ export async function POST(
       return NextResponse.json({ error: "Only active subscriptions can be cancelled" }, { status: 400 })
     }
 
-    const connectedAccountId = subscription.stripeConnectedAccountId || studio.stripeAccountId
-    if (subscription.stripeSubscriptionId && connectedAccountId) {
-      const stripe = getStripe()
+    const accountScopeId = subscription.stripeConnectedAccountId || studio.stripeAccountId
+    if (subscription.stripeSubscriptionId && accountScopeId) {
+      const runtime = getStripeRuntime(subscription.stripeProcessor, accountScopeId)
+      const stripe = runtime.stripe
       await stripe.subscriptions.update(
         subscription.stripeSubscriptionId,
         { cancel_at_period_end: true },
-        { stripeAccount: connectedAccountId }
+        getStripeRequestOptions(runtime)
       )
     }
 
@@ -141,7 +143,6 @@ export async function POST(
     return NextResponse.json({ error: "Failed to cancel subscription" }, { status: 500 })
   }
 }
-
 
 
 

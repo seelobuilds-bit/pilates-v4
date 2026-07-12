@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
-import { getStripe } from "@/lib/stripe"
+import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
 
 // POST - Resume subscription auto-renew before current period ends
 export async function POST(
@@ -22,6 +22,7 @@ export async function POST(
       where: { subdomain },
       select: {
         id: true,
+        subdomain: true,
         stripeAccountId: true,
       },
     })
@@ -80,13 +81,14 @@ export async function POST(
       )
     }
 
-    const connectedAccountId = subscription.stripeConnectedAccountId || studio.stripeAccountId
-    if (subscription.stripeSubscriptionId && connectedAccountId) {
-      const stripe = getStripe()
+    const accountScopeId = subscription.stripeConnectedAccountId || studio.stripeAccountId
+    if (subscription.stripeSubscriptionId && accountScopeId) {
+      const runtime = getStripeRuntime(subscription.stripeProcessor, accountScopeId)
+      const stripe = runtime.stripe
       await stripe.subscriptions.update(
         subscription.stripeSubscriptionId,
         { cancel_at_period_end: false },
-        { stripeAccount: connectedAccountId }
+        getStripeRequestOptions(runtime)
       )
     }
 

@@ -3,7 +3,16 @@ import { headers } from "next/headers"
 import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-minor-units"
-import { getStripe } from "@/lib/stripe"
+import { getBackupStripe, getStripe } from "@/lib/stripe"
+import {
+  getBackupStripeConfiguration,
+  getStripeRequestOptions,
+  getStripeRuntime,
+  STRIPE_PROCESSOR_BACKUP,
+  STRIPE_PROCESSOR_PRIMARY,
+  type StripeProcessor,
+  type StripeRuntime,
+} from "@/lib/stripe-payment-processor"
 import { sendBookingConfirmationEmail } from "@/lib/email"
 import { lockClassSession } from "@/lib/db-locks"
 import { restoreVariantStock, type StockReservation } from "@/lib/store/inventory-reservations"
@@ -17,6 +26,57 @@ import Stripe from "stripe"
 
 // Disable body parsing, we need the raw body for webhook verification
 export const runtime = "nodejs"
+
+type StripeWebhookContext = {
+  processor: StripeProcessor
+  accountScopeId: string | null
+  runtime: StripeRuntime
+}
+
+function webhookAccountScopeMatches(
+  context: StripeWebhookContext,
+  persistedAccountScopeId: string | null | undefined
+) {
+  if (!persistedAccountScopeId) {
+    return context.processor === STRIPE_PROCESSOR_PRIMARY
+  }
+
+  return Boolean(
+    context.accountScopeId && persistedAccountScopeId === context.accountScopeId
+  )
+}
+
+function guardWebhookAccountScope(
+  context: StripeWebhookContext,
+  persistedAccountScopeId: string | null | undefined,
+  resourceType: string,
+  resourceId: string
+) {
+  const matches = webhookAccountScopeMatches(context, persistedAccountScopeId)
+  if (!matches) {
+    console.error("[WEBHOOK] Stripe account scope mismatch", {
+      resourceType,
+      resourceId,
+      processor: context.processor,
+      persistedAccountScopeId: persistedAccountScopeId || null,
+      verifiedAccountScopeId: context.accountScopeId,
+    })
+  }
+  return matches
+}
+
+function filterWebhookAccountScopedRecords<
+  T extends { id: string; stripeConnectedAccountId: string | null }
+>(context: StripeWebhookContext, records: T[], resourceType: string) {
+  return records.filter((record) =>
+    guardWebhookAccountScope(
+      context,
+      record.stripeConnectedAccountId,
+      resourceType,
+      record.id
+    )
+  )
+}
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -33,82 +93,147 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Missing signature" }, { status: 400 })
   }
 
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET
+  const backup = getBackupStripeConfiguration()
+  const candidates: Array<{
+    processor: StripeProcessor
+    secret: string
+    stripe: Stripe
+    expectedLivemode: boolean
+  }> = []
 
-  if (!webhookSecret) {
-    console.error("STRIPE_WEBHOOK_SECRET is not set")
+  if (process.env.STRIPE_WEBHOOK_SECRET) {
+    try {
+      candidates.push({
+        processor: STRIPE_PROCESSOR_PRIMARY,
+        secret: process.env.STRIPE_WEBHOOK_SECRET,
+        stripe: getStripe(),
+        expectedLivemode: String(process.env.STRIPE_SECRET_KEY || "").startsWith("sk_live_"),
+      })
+    } catch (error) {
+      console.error("Primary Stripe webhook verifier is unavailable:", error)
+    }
+  }
+
+  if (backup.webhookReady) {
+    try {
+      candidates.push({
+        processor: STRIPE_PROCESSOR_BACKUP,
+        secret: backup.webhookSecret,
+        stripe: getBackupStripe(),
+        expectedLivemode: backup.secretKey.startsWith("sk_live_"),
+      })
+    } catch (error) {
+      console.error("Backup Stripe webhook verifier is unavailable:", error)
+    }
+  }
+
+  if (candidates.length === 0) {
+    console.error("No Stripe webhook secret is configured")
     return NextResponse.json({ error: "Webhook secret not configured" }, { status: 500 })
   }
 
-  let event: Stripe.Event
+  let verified: { event: Stripe.Event; processor: StripeProcessor } | null = null
+  let signatureValidButModeMismatched = false
+  for (const candidate of candidates) {
+    try {
+      const event = candidate.stripe.webhooks.constructEvent(body, signature, candidate.secret)
+      if (event.livemode !== candidate.expectedLivemode) {
+        signatureValidButModeMismatched = true
+        console.error("Webhook event livemode does not match the configured Stripe secret key", {
+          processor: candidate.processor,
+          eventLivemode: event.livemode,
+          expectedLivemode: candidate.expectedLivemode,
+        })
+        continue
+      }
+      verified = {
+        event,
+        processor: candidate.processor,
+      }
+      break
+    } catch {
+      // Try the next independently configured Stripe endpoint secret.
+    }
+  }
 
-  try {
-    const stripe = getStripe()
-    event = stripe.webhooks.constructEvent(body, signature, webhookSecret)
-  } catch (err) {
-    console.error("Webhook signature verification failed:", err)
+  if (!verified) {
+    if (signatureValidButModeMismatched) {
+      return NextResponse.json({ error: "Webhook event mode mismatch" }, { status: 400 })
+    }
+    console.error("Webhook signature verification failed for all configured Stripe processors")
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 })
+  }
+
+  const event = verified.event
+  const accountScopeId =
+    verified.processor === STRIPE_PROCESSOR_BACKUP
+      ? backup.accountId
+      : event.account || null
+  const webhookContext: StripeWebhookContext = {
+    processor: verified.processor,
+    accountScopeId,
+    runtime: getStripeRuntime(verified.processor, accountScopeId),
   }
 
   try {
     switch (event.type) {
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session
-        await handleCheckoutComplete(session, event.account || null)
+        await handleCheckoutComplete(session, webhookContext)
         break
       }
 
       case "checkout.session.expired": {
         const session = event.data.object as Stripe.Checkout.Session
-        await handleCheckoutExpired(session, event.account || null)
+        await handleCheckoutExpired(session, webhookContext)
         break
       }
 
       case "payment_intent.succeeded": {
         const paymentIntent = event.data.object as Stripe.PaymentIntent
-        await handlePaymentSucceeded(paymentIntent, event.account || null)
+        await handlePaymentSucceeded(paymentIntent, webhookContext)
         break
       }
 
       case "payment_intent.payment_failed": {
         const paymentIntent = event.data.object as Stripe.PaymentIntent
-        await handlePaymentFailed(paymentIntent, event.account || null)
+        await handlePaymentFailed(paymentIntent, webhookContext)
         break
       }
 
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge
-        await handleRefund(charge, event.account || null)
+        await handleRefund(charge, webhookContext)
         break
       }
 
       case "account.updated": {
         const account = event.data.object as Stripe.Account
-        await handleAccountUpdate(account)
+        await handleAccountUpdate(account, webhookContext)
         break
       }
 
       case "customer.subscription.updated": {
         const subscription = event.data.object as Stripe.Subscription
-        await handleSubscriptionUpdated(subscription, event.account || null)
+        await handleSubscriptionUpdated(subscription, webhookContext)
         break
       }
 
       case "customer.subscription.deleted": {
         const subscription = event.data.object as Stripe.Subscription
-        await handleSubscriptionDeleted(subscription, event.account || null)
+        await handleSubscriptionDeleted(subscription, webhookContext)
         break
       }
 
       case "invoice.payment_succeeded": {
         const invoice = event.data.object as Stripe.Invoice
-        await handleInvoicePaymentSucceeded(invoice, event.account || null)
+        await handleInvoicePaymentSucceeded(invoice, webhookContext)
         break
       }
 
       case "invoice.payment_failed": {
         const invoice = event.data.object as Stripe.Invoice
-        await handleInvoicePaymentFailed(invoice, event.account || null)
+        await handleInvoicePaymentFailed(invoice, webhookContext)
         break
       }
 
@@ -123,9 +248,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function handleCheckoutComplete(session: Stripe.Checkout.Session, connectedAccountId: string | null) {
+async function handleCheckoutComplete(session: Stripe.Checkout.Session, context: StripeWebhookContext) {
   if (session.metadata?.source === "public_store_checkout") {
-    await handleStoreCheckoutComplete(session, connectedAccountId)
+    await handleStoreCheckoutComplete(session, context)
     return
   }
 
@@ -138,10 +263,18 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
 
   // Update payment record
   const payment = await db.payment.findFirst({
-    where: { stripeCheckoutSessionId: session.id },
+    where: { stripeCheckoutSessionId: session.id, stripeProcessor: context.processor },
   })
 
   if (payment) {
+    if (!guardWebhookAccountScope(
+      context,
+      payment.stripeConnectedAccountId,
+      "Payment",
+      payment.id
+    )) {
+      return
+    }
     const sessionCurrency = normalizeCurrencyCode(session.currency || payment.currency)
     const sessionAmount = toMajorCurrencyAmount(session.amount_total || 0, sessionCurrency)
     // Mark payment succeeded (idempotent)
@@ -151,7 +284,8 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
         data: {
           status: "SUCCEEDED",
           stripePaymentIntentId: session.payment_intent as string,
-          stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
+          stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
+          stripeProcessor: context.processor,
         },
       })
     }
@@ -159,6 +293,14 @@ async function handleCheckoutComplete(session: Stripe.Checkout.Session, connecte
     // Create the booking atomically (avoid duplicates / overbooking)
     const result = await db.$transaction(async (tx) => {
       await lockClassSession(tx, classSessionId)
+
+      const existingPaymentBookingInTransaction = await tx.booking.findFirst({
+        where: { paymentId: payment.id },
+        select: { id: true },
+      })
+      if (existingPaymentBookingInTransaction) {
+        return { kind: "DUPLICATE_PAYMENT" as const }
+      }
 
       const classSession = await tx.classSession.findFirst({
         where: { id: classSessionId, studioId },
@@ -311,7 +453,7 @@ async function restoreMerchOrderStock(orderId: string) {
   await restoreVariantStock(db, reservations)
 }
 
-async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, connectedAccountId: string | null) {
+async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, context: StripeWebhookContext) {
   const { orderId, paymentId } = session.metadata || {}
 
   if (!orderId || !paymentId) {
@@ -325,11 +467,10 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
 
   if (paymentIntentId) {
     try {
-      const stripe = getStripe()
-      const paymentIntent = await stripe.paymentIntents.retrieve(
+      const paymentIntent = await context.runtime.stripe.paymentIntents.retrieve(
         paymentIntentId,
         { expand: ["latest_charge"] },
-        { stripeAccount: connectedAccountId || undefined }
+        getStripeRequestOptions(context.runtime)
       )
       const latestCharge =
         typeof paymentIntent.latest_charge === "object" && paymentIntent.latest_charge
@@ -346,9 +487,29 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
       where: { id: orderId },
       select: { id: true, paymentStatus: true, paymentId: true },
     })
+    const payment = await tx.payment.findUnique({
+      where: { id: paymentId },
+      select: { stripeProcessor: true, stripeConnectedAccountId: true },
+    })
 
-    if (!order || order.paymentId !== paymentId) {
-      console.error("[WEBHOOK] Store checkout order/payment mismatch", { orderId, paymentId })
+    if (
+      !order ||
+      order.paymentId !== paymentId ||
+      !payment ||
+      payment.stripeProcessor !== context.processor ||
+      !guardWebhookAccountScope(
+        context,
+        payment.stripeConnectedAccountId,
+        "Payment",
+        paymentId
+      )
+    ) {
+      console.error("[WEBHOOK] Store checkout order/payment/processor mismatch", {
+        orderId,
+        paymentId,
+        webhookProcessor: context.processor,
+        paymentProcessor: payment?.stripeProcessor,
+      })
       return
     }
 
@@ -358,7 +519,8 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
         status: "SUCCEEDED",
         stripePaymentIntentId: paymentIntentId,
         stripeCheckoutSessionId: session.id,
-        stripeConnectedAccountId: connectedAccountId,
+        stripeConnectedAccountId: context.accountScopeId,
+        stripeProcessor: context.processor,
         netAmount: session.amount_total || undefined,
         receiptUrl,
       },
@@ -379,7 +541,7 @@ async function handleStoreCheckoutComplete(session: Stripe.Checkout.Session, con
   })
 }
 
-async function handleCheckoutExpired(session: Stripe.Checkout.Session, connectedAccountId: string | null) {
+async function handleCheckoutExpired(session: Stripe.Checkout.Session, context: StripeWebhookContext) {
   if (session.metadata?.source !== "public_store_checkout") return
   const { orderId, paymentId } = session.metadata || {}
 
@@ -392,8 +554,26 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, connected
     where: { id: orderId },
     select: { id: true, paymentId: true, paymentStatus: true, status: true },
   })
+  const payment = await db.payment.findUnique({
+    where: { id: paymentId },
+    select: { stripeProcessor: true, stripeConnectedAccountId: true },
+  })
 
-  if (!order || order.paymentId !== paymentId || order.paymentStatus === "paid") return
+  if (
+    !order ||
+    order.paymentId !== paymentId ||
+    order.paymentStatus === "paid" ||
+    !payment ||
+    payment.stripeProcessor !== context.processor ||
+    !guardWebhookAccountScope(
+      context,
+      payment.stripeConnectedAccountId,
+      "Payment",
+      paymentId
+    )
+  ) {
+    return
+  }
 
   if (order.paymentStatus !== "failed" && order.status !== "CANCELLED") {
     await restoreMerchOrderStock(orderId)
@@ -404,7 +584,8 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, connected
     data: {
       status: "FAILED",
       stripeCheckoutSessionId: session.id,
-      stripeConnectedAccountId: connectedAccountId,
+      stripeConnectedAccountId: context.accountScopeId,
+      stripeProcessor: context.processor,
       failureMessage: "Stripe checkout session expired before payment was completed; inventory restored.",
     },
   })
@@ -419,7 +600,7 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session, connected
   })
 }
 
-async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
+async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
   const latestCharge = paymentIntent.latest_charge
   const receiptUrl =
     latestCharge && typeof latestCharge !== "string"
@@ -427,17 +608,26 @@ async function handlePaymentSucceeded(paymentIntent: Stripe.PaymentIntent, conne
       : null
 
   const payment = await db.payment.findFirst({
-    where: { stripePaymentIntentId: paymentIntent.id },
+    where: { stripePaymentIntentId: paymentIntent.id, stripeProcessor: context.processor },
   })
 
   if (payment) {
+    if (!guardWebhookAccountScope(
+      context,
+      payment.stripeConnectedAccountId,
+      "Payment",
+      payment.id
+    )) {
+      return
+    }
     const updatedPayment = await db.payment.update({
       where: { id: payment.id },
       data: {
         status: "SUCCEEDED",
         netAmount: paymentIntent.amount_received,
         receiptUrl,
-        stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
+        stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
+        stripeProcessor: context.processor,
       },
     })
 
@@ -486,6 +676,14 @@ async function recoverSucceededBookingPaymentIntent(
   try {
     const result = await db.$transaction(async (tx) => {
       await lockClassSession(tx, classSessionId)
+
+      const existingPaymentBookingInTransaction = await tx.booking.findFirst({
+        where: { paymentId: payment.id },
+        select: { id: true },
+      })
+      if (existingPaymentBookingInTransaction) {
+        return { kind: "DUPLICATE_PAYMENT" as const }
+      }
 
       const classSession = await tx.classSession.findFirst({
         where: { id: classSessionId, studioId },
@@ -541,6 +739,10 @@ async function recoverSucceededBookingPaymentIntent(
       maxWait: 10000,
       timeout: 30000,
     })
+
+    if (result.kind === "DUPLICATE_PAYMENT") {
+      return
+    }
 
     if (result.kind !== "BOOKED") {
       await db.payment.update({
@@ -609,29 +811,38 @@ async function recoverSucceededBookingPaymentIntent(
   }
 }
 
-async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
+async function handlePaymentFailed(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
   if (paymentIntent.metadata?.source === "public_store_checkout") {
-    await handleStorePaymentFailed(paymentIntent, connectedAccountId)
+    await handleStorePaymentFailed(paymentIntent, context)
     return
   }
 
   const payment = await db.payment.findFirst({
-    where: { stripePaymentIntentId: paymentIntent.id },
+    where: { stripePaymentIntentId: paymentIntent.id, stripeProcessor: context.processor },
   })
 
   if (payment) {
+    if (!guardWebhookAccountScope(
+      context,
+      payment.stripeConnectedAccountId,
+      "Payment",
+      payment.id
+    )) {
+      return
+    }
     await db.payment.update({
       where: { id: payment.id },
       data: {
         status: "FAILED",
         failureMessage: paymentIntent.last_payment_error?.message,
-        stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
+        stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
+        stripeProcessor: context.processor,
       },
     })
   }
 }
 
-async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, connectedAccountId: string | null) {
+async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, context: StripeWebhookContext) {
   const { orderId, paymentId } = paymentIntent.metadata || {}
   const failureMessage = paymentIntent.last_payment_error?.message || "Stripe payment failed; inventory restored."
 
@@ -644,8 +855,26 @@ async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, con
     where: { id: orderId },
     select: { id: true, paymentId: true, paymentStatus: true, status: true },
   })
+  const payment = await db.payment.findUnique({
+    where: { id: paymentId },
+    select: { stripeProcessor: true, stripeConnectedAccountId: true },
+  })
 
-  if (!order || order.paymentId !== paymentId || order.paymentStatus === "paid") return
+  if (
+    !order ||
+    order.paymentId !== paymentId ||
+    order.paymentStatus === "paid" ||
+    !payment ||
+    payment.stripeProcessor !== context.processor ||
+    !guardWebhookAccountScope(
+      context,
+      payment.stripeConnectedAccountId,
+      "Payment",
+      paymentId
+    )
+  ) {
+    return
+  }
 
   if (order.paymentStatus !== "failed" && order.status !== "CANCELLED") {
     await restoreMerchOrderStock(orderId)
@@ -656,7 +885,8 @@ async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, con
     data: {
       status: "FAILED",
       stripePaymentIntentId: paymentIntent.id,
-      stripeConnectedAccountId: connectedAccountId,
+      stripeConnectedAccountId: context.accountScopeId,
+      stripeProcessor: context.processor,
       failureMessage,
     },
   })
@@ -671,12 +901,30 @@ async function handleStorePaymentFailed(paymentIntent: Stripe.PaymentIntent, con
   })
 }
 
-async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | null) {
+async function handleRefund(charge: Stripe.Charge, context: StripeWebhookContext) {
+  const paymentIntentId =
+    typeof charge.payment_intent === "string"
+      ? charge.payment_intent
+      : charge.payment_intent?.id || null
   const payment = await db.payment.findFirst({
-    where: { stripeChargeId: charge.id },
+    where: {
+      stripeProcessor: context.processor,
+      OR: [
+        { stripeChargeId: charge.id },
+        ...(paymentIntentId ? [{ stripePaymentIntentId: paymentIntentId }] : []),
+      ],
+    },
   })
 
   if (payment) {
+    if (!guardWebhookAccountScope(
+      context,
+      payment.stripeConnectedAccountId,
+      "Payment",
+      payment.id
+    )) {
+      return
+    }
     const refundedAmount = charge.amount_refunded
     const isFullRefund = refundedAmount >= charge.amount
     const refundCurrency = normalizeCurrencyCode(charge.currency || payment.currency)
@@ -686,7 +934,8 @@ async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | 
       where: { id: payment.id },
       data: {
         status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
-        stripeConnectedAccountId: payment.stripeConnectedAccountId || connectedAccountId,
+        stripeConnectedAccountId: payment.stripeConnectedAccountId || context.accountScopeId,
+        stripeProcessor: context.processor,
         refundedAmount: refundedMajor,
         refundedAt: new Date(),
         failureMessage: `Stripe webhook refund processed (charge=${charge.id}, refunded=${refundedMajor.toFixed(2)} ${refundCurrency.toUpperCase()})`,
@@ -733,7 +982,21 @@ async function handleRefund(charge: Stripe.Charge, connectedAccountId: string | 
   }
 }
 
-async function handleAccountUpdate(account: Stripe.Account) {
+async function handleAccountUpdate(account: Stripe.Account, context: StripeWebhookContext) {
+  if (context.processor !== STRIPE_PROCESSOR_PRIMARY) {
+    console.log("[WEBHOOK] Ignoring standalone backup account.updated event", {
+      accountId: account.id,
+    })
+    return
+  }
+  if (context.accountScopeId && context.accountScopeId !== account.id) {
+    console.error("[WEBHOOK] account.updated scope mismatch", {
+      accountId: account.id,
+      verifiedAccountScopeId: context.accountScopeId,
+    })
+    return
+  }
+
   const accountStatus = account.charges_enabled
     ? "ACTIVE"
     : account.details_submitted
@@ -843,7 +1106,7 @@ function matchesAnchorDayAndTime(
 async function handleClassBookingSubscriptionInvoicePayment(
   invoice: Stripe.Invoice,
   subscription: Stripe.Subscription,
-  connectedAccountId: string | null
+  context: StripeWebhookContext
 ) {
   if (
     subscription.metadata?.type !== "weekly_class_booking" &&
@@ -870,11 +1133,19 @@ async function handleClassBookingSubscriptionInvoicePayment(
   let paymentId: string | undefined
   if (paymentIntentId) {
     const existingPayment = await db.payment.findFirst({
-      where: { stripePaymentIntentId: paymentIntentId },
-      select: { id: true },
+      where: { stripePaymentIntentId: paymentIntentId, stripeProcessor: context.processor },
+      select: { id: true, stripeConnectedAccountId: true },
     })
 
     if (existingPayment) {
+      if (!guardWebhookAccountScope(
+        context,
+        existingPayment.stripeConnectedAccountId,
+        "Payment",
+        existingPayment.id
+      )) {
+        return true
+      }
       paymentId = existingPayment.id
       await db.payment.update({
         where: { id: existingPayment.id },
@@ -883,7 +1154,8 @@ async function handleClassBookingSubscriptionInvoicePayment(
           amount: invoice.amount_paid || invoice.amount_due || 0,
           currency,
           description: "Class subscription renewal",
-          stripeConnectedAccountId: connectedAccountId || undefined,
+          stripeConnectedAccountId: context.accountScopeId || undefined,
+          stripeProcessor: context.processor,
         },
       })
     } else {
@@ -893,7 +1165,8 @@ async function handleClassBookingSubscriptionInvoicePayment(
           currency,
           status: "SUCCEEDED",
           stripePaymentIntentId: paymentIntentId,
-          stripeConnectedAccountId: connectedAccountId || undefined,
+          stripeConnectedAccountId: context.accountScopeId || undefined,
+          stripeProcessor: context.processor,
           description: "Class subscription renewal",
           studioId,
           clientId,
@@ -1037,11 +1310,21 @@ async function handleClassBookingSubscriptionInvoicePayment(
   return true
 }
 
-async function handleSubscriptionUpdated(subscription: Stripe.Subscription, connectedAccountId: string | null) {
-  const affectedSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscription.id },
-    select: { clientId: true, plan: { select: { studioId: true } } },
+async function handleSubscriptionUpdated(subscription: Stripe.Subscription, context: StripeWebhookContext) {
+  const candidateSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscription.id, stripeProcessor: context.processor },
+    select: {
+      id: true,
+      stripeConnectedAccountId: true,
+      clientId: true,
+      plan: { select: { studioId: true } },
+    },
   })
+  const affectedSubscribers = filterWebhookAccountScopedRecords(
+    context,
+    candidateSubscribers,
+    "VaultSubscriber"
+  )
 
   const status = normalizeSubscriptionStatus(subscription.status)
   const shouldSetCancelledAt =
@@ -1056,23 +1339,25 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription, conn
     currentPeriodStart?: Date
     currentPeriodEnd?: Date
     stripeConnectedAccountId?: string
+    stripeProcessor: string
   } = {
     status,
     cancelledAt: shouldSetCancelledAt
       ? new Date((subscription.canceled_at || Math.floor(Date.now() / 1000)) * 1000)
       : null,
+    stripeProcessor: context.processor,
   }
 
   if (period) {
     updateData.currentPeriodStart = period.start
     updateData.currentPeriodEnd = period.end
   }
-  if (connectedAccountId) {
-    updateData.stripeConnectedAccountId = connectedAccountId
+  if (context.accountScopeId) {
+    updateData.stripeConnectedAccountId = context.accountScopeId
   }
 
   await db.vaultSubscriber.updateMany({
-    where: { stripeSubscriptionId: subscription.id },
+    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
     data: updateData,
   })
 
@@ -1084,11 +1369,21 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription, conn
   }
 }
 
-async function handleSubscriptionDeleted(subscription: Stripe.Subscription, connectedAccountId: string | null) {
-  const affectedSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscription.id },
-    select: { clientId: true, plan: { select: { studioId: true } } },
+async function handleSubscriptionDeleted(subscription: Stripe.Subscription, context: StripeWebhookContext) {
+  const candidateSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscription.id, stripeProcessor: context.processor },
+    select: {
+      id: true,
+      stripeConnectedAccountId: true,
+      clientId: true,
+      plan: { select: { studioId: true } },
+    },
   })
+  const affectedSubscribers = filterWebhookAccountScopedRecords(
+    context,
+    candidateSubscribers,
+    "VaultSubscriber"
+  )
 
   const period = getSubscriptionPeriod(subscription)
 
@@ -1098,21 +1393,23 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription, conn
     currentPeriodStart?: Date
     currentPeriodEnd?: Date
     stripeConnectedAccountId?: string
+    stripeProcessor: string
   } = {
     status: "cancelled",
     cancelledAt: new Date((subscription.canceled_at || Math.floor(Date.now() / 1000)) * 1000),
+    stripeProcessor: context.processor,
   }
 
   if (period) {
     updateData.currentPeriodStart = period.start
     updateData.currentPeriodEnd = period.end
   }
-  if (connectedAccountId) {
-    updateData.stripeConnectedAccountId = connectedAccountId
+  if (context.accountScopeId) {
+    updateData.stripeConnectedAccountId = context.accountScopeId
   }
 
   await db.vaultSubscriber.updateMany({
-    where: { stripeSubscriptionId: subscription.id },
+    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
     data: updateData,
   })
 
@@ -1126,22 +1423,20 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription, conn
 
 async function handleInvoicePaymentSucceeded(
   invoice: Stripe.Invoice,
-  connectedAccountId: string | null
+  context: StripeWebhookContext
 ) {
   const subscriptionId = getSubscriptionIdFromInvoice(invoice)
   if (!subscriptionId) return
 
-  if (connectedAccountId) {
-    try {
-      const stripe = getStripe()
-      const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
-        stripeAccount: connectedAccountId,
-      })
-      const handled = await handleClassBookingSubscriptionInvoicePayment(invoice, subscription, connectedAccountId)
-      if (handled) return
-    } catch (error) {
-      console.error("[WEBHOOK] Failed class subscription handling:", error)
-    }
+  try {
+    const subscription = await context.runtime.stripe.subscriptions.retrieve(
+      subscriptionId,
+      getStripeRequestOptions(context.runtime)
+    )
+    const handled = await handleClassBookingSubscriptionInvoicePayment(invoice, subscription, context)
+    if (handled) return
+  } catch (error) {
+    console.error("[WEBHOOK] Failed class subscription handling:", error)
   }
 
   const updateData: {
@@ -1150,8 +1445,10 @@ async function handleInvoicePaymentSucceeded(
     currentPeriodStart?: Date
     currentPeriodEnd?: Date
     stripeConnectedAccountId?: string
+    stripeProcessor: string
   } = {
     status: "active",
+    stripeProcessor: context.processor,
   }
 
   if (typeof invoice.amount_paid === "number") {
@@ -1162,17 +1459,27 @@ async function handleInvoicePaymentSucceeded(
     updateData.currentPeriodStart = new Date(invoice.period_start * 1000)
     updateData.currentPeriodEnd = new Date(invoice.period_end * 1000)
   }
-  if (connectedAccountId) {
-    updateData.stripeConnectedAccountId = connectedAccountId
+  if (context.accountScopeId) {
+    updateData.stripeConnectedAccountId = context.accountScopeId
   }
 
-  const affectedSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscriptionId },
-    select: { clientId: true, plan: { select: { studioId: true } } },
+  const candidateSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscriptionId, stripeProcessor: context.processor },
+    select: {
+      id: true,
+      stripeConnectedAccountId: true,
+      clientId: true,
+      plan: { select: { studioId: true } },
+    },
   })
+  const affectedSubscribers = filterWebhookAccountScopedRecords(
+    context,
+    candidateSubscribers,
+    "VaultSubscriber"
+  )
 
   await db.vaultSubscriber.updateMany({
-    where: { stripeSubscriptionId: subscriptionId },
+    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
     data: updateData,
   })
 
@@ -1184,20 +1491,31 @@ async function handleInvoicePaymentSucceeded(
   }
 }
 
-async function handleInvoicePaymentFailed(invoice: Stripe.Invoice, connectedAccountId: string | null) {
+async function handleInvoicePaymentFailed(invoice: Stripe.Invoice, context: StripeWebhookContext) {
   const subscriptionId = getSubscriptionIdFromInvoice(invoice)
   if (!subscriptionId) return
 
-  const affectedSubscribers = await db.vaultSubscriber.findMany({
-    where: { stripeSubscriptionId: subscriptionId },
-    select: { clientId: true, plan: { select: { studioId: true } } },
+  const candidateSubscribers = await db.vaultSubscriber.findMany({
+    where: { stripeSubscriptionId: subscriptionId, stripeProcessor: context.processor },
+    select: {
+      id: true,
+      stripeConnectedAccountId: true,
+      clientId: true,
+      plan: { select: { studioId: true } },
+    },
   })
+  const affectedSubscribers = filterWebhookAccountScopedRecords(
+    context,
+    candidateSubscribers,
+    "VaultSubscriber"
+  )
 
   await db.vaultSubscriber.updateMany({
-    where: { stripeSubscriptionId: subscriptionId },
+    where: { id: { in: affectedSubscribers.map((subscriber) => subscriber.id) } },
     data: {
       status: "past_due",
-      ...(connectedAccountId ? { stripeConnectedAccountId: connectedAccountId } : {}),
+      stripeProcessor: context.processor,
+      ...(context.accountScopeId ? { stripeConnectedAccountId: context.accountScopeId } : {}),
     },
   })
 

@@ -20,8 +20,8 @@ const teacherClientProfilePage = readSource("src/app/(dashboard)/teacher/clients
 
 assert.match(
   staffBookingHelper,
-  /resolveStripeAccountFromStudio\(studio,[\s\S]*locationId: classSession\.locationId/,
-  "staff-created bookings should resolve Stripe account/currency from the class location",
+  /resolveStripePaymentRoute\(studio,[\s\S]*locationId: classSession\.locationId/,
+  "staff-created bookings should resolve their Stripe processor route from the class location",
 )
 assert.match(
   staffBookingHelper,
@@ -60,7 +60,7 @@ assert.match(
 )
 assert.match(
   staffBookingHelper,
-  /requestedCurrency \|\| paymentAccount\.currency/,
+  /requestedCurrency \|\| paymentRoute\.currency/,
   "manual/offline staff payments should allow an explicit currency override",
 )
 

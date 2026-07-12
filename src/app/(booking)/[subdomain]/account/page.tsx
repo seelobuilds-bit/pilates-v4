@@ -63,6 +63,7 @@ function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
 // Stripe Payment Wrapper for subscriptions
 function SubscriptionPaymentWrapper({
   clientSecret,
+  publishableKey,
   connectedAccountId,
   subdomain,
   paymentId,
@@ -76,7 +77,8 @@ function SubscriptionPaymentWrapper({
   onCancel,
 }: {
   clientSecret: string
-  connectedAccountId: string
+  publishableKey: string
+  connectedAccountId: string | null
   subdomain: string
   paymentId: string
   savedCard: SavedCard | null
@@ -91,10 +93,10 @@ function SubscriptionPaymentWrapper({
   const stripePromise = useMemo(
     () =>
       loadStripe(
-      process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || "",
-      { stripeAccount: connectedAccountId }
+        publishableKey,
+        connectedAccountId ? { stripeAccount: connectedAccountId } : undefined
       ),
-    [connectedAccountId]
+    [publishableKey, connectedAccountId]
   )
 
   if (!stripePromise) {
@@ -108,6 +110,7 @@ function SubscriptionPaymentWrapper({
 
   return (
     <Elements 
+      key={`${publishableKey}:${connectedAccountId || "direct"}:${clientSecret}`}
       stripe={stripePromise} 
       options={{ 
         clientSecret,
@@ -977,6 +980,7 @@ export default function AccountPage() {
   
   // Stripe payment state
   const [clientSecret, setClientSecret] = useState<string | null>(null)
+  const [stripePublishableKey, setStripePublishableKey] = useState<string | null>(null)
   const [paymentId, setPaymentId] = useState<string | null>(null)
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null)
@@ -1289,6 +1293,7 @@ export default function AccountPage() {
     setSelectedPlan(plan)
     setSelectedInterval(interval)
     setClientSecret(null)
+    setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
     setSavedCard(null)
@@ -1324,6 +1329,7 @@ export default function AccountPage() {
 
         const data = await res.json()
         setClientSecret(data.clientSecret)
+        setStripePublishableKey(data.publishableKey)
         setPaymentId(data.paymentId)
         setConnectedAccountId(data.connectedAccountId)
         setSavedCard(data.savedCard?.last4 ? data.savedCard : null)
@@ -1367,6 +1373,7 @@ export default function AccountPage() {
     setShowSubscriptionModal(false)
     setSelectedPlan(null)
     setClientSecret(null)
+    setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
     setSavedCard(null)
@@ -1378,6 +1385,7 @@ export default function AccountPage() {
     setShowSubscriptionModal(false)
     setSelectedPlan(null)
     setClientSecret(null)
+    setStripePublishableKey(null)
     setPaymentId(null)
     setConnectedAccountId(null)
     setSavedCard(null)
@@ -2972,9 +2980,10 @@ export default function AccountPage() {
                     Try Again
                   </Button>
                 </div>
-              ) : clientSecret && connectedAccountId ? (
+              ) : clientSecret && stripePublishableKey ? (
                 <SubscriptionPaymentWrapper
                   clientSecret={clientSecret}
+                  publishableKey={stripePublishableKey}
                   connectedAccountId={connectedAccountId}
                   subdomain={subdomain}
                   paymentId={paymentId!}

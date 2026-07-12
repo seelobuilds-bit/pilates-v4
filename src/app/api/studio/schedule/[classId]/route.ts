@@ -4,7 +4,7 @@ import { getSession } from "@/lib/session"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import { resolveLocationTimeZone } from "@/lib/timezone"
-import { resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import type { BookingStatus } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
@@ -95,8 +95,8 @@ export async function GET(
       },
     },
   })
-  const paymentAccount = studio
-    ? resolveStripeAccountFromStudio(studio, {
+  const paymentCurrency = studio
+    ? resolveStripeCurrencyFromStudio(studio, {
         locationId: classSession.locationId,
         currency: studio.stripeCurrency,
       })
@@ -104,7 +104,7 @@ export async function GET(
 
   return NextResponse.json({
     ...classSession,
-    paymentCurrency: paymentAccount?.currency || studio?.stripeCurrency || null,
+    paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
     ...buildScheduleClientAlertCounts(classSession.bookings),
   })
 }

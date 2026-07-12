@@ -199,12 +199,12 @@ for (const source of [cancellationRoute, mobileCancellationRoute]) {
 
 assert.match(
   staffBookingHelper,
-  /resolveStripeAccountFromStudio\(studio,[\s\S]*locationId: classSession\.locationId/,
-  "staff/teacher booking should resolve currency/account from the class location",
+  /resolveStripePaymentRoute\(studio,[\s\S]*locationId: classSession\.locationId/,
+  "staff/teacher booking should resolve its processor route from the class location",
 )
 assert.match(
   staffBookingHelper,
-  /mode === "existing_card"[\s\S]*paymentAccount\.currency \|\| studio\.stripeCurrency/,
+  /mode === "existing_card"[\s\S]*paymentRoute\.currency \|\| studio\.stripeCurrency/,
   "card-on-file staff bookings should not fall back to USD before location currency",
 )
 assert.match(

@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { getStripe } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
-import { resolveCustomerCardOnFile } from "@/lib/stripe-card-on-file"
-import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { resolveCustomerCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
+import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
+import {
+  verifyStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntimeForRoute,
+  resolveStripePaymentRoute,
+} from "@/lib/stripe-payment-processor"
 import { lockClassSession } from "@/lib/db-locks"
 import {
   expireWaitlistHolds,
@@ -131,8 +136,10 @@ export async function POST(
       select: {
         id: true,
         name: true,
+        subdomain: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
@@ -216,12 +223,12 @@ export async function POST(
       },
     })
 
-    const paymentAccount = resolveStripeAccountFromStudio(studio, {
+    const paymentRoute = resolveStripePaymentRoute(studio, {
       locationId: classSession.location.id,
       currency: studio.stripeCurrency,
     })
     try {
-      assertStripeAccountCanCharge(paymentAccount)
+      await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {
       return NextResponse.json(
         { error: error instanceof Error ? error.message : "This studio has not set up payments yet" },
@@ -372,10 +379,10 @@ export async function POST(
       return validWaitlistClaim?.id || null
     })
 
-    const stripe = getStripe()
-    const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
-      stripe,
-      stripeAccountId: paymentAccount.accountId!,
+    const runtime = getStripeRuntimeForRoute(paymentRoute)
+    const stripe = runtime.stripe
+    const stripeCustomerId = await ensureStripeCustomerForRuntime({
+      runtime,
       legacyStudioStripeAccountId: studio.stripeAccountId,
       client: {
         id: client.id,
@@ -386,9 +393,8 @@ export async function POST(
         stripeCustomerId: client.stripeCustomerId,
       },
     })
-    const savedCard = await resolveCustomerCardOnFile({
-      stripe,
-      stripeAccountId: paymentAccount.accountId!,
+    const savedCard = await resolveCustomerCardOnFileForRuntime({
+      runtime,
       customerId: stripeCustomerId,
     }).catch((error) => {
       console.error("Failed to resolve saved card for booking checkout:", error)
@@ -410,7 +416,7 @@ export async function POST(
       }
     }
 
-    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
     const singleSeatPrices = orderedClassSessions.flatMap((session) => {
       const sessionFlow = resolveClassBookingFlowForLocation({
@@ -535,12 +541,11 @@ export async function POST(
             currentIntervalEnd: intervalEnd.toISOString(),
             nextChargeAt: intervalEnd.toISOString(),
             waitlistClaimId: validWaitlistClaimId || "",
+            ...getStripeMetadata(paymentRoute.processor),
             ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
           },
         },
-        {
-          stripeAccount: paymentAccount.accountId!,
-        }
+        getStripeRequestOptions(runtime)
       )
 
       const payment = await db.payment.create({
@@ -549,7 +554,8 @@ export async function POST(
           currency,
           status: "PENDING",
           stripePaymentIntentId: paymentIntent.id,
-          stripeConnectedAccountId: paymentAccount.accountId,
+          stripeConnectedAccountId: paymentRoute.accountScopeId,
+          stripeProcessor: paymentRoute.processor,
           description: `${classSession.classType.name} - ${recurringLabel}`,
           studioId: studio.id,
           clientId: client.id,
@@ -560,7 +566,8 @@ export async function POST(
         clientSecret: paymentIntent.client_secret,
         paymentIntentId: paymentIntent.id,
         paymentId: payment.id,
-        connectedAccountId: paymentAccount.accountId,
+        connectedAccountId: runtime.connectedAccountId,
+        publishableKey: runtime.publishableKey,
         amount: recurringAmountMinor,
         currency,
         savedCard,
@@ -637,12 +644,11 @@ export async function POST(
           unitClassPriceCents: String(unitClassPriceMinor),
           unitClassPriceMinor: String(unitClassPriceMinor),
           waitlistClaimId: validWaitlistClaimId || "",
+          ...getStripeMetadata(paymentRoute.processor),
           ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
         },
       },
-      {
-        stripeAccount: paymentAccount.accountId!,
-      }
+      getStripeRequestOptions(runtime)
     )
 
     const payment = await db.payment.create({
@@ -651,7 +657,8 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
-        stripeConnectedAccountId: paymentAccount.accountId,
+        stripeConnectedAccountId: paymentRoute.accountScopeId,
+        stripeProcessor: paymentRoute.processor,
         description: `${classSession.classType.name} - ${bookingOffer.label}`,
         studioId: studio.id,
         clientId: client.id,
@@ -662,7 +669,8 @@ export async function POST(
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
-      connectedAccountId: paymentAccount.accountId,
+      connectedAccountId: runtime.connectedAccountId,
+      publishableKey: runtime.publishableKey,
       amount: amountMinor,
       currency,
       savedCard,

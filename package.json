@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test:authz": "node scripts/tests/authz-boundaries.mjs",
     "test:currency": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/currency-minor-units-logic.ts",
+    "test:stripe:backup-processor": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/backup-stripe-processor-logic.ts",
     "test:stripe:card-on-file": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-card-on-file-logic.ts",
     "test:stripe:subscription-invoice": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/stripe-subscription-invoice-logic.ts",
     "test:membership:rebilling": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/membership-rebilling-retry-logic.ts",

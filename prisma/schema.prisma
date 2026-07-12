@@ -122,6 +122,7 @@ model Studio {
   stripePayoutsEnabled           Boolean       @default(false)
   stripeDetailsSubmitted         Boolean       @default(false)
   stripeCurrency                 String?       @default("usd")
+  backupStripeEnabled            Boolean       @default(false)
   multiStripeAccountsAllowed     Boolean       @default(false)
   multiStripeAccountsEnabled     Boolean       @default(false)
   locationScopedCreditsEnabled   Boolean       @default(false)
@@ -1227,6 +1228,7 @@ model ClientStripeCustomer {
   id                       String   @id @default(cuid())
   stripeConnectedAccountId String
   stripeCustomerId         String
+  stripeProcessor          String   @default("PRIMARY")
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
@@ -1407,6 +1409,7 @@ model ClientBookingPlan {
   stripePaymentMethodId    String?
   stripeConnectedAccountId String?
   stripeCustomerId         String?
+  stripeProcessor          String    @default("PRIMARY")
   locationId               String?
   classTypeName            String?
   teacherName              String?
@@ -1650,6 +1653,13 @@ model Payment {
   cardPresent              Boolean                 @default(false)
   mobileTapToPayReference  String?
   stripeConnectedAccountId String?
+  stripeProcessor          String                  @default("PRIMARY")
+
+  // Durable manual-settlement evidence for standalone backup Stripe receipts.
+  backupSettlementBatchReference  String?
+  backupSettledAt                 DateTime?
+  backupSettlementPaidAmountMinor Int?
+  backupSettlementApprovedBy      String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3206,6 +3216,7 @@ model VaultSubscriber {
   // Payment
   stripeSubscriptionId     String?
   stripeConnectedAccountId String?
+  stripeProcessor          String  @default("PRIMARY")
   paidAmount               Float?
 
   createdAt DateTime @default(now())

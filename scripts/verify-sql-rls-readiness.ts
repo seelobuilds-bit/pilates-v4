@@ -258,6 +258,28 @@ const readinessChecks: SqlReadinessCheck[] = [
     probes: [{ kind: "column", table: "Studio", column: "multiStripeAccountsAllowed" }],
   },
   {
+    sqlFile: "prisma/sql/add_backup_stripe_processor.sql",
+    probes: [
+      { kind: "column", table: "Payment", column: "stripeProcessor" },
+      { kind: "column", table: "Payment", column: "backupSettlementBatchReference" },
+      { kind: "column", table: "Payment", column: "backupSettledAt" },
+      { kind: "column", table: "Payment", column: "backupSettlementPaidAmountMinor" },
+      { kind: "column", table: "Payment", column: "backupSettlementApprovedBy" },
+      { kind: "column", table: "ClientStripeCustomer", column: "stripeProcessor" },
+      { kind: "column", table: "ClientBookingPlan", column: "stripeProcessor" },
+      { kind: "column", table: "VaultSubscriber", column: "stripeProcessor" },
+      { kind: "constraint", name: "Payment_stripeProcessor_check" },
+      { kind: "constraint", name: "Payment_backupSettlement_fields_check" },
+      { kind: "constraint", name: "ClientStripeCustomer_stripeProcessor_check" },
+      { kind: "constraint", name: "ClientBookingPlan_stripeProcessor_check" },
+      { kind: "constraint", name: "VaultSubscriber_stripeProcessor_check" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_studio_backup_stripe_toggle.sql",
+    probes: [{ kind: "column", table: "Studio", column: "backupStripeEnabled" }],
+  },
+  {
     sqlFile: "prisma/sql/add_location_scoped_credits.sql",
     probes: [
       { kind: "column", table: "Studio", column: "locationScopedCreditsEnabled" },

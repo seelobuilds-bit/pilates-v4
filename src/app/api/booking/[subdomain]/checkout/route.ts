@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { getStripe } from "@/lib/stripe"
 import { normalizeSocialTrackingCode } from "@/lib/social-tracking"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
-import { ensureStripeCustomerForConnectedAccount } from "@/lib/stripe-customers"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
+import { ensureStripeCustomerForRuntime } from "@/lib/stripe-customers"
+import {
+  verifyStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntimeForRoute,
+  resolveStripePaymentRoute,
+} from "@/lib/stripe-payment-processor"
 import {
   getBookingStartDate,
   getMaxAdvanceBookingDays,
@@ -44,10 +49,12 @@ export async function POST(
       select: {
         id: true,
         name: true,
+        subdomain: true,
         country: true,
         timezone: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
@@ -76,8 +83,6 @@ export async function POST(
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
-
-    const stripe = getStripe()
 
     // Get class session
     const classSession = await db.classSession.findFirst({
@@ -112,12 +117,12 @@ export async function POST(
       return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
     }
 
-    const paymentAccount = resolveStripeAccountFromStudio(studio, {
+    const paymentRoute = resolveStripePaymentRoute(studio, {
       locationId: classSession.location.id,
       currency: studio.stripeCurrency,
     })
     try {
-      assertStripeAccountCanCharge(paymentAccount)
+      await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {
       return NextResponse.json({
         error: error instanceof Error ? error.message : "This studio has not set up payments yet"
@@ -168,9 +173,10 @@ export async function POST(
       return NextResponse.json({ error: "You have already booked this class" }, { status: 400 })
     }
 
-    const stripeCustomerId = await ensureStripeCustomerForConnectedAccount({
-      stripe,
-      stripeAccountId: paymentAccount.accountId!,
+    const runtime = getStripeRuntimeForRoute(paymentRoute)
+    const stripe = runtime.stripe
+    const stripeCustomerId = await ensureStripeCustomerForRuntime({
+      runtime,
       legacyStudioStripeAccountId: studio.stripeAccountId,
       client: {
         id: client.id,
@@ -182,7 +188,7 @@ export async function POST(
       },
     })
 
-    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     const amountMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
 
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
@@ -231,6 +237,7 @@ export async function POST(
           clientId: client.id,
           studioId: studio.id,
           classSessionId: classSession.id,
+          ...getStripeMetadata(paymentRoute.processor),
           ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
         },
       },
@@ -240,11 +247,10 @@ export async function POST(
         clientId: client.id,
         studioId: studio.id,
         classSessionId: classSession.id,
+        ...getStripeMetadata(paymentRoute.processor),
         ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
       },
-    }, {
-      stripeAccount: paymentAccount.accountId!,
-    })
+    }, getStripeRequestOptions(runtime))
 
     // Create pending payment record
     await db.payment.create({
@@ -253,7 +259,8 @@ export async function POST(
         currency,
         status: "PENDING",
         stripeCheckoutSessionId: checkoutSession.id,
-        stripeConnectedAccountId: paymentAccount.accountId,
+        stripeConnectedAccountId: paymentRoute.accountScopeId,
+        stripeProcessor: paymentRoute.processor,
         description: `${classSession.classType.name} - ${new Date(classSession.startTime).toLocaleDateString()}`,
         studioId: studio.id,
         clientId: client.id,
@@ -263,7 +270,8 @@ export async function POST(
     return NextResponse.json({ 
       checkoutUrl: checkoutSession.url,
       sessionId: checkoutSession.id,
-      connectedAccountId: paymentAccount.accountId,
+      connectedAccountId: runtime.connectedAccountId,
+      publishableKey: runtime.publishableKey,
     })
   } catch (error) {
     console.error("Error creating checkout session:", error)

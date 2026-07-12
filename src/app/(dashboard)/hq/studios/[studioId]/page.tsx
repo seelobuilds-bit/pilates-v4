@@ -50,6 +50,7 @@ interface Studio {
   name: string
   subdomain: string
   primaryColor: string
+  backupStripeEnabled: boolean
   multiStripeAccountsAllowed: boolean
   multiStripeAccountsEnabled: boolean
   locationScopedCreditsEnabled: boolean
@@ -187,6 +188,20 @@ interface SmsConfig {
   currentMonthUsage: number
 }
 
+interface BackupStripeControlStatus {
+  studioId: string
+  studioName: string
+  subdomain: string
+  enabled: boolean
+  masterEnabled: boolean
+  configurationReady: boolean
+  accountVerified: boolean
+  accountVerificationError: string | null
+  effectiveRouting: "PRIMARY" | "BACKUP" | "BLOCKED"
+  backupAccountLast4: string | null
+  blockingReasons: string[]
+}
+
 export default function StudioDetailPage({
   params,
 }: {
@@ -206,6 +221,9 @@ export default function StudioDetailPage({
   const [manifestError, setManifestError] = useState<string | null>(null)
   const [savingFeatureVisibility, setSavingFeatureVisibility] = useState(false)
   const [savingPaymentAccess, setSavingPaymentAccess] = useState(false)
+  const [backupStripeControl, setBackupStripeControl] = useState<BackupStripeControlStatus | null>(null)
+  const [backupStripeControlLoading, setBackupStripeControlLoading] = useState(true)
+  const [togglingBackupStripe, setTogglingBackupStripe] = useState(false)
   const [featureVisibility, setFeatureVisibility] = useState<StudioFeatureVisibilityConfig>(
     DEFAULT_STUDIO_FEATURE_VISIBILITY
   )
@@ -239,6 +257,7 @@ export default function StudioDetailPage({
     fetchStudio()
     fetchCommunicationSettings()
     fetchOnboardingManifest()
+    fetchBackupStripeControl()
   }, [studioId])
 
   useEffect(() => {
@@ -263,6 +282,26 @@ export default function StudioDetailPage({
       console.error("Error fetching studio:", error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const fetchBackupStripeControl = async () => {
+    setBackupStripeControlLoading(true)
+    try {
+      const res = await fetch(`/api/hq/studios/${studioId}/backup-stripe`, {
+        credentials: "include",
+        cache: "no-store",
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to load backup Stripe status")
+      }
+      setBackupStripeControl(data)
+    } catch (error) {
+      console.error("Error fetching backup Stripe status:", error)
+      setBackupStripeControl(null)
+    } finally {
+      setBackupStripeControlLoading(false)
     }
   }
 
@@ -651,6 +690,44 @@ export default function StudioDetailPage({
     }
   }
 
+  const handleBackupStripeToggle = async (enabled: boolean) => {
+    if (!studio || togglingBackupStripe) return
+
+    const confirmed = window.confirm(
+      enabled
+        ? `Enable emergency backup Stripe for ${studio.name}? New payment attempts will go to the standalone backup account and will not create Connect transfers.`
+        : `Disable emergency backup Stripe for ${studio.name}? New attempts will return to primary routing, but payment attempts already created on backup Stripe may still complete.`
+    )
+    if (!confirmed) return
+
+    setTogglingBackupStripe(true)
+    try {
+      const res = await fetch(`/api/hq/studios/${studioId}/backup-stripe`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ enabled }),
+      })
+      const data = await res.json().catch(() => ({ error: "Failed to update backup Stripe" }))
+      if (!res.ok) {
+        const reasons = Array.isArray(data.blockingReasons)
+          ? ` ${data.blockingReasons.join(" ")}`
+          : ""
+        throw new Error(`${data.error || "Failed to update backup Stripe"}${reasons}`)
+      }
+
+      setBackupStripeControl(data)
+      setStudio((current) =>
+        current ? { ...current, backupStripeEnabled: data.enabled === true } : current
+      )
+    } catch (error) {
+      console.error("Error updating backup Stripe:", error)
+      alert(error instanceof Error ? error.message : "Failed to update backup Stripe")
+    } finally {
+      setTogglingBackupStripe(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -855,6 +932,101 @@ export default function StudioDetailPage({
                 </div>
               ) : (
                 <p className="text-gray-500">No locations configured</p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="border border-amber-200 bg-amber-50/40 shadow-sm">
+            <CardHeader>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="flex items-center gap-2">
+                      <AlertCircle className="h-5 w-5 text-amber-600" />
+                      Emergency backup Stripe
+                    </CardTitle>
+                    <Badge
+                      variant={
+                        backupStripeControl?.effectiveRouting === "BACKUP"
+                          ? "warning"
+                          : backupStripeControl?.effectiveRouting === "BLOCKED"
+                            ? "destructive"
+                            : "secondary"
+                      }
+                    >
+                      {backupStripeControl?.effectiveRouting === "BACKUP"
+                        ? "BACKUP ACTIVE"
+                        : backupStripeControl?.effectiveRouting === "BLOCKED"
+                          ? "BACKUP BLOCKED"
+                          : "PRIMARY ACTIVE"}
+                    </Badge>
+                  </div>
+                  <CardDescription className="mt-2">
+                    Routes new payment attempts for this studio through the standalone backup account. Existing payments, refunds, and webhooks stay with the account that created them.
+                  </CardDescription>
+                </div>
+                <Switch
+                  checked={backupStripeControl?.enabled ?? studio.backupStripeEnabled}
+                  onCheckedChange={handleBackupStripeToggle}
+                  disabled={backupStripeControlLoading || togglingBackupStripe}
+                  aria-label={`Toggle emergency backup Stripe for ${studio.name}`}
+                />
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {backupStripeControlLoading ? (
+                <div className="flex items-center gap-2 text-gray-600">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Checking backup Stripe configuration...
+                </div>
+              ) : backupStripeControl ? (
+                <>
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <div className="rounded-lg border border-amber-100 bg-white p-3">
+                      <p className="font-medium text-gray-900">Global switch</p>
+                      <p className="mt-1 text-gray-600">
+                        {backupStripeControl.masterEnabled ? "Armed in Vercel" : "Off in Vercel"}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-amber-100 bg-white p-3">
+                      <p className="font-medium text-gray-900">Credentials</p>
+                      <p className="mt-1 text-gray-600">
+                        {backupStripeControl.configurationReady ? "Configured" : "Not ready"}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-amber-100 bg-white p-3">
+                      <p className="font-medium text-gray-900">Backup account</p>
+                      <p className="mt-1 text-gray-600">
+                        {backupStripeControl.backupAccountLast4
+                          ? `Account ending ${backupStripeControl.backupAccountLast4}`
+                          : "Not configured"}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-amber-100 bg-white p-3">
+                      <p className="font-medium text-gray-900">Stripe verification</p>
+                      <p className="mt-1 text-gray-600">
+                        {backupStripeControl.accountVerified
+                          ? "Account matched; charges enabled"
+                          : "Not verified"}
+                      </p>
+                    </div>
+                  </div>
+                  {backupStripeControl.blockingReasons.length > 0 && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+                      <p className="font-medium">Backup cannot be enabled yet</p>
+                      <ul className="mt-1 list-disc space-y-1 pl-5">
+                        {backupStripeControl.blockingReasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <p className="text-gray-600">
+                    Backup receipts remain in the standalone account for manual studio settlement. Turning this off affects only new attempts.
+                  </p>
+                </>
+              ) : (
+                <p className="text-red-700">Unable to load backup Stripe status.</p>
               )}
             </CardContent>
           </Card>

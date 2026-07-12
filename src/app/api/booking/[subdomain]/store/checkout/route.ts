@@ -3,8 +3,13 @@ import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { verifyClientToken } from "@/lib/client-auth"
-import { assertStripeAccountCanCharge, resolveStripeAccountFromStudio } from "@/lib/studio-stripe-accounts"
-import { getStripe, isStripeConfigured } from "@/lib/stripe"
+import {
+  verifyStripePaymentRouteCanCharge,
+  getStripeMetadata,
+  getStripeRequestOptions,
+  getStripeRuntimeForRoute,
+  resolveStripePaymentRoute,
+} from "@/lib/stripe-payment-processor"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
 
 type CheckoutItemInput = {
@@ -61,8 +66,10 @@ export async function POST(
       select: {
         id: true,
         name: true,
+        subdomain: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
+        backupStripeEnabled: true,
         stripePayoutsEnabled: true,
         stripeOnboardingComplete: true,
         stripeCurrency: true,
@@ -263,9 +270,9 @@ export async function POST(
       return NextResponse.json({ error: "Order total must be greater than zero" }, { status: 400 })
     }
 
-    const paymentAccount = resolveStripeAccountFromStudio(studio, { currency: studio.stripeCurrency })
+    const paymentRoute = resolveStripePaymentRoute(studio, { currency: studio.stripeCurrency })
     try {
-      assertStripeAccountCanCharge(paymentAccount)
+      await verifyStripePaymentRouteCanCharge(paymentRoute)
     } catch (error) {
       return NextResponse.json(
         { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
@@ -273,11 +280,8 @@ export async function POST(
       )
     }
 
-    if (!isStripeConfigured()) {
-      return NextResponse.json({ error: "Stripe is not configured" }, { status: 500 })
-    }
-
-    const currency = normalizeCurrencyCode(paymentAccount.currency || studio.stripeCurrency)
+    const runtime = getStripeRuntimeForRoute(paymentRoute)
+    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
     const totalMinor = toMinorCurrencyAmount(total, currency)
     const stockReservations = buildStockReservations(
       normalizedItems.map((item) => ({
@@ -392,7 +396,8 @@ export async function POST(
               description: `Store order ${createdOrder.orderNumber}`,
               origin: "STORE",
               collectionMethod: "ONLINE",
-              stripeConnectedAccountId: paymentAccount.accountId,
+              stripeConnectedAccountId: paymentRoute.accountScopeId,
+              stripeProcessor: paymentRoute.processor,
             },
             select: { id: true },
           })
@@ -417,7 +422,7 @@ export async function POST(
     }
 
     try {
-      const stripe = getStripe()
+      const stripe = runtime.stripe
       const origin = request.nextUrl.origin
       const checkoutSession = await stripe.checkout.sessions.create(
         {
@@ -458,6 +463,7 @@ export async function POST(
             paymentId: orderResult.payment.id,
             studioId: studio.id,
             subdomain,
+            ...getStripeMetadata(paymentRoute.processor),
           },
           payment_intent_data: {
             metadata: {
@@ -466,14 +472,13 @@ export async function POST(
               paymentId: orderResult.payment.id,
               studioId: studio.id,
               subdomain,
+              ...getStripeMetadata(paymentRoute.processor),
             },
           },
           success_url: `${origin}/${subdomain}/account?storeOrder=${encodeURIComponent(orderResult.order.orderNumber)}`,
           cancel_url: `${origin}/${subdomain}/store/cart?checkout=cancelled`,
         },
-        {
-          stripeAccount: paymentAccount.accountId || undefined,
-        }
+        getStripeRequestOptions(runtime)
       )
 
       await db.payment.update({
@@ -484,6 +489,8 @@ export async function POST(
       return NextResponse.json({
         success: true,
         checkoutUrl: checkoutSession.url,
+        connectedAccountId: runtime.connectedAccountId,
+        publishableKey: runtime.publishableKey,
         order: {
           id: orderResult.order.id,
           orderNumber: orderResult.order.orderNumber,
