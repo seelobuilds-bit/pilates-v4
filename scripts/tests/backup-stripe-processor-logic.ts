@@ -247,6 +247,11 @@ try {
   }
   assert.equal(gbpBackupRoute.currency, "gbp")
   assert.equal(eurBackupRoute.currency, "eur")
+  assert.equal(
+    getStripeRequestOptions({ connectedAccountId: gbpBackupRoute.connectedAccountId }),
+    undefined,
+    "standalone backup calls with no request options must omit the optional Stripe argument"
+  )
   assert.deepEqual(
     getStripeRequestOptions(
       { connectedAccountId: gbpBackupRoute.connectedAccountId },

@@ -283,10 +283,16 @@ export function getStripeRuntimeForRoute(route: StripePaymentRoute) {
 export function getStripeRequestOptions(
   runtime: Pick<StripeRuntime, "connectedAccountId">,
   options: Stripe.RequestOptions = {}
-): Stripe.RequestOptions {
-  return runtime.connectedAccountId
-    ? { ...options, stripeAccount: runtime.connectedAccountId }
-    : options
+): Stripe.RequestOptions | undefined {
+  if (runtime.connectedAccountId) {
+    return { ...options, stripeAccount: runtime.connectedAccountId }
+  }
+
+  // stripe-node rejects an empty object in an optional request-options
+  // position. Standalone backup calls have no Connect header, so omit the
+  // argument entirely unless the caller supplied a real option such as an
+  // idempotency key.
+  return Object.keys(options).length > 0 ? options : undefined
 }
 
 export function getStripeMetadata(processor: StripeProcessor): Record<string, string> {
