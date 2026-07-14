@@ -90,15 +90,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (inserted > 0) {
-      after(async () => {
-        try {
-          await processRyftWebhookBatch({ limit: Math.min(50, inserted) })
-        } catch (error) {
-          console.error("Deferred recovered Ryft event processing failed", error)
-        }
-      })
-    }
+    // Drain the durable inbox even when every provider event was already
+    // present. A prior deployment may have left RETRYABLE_FAILED rows whose
+    // projection bug is now fixed; limiting work to newly inserted rows would
+    // leave those events blocking activation indefinitely on preview systems
+    // where the normal automation cron does not run.
+    after(async () => {
+      try {
+        await processRyftWebhookBatch({ limit: 50 })
+      } catch (error) {
+        console.error("Deferred recovered Ryft event processing failed", error)
+      }
+    })
 
     return NextResponse.json({
       success: true,
@@ -108,6 +111,7 @@ export async function POST(request: NextRequest) {
       fetched,
       inserted,
       duplicates,
+      projectionScheduled: true,
       note: "Ryft Events API recovery fetched the most recent window per requested scope; the durable inbox projects it oldest-first.",
     })
   } catch (error) {

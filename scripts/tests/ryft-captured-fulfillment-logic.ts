@@ -117,6 +117,12 @@ for (const marker of [
 assert.match(recovery, /ascending: false/)
 assert.doesNotMatch(recovery, /ascending: true/)
 assert.match(recovery, /rotateAccounts/)
+assert.match(recovery, /processRyftWebhookBatch\(\{ limit: 50 \}\)/)
+assert.doesNotMatch(
+  recovery,
+  /if \(inserted > 0\)/,
+  "Events API recovery must retry the durable inbox even when every fetched event is a duplicate",
+)
 assert.match(
   webhookStore,
   /orderBy: \[\{ providerCreatedAt: \"asc\" \}, \{ receivedAt: \"asc\" \}\]/,
