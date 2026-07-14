@@ -14,6 +14,7 @@ const expectedRoutes = [
   "/api/cron/automations",
   "/api/cron/leaderboards",
   "/api/cron/review-requests",
+  "/api/cron/ryft-recovery",
   "/api/cron/social-hooks",
   "/api/cron/social-trending-ingest",
 ]
@@ -34,6 +35,7 @@ assert.equal(
   "*/5 * * * *",
   "automation cron should run frequently enough for exact-time membership rebilling"
 )
+assert.equal(scheduledRoutes.get("/api/cron/ryft-recovery"), "*/10 * * * *")
 
 assert.match(inventory, /CRON_SECRET/, "cron inventory should document CRON_SECRET")
 assert.match(inventory, /AUTOMATION_WORKER_SECRET/, "cron inventory should document automation worker secret")

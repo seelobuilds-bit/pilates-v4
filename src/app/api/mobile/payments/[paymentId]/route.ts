@@ -26,8 +26,8 @@ export async function GET(
 
     const decoded = auth.decoded
 
-    if (!["OWNER", "TEACHER"].includes(decoded.role)) {
-      return NextResponse.json({ error: "Payments are available for studio team accounts only" }, { status: 403 })
+    if (decoded.role !== "OWNER") {
+      return NextResponse.json({ error: "Payments are available to studio owners only" }, { status: 403 })
     }
 
     const studio = auth.studio
@@ -56,6 +56,12 @@ export async function GET(
         collectionMethod: true,
         cardPresent: true,
         mobileTapToPayReference: true,
+        provider: true,
+        providerAccountScopeId: true,
+        providerPaymentSessionId: true,
+        providerTransactionId: true,
+        providerCustomerId: true,
+        providerPaymentMethodId: true,
         stripePaymentIntentId: true,
         stripeChargeId: true,
         stripeRefundId: true,
@@ -63,6 +69,16 @@ export async function GET(
         stripeFee: true,
         applicationFee: true,
         netAmount: true,
+        refunds: {
+          where: { status: { in: ["PENDING", "SUCCEEDED"] } },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: {
+            provider: true,
+            providerRefundId: true,
+            stripeRefundId: true,
+          },
+        },
         client: {
           select: {
             id: true,
@@ -120,11 +136,21 @@ export async function GET(
         collectionMethod: payment.collectionMethod,
         cardPresent: payment.cardPresent,
         mobileTapToPayReference: payment.mobileTapToPayReference,
+        provider: payment.provider,
+        providerAccountScopeId: payment.providerAccountScopeId,
+        providerPaymentSessionId:
+          payment.providerPaymentSessionId || payment.stripePaymentIntentId || payment.stripeCheckoutSessionId,
+        providerTransactionId: payment.providerTransactionId || payment.stripeChargeId,
+        providerCustomerId: payment.providerCustomerId,
+        providerPaymentMethodId: payment.providerPaymentMethodId,
+        providerRefundId:
+          payment.refunds[0]?.providerRefundId || payment.refunds[0]?.stripeRefundId || payment.stripeRefundId,
         stripePaymentIntentId: payment.stripePaymentIntentId,
         stripeChargeId: payment.stripeChargeId,
         stripeRefundId: payment.stripeRefundId,
         stripeCheckoutSessionId: payment.stripeCheckoutSessionId,
         stripeFee: toMajorPaymentAmount(payment.stripeFee, payment.currency),
+        processingFee: toMajorPaymentAmount(payment.stripeFee, payment.currency),
         applicationFee: toMajorPaymentAmount(payment.applicationFee, payment.currency),
         netAmount: toMajorPaymentAmount(payment.netAmount, payment.currency),
         client: {

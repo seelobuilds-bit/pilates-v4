@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
+import { normalizeCurrencyCode, toMajorCurrencyAmount, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
@@ -13,6 +13,17 @@ import {
   getStripeRuntimeForRoute,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  buildRyftStoredPaymentOperationReservation,
+  chargeRyftStoredPaymentMethod,
+} from "@/lib/provider-off-session-payments"
+import { fulfilStorePayment } from "@/lib/commerce-payment-fulfillment"
+import {
+  buildProviderManualChargePaymentId,
+  validateManualChargeRequestId,
+} from "@/lib/payments/manual-charge"
 
 type CollectionMethod = "CARD_ON_FILE" | "TAP_TO_PAY"
 
@@ -101,6 +112,7 @@ async function resolveAccess(clientId: string) {
         id: true,
         name: true,
         subdomain: true,
+        paymentProvider: true,
         country: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
@@ -349,6 +361,9 @@ export async function POST(
     const collectionMethod = normalizeCollectionMethod(body?.collectionMethod)
     const note = String(body?.note || "").trim()
     const locationId = typeof body?.locationId === "string" && body.locationId.trim() ? body.locationId.trim() : null
+    const requestId = String(
+      body?.requestId || request.headers.get("idempotency-key") || ""
+    ).trim()
 
     if (!studioProductId) {
       return NextResponse.json({ error: "Select a product" }, { status: 400 })
@@ -416,19 +431,101 @@ export async function POST(
       return NextResponse.json({ error: "Select a product option before checkout" }, { status: 400 })
     }
 
+    let paymentProvider: "STRIPE" | "RYFT"
+    try {
+      paymentProvider = resolvePaymentProviderForStudio(access.studio)
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Payment provider is not ready" },
+        { status: 400 }
+      )
+    }
+    if (paymentProvider === "RYFT" && collectionMethod === "TAP_TO_PAY") {
+      return NextResponse.json(
+        {
+          error:
+            "Ryft Tap to Pay is not configured in this build. Use an authorized saved card or record an external collection outside this flow.",
+        },
+        { status: 400 }
+      )
+    }
+    if (paymentProvider === "RYFT") {
+      try {
+        validateManualChargeRequestId(requestId)
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "Invalid requestId" },
+          { status: 400 }
+        )
+      }
+    }
+
     const price = selectedVariant?.price ?? storeProduct.price
     const subtotal = price * quantity
     const shippingCost = 0
     const taxAmount = 0
     const discount = 0
     const total = subtotal + shippingCost + taxAmount - discount
-    const paymentRoute = resolveStripePaymentRoute(access.studio, {
-      locationId,
-      currency: access.studio.stripeCurrency,
-    })
-    const currency = paymentRoute.currency || (access.studio.stripeCurrency || "usd").toLowerCase()
+    let stripePaymentRoute: ReturnType<typeof resolveStripePaymentRoute> | null = null
+    let ryftPaymentRoute: Awaited<ReturnType<typeof resolveRyftPaymentRoute>> | null = null
+    try {
+      if (paymentProvider === "RYFT") {
+        ryftPaymentRoute = await resolveRyftPaymentRoute({
+          studioId: access.studio.id,
+          locationId,
+          currency: access.studio.stripeCurrency,
+        })
+      } else {
+        stripePaymentRoute = resolveStripePaymentRoute(access.studio, {
+          locationId,
+          currency: access.studio.stripeCurrency,
+        })
+      }
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Payment account is not ready" },
+        { status: 400 }
+      )
+    }
+    const currency = normalizeCurrencyCode(
+      ryftPaymentRoute?.currency ||
+        stripePaymentRoute?.currency ||
+        access.studio.stripeCurrency ||
+        "usd"
+    )
     const totalInCents = toMinorCurrencyAmount(total, currency)
-    const orderNumber = buildOrderNumber()
+    if (paymentProvider === "RYFT" && totalInCents < 30) {
+      return NextResponse.json(
+        { error: "Ryft store charges must be at least 30 minor currency units" },
+        { status: 400 }
+      )
+    }
+    const reservedRyftPaymentId =
+      paymentProvider === "RYFT"
+        ? buildProviderManualChargePaymentId({
+            studioId: access.studio.id,
+            clientId: access.client.id,
+            requestId,
+            purpose: "client-store-purchase",
+          })
+        : null
+    const preexistingRyftPayment = reservedRyftPaymentId
+      ? await db.payment.findUnique({ where: { id: reservedRyftPaymentId } })
+      : null
+    const preexistingContext =
+      preexistingRyftPayment?.checkoutContext &&
+      typeof preexistingRyftPayment.checkoutContext === "object" &&
+      !Array.isArray(preexistingRyftPayment.checkoutContext)
+        ? preexistingRyftPayment.checkoutContext
+        : null
+    const preexistingInitialPaymentId =
+      preexistingContext &&
+      typeof preexistingContext.initialProviderPaymentId === "string"
+        ? preexistingContext.initialProviderPaymentId
+        : null
+    const orderNumber = reservedRyftPaymentId
+      ? `ORD-RYFT-${reservedRyftPaymentId.slice(-12).toUpperCase()}`
+      : buildOrderNumber()
     const orderPaymentStatus = collectionMethod === "CARD_ON_FILE" ? "processing" : "pending"
     const orderStatus = collectionMethod === "CARD_ON_FILE" ? "PROCESSING" : "PENDING"
     const stockReservations = buildStockReservations(
@@ -446,17 +543,138 @@ export async function POST(
     )
 
     if (collectionMethod === "CARD_ON_FILE") {
-      try {
-        await verifyStripePaymentRouteCanCharge(paymentRoute)
-      } catch (error) {
-        return NextResponse.json(
-          { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
-          { status: 400 }
-        )
+      if (stripePaymentRoute) {
+        try {
+          await verifyStripePaymentRouteCanCharge(stripePaymentRoute)
+        } catch (error) {
+          return NextResponse.json(
+            { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
+            { status: 400 }
+          )
+        }
       }
     }
 
+    const ryftStoredMethod =
+      collectionMethod === "CARD_ON_FILE" && paymentProvider === "RYFT"
+        ? await db.paymentMethodReference.findFirst({
+            where: {
+              studioId: access.studio.id,
+              clientId: access.client.id,
+              provider: "RYFT",
+              accountScopeId: ryftPaymentRoute!.accountScopeId,
+              ...(preexistingRyftPayment?.providerPaymentMethodId
+                ? {
+                    providerPaymentMethodId:
+                      preexistingRyftPayment.providerPaymentMethodId,
+                  }
+                : {}),
+              status: "ACTIVE",
+              reusable: true,
+              consents: {
+                some: {
+                  usage: "UNSCHEDULED",
+                  status: "ACTIVE",
+                  revokedAt: null,
+                  ...(preexistingInitialPaymentId
+                    ? { initialProviderPaymentId: preexistingInitialPaymentId }
+                    : {}),
+                },
+              },
+            },
+            include: {
+              consents: {
+                where: {
+                  usage: "UNSCHEDULED",
+                  status: "ACTIVE",
+                  revokedAt: null,
+                  ...(preexistingInitialPaymentId
+                    ? { initialProviderPaymentId: preexistingInitialPaymentId }
+                    : {}),
+                },
+                orderBy: { consentVersion: "desc" },
+                take: 1,
+              },
+            },
+            orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+          })
+        : null
+    const ryftConsent = ryftStoredMethod?.consents[0]
+    if (
+      collectionMethod === "CARD_ON_FILE" &&
+      paymentProvider === "RYFT" &&
+      (!ryftStoredMethod || !ryftConsent) &&
+      !preexistingRyftPayment
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "The client has not authorized a reusable Ryft card for store purchases",
+        },
+        { status: 400 }
+      )
+    }
+
+    const buildRyftStoreChargeInput = (paymentId: string, orderId: string) => ({
+      paymentId,
+      operationKey: `client-store-purchase:${requestId}`,
+      studioId: access.studio.id,
+      clientId: access.client.id,
+      accountScopeId: ryftPaymentRoute!.accountScopeId,
+      providerCustomerId: ryftStoredMethod!.providerCustomerId,
+      providerPaymentMethodId: ryftStoredMethod!.providerPaymentMethodId,
+      initialProviderPaymentId: ryftConsent!.initialProviderPaymentId,
+      usage: "UNSCHEDULED" as const,
+      amountMinor: totalInCents,
+      currency,
+      description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
+      checkoutContext: {
+        kind: "store_order",
+        orderId,
+        studioId: access.studio.id,
+        clientId: access.client.id,
+        requestId,
+        initialProviderPaymentId: ryftConsent!.initialProviderPaymentId,
+        storedCredentialUsage: "UNSCHEDULED",
+        consentSource: "client_profile_store_purchase",
+      },
+    })
+
     const orderResult = await db.$transaction(async (tx) => {
+      if (reservedRyftPaymentId) {
+        const existingPayment = await tx.payment.findUnique({
+          where: { id: reservedRyftPaymentId },
+          include: { merchOrder: { include: { items: true } } },
+        })
+        if (existingPayment) {
+          const existingOrder = existingPayment.merchOrder
+          const existingItem = existingOrder?.items[0]
+          if (
+            existingPayment.provider !== "RYFT" ||
+            existingPayment.studioId !== access.studio.id ||
+            existingPayment.clientId !== access.client.id ||
+            existingPayment.providerAccountScopeId !== ryftPaymentRoute!.accountScopeId ||
+            (ryftStoredMethod &&
+              existingPayment.providerPaymentMethodId !==
+                ryftStoredMethod.providerPaymentMethodId) ||
+            Math.trunc(existingPayment.amount) !== totalInCents ||
+            normalizeCurrencyCode(existingPayment.currency) !== currency ||
+            !existingOrder ||
+            existingOrder.orderNumber !== orderNumber ||
+            existingItem?.studioProductId !== storeProduct.id ||
+            (existingItem.variantId || "") !== (selectedVariant?.variant.id || "") ||
+            existingItem.quantity !== quantity
+          ) {
+            throw new Error("STORE_REQUEST_REPLAY_MISMATCH")
+          }
+          return {
+            createdOrder: existingOrder,
+            payment: existingPayment,
+            replayed: true,
+          }
+        }
+      }
+
       await reserveVariantStock(tx, stockReservations)
 
       const createdOrder = await tx.merchOrder.create({
@@ -508,18 +726,38 @@ export async function POST(
 
       const payment = await tx.payment.create({
         data: {
+          ...(reservedRyftPaymentId ? { id: reservedRyftPaymentId } : {}),
           studioId: access.studio.id,
           clientId: access.client.id,
           initiatedByUserId: access.session.user.id,
           amount: totalInCents,
           currency,
-          status: collectionMethod === "CARD_ON_FILE" ? "PROCESSING" : "PENDING",
+          status:
+            collectionMethod === "CARD_ON_FILE"
+              ? paymentProvider === "RYFT"
+                ? "PENDING"
+                : "PROCESSING"
+              : "PENDING",
           description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
           origin: "STORE",
           collectionMethod,
           cardPresent: false,
-          stripeConnectedAccountId: paymentRoute.accountScopeId,
-          stripeProcessor: paymentRoute.processor,
+          ...(paymentProvider === "RYFT"
+            ? {
+                provider: "RYFT" as const,
+                providerAccountScopeId: ryftPaymentRoute!.accountScopeId,
+                providerCustomerId: ryftStoredMethod!.providerCustomerId,
+                providerPaymentMethodId: ryftStoredMethod!.providerPaymentMethodId,
+                checkoutContext: buildRyftStoreChargeInput(
+                  reservedRyftPaymentId!,
+                  createdOrder.id
+                ).checkoutContext,
+              }
+            : {
+                provider: "STRIPE" as const,
+                stripeConnectedAccountId: stripePaymentRoute!.accountScopeId,
+                stripeProcessor: stripePaymentRoute!.processor,
+              }),
         },
       })
 
@@ -528,12 +766,129 @@ export async function POST(
         data: { paymentId: payment.id },
       })
 
-      return { createdOrder, payment }
+      if (paymentProvider === "RYFT" && collectionMethod === "CARD_ON_FILE") {
+        await tx.paymentOperation.create({
+          data: buildRyftStoredPaymentOperationReservation(
+            buildRyftStoreChargeInput(payment.id, createdOrder.id)
+          ),
+        })
+      }
+
+      return { createdOrder, payment, replayed: false }
     })
 
     const currentOrder = orderResult.createdOrder
 
     if (collectionMethod === "CARD_ON_FILE") {
+      if (paymentProvider === "RYFT") {
+        if (orderResult.payment.status === "FAILED") {
+          return NextResponse.json(
+            {
+              error: orderResult.payment.failureMessage || "The Ryft charge failed",
+              orderNumber: currentOrder.orderNumber,
+              paymentId: orderResult.payment.id,
+              retryableWithNewRequest: true,
+            },
+            { status: 400 }
+          )
+        }
+        try {
+          if (orderResult.payment.status === "SUCCEEDED") {
+            const fulfilled = await fulfilStorePayment(orderResult.payment.id)
+            return NextResponse.json({ ok: true, replayed: true, order: fulfilled })
+          }
+          if (!ryftStoredMethod || !ryftConsent) {
+            return NextResponse.json(
+              {
+                error:
+                  "The existing Ryft charge is still pending reconciliation. Inventory remains reserved; do not create another order.",
+                pending: true,
+                order: {
+                  id: currentOrder.id,
+                  orderNumber: currentOrder.orderNumber,
+                  paymentStatus: "processing",
+                },
+                paymentId: orderResult.payment.id,
+              },
+              { status: 409 }
+            )
+          }
+          const charge = await chargeRyftStoredPaymentMethod(
+            buildRyftStoreChargeInput(orderResult.payment.id, currentOrder.id)
+          )
+          if (charge.state !== "SUCCEEDED") {
+            return NextResponse.json(
+              {
+                error:
+                  "The Ryft charge is still being reconciled. Inventory remains reserved; do not create another order.",
+                pending: true,
+                order: {
+                  id: currentOrder.id,
+                  orderNumber: currentOrder.orderNumber,
+                  paymentStatus: "processing",
+                },
+                paymentId: orderResult.payment.id,
+              },
+              { status: 409 }
+            )
+          }
+          const fulfilled = await fulfilStorePayment(orderResult.payment.id)
+          return NextResponse.json({ ok: true, replayed: orderResult.replayed, order: fulfilled })
+        } catch (error) {
+          const currentPayment = await db.payment.findUnique({
+            where: { id: orderResult.payment.id },
+            select: { status: true, failureMessage: true },
+          })
+          if (currentPayment?.status === "PROCESSING" || currentPayment?.status === "SUCCEEDED") {
+            await db.merchOrder.update({
+              where: { id: currentOrder.id },
+              data: { paymentStatus: "processing", status: "PROCESSING" },
+            })
+            return NextResponse.json(
+              {
+                error:
+                  "The Ryft charge outcome is still being reconciled. Inventory remains reserved; do not create another order.",
+                pending: true,
+                order: {
+                  id: currentOrder.id,
+                  orderNumber: currentOrder.orderNumber,
+                  paymentStatus: "processing",
+                },
+                paymentId: orderResult.payment.id,
+              },
+              { status: 409 }
+            )
+          }
+
+          const message =
+            currentPayment?.failureMessage ||
+            (error instanceof Error ? error.message : "Failed to charge client account")
+          await db.$transaction(async (tx) => {
+            if (currentOrder.paymentStatus !== "failed") {
+              await restoreVariantStock(tx, stockReservations)
+            }
+            await tx.payment.update({
+              where: { id: orderResult.payment.id },
+              data: { status: "FAILED", failureMessage: message },
+            })
+            await tx.merchOrder.update({
+              where: { id: currentOrder.id },
+              data: { paymentStatus: "failed", status: "PENDING" },
+            })
+          })
+          return NextResponse.json(
+            {
+              error: message,
+              orderNumber: currentOrder.orderNumber,
+              paymentId: orderResult.payment.id,
+              retryableWithNewRequest: true,
+            },
+            { status: 400 }
+          )
+        }
+      }
+
+      const paymentRoute = stripePaymentRoute!
       try {
         const runtime = getStripeRuntimeForRoute(paymentRoute)
         const accountScopeId = paymentRoute.accountScopeId
@@ -668,6 +1023,27 @@ export async function POST(
     console.error("Failed to create client store purchase:", error)
     if (error instanceof Error && error.message.startsWith("Only ")) {
       return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+    if (error instanceof Error && error.message === "STORE_REQUEST_REPLAY_MISMATCH") {
+      return NextResponse.json(
+        { error: "requestId was already used for different immutable purchase details" },
+        { status: 409 }
+      )
+    }
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "P2002"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This purchase request is already being processed. Refresh recent purchases and do not submit a second order.",
+          pending: true,
+        },
+        { status: 409 }
+      )
     }
     return NextResponse.json({ error: "Failed to create purchase" }, { status: 500 })
   }

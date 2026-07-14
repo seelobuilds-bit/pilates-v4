@@ -9,6 +9,25 @@ import {
   STRIPE_PROCESSOR_BACKUP,
   STRIPE_PROCESSOR_PRIMARY,
 } from "@/lib/stripe-payment-processor"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+
+const PRIVATE_PROVIDER_REFERENCE_FIELDS = new Set([
+  "stripeSubscriptionId",
+  "stripePaymentMethodId",
+  "stripeConnectedAccountId",
+  "stripeCustomerId",
+  "stripeProcessor",
+  "providerAccountScopeId",
+  "providerCustomerId",
+  "providerPaymentMethodId",
+  "initialProviderPaymentId",
+])
+
+function omitPrivateProviderReferences<T extends object>(value: T) {
+  return Object.fromEntries(
+    Object.entries(value).filter(([key]) => !PRIVATE_PROVIDER_REFERENCE_FIELDS.has(key))
+  )
+}
 
 export async function GET(
   request: NextRequest,
@@ -42,7 +61,10 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
-    const stripeAccountRecords = studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
+    const shouldDiscoverLegacyStripeSubscriptions =
+      resolvePaymentProviderForStudio(studio) === "STRIPE"
+    const stripeAccountRecords = shouldDiscoverLegacyStripeSubscriptions &&
+      studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
       ? await db.studioStripeAccount.findMany({
           where: {
             studioId: studio.id,
@@ -56,25 +78,27 @@ export async function GET(
       ...stripeAccountRecords.map((account) => account.stripeAccountId),
       ...(studio.stripeAccountId ? [studio.stripeAccountId] : []),
     ])
-    const customerMappings = await db.clientStripeCustomer.findMany({
-      where: {
-        studioId: studio.id,
-        clientId: client.id,
-        OR: [
-          { stripeProcessor: STRIPE_PROCESSOR_BACKUP },
-          {
-            stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
-            stripeConnectedAccountId: { in: Array.from(activeAccountIds) },
+    const customerMappings = shouldDiscoverLegacyStripeSubscriptions
+      ? await db.clientStripeCustomer.findMany({
+          where: {
+            studioId: studio.id,
+            clientId: client.id,
+            OR: [
+              { stripeProcessor: STRIPE_PROCESSOR_BACKUP },
+              {
+                stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+                stripeConnectedAccountId: { in: Array.from(activeAccountIds) },
+              },
+            ],
           },
-        ],
-      },
-      select: {
-        stripeConnectedAccountId: true,
-        stripeCustomerId: true,
-        stripeProcessor: true,
-      },
-    })
-    const stripeSyncTargets = [
+          select: {
+            stripeConnectedAccountId: true,
+            stripeCustomerId: true,
+            stripeProcessor: true,
+          },
+        })
+      : []
+    const stripeSyncTargets = shouldDiscoverLegacyStripeSubscriptions ? [
       ...customerMappings.map((mapping) => ({
         accountScopeId: mapping.stripeConnectedAccountId,
         stripeCustomerId: mapping.stripeCustomerId,
@@ -95,7 +119,7 @@ export async function GET(
             candidate.stripeProcessor === target.stripeProcessor &&
             candidate.stripeCustomerId === target.stripeCustomerId
         ) === index
-    )
+    ) : []
 
     if (stripeSyncTargets.length > 0) {
       try {
@@ -200,6 +224,8 @@ export async function GET(
                 stripeSubscriptionId: subscription.id,
                 stripeConnectedAccountId: runtime.accountScopeId,
                 stripeProcessor: runtime.processor,
+                paymentProvider: "STRIPE",
+                providerAccountScopeId: runtime.accountScopeId,
                 source: "legacy_stripe_subscription_sync",
               },
             })
@@ -303,8 +329,9 @@ export async function GET(
               })
             : 0
 
+        const publicPlan = omitPrivateProviderReferences(plan)
         return {
-          ...plan,
+          ...publicPlan,
           membershipPause: readMembershipPauseState(plan.metadata),
           remainingCredits:
             plan.kind === "PACK"
@@ -318,7 +345,13 @@ export async function GET(
       })
     )
 
-    return NextResponse.json({ subscriptions, bookingPlans: bookingPlansWithReservations })
+    const publicSubscriptions = subscriptions.map((subscription) => {
+      return omitPrivateProviderReferences(subscription)
+    })
+    return NextResponse.json({
+      subscriptions: publicSubscriptions,
+      bookingPlans: bookingPlansWithReservations,
+    })
   } catch (error) {
     console.error("Failed to fetch subscriptions:", error)
     return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 })

@@ -112,6 +112,12 @@ model Studio {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  // Provider-neutral payment routing. Stripe remains the safe default for
+  // existing studios; selecting RYFT is explicit and is additionally guarded
+  // by runtime configuration and account-readiness checks.
+  paymentProvider          PaymentProvider @default(STRIPE)
+  paymentProviderUpdatedAt DateTime?
+
   ownerId String @unique
   owner   User   @relation(fields: [ownerId], references: [id])
 
@@ -145,6 +151,12 @@ model Studio {
   bookings                     Booking[]
   payments                     Payment[]
   paymentRefunds               PaymentRefund[]
+  paymentAccounts              PaymentAccount[]
+  paymentCustomers             PaymentCustomer[]
+  paymentMethodReferences      PaymentMethodReference[]
+  paymentOperations            PaymentOperation[]
+  paymentWebhookEvents         PaymentWebhookEvent[]
+  storedPaymentConsents        StoredPaymentConsent[]
   stripeAccounts               StudioStripeAccount[]
   clientStripeCustomers        ClientStripeCustomer[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
@@ -954,6 +966,7 @@ model Location {
   campaigns                    Campaign[]
   automations                  Automation[]
   stripeAccounts               StudioStripeAccount[]
+  paymentAccounts              PaymentAccount[]
   clientLocationCreditBalances ClientLocationCreditBalance[]
   clientCreditLedger           ClientCreditLedger[]
   clientCreditGrants           ClientCreditGrant[]
@@ -1189,15 +1202,18 @@ model Client {
   studioId String
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
-  bookings               Booking[]
-  teacherReviews         TeacherReview[]
-  messages               Message[]
-  payments               Payment[]
-  stripeCustomers        ClientStripeCustomer[]
-  locationCreditBalances ClientLocationCreditBalance[]
-  creditLedger           ClientCreditLedger[]
-  creditGrants           ClientCreditGrant[]
-  automationJobs         AutomationJob[]
+  bookings                Booking[]
+  teacherReviews          TeacherReview[]
+  messages                Message[]
+  payments                Payment[]
+  paymentCustomers        PaymentCustomer[]
+  paymentMethodReferences PaymentMethodReference[]
+  storedPaymentConsents   StoredPaymentConsent[]
+  stripeCustomers         ClientStripeCustomer[]
+  locationCreditBalances  ClientLocationCreditBalance[]
+  creditLedger            ClientCreditLedger[]
+  creditGrants            ClientCreditGrant[]
+  automationJobs          AutomationJob[]
 
   // The Vault - Course Platform
   vaultEnrollments         VaultEnrollment[]
@@ -1385,17 +1401,17 @@ model ClientNote {
 }
 
 model ClientBookingPlan {
-  id                       String    @id @default(cuid())
+  id                       String          @id @default(cuid())
   kind                     String
-  status                   String    @default("active")
+  status                   String          @default("active")
   title                    String
   description              String?
-  autoRenew                Boolean   @default(false)
+  autoRenew                Boolean         @default(false)
   creditsPerRenewal        Int?
   creditsPerInterval       Int?
-  creditsUsedInInterval    Int       @default(0)
+  creditsUsedInInterval    Int             @default(0)
   pricePerCycle            Float?
-  currency                 String    @default("usd")
+  currency                 String          @default("usd")
   billingInterval          String?
   billingIntervalCount     Int?
   startDate                DateTime?
@@ -1406,11 +1422,18 @@ model ClientBookingPlan {
   lastBillingAttemptAt     DateTime?
   failedBillingAt          DateTime?
   billingFailureMessage    String?
-  stripeSubscriptionId     String?   @unique
+  stripeSubscriptionId     String?         @unique
   stripePaymentMethodId    String?
   stripeConnectedAccountId String?
   stripeCustomerId         String?
-  stripeProcessor          String    @default("PRIMARY")
+  stripeProcessor          String          @default("PRIMARY")
+  // Immutable provider origin for future off-session charges. Ryft values
+  // must never be written into the legacy Stripe identifier columns above.
+  paymentProvider          PaymentProvider @default(STRIPE)
+  providerAccountScopeId   String?
+  providerCustomerId       String?
+  providerPaymentMethodId  String?
+  initialProviderPaymentId String?
   locationId               String?
   classTypeName            String?
   teacherName              String?
@@ -1421,8 +1444,8 @@ model ClientBookingPlan {
   metadata                 Json?
   lastRenewedAt            DateTime?
   cancelledAt              DateTime?
-  createdAt                DateTime  @default(now())
-  updatedAt                DateTime  @updatedAt
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
 
   studioId String
   studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
@@ -1440,6 +1463,7 @@ model ClientBookingPlan {
   @@index([studioId, locationId])
   @@index([studioId, nextChargeAt])
   @@index([stripeConnectedAccountId])
+  @@index([paymentProvider, providerAccountScopeId])
 }
 
 model MobilePushDevice {
@@ -1602,6 +1626,72 @@ enum WaitlistStatus {
 }
 
 // Payment tracking
+enum PaymentProvider {
+  STRIPE
+  RYFT
+}
+
+enum PaymentAccountStatus {
+  PENDING
+  ACTION_REQUIRED
+  ACTIVE
+  RESTRICTED
+  DISABLED
+}
+
+enum PaymentMethodReferenceStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+  REVOKED
+  DELETED
+}
+
+enum PaymentOperationType {
+  CREATE_PAYMENT
+  CONFIRM_PAYMENT
+  CAPTURE_PAYMENT
+  VOID_PAYMENT
+  CHARGE_SAVED_METHOD
+  CREATE_REFUND
+  CREATE_CUSTOMER
+  SYNC_PAYMENT_METHOD
+  CREATE_ACCOUNT
+  CREATE_ACCOUNT_LINK
+  CREATE_PAYOUT
+}
+
+enum PaymentOperationStatus {
+  RESERVED
+  IN_PROGRESS
+  REQUIRES_ACTION
+  SUCCEEDED
+  RETRYABLE_FAILED
+  TERMINAL_FAILED
+  CANCELED
+}
+
+enum PaymentWebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  RETRYABLE_FAILED
+  DEAD_LETTER
+  IGNORED
+}
+
+enum StoredCredentialUsage {
+  RECURRING
+  UNSCHEDULED
+}
+
+enum StoredPaymentConsentStatus {
+  ACTIVE
+  REVOKED
+  SUPERSEDED
+  EXPIRED
+}
+
 enum PaymentStatus {
   PENDING
   PROCESSING
@@ -1640,6 +1730,16 @@ model Payment {
   amount   Float // Amount in cents
   currency String        @default("usd")
   status   PaymentStatus @default(PENDING)
+
+  // Provider-neutral identifiers. Legacy Stripe columns below intentionally
+  // remain in place for historical refunds, disputes and reconciliation.
+  provider                 PaymentProvider @default(STRIPE)
+  providerAccountScopeId   String?
+  providerPaymentSessionId String?
+  providerTransactionId    String?
+  providerCustomerId       String?
+  providerPaymentMethodId  String?
+  checkoutContext          Json?
 
   // Stripe IDs
   stripePaymentIntentId String? @unique
@@ -1691,12 +1791,14 @@ model Payment {
   initiatedByUserId String?
   initiatedByUser   User?   @relation("PaymentInitiator", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
 
-  bookings     Booking[]
-  merchOrder   MerchOrder?
-  creditLedger ClientCreditLedger[]
-  creditGrants ClientCreditGrant[]
-  refunds      PaymentRefund[]
+  bookings           Booking[]
+  merchOrder         MerchOrder?
+  creditLedger       ClientCreditLedger[]
+  creditGrants       ClientCreditGrant[]
+  refunds            PaymentRefund[]
+  providerOperations PaymentOperation[]
 
+  @@unique([provider, providerAccountScopeId, providerPaymentSessionId])
   @@index([studioId, createdAt])
   @@index([studioId, currency, createdAt])
   @@index([studioId, status, createdAt])
@@ -1717,6 +1819,10 @@ model PaymentRefund {
   source                   String
   reason                   String?
   status                   PaymentRefundStatus @default(REQUESTING)
+  provider                 PaymentProvider     @default(STRIPE)
+  providerAccountScopeId   String?
+  providerRefundId         String?
+  providerEventId          String?
   pendingReason            String?
   failureReason            String?
   lastStripeEventId        String?
@@ -1735,12 +1841,220 @@ model PaymentRefund {
   bookingId String?
   booking   Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 
+  @@unique([provider, providerAccountScopeId, providerRefundId])
   @@unique([paymentId, operationKey, attemptNumber])
   @@unique([stripeProcessor, stripeAccountScopeId, stripeRefundId])
   @@index([paymentId, status])
   @@index([bookingId])
   @@index([studioId, status, createdAt])
   @@index([stripeProcessor, stripeAccountScopeId])
+}
+
+// A provider account usable by one studio. providerAccountId is the real
+// processor identifier once provisioning succeeds; account creation may use a
+// unique pending_* value while a non-idempotent provider write is in flight.
+model PaymentAccount {
+  id                 String               @id @default(cuid())
+  provider           PaymentProvider
+  providerAccountId  String
+  label              String
+  currency           String
+  country            String?
+  businessName       String?
+  isDefault          Boolean              @default(false)
+  status             PaymentAccountStatus @default(PENDING)
+  chargesEnabled     Boolean              @default(false)
+  payoutsEnabled     Boolean              @default(false)
+  detailsSubmitted   Boolean              @default(false)
+  onboardingComplete Boolean              @default(false)
+  capabilities       Json?
+  metadata           Json?
+  disabledAt         DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  locationId String?
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, providerAccountId])
+  @@unique([studioId, provider, providerAccountId])
+  @@index([studioId, provider, isDefault])
+  @@index([studioId, provider, status])
+  @@index([studioId, provider, locationId, currency])
+}
+
+// Customers are scoped to a concrete provider account. "platform" is the
+// reserved scope for objects owned by the platform account itself.
+model PaymentCustomer {
+  id                 String          @id @default(cuid())
+  provider           PaymentProvider
+  accountScopeId     String
+  providerCustomerId String
+  emailSnapshot      String?
+  metadata           Json?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  paymentMethods PaymentMethodReference[]
+
+  @@unique([clientId, provider, accountScopeId])
+  @@unique([provider, accountScopeId, providerCustomerId])
+  @@index([studioId, provider, accountScopeId])
+  @@index([provider, providerCustomerId])
+}
+
+model PaymentMethodReference {
+  id                      String                       @id @default(cuid())
+  provider                PaymentProvider
+  accountScopeId          String
+  providerPaymentMethodId String
+  providerCustomerId      String
+  type                    String                       @default("CARD")
+  status                  PaymentMethodReferenceStatus @default(ACTIVE)
+  brand                   String?
+  last4                   String?
+  expiryMonth             Int?
+  expiryYear              Int?
+  fingerprint             String?
+  isDefault               Boolean                      @default(false)
+  reusable                Boolean                      @default(true)
+  metadata                Json?
+  createdAt               DateTime                     @default(now())
+  updatedAt               DateTime                     @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  paymentCustomer PaymentCustomer @relation(fields: [provider, accountScopeId, providerCustomerId], references: [provider, accountScopeId, providerCustomerId], onDelete: Cascade)
+
+  consents StoredPaymentConsent[]
+
+  @@unique([provider, accountScopeId, providerPaymentMethodId])
+  @@index([clientId, provider, accountScopeId, status])
+  @@index([studioId, provider, accountScopeId])
+  @@index([provider, accountScopeId, providerCustomerId])
+}
+
+// Durable application-level operation reservation. Provider writes are never
+// retried automatically unless their API contract explicitly guarantees an
+// idempotency key; workers claim these rows using the lease fields instead.
+model PaymentOperation {
+  id                 String                 @id @default(cuid())
+  provider           PaymentProvider
+  accountScopeId     String
+  operationKey       String
+  type               PaymentOperationType
+  status             PaymentOperationStatus @default(RESERVED)
+  requestFingerprint String
+  providerResourceId String?
+  providerRequestId  String?
+  amountMinor        Int?
+  currency           String?
+  attemptCount       Int                    @default(0)
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  lastAttemptAt      DateTime?
+  nextRetryAt        DateTime?
+  completedAt        DateTime?
+  lastErrorCode      String?
+  lastErrorMessage   String?
+  requestMetadata    Json?
+  responseMetadata   Json?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  paymentId String?
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, accountScopeId, operationKey])
+  @@index([studioId, status, nextRetryAt])
+  @@index([provider, accountScopeId, status, leaseExpiresAt])
+  @@index([paymentId, type, status])
+  @@index([provider, accountScopeId, providerResourceId])
+}
+
+// Raw verified events are accepted quickly, then processed asynchronously.
+// accountScopeId is always present; main-account events use "platform".
+model PaymentWebhookEvent {
+  id                String                    @id @default(cuid())
+  provider          PaymentProvider
+  accountScopeId    String
+  providerEventId   String
+  eventType         String
+  payload           Json
+  signature         String?
+  requestId         String?
+  status            PaymentWebhookEventStatus @default(RECEIVED)
+  attemptCount      Int                       @default(0)
+  nextAttemptAt     DateTime?
+  leaseOwner        String?
+  leaseExpiresAt    DateTime?
+  providerCreatedAt DateTime?
+  receivedAt        DateTime                  @default(now())
+  processedAt       DateTime?
+  lastErrorCode     String?
+  lastErrorMessage  String?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  studioId String?
+  studio   Studio? @relation(fields: [studioId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, accountScopeId, providerEventId])
+  @@index([status, nextAttemptAt, receivedAt])
+  @@index([provider, accountScopeId, providerCreatedAt])
+  @@index([studioId, receivedAt])
+}
+
+// Evidence that a customer authorized later merchant-initiated charges. Ryft
+// recurring/unscheduled payments also require the initial Payment Session id.
+model StoredPaymentConsent {
+  id                       String                     @id @default(cuid())
+  provider                 PaymentProvider
+  accountScopeId           String
+  providerPaymentMethodId  String
+  usage                    StoredCredentialUsage
+  status                   StoredPaymentConsentStatus @default(ACTIVE)
+  consentVersion           Int                        @default(1)
+  consentSource            String
+  termsUrl                 String?
+  termsTextHash            String?
+  initialProviderPaymentId String
+  evidence                 Json?
+  consentedAt              DateTime                   @default(now())
+  revokedAt                DateTime?
+  expiresAt                DateTime?
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime                   @updatedAt
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  paymentMethod PaymentMethodReference @relation(fields: [provider, accountScopeId, providerPaymentMethodId], references: [provider, accountScopeId, providerPaymentMethodId], onDelete: Cascade)
+
+  @@unique([provider, accountScopeId, providerPaymentMethodId, usage, consentVersion])
+  @@index([clientId, provider, accountScopeId, status])
+  @@index([studioId, status, expiresAt])
+  @@index([provider, accountScopeId, initialProviderPaymentId])
+  @@index([provider, accountScopeId, providerPaymentMethodId, usage, initialProviderPaymentId, status])
 }
 
 model StudioReportSnapshot {
@@ -3077,9 +3391,19 @@ model VaultEnrollment {
   transactionId String?
 
   // Subscription info
-  subscriptionId     String?
-  subscriptionStatus String?
-  nextBillingDate    DateTime?
+  subscriptionId           String?
+  subscriptionStatus       String?
+  nextBillingDate          DateTime?
+  paymentProvider          PaymentProvider @default(STRIPE)
+  providerAccountScopeId   String?
+  providerCustomerId       String?
+  providerPaymentMethodId  String?
+  initialProviderPaymentId String?
+  lastBillingAttemptAt     DateTime?
+  billingInProgress        Boolean         @default(false)
+  billingAttemptCount      Int             @default(0)
+  nextBillingRetryAt       DateTime?
+  billingFailureMessage    String?
 
   // Affiliate tracking
   affiliateLinkId String?
@@ -3111,6 +3435,8 @@ model VaultEnrollment {
   @@unique([courseId, clientId])
   @@unique([courseId, teacherId])
   @@unique([courseId, userId])
+  @@index([paymentProvider, subscriptionStatus, nextBillingDate])
+  @@index([paymentProvider, providerAccountScopeId])
   @@index([courseId])
   @@index([clientId])
   @@index([teacherId])
@@ -3274,7 +3600,17 @@ model VaultSubscriber {
   // Payment
   stripeSubscriptionId     String?
   stripeConnectedAccountId String?
-  stripeProcessor          String  @default("PRIMARY")
+  stripeProcessor          String          @default("PRIMARY")
+  paymentProvider          PaymentProvider @default(STRIPE)
+  providerAccountScopeId   String?
+  providerCustomerId       String?
+  providerPaymentMethodId  String?
+  initialProviderPaymentId String?
+  lastBillingAttemptAt     DateTime?
+  billingInProgress        Boolean         @default(false)
+  billingAttemptCount      Int             @default(0)
+  nextBillingRetryAt       DateTime?
+  billingFailureMessage    String?
   paidAmount               Float?
 
   createdAt DateTime @default(now())
@@ -3296,9 +3632,11 @@ model VaultSubscriber {
   // Community chat membership
   chatMembership VaultSubscriptionChatMember?
 
+  @@unique([paymentProvider, providerAccountScopeId, initialProviderPaymentId], map: "VaultSubscriber_provider_initialPayment_key")
   @@index([planId])
   @@index([status])
   @@index([stripeConnectedAccountId])
+  @@index([paymentProvider, providerAccountScopeId])
 }
 
 model VaultBundle {

@@ -84,6 +84,9 @@ async function run() {
     stripeChargeId: "ch_1",
     stripeProcessor: "PRIMARY",
     stripeConnectedAccountId: "acct_1",
+    provider: "STRIPE" as const,
+    providerAccountScopeId: "acct_1",
+    providerPaymentSessionId: "pi_1",
   }
   const succeededPaymentIntent = {
     id: "pi_1",
@@ -180,6 +183,8 @@ async function run() {
     currency: payment.currency,
     stripeProcessor: payment.stripeProcessor,
     stripeAccountScopeId: payment.stripeConnectedAccountId,
+    provider: "STRIPE" as const,
+    providerAccountScopeId: payment.providerAccountScopeId,
   }
   assert.doesNotThrow(() => assertRefundLedgerRowsMatchPayment(payment, [scopedLedgerRow]))
   assert.throws(

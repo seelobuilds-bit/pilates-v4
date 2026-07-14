@@ -27,11 +27,26 @@ import {
   type StripeProcessor,
   type StripeRuntime,
 } from "./stripe-payment-processor"
+import {
+  assertPaymentOperationReplayMatches,
+  buildPaymentOperationKey,
+  createPaymentOperationReservation,
+} from "./payments/operations"
+import { createRyftClient, type RyftClient } from "./ryft/client"
+import type { RyftPaymentTransaction } from "./ryft/types"
+import {
+  assertRyftRefundPaymentSession,
+  isDefinitiveRyftRefundFailure,
+  selectRyftRefundReconciliationCandidate,
+  snapshotRyftRefundTransaction,
+  type RyftRefundSnapshot,
+} from "./ryft-refunds"
 
 export const PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION = "BOOKING_CANCELLATION" as const
 export const PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK =
   "BOOKING_CONFIRMATION_ROLLBACK" as const
 export const PAYMENT_REFUND_SOURCE_STRIPE_EXTERNAL = "STRIPE_EXTERNAL" as const
+export const PAYMENT_REFUND_SOURCE_RYFT_EXTERNAL = "RYFT_EXTERNAL" as const
 
 export const PAYMENT_REFUND_METADATA_ATTEMPT_ID = "current_refund_attempt_id" as const
 export const PAYMENT_REFUND_METADATA_PAYMENT_ID = "current_payment_id" as const
@@ -60,6 +75,9 @@ type PaymentWithRefundFields = Pick<
   | "refundedAt"
   | "studioId"
   | "updatedAt"
+  | "provider"
+  | "providerAccountScopeId"
+  | "providerPaymentSessionId"
 >
 
 export type PaymentRefundServiceResult = {
@@ -164,7 +182,8 @@ function normalizePaymentRefundRequestInput(
   }
   if (
     normalized.source === PAYMENT_REFUND_SOURCE_LEGACY_BASELINE ||
-    normalized.source === PAYMENT_REFUND_SOURCE_STRIPE_EXTERNAL
+    normalized.source === PAYMENT_REFUND_SOURCE_STRIPE_EXTERNAL ||
+    normalized.source === PAYMENT_REFUND_SOURCE_RYFT_EXTERNAL
   ) {
     throw new StripeRefundInvariantError("This refund source cannot initiate Stripe requests")
   }
@@ -185,6 +204,9 @@ type RefundPaymentProviderFields = Pick<
   | "stripeChargeId"
   | "stripeProcessor"
   | "stripeConnectedAccountId"
+  | "provider"
+  | "providerAccountScopeId"
+  | "providerPaymentSessionId"
 >
 
 type RefundLedgerScopeRow = Pick<
@@ -194,7 +216,37 @@ type RefundLedgerScopeRow = Pick<
   | "currency"
   | "stripeProcessor"
   | "stripeAccountScopeId"
+  | "provider"
+  | "providerAccountScopeId"
 >
+
+type PinnedProviderRefundScope =
+  | { provider: "STRIPE"; accountScopeId: string; stripeProcessor: StripeProcessor }
+  | { provider: "RYFT"; accountScopeId: string; stripeProcessor: "PRIMARY" }
+
+function requirePinnedProviderRefundScope(
+  payment: Pick<
+    Payment,
+    | "provider"
+    | "providerAccountScopeId"
+    | "stripeProcessor"
+    | "stripeConnectedAccountId"
+  >
+): PinnedProviderRefundScope {
+  if (payment.provider === "RYFT") {
+    const accountScopeId = requireNonEmpty(
+      payment.providerAccountScopeId,
+      "Ryft payment account scope"
+    )
+    return { provider: "RYFT", accountScopeId, stripeProcessor: "PRIMARY" }
+  }
+  const legacy = requirePinnedPaymentRefundScope(payment)
+  return {
+    provider: "STRIPE",
+    accountScopeId: legacy.accountScopeId,
+    stripeProcessor: legacy.processor,
+  }
+}
 
 export function assertStripePaymentIntentMatchesRefundPayment(input: {
   payment: Pick<
@@ -261,15 +313,21 @@ export function assertRefundLedgerRowsMatchPayment(
   payment: RefundPaymentProviderFields,
   refunds: RefundLedgerScopeRow[]
 ) {
-  const scope = requirePinnedPaymentRefundScope(payment)
+  const scope = requirePinnedProviderRefundScope(payment)
   const currency = requirePaymentCurrency(payment.currency)
   for (const refund of refunds) {
+    const providerScopeMatches =
+      scope.provider === "RYFT"
+        ? refund.provider === "RYFT" &&
+          refund.providerAccountScopeId === scope.accountScopeId
+        : refund.provider === "STRIPE" &&
+          refund.stripeProcessor === scope.stripeProcessor &&
+          refund.stripeAccountScopeId === scope.accountScopeId
     if (
       refund.paymentId !== payment.id ||
       refund.studioId !== payment.studioId ||
       refund.currency !== currency ||
-      refund.stripeProcessor !== scope.processor ||
-      refund.stripeAccountScopeId !== scope.accountScopeId
+      !providerScopeMatches
     ) {
       throw new StripeRefundInvariantError(
         "Existing refund ledger scope, studio, or currency does not match its payment"
@@ -509,6 +567,7 @@ async function ensureLegacyRefundBaseline(
   payment: PaymentWithRefundFields,
   refunds: PaymentRefund[]
 ) {
+  if (payment.provider !== "STRIPE") return refunds
   if (refunds.some((refund) => refund.source === PAYMENT_REFUND_SOURCE_LEGACY_BASELINE)) {
     return refunds
   }
@@ -584,7 +643,7 @@ async function recomputePaymentRefundCompatibility(
 
   const succeeded = refunds.filter((refund) => refund.status === "SUCCEEDED")
   const latestSucceeded = [...succeeded]
-    .filter((refund) => refund.stripeRefundId)
+    .filter((refund) => refund.providerRefundId || refund.stripeRefundId)
     .sort((a, b) => {
       const aTime = (a.completedAt || a.updatedAt).getTime()
       const bTime = (b.completedAt || b.updatedAt).getTime()
@@ -607,7 +666,9 @@ async function recomputePaymentRefundCompatibility(
           ? toMajorCurrencyAmount(aggregate.succeededAmountMinor, payment.currency)
           : null,
       refundedAt: latestCompletedAt,
-      stripeRefundId: latestSucceeded?.stripeRefundId || payment.stripeRefundId,
+      ...(payment.provider === "STRIPE"
+        ? { stripeRefundId: latestSucceeded?.stripeRefundId || payment.stripeRefundId }
+        : {}),
     },
   })
 
@@ -647,9 +708,12 @@ async function reservePaymentRefundAttemptCore(
 
     const paymentAmountMinor = requirePaymentAmountMinor(payment.amount)
     const currency = requirePaymentCurrency(payment.currency)
-    const scope = requirePinnedPaymentRefundScope(payment)
-    if (!payment.stripePaymentIntentId) {
+    const scope = requirePinnedProviderRefundScope(payment)
+    if (scope.provider === "STRIPE" && !payment.stripePaymentIntentId) {
       throw new StripeRefundInvariantError("Payment does not have a Stripe PaymentIntent")
+    }
+    if (scope.provider === "RYFT" && !payment.providerPaymentSessionId) {
+      throw new StripeRefundInvariantError("Payment does not have a Ryft Payment Session")
     }
     if (input.amountMinor > paymentAmountMinor) {
       throw new StripeRefundInvariantError("Refund amount exceeds the payment amount")
@@ -738,6 +802,26 @@ async function reservePaymentRefundAttemptCore(
       input.operationKey,
       attemptNumber
     )
+    const ryftOperationKey = buildPaymentOperationKey({
+      type: "refund",
+      studioId: payment.studioId,
+      resourceId: payment.id,
+      sequence: `${input.operationKey}:${attemptNumber}`,
+    })
+    const operationReservation = createPaymentOperationReservation({
+      provider: scope.provider,
+      accountScopeId: scope.accountScopeId,
+      operationKey: ryftOperationKey,
+      request: {
+        paymentId: payment.id,
+        amountMinor: input.amountMinor,
+        currency,
+        logicalOperationKey: input.operationKey,
+        attemptNumber,
+        source: input.source,
+        bookingId: input.bookingId,
+      },
+    })
     const attempt = await tx.paymentRefund.create({
       data: {
         paymentId: payment.id,
@@ -746,8 +830,10 @@ async function reservePaymentRefundAttemptCore(
         operationKey: input.operationKey,
         attemptNumber,
         stripeIdempotencyKey,
-        stripeProcessor: scope.processor,
+        stripeProcessor: scope.stripeProcessor,
         stripeAccountScopeId: scope.accountScopeId,
+        provider: scope.provider,
+        providerAccountScopeId: scope.accountScopeId,
         amountMinor: input.amountMinor,
         currency,
         source: input.source,
@@ -755,6 +841,48 @@ async function reservePaymentRefundAttemptCore(
         status: "REQUESTING",
       },
     })
+    if (scope.provider === "RYFT") {
+      const existingOperation = await tx.paymentOperation.findUnique({
+        where: {
+          provider_accountScopeId_operationKey: {
+            provider: "RYFT",
+            accountScopeId: scope.accountScopeId,
+            operationKey: operationReservation.operationKey,
+          },
+        },
+      })
+      if (existingOperation) {
+        assertPaymentOperationReplayMatches(
+          existingOperation.requestFingerprint,
+          operationReservation.requestFingerprint
+        )
+        if (existingOperation.paymentId !== payment.id) {
+          throw new StripeRefundInvariantError(
+            "Ryft refund operation belongs to a different payment"
+          )
+        }
+      } else {
+        await tx.paymentOperation.create({
+          data: {
+            provider: "RYFT",
+            accountScopeId: scope.accountScopeId,
+            operationKey: operationReservation.operationKey,
+            type: "CREATE_REFUND",
+            status: "RESERVED",
+            requestFingerprint: operationReservation.requestFingerprint,
+            amountMinor: input.amountMinor,
+            currency: currency.toUpperCase(),
+            studioId: payment.studioId,
+            paymentId: payment.id,
+            requestMetadata: {
+              refundAttemptId: attempt.id,
+              logicalOperationKey: input.operationKey,
+              attemptNumber,
+            },
+          },
+        })
+      }
+    }
     const nextAggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
   return { disposition: "CREATE" as const, payment, attempt, aggregate: nextAggregate }
 }
@@ -959,6 +1087,389 @@ async function loadPaymentRefundServiceResult(
   })
 }
 
+function ryftRefundOperationKey(
+  payment: Pick<Payment, "id" | "studioId">,
+  attempt: Pick<PaymentRefund, "operationKey" | "attemptNumber">
+) {
+  return buildPaymentOperationKey({
+    type: "refund",
+    studioId: payment.studioId,
+    resourceId: payment.id,
+    sequence: `${attempt.operationKey}:${attempt.attemptNumber}`,
+  })
+}
+
+async function listAllRyftPaymentTransactions(input: {
+  client: RyftClient
+  paymentSessionId: string
+  accountScopeId: string
+}) {
+  const transactions: RyftPaymentTransaction[] = []
+  let startsAfter: string | undefined
+  let pages = 0
+  for (;;) {
+    const page = await input.client.paymentSessions.listTransactions(
+      input.paymentSessionId,
+      { limit: 50, ...(startsAfter ? { startsAfter } : {}) },
+      { accountId: input.accountScopeId }
+    )
+    pages += 1
+    transactions.push(...page.items)
+    if (!page.paginationToken) return transactions
+    if (
+      page.paginationToken === startsAfter ||
+      pages >= 200 ||
+      transactions.length >= 10_000
+    ) {
+      throw new StripeRefundInvariantError(
+        "Ryft Payment Session transaction listing could not be paginated safely"
+      )
+    }
+    startsAfter = page.paginationToken
+  }
+}
+
+async function reconcileExactRyftPaymentRefundAttempt(input: {
+  attemptId: string
+  paymentSessionId: string
+  accountScopeId: string
+  transaction: RyftPaymentTransaction
+  eventId?: string | null
+  completedAt?: Date
+}) {
+  const snapshot = snapshotRyftRefundTransaction(
+    input.transaction,
+    input.completedAt || new Date()
+  )
+  if (
+    input.transaction.paymentSessionId &&
+    input.transaction.paymentSessionId !== input.paymentSessionId
+  ) {
+    throw new StripeRefundInvariantError(
+      "Ryft refund transaction belongs to a different Payment Session"
+    )
+  }
+
+  return db.$transaction(async (tx) => {
+    const initial = await tx.paymentRefund.findUnique({ where: { id: input.attemptId } })
+    if (!initial) throw new StripeRefundInvariantError("Ryft refund attempt not found")
+    await lockPayment(tx, initial.paymentId)
+    const attempt = await tx.paymentRefund.findUnique({ where: { id: input.attemptId } })
+    const payment = await tx.payment.findUnique({ where: { id: initial.paymentId } })
+    if (!attempt || !payment) {
+      throw new StripeRefundInvariantError("Ryft refund payment or attempt disappeared")
+    }
+    if (
+      payment.provider !== "RYFT" ||
+      attempt.provider !== "RYFT" ||
+      payment.providerAccountScopeId !== input.accountScopeId ||
+      attempt.providerAccountScopeId !== input.accountScopeId ||
+      payment.providerPaymentSessionId !== input.paymentSessionId
+    ) {
+      throw new StripeRefundInvariantError(
+        "Ryft refund provider, account scope, or Payment Session does not match"
+      )
+    }
+    if (
+      attempt.providerRefundId &&
+      attempt.providerRefundId !== snapshot.providerRefundId
+    ) {
+      throw new StripeRefundInvariantError(
+        "Ryft refund attempt is already pinned to another transaction"
+      )
+    }
+    if (
+      attempt.amountMinor !== snapshot.amountMinor ||
+      attempt.currency.toUpperCase() !== snapshot.currency ||
+      requirePaymentCurrency(payment.currency).toUpperCase() !== snapshot.currency
+    ) {
+      throw new StripeRefundInvariantError(
+        "Ryft refund amount or currency does not match the reserved attempt"
+      )
+    }
+
+    const nextStatus = resolvePaymentRefundStatusTransition(attempt.status, snapshot.status)
+    const reconciledAttempt = await tx.paymentRefund.update({
+      where: { id: attempt.id },
+      data: {
+        providerRefundId: snapshot.providerRefundId,
+        providerEventId: input.eventId || attempt.providerEventId,
+        status: nextStatus,
+        pendingReason: nextStatus === "PENDING" ? "provider_processing" : null,
+        failureReason: nextStatus === "FAILED" ? snapshot.failureReason || "unknown" : null,
+        completedAt: isTerminalPaymentRefundStatus(nextStatus)
+          ? snapshot.completedAt || input.completedAt || new Date()
+          : null,
+      },
+    })
+
+    const providerOperationKey = ryftRefundOperationKey(payment, attempt)
+    const operation = await tx.paymentOperation.findUnique({
+      where: {
+        provider_accountScopeId_operationKey: {
+          provider: "RYFT",
+          accountScopeId: input.accountScopeId,
+          operationKey: providerOperationKey,
+        },
+      },
+    })
+    if (operation) {
+      if (
+        operation.paymentId !== payment.id ||
+        (operation.providerResourceId &&
+          operation.providerResourceId !== snapshot.providerRefundId)
+      ) {
+        throw new StripeRefundInvariantError(
+          "Ryft refund operation is pinned to conflicting provider state"
+        )
+      }
+      await tx.paymentOperation.update({
+        where: { id: operation.id },
+        data: {
+          providerResourceId: snapshot.providerRefundId,
+          status:
+            nextStatus === "SUCCEEDED"
+              ? "SUCCEEDED"
+              : nextStatus === "FAILED"
+                ? "TERMINAL_FAILED"
+                : "IN_PROGRESS",
+          completedAt: isTerminalPaymentRefundStatus(nextStatus)
+            ? snapshot.completedAt || input.completedAt || new Date()
+            : null,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          lastErrorMessage: nextStatus === "FAILED" ? snapshot.failureReason : null,
+          responseMetadata: {
+            transactionStatus: input.transaction.status || null,
+            transactionType: input.transaction.type || null,
+          },
+        },
+      })
+    }
+
+    const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+    return { attempt: reconciledAttempt, aggregate, paymentId: payment.id }
+  })
+}
+
+async function recordRyftRefundRequestError(input: {
+  attempt: PaymentRefund
+  payment: Payment
+  error: unknown
+  definitive: boolean
+}) {
+  const message =
+    (input.error instanceof Error ? input.error.message : "Unknown Ryft refund error").slice(
+      0,
+      1_000
+    )
+  await db.$transaction(async (tx) => {
+    await lockPayment(tx, input.payment.id)
+    const attempt = await tx.paymentRefund.findUnique({ where: { id: input.attempt.id } })
+    if (!attempt || isTerminalPaymentRefundStatus(attempt.status)) return
+    await tx.paymentRefund.update({
+      where: { id: attempt.id },
+      data: input.definitive
+        ? {
+            status: "FAILED",
+            pendingReason: null,
+            failureReason: message,
+            completedAt: new Date(),
+          }
+        : {
+            pendingReason: "ambiguous_transport_result",
+            failureReason: message,
+            completedAt: null,
+          },
+    })
+    const operation = await tx.paymentOperation.findUnique({
+      where: {
+        provider_accountScopeId_operationKey: {
+          provider: "RYFT",
+          accountScopeId: requireNonEmpty(
+            input.payment.providerAccountScopeId,
+            "Ryft account scope"
+          ),
+          operationKey: ryftRefundOperationKey(input.payment, input.attempt),
+        },
+      },
+    })
+    if (operation) {
+      await tx.paymentOperation.update({
+        where: { id: operation.id },
+        data: {
+          status: input.definitive ? "TERMINAL_FAILED" : "RETRYABLE_FAILED",
+          lastErrorMessage: message,
+          completedAt: input.definitive ? new Date() : null,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+        },
+      })
+    }
+    await recomputePaymentRefundCompatibility(tx, input.payment.id)
+  })
+}
+
+async function executeReservedRyftPaymentRefund(input: {
+  attempt: PaymentRefund
+  payment: Payment
+  aggregate: PaymentRefundAggregate
+}): Promise<PaymentRefundServiceResult> {
+  const accountScopeId = requireNonEmpty(
+    input.payment.providerAccountScopeId,
+    "Ryft payment account scope"
+  )
+  const paymentSessionId = requireNonEmpty(
+    input.payment.providerPaymentSessionId,
+    "Ryft Payment Session id"
+  )
+  if (
+    input.payment.provider !== "RYFT" ||
+    input.attempt.provider !== "RYFT" ||
+    input.attempt.providerAccountScopeId !== accountScopeId
+  ) {
+    throw new StripeRefundInvariantError("Ryft refund origin is not pinned consistently")
+  }
+
+  const client = createRyftClient()
+  let requestPhase: "RETRIEVE" | "DISCOVERY" | "PREFLIGHT" | "CREATE" =
+    input.attempt.providerRefundId ? "RETRIEVE" : "DISCOVERY"
+  try {
+    if (input.attempt.providerRefundId) {
+      const transaction = await client.paymentSessions.getTransaction(
+        paymentSessionId,
+        input.attempt.providerRefundId,
+        { accountId: accountScopeId }
+      )
+      return reconcileExactRyftPaymentRefundAttempt({
+        attemptId: input.attempt.id,
+        paymentSessionId,
+        accountScopeId,
+        transaction,
+      })
+    }
+
+    const [session, transactions, refundRows, operation] = await Promise.all([
+      client.paymentSessions.get(paymentSessionId, { accountId: accountScopeId }),
+      listAllRyftPaymentTransactions({ client, paymentSessionId, accountScopeId }),
+      db.paymentRefund.findMany({
+        where: { paymentId: input.payment.id, provider: "RYFT" },
+        select: { providerRefundId: true },
+      }),
+      db.paymentOperation.findUnique({
+        where: {
+          provider_accountScopeId_operationKey: {
+            provider: "RYFT",
+            accountScopeId,
+            operationKey: ryftRefundOperationKey(input.payment, input.attempt),
+          },
+        },
+      }),
+    ])
+    assertRyftRefundPaymentSession({
+      session,
+      expected: {
+        id: paymentSessionId,
+        amountMinor: requirePaymentAmountMinor(input.payment.amount),
+        currency: requirePaymentCurrency(input.payment.currency),
+      },
+    })
+    if (!operation || operation.paymentId !== input.payment.id) {
+      throw new StripeRefundInvariantError("Ryft refund operation reservation is missing")
+    }
+    const discovered = selectRyftRefundReconciliationCandidate({
+      transactions,
+      amountMinor: input.attempt.amountMinor,
+      currency: input.attempt.currency,
+      requestedAt: input.attempt.requestedAt,
+      knownProviderRefundIds: new Set(
+        refundRows
+          .map((row) => row.providerRefundId)
+          .filter((value): value is string => Boolean(value))
+      ),
+    })
+    if (discovered) {
+      return reconcileExactRyftPaymentRefundAttempt({
+        attemptId: input.attempt.id,
+        paymentSessionId,
+        accountScopeId,
+        transaction: discovered,
+      })
+    }
+
+    // Ryft's refund POST does not accept an idempotency key. Once a write was
+    // attempted, an empty discovery result cannot prove it did not succeed.
+    // Leave the operation ambiguous for webhook/manual reconciliation rather
+    // than risking a second refund.
+    if (operation.attemptCount > 0 || operation.status !== "RESERVED") {
+      throw new PaymentRefundRequestError(
+        "AMBIGUOUS_RESULT",
+        input.attempt.id,
+        "Ryft refund result is uncertain; no second provider write was issued"
+      )
+    }
+
+    requestPhase = "PREFLIGHT"
+    const observed = await loadPaymentRefundServiceResult(input.attempt.id)
+    if (
+      observed.attempt.status !== input.attempt.status ||
+      observed.attempt.providerRefundId
+    ) {
+      return executeReservedPaymentRefund(input.attempt.id)
+    }
+    const claimed = await db.paymentOperation.updateMany({
+      where: {
+        id: operation.id,
+        status: "RESERVED",
+        attemptCount: 0,
+        providerResourceId: null,
+      },
+      data: {
+        status: "IN_PROGRESS",
+        attemptCount: { increment: 1 },
+        lastAttemptAt: new Date(),
+      },
+    })
+    if (claimed.count !== 1) {
+      throw new PaymentRefundRequestError(
+        "AMBIGUOUS_RESULT",
+        input.attempt.id,
+        "Another worker owns this Ryft refund; no duplicate provider write was issued"
+      )
+    }
+
+    requestPhase = "CREATE"
+    const transaction = await client.paymentSessions.refund(
+      paymentSessionId,
+      { amount: input.attempt.amountMinor, reason: input.attempt.reason },
+      { accountId: accountScopeId }
+    )
+    return reconcileExactRyftPaymentRefundAttempt({
+      attemptId: input.attempt.id,
+      paymentSessionId,
+      accountScopeId,
+      transaction,
+    })
+  } catch (error) {
+    if (error instanceof PaymentRefundRequestError) throw error
+    const definitive = requestPhase === "CREATE" && isDefinitiveRyftRefundFailure(error)
+    await recordRyftRefundRequestError({
+      attempt: input.attempt,
+      payment: input.payment,
+      error,
+      definitive,
+    })
+    throw new PaymentRefundRequestError(
+      definitive ? "DEFINITIVE_FAILURE" : "AMBIGUOUS_RESULT",
+      input.attempt.id,
+      definitive
+        ? "Ryft rejected the refund request"
+        : "Ryft refund result is uncertain; retry only reconciles and will not issue a blind second write",
+      { cause: error }
+    )
+  }
+}
+
 export async function executeReservedPaymentRefund(
   attemptId: string
 ): Promise<PaymentRefundServiceResult> {
@@ -974,6 +1485,15 @@ export async function executeReservedPaymentRefund(
   if (reservation.attempt.status === "FAILED" || reservation.attempt.status === "CANCELED") {
     throw new StripeRefundInvariantError(
       "A terminal failed/canceled attempt cannot be executed; reserve a new attempt"
+    )
+  }
+
+  if (reservation.payment.provider === "RYFT") {
+    return executeReservedRyftPaymentRefund(reservation)
+  }
+  if (reservation.payment.provider !== "STRIPE" || reservation.attempt.provider !== "STRIPE") {
+    throw new StripeRefundInvariantError(
+      "Refund provider does not match the immutable payment origin"
     )
   }
 
@@ -1085,6 +1605,183 @@ export async function requestPaymentRefund(
     reservePaymentRefundAttemptCore(tx, normalized)
   )
   return executeReservedPaymentRefund(reservation.attempt.id)
+}
+
+async function createOrFindExternalRyftRefundAttempt(input: {
+  payment: Payment
+  accountScopeId: string
+  snapshot: RyftRefundSnapshot
+  eventId: string
+  eventCreatedAt: Date
+}) {
+  return db.$transaction(async (tx) => {
+    await lockPayment(tx, input.payment.id)
+    const payment = await tx.payment.findUnique({ where: { id: input.payment.id } })
+    if (
+      !payment ||
+      payment.provider !== "RYFT" ||
+      payment.providerAccountScopeId !== input.accountScopeId
+    ) {
+      throw new StripeRefundInvariantError(
+        "External Ryft refund scope does not match its payment"
+      )
+    }
+    const existing = await tx.paymentRefund.findFirst({
+      where: {
+        provider: "RYFT",
+        providerAccountScopeId: input.accountScopeId,
+        providerRefundId: input.snapshot.providerRefundId,
+      },
+    })
+    if (existing) return existing
+
+    const refunds = await tx.paymentRefund.findMany({ where: { paymentId: payment.id } })
+    const aggregate = deriveRefundAggregateForPayment(payment, refunds)
+    if (input.snapshot.status !== "FAILED") {
+      assertPaymentRefundCapacity(aggregate, input.snapshot.amountMinor)
+    }
+    return tx.paymentRefund.create({
+      data: {
+        paymentId: payment.id,
+        studioId: payment.studioId,
+        operationKey: `ryft-external:${input.snapshot.providerRefundId}`,
+        attemptNumber: 1,
+        // Legacy non-null column retained for schema compatibility only. Ryft
+        // never sends or consumes this value as an idempotency key.
+        stripeIdempotencyKey: `ryft-existing:${input.snapshot.providerRefundId}`,
+        stripeProcessor: "PRIMARY",
+        stripeAccountScopeId: input.accountScopeId,
+        provider: "RYFT",
+        providerAccountScopeId: input.accountScopeId,
+        providerRefundId: input.snapshot.providerRefundId,
+        providerEventId: input.eventId,
+        amountMinor: input.snapshot.amountMinor,
+        currency: input.snapshot.currency.toLowerCase(),
+        source: PAYMENT_REFUND_SOURCE_RYFT_EXTERNAL,
+        reason: "Discovered from Ryft refund transaction reconciliation",
+        status: "REQUESTING",
+        requestedAt: input.snapshot.createdAt || input.eventCreatedAt,
+      },
+    })
+  })
+}
+
+/**
+ * Reconcile every provider refund transaction for one immutable Ryft Payment
+ * Session. This is called by the asynchronous webhook projection worker and is
+ * also safe to invoke from an operator reconciliation job.
+ */
+export async function reconcileRyftRefundEvent(input: {
+  accountScopeId: string
+  paymentSessionId: string
+  eventId: string
+  eventCreatedAt: Date
+}) {
+  const accountScopeId = requireNonEmpty(input.accountScopeId, "Ryft account scope")
+  const paymentSessionId = requireNonEmpty(
+    input.paymentSessionId,
+    "Ryft Payment Session id"
+  )
+  const payment = await db.payment.findFirst({
+    where: {
+      provider: "RYFT",
+      providerAccountScopeId: accountScopeId,
+      providerPaymentSessionId: paymentSessionId,
+    },
+  })
+  if (!payment) return { ignored: true as const, reason: "payment_not_found" as const }
+
+  const client = createRyftClient()
+  const [session, transactions] = await Promise.all([
+    client.paymentSessions.get(paymentSessionId, { accountId: accountScopeId }),
+    listAllRyftPaymentTransactions({ client, paymentSessionId, accountScopeId }),
+  ])
+  assertRyftRefundPaymentSession({
+    session,
+    expected: {
+      id: paymentSessionId,
+      amountMinor: requirePaymentAmountMinor(payment.amount),
+      currency: requirePaymentCurrency(payment.currency),
+    },
+  })
+
+  const refundTransactions = transactions
+    .filter((transaction) => String(transaction.type || "").toLowerCase() === "refund")
+    .sort(
+      (left, right) =>
+        Number(left.createdTimestamp || 0) - Number(right.createdTimestamp || 0)
+    )
+  for (const transaction of refundTransactions) {
+    const snapshot = snapshotRyftRefundTransaction(transaction, input.eventCreatedAt)
+    let attempt = await db.paymentRefund.findFirst({
+      where: {
+        paymentId: payment.id,
+        provider: "RYFT",
+        providerAccountScopeId: accountScopeId,
+        providerRefundId: snapshot.providerRefundId,
+      },
+    })
+    if (!attempt) {
+      const candidates = await db.paymentRefund.findMany({
+        where: {
+          paymentId: payment.id,
+          provider: "RYFT",
+          providerAccountScopeId: accountScopeId,
+          providerRefundId: null,
+          amountMinor: snapshot.amountMinor,
+          currency: snapshot.currency.toLowerCase(),
+          status: { in: ["REQUESTING", "PENDING", "REQUIRES_ACTION"] },
+          ...(snapshot.createdAt
+            ? { requestedAt: { lte: new Date(snapshot.createdAt.getTime() + 5_000) } }
+            : {}),
+        },
+        orderBy: { requestedAt: "asc" },
+      })
+      if (candidates.length > 1) {
+        throw new StripeRefundInvariantError(
+          "Ryft refund transaction matches multiple unpinned local attempts"
+        )
+      }
+      attempt =
+        candidates[0] ||
+        (await createOrFindExternalRyftRefundAttempt({
+          payment,
+          accountScopeId,
+          snapshot,
+          eventId: input.eventId,
+          eventCreatedAt: input.eventCreatedAt,
+        }))
+    }
+    await reconcileExactRyftPaymentRefundAttempt({
+      attemptId: attempt.id,
+      paymentSessionId,
+      accountScopeId,
+      transaction,
+      eventId: input.eventId,
+      completedAt: input.eventCreatedAt,
+    })
+  }
+
+  const result = await db.$transaction(async (tx) => {
+    await lockPayment(tx, payment.id)
+    const aggregate = await recomputePaymentRefundCompatibility(tx, payment.id)
+    return aggregate
+  })
+  const providerRefundedAmount = session.refundedAmount ?? 0
+  if (
+    !Number.isSafeInteger(providerRefundedAmount) ||
+    providerRefundedAmount !== result.succeededAmountMinor
+  ) {
+    throw new StripeRefundInvariantError(
+      "Ryft provider refund aggregate does not match the local succeeded refund ledger"
+    )
+  }
+  return {
+    ignored: false as const,
+    paymentId: payment.id,
+    aggregate: result,
+    transactionCount: refundTransactions.length,
+  }
 }
 
 async function findStrictlyScopedPayment(input: {

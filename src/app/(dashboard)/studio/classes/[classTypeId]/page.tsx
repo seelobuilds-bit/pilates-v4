@@ -149,7 +149,7 @@ export default function EditClassTypePage({
           fetch(`/api/studio/class-types/${resolvedParams.classTypeId}?${params.toString()}`),
           fetch("/api/studio/locations"),
           fetch("/api/studio/settings"),
-          fetch("/api/studio/stripe/accounts"),
+          fetch("/api/studio/payments/accounts"),
         ])
         
         if (!classTypeRes.ok) {

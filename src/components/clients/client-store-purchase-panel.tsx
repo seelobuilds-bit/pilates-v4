@@ -99,6 +99,7 @@ export function ClientStorePurchasePanel({
   const [quantity, setQuantity] = useState("1")
   const [collectionMethod, setCollectionMethod] = useState<"CARD_ON_FILE" | "TAP_TO_PAY">("CARD_ON_FILE")
   const [note, setNote] = useState("")
+  const [purchaseRequestId, setPurchaseRequestId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -150,11 +151,17 @@ export function ClientStorePurchasePanel({
     setSaving(true)
     setError(null)
     setSuccess(null)
+    const requestId = purchaseRequestId || crypto.randomUUID()
+    setPurchaseRequestId(requestId)
     try {
       const response = await fetch(endpointBase, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": requestId,
+        },
         body: JSON.stringify({
+          requestId,
           studioProductId: selectedProduct.id,
           variantId: selectedVariant?.variant.id || null,
           quantity: quantityValue,
@@ -163,13 +170,23 @@ export function ClientStorePurchasePanel({
         }),
       })
 
+      const payload = await response.json().catch(() => null)
       if (!response.ok) {
-        const payload = await response.json().catch(() => null)
+        if (payload?.retryableWithNewRequest === true) setPurchaseRequestId(null)
+        if (payload?.pending === true || payload?.order?.orderNumber) {
+          setError(
+            payload?.error ||
+              `Order ${payload?.order?.orderNumber || ""} is being reconciled. Do not create another order.`
+          )
+          await load()
+          return
+        }
+        setPurchaseRequestId(null)
         throw new Error(payload?.error || "Failed to create purchase")
       }
 
-      const payload = await response.json()
       setSuccess(`${payload.order?.orderNumber ? `Order ${payload.order.orderNumber}` : "Purchase"} saved to ${clientName}.`)
+      setPurchaseRequestId(null)
       setNote("")
       setQuantity("1")
       setSelectedVariantId("__none__")
@@ -221,6 +238,7 @@ export function ClientStorePurchasePanel({
                 <Label>Product</Label>
                 <Select
                   value={selectedProductId}
+                  disabled={purchaseRequestId !== null}
                   onValueChange={(value) => {
                     setSelectedProductId(value)
                     setSelectedVariantId("__none__")
@@ -242,7 +260,7 @@ export function ClientStorePurchasePanel({
               {selectedProduct?.variants.length ? (
                 <div className="space-y-2">
                   <Label>Variant</Label>
-                  <Select value={selectedVariantId} onValueChange={setSelectedVariantId}>
+                  <Select value={selectedVariantId} onValueChange={setSelectedVariantId} disabled={purchaseRequestId !== null}>
                     <SelectTrigger>
                       <SelectValue placeholder="Default product" />
                     </SelectTrigger>
@@ -269,7 +287,7 @@ export function ClientStorePurchasePanel({
                   max={Math.max(maxQuantity, 1)}
                   value={quantity}
                   onChange={(event) => setQuantity(event.target.value)}
-                  disabled={maxQuantity <= 0}
+                  disabled={maxQuantity <= 0 || purchaseRequestId !== null}
                 />
                 {selectedVariant?.variant.stockQuantity !== null &&
                   selectedVariant?.variant.stockQuantity !== undefined && (
@@ -279,7 +297,7 @@ export function ClientStorePurchasePanel({
 
               <div className="space-y-2">
                 <Label>Payment collection</Label>
-                <Select value={collectionMethod} onValueChange={(value) => setCollectionMethod(value as "CARD_ON_FILE" | "TAP_TO_PAY")}>
+                <Select value={collectionMethod} onValueChange={(value) => setCollectionMethod(value as "CARD_ON_FILE" | "TAP_TO_PAY")} disabled={purchaseRequestId !== null}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -296,6 +314,7 @@ export function ClientStorePurchasePanel({
                   rows={3}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
+                  disabled={purchaseRequestId !== null}
                   placeholder="Optional note for fulfilment or payment handoff"
                 />
               </div>
@@ -337,11 +356,11 @@ export function ClientStorePurchasePanel({
               <Button
                 className="hover:opacity-95"
                 style={brandSolidStyle}
-                disabled={saving || !selectedProduct || (productRequiresVariant && !selectedVariant) || maxQuantity <= 0 || !selectedProduct.product.inStock}
+                disabled={saving || purchaseRequestId !== null || !selectedProduct || (productRequiresVariant && !selectedVariant) || maxQuantity <= 0 || !selectedProduct.product.inStock}
                 onClick={() => void handleCreatePurchase()}
               >
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShoppingBag className="mr-2 h-4 w-4" />}
-                Add purchase to profile
+                {purchaseRequestId ? "Payment reconciliation pending" : "Add purchase to profile"}
               </Button>
             </div>
 

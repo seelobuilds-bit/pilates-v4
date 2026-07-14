@@ -33,6 +33,16 @@ import {
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
 import { getClientCreditBalance } from "@/lib/location-scoped-credits"
 import { buildBookingCashAllocations } from "@/lib/booking-cash-allocation"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { PAYMENT_PROVIDER_RYFT } from "@/lib/payments/provider"
+import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  buildRyftInitialRecurringDetail,
+  createRyftCheckoutPayment,
+  RyftPaymentOperationError,
+  type RyftCheckoutContext,
+} from "@/lib/ryft-payment-service"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -138,6 +148,7 @@ export async function POST(
         id: true,
         name: true,
         subdomain: true,
+        paymentProvider: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
         backupStripeEnabled: true,
@@ -217,24 +228,43 @@ export async function POST(
       classSessionQuantities.find((entry) => entry.classSessionId === sessionId)?.quantity || seatQuantity
     const totalBookedSeats = classSessionQuantities.reduce((sum, entry) => sum + entry.quantity, 0)
 
-    let client = await db.client.findFirst({
-      where: {
-        email: clientEmail,
-        studioId: studio.id,
-      },
+    const decodedClient = await verifyClientTokenFromRequest(request, subdomain)
+    if (!decodedClient || decodedClient.studioId !== studio.id) {
+      return NextResponse.json({ error: "Please sign in before booking" }, { status: 401 })
+    }
+    const client = await db.client.findFirst({
+      where: { id: decodedClient.clientId, studioId: studio.id, isActive: true },
     })
+    if (!client) {
+      return NextResponse.json({ error: "Client account not found" }, { status: 401 })
+    }
+    const canUseStoredPaymentMethod = true
 
-    const paymentRoute = resolveStripePaymentRoute(studio, {
-      locationId: classSession.location.id,
-      currency: studio.stripeCurrency,
-    })
-    try {
-      await verifyStripePaymentRouteCanCharge(paymentRoute)
-    } catch (error) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : "This studio has not set up payments yet" },
-        { status: 400 }
-      )
+    const provider = resolvePaymentProviderForStudio(studio)
+    const stripePaymentRoute =
+      provider === PAYMENT_PROVIDER_RYFT
+        ? null
+        : resolveStripePaymentRoute(studio, {
+            locationId: classSession.location.id,
+            currency: studio.stripeCurrency,
+          })
+    const ryftPaymentRoute =
+      provider === PAYMENT_PROVIDER_RYFT
+        ? await resolveRyftPaymentRoute({
+            studioId: studio.id,
+            locationId: classSession.location.id,
+            currency: studio.stripeCurrency,
+          })
+        : null
+    if (stripePaymentRoute) {
+      try {
+        await verifyStripePaymentRouteCanCharge(stripePaymentRoute)
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "This studio has not set up payments yet" },
+          { status: 400 }
+        )
+      }
     }
 
     const bookingFlow = resolveClassBookingFlowForLocation({
@@ -261,7 +291,7 @@ export async function POST(
         : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
     const autoRenew =
       bookingType === "pack" && "autoRenewEnabled" in bookingOffer
-        ? bookingOffer.autoRenewEnabled && rawAutoRenew === true
+        ? bookingOffer.autoRenewEnabled === true && rawAutoRenew === true
         : bookingType === "pack"
           ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
           : false
@@ -294,24 +324,6 @@ export async function POST(
       bookingStartDate,
     }))) {
       return NextResponse.json({ error: "This class is outside the studio booking window" }, { status: 400 })
-    }
-
-    if (!client && waitlistClaimId) {
-      return NextResponse.json(
-        { error: "Please sign in again to claim your waitlist spot" },
-        { status: 400 }
-      )
-    }
-
-    if (!client) {
-      client = await db.client.create({
-        data: {
-          email: clientEmail,
-          firstName: clientFirstName,
-          lastName: clientLastName,
-          studioId: studio.id,
-        },
-      })
     }
 
     const existingBooking = await db.booking.findFirst({
@@ -380,27 +392,31 @@ export async function POST(
       return validWaitlistClaim?.id || null
     })
 
-    const runtime = getStripeRuntimeForRoute(paymentRoute)
-    const stripe = runtime.stripe
-    const stripeCustomerId = await ensureStripeCustomerForRuntime({
-      runtime,
-      legacyStudioStripeAccountId: studio.stripeAccountId,
-      client: {
-        id: client.id,
-        email: client.email,
-        firstName: client.firstName,
-        lastName: client.lastName,
-        studioId: studio.id,
-        stripeCustomerId: client.stripeCustomerId,
-      },
-    })
-    const savedCard = await resolveCustomerCardOnFileForRuntime({
-      runtime,
-      customerId: stripeCustomerId,
-    }).catch((error) => {
-      console.error("Failed to resolve saved card for booking checkout:", error)
-      return null
-    })
+    const runtime = stripePaymentRoute ? getStripeRuntimeForRoute(stripePaymentRoute) : null
+    const stripe = runtime?.stripe || null
+    const stripeCustomerId = runtime
+      ? await ensureStripeCustomerForRuntime({
+          runtime,
+          legacyStudioStripeAccountId: studio.stripeAccountId,
+          client: {
+            id: client.id,
+            email: client.email,
+            firstName: client.firstName,
+            lastName: client.lastName,
+            studioId: studio.id,
+            stripeCustomerId: client.stripeCustomerId,
+          },
+        })
+      : null
+    const savedCard = canUseStoredPaymentMethod && runtime && stripeCustomerId
+      ? await resolveCustomerCardOnFileForRuntime({
+          runtime,
+          customerId: stripeCustomerId,
+        }).catch((error) => {
+          console.error("Failed to resolve saved card for booking checkout:", error)
+          return null
+        })
+      : null
 
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     let attributedTrackingCode: string | null = null
@@ -417,7 +433,9 @@ export async function POST(
       }
     }
 
-    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(
+      ryftPaymentRoute?.currency || stripePaymentRoute?.currency || studio.stripeCurrency
+    )
     const unitClassPriceMinor = toMinorCurrencyAmount(classSession.classType.price, currency)
     const bookingSeatPrices = orderedClassSessions.flatMap((session) => {
       const sessionFlow = resolveClassBookingFlowForLocation({
@@ -508,6 +526,80 @@ export async function POST(
         creditFundedSeatCount: creditsPerInterval + existingCreditsApplied,
         currency,
       })
+      const recurringContext: RyftCheckoutContext = {
+        kind: "booking",
+        storedCredentialUsage: "RECURRING",
+        consentSource: "booking_membership_checkout",
+        requiresStoredCredential: true,
+        clientId: client.id,
+        studioId: studio.id,
+        classSessionId: classSession.id,
+        classSessionIds,
+        classSessionQuantities,
+        sessionCount: orderedClassSessions.length,
+        className: classSession.classType.name,
+        classDate: new Date(classSession.startTime).toISOString(),
+        teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
+        locationName: classSession.location.name,
+        locationId: classSession.location.id,
+        bookingType: "recurring",
+        offerId: bookingOffer.id,
+        offerLabel: recurringLabel,
+        creditsPurchased: creditsPerInterval,
+        includedCredits: creditsPerInterval,
+        existingCreditsApplied,
+        offerBaseAmountMajor: recurringBaseAmount,
+        extraDropInAmountMajor: recurringTotalAmount - recurringBaseAmount,
+        quantity: seatQuantity,
+        totalBookedSeats,
+        autoRenew: true,
+        recurringInterval: bookingOffer.billingInterval,
+        recurringIntervalCount: bookingOffer.intervalCount,
+        currentIntervalStart: intervalStart.toISOString(),
+        currentIntervalEnd: intervalEnd.toISOString(),
+        nextChargeAt: intervalEnd.toISOString(),
+        waitlistClaimId: validWaitlistClaimId,
+        trackingCode: attributedTrackingCode,
+      }
+      if (ryftPaymentRoute) {
+        const checkout = await createRyftCheckoutPayment({
+          studioId: studio.id,
+          client: {
+            id: client.id,
+            email: client.email,
+            firstName: client.firstName,
+            lastName: client.lastName,
+            phone: client.phone,
+            studioId: studio.id,
+          },
+          route: ryftPaymentRoute,
+          amountMinor: recurringAmountMinor,
+          currency,
+          description: `${classSession.classType.name} - ${recurringLabel}`,
+          checkoutContext: recurringContext,
+          paymentType: "Recurring",
+          rebillingDetail: buildRyftInitialRecurringDetail({
+            intervalStart,
+            intervalEnd,
+          }),
+          returnUrl: `${request.nextUrl.origin}/${subdomain}/book`,
+          merchantName: studio.name,
+          paymentOverrides: {
+            bookingCashAllocations: bookingCashAllocations as never,
+          },
+        })
+        return NextResponse.json({
+          ...checkout,
+          bookingType: "recurring",
+          offerId: bookingOffer.id,
+          creditsPurchased: creditsPerInterval,
+          quantity: seatQuantity,
+          autoRenew: true,
+        })
+      }
+      if (!stripe || !runtime || !stripePaymentRoute || !stripeCustomerId) {
+        throw new Error("Stripe payment runtime is unavailable")
+      }
       const paymentIntent = await stripe.paymentIntents.create(
         {
           amount: recurringAmountMinor,
@@ -550,7 +642,7 @@ export async function POST(
             currentIntervalEnd: intervalEnd.toISOString(),
             nextChargeAt: intervalEnd.toISOString(),
             waitlistClaimId: validWaitlistClaimId || "",
-            ...getStripeMetadata(paymentRoute.processor),
+            ...getStripeMetadata(stripePaymentRoute.processor),
             ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
           },
         },
@@ -563,8 +655,8 @@ export async function POST(
           currency,
           status: "PENDING",
           stripePaymentIntentId: paymentIntent.id,
-          stripeConnectedAccountId: paymentRoute.accountScopeId,
-          stripeProcessor: paymentRoute.processor,
+          stripeConnectedAccountId: stripePaymentRoute.accountScopeId,
+          stripeProcessor: stripePaymentRoute.processor,
           description: `${classSession.classType.name} - ${recurringLabel}`,
           bookingCashAllocations,
           studioId: studio.id,
@@ -573,6 +665,7 @@ export async function POST(
       })
 
       return NextResponse.json({
+        provider: "STRIPE",
         clientSecret: paymentIntent.client_secret,
         paymentIntentId: paymentIntent.id,
         paymentId: payment.id,
@@ -581,6 +674,7 @@ export async function POST(
         amount: recurringAmountMinor,
         currency,
         savedCard,
+        savedPaymentMethod: savedCard,
         bookingType: "recurring",
         offerId: bookingOffer.id,
         creditsPurchased: creditsPerInterval,
@@ -622,6 +716,90 @@ export async function POST(
       )
     }
 
+    const checkoutContext: RyftCheckoutContext = {
+      kind: "booking",
+      storedCredentialUsage:
+        bookingType === "pack" && autoRenew ? "UNSCHEDULED" : undefined,
+      savedCredentialUsage:
+        bookingType === "pack" && autoRenew
+          ? undefined
+          : canUseStoredPaymentMethod
+            ? "UNSCHEDULED"
+            : undefined,
+      consentSource:
+        bookingType === "pack" && autoRenew
+          ? "booking_pack_auto_renew_checkout"
+          : undefined,
+      requiresStoredCredential: bookingType === "pack" && autoRenew,
+      clientId: client.id,
+      studioId: studio.id,
+      classSessionId: classSession.id,
+      classSessionIds,
+      classSessionQuantities,
+      sessionCount: orderedClassSessions.length,
+      className: classSession.classType.name,
+      classDate: new Date(classSession.startTime).toISOString(),
+      teacherName: `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
+      locationName: classSession.location.name,
+      locationId: classSession.location.id,
+      bookingType,
+      offerId: bookingOffer.id,
+      offerLabel: bookingOffer.label,
+      creditsPurchased,
+      includedCredits: creditsPurchased,
+      existingCreditsApplied,
+      offerBaseAmountMajor: baseTotalAmount,
+      extraDropInAmountMajor: totalAmount - baseTotalAmount,
+      quantity: seatQuantity,
+      totalBookedSeats,
+      packSize: bookingType === "pack" || bookingType === "intro" ? packSize : null,
+      autoRenew: bookingType === "pack" ? autoRenew : false,
+      packExpiresAfterDays:
+        (bookingType === "pack" || bookingType === "intro") &&
+        "expiresAfterDays" in bookingOffer &&
+        bookingOffer.expiresAfterDays
+          ? bookingOffer.expiresAfterDays
+          : null,
+      unitClassPriceMinor,
+      waitlistClaimId: validWaitlistClaimId,
+      trackingCode: attributedTrackingCode,
+    }
+    if (ryftPaymentRoute) {
+      const checkout = await createRyftCheckoutPayment({
+        studioId: studio.id,
+        client: {
+          id: client.id,
+          email: client.email,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          phone: client.phone,
+          studioId: studio.id,
+        },
+        route: ryftPaymentRoute,
+        amountMinor,
+        currency,
+        description: `${classSession.classType.name} - ${bookingOffer.label}`,
+        checkoutContext,
+        paymentType:
+          bookingType === "pack" && autoRenew ? "Unscheduled" : "Standard",
+        returnUrl: `${request.nextUrl.origin}/${subdomain}/book`,
+        merchantName: studio.name,
+        paymentOverrides: {
+          bookingCashAllocations: bookingCashAllocations as never,
+        },
+      })
+      return NextResponse.json({
+        ...checkout,
+        bookingType,
+        offerId: bookingOffer.id,
+        creditsPurchased,
+        quantity: seatQuantity,
+        autoRenew: bookingType === "pack" ? autoRenew : false,
+      })
+    }
+    if (!stripe || !runtime || !stripePaymentRoute || !stripeCustomerId) {
+      throw new Error("Stripe payment runtime is unavailable")
+    }
     const paymentIntent = await stripe.paymentIntents.create(
       {
         amount: amountMinor,
@@ -662,7 +840,7 @@ export async function POST(
           unitClassPriceCents: String(unitClassPriceMinor),
           unitClassPriceMinor: String(unitClassPriceMinor),
           waitlistClaimId: validWaitlistClaimId || "",
-          ...getStripeMetadata(paymentRoute.processor),
+          ...getStripeMetadata(stripePaymentRoute.processor),
           ...(attributedTrackingCode ? { trackingCode: attributedTrackingCode } : {}),
         },
       },
@@ -675,8 +853,8 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
-        stripeConnectedAccountId: paymentRoute.accountScopeId,
-        stripeProcessor: paymentRoute.processor,
+        stripeConnectedAccountId: stripePaymentRoute.accountScopeId,
+        stripeProcessor: stripePaymentRoute.processor,
         description: `${classSession.classType.name} - ${bookingOffer.label}`,
         bookingCashAllocations,
         studioId: studio.id,
@@ -685,6 +863,7 @@ export async function POST(
     })
 
     return NextResponse.json({
+      provider: "STRIPE",
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
@@ -693,6 +872,7 @@ export async function POST(
       amount: amountMinor,
       currency,
       savedCard,
+      savedPaymentMethod: savedCard,
       bookingType,
       offerId: bookingOffer.id,
       creditsPurchased,
@@ -702,7 +882,11 @@ export async function POST(
   } catch (error) {
     console.error("Error creating payment intent:", error)
     const message = error instanceof Error ? error.message : "Failed to create payment"
-    if (message === "Class is full" || message === "Waitlist claim is no longer available") {
+    if (
+      message === "Class is full" ||
+      message === "Waitlist claim is no longer available" ||
+      (error instanceof RyftPaymentOperationError && !error.ambiguous)
+    ) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })

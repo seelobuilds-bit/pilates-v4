@@ -28,7 +28,8 @@ export function isMobileAuthConfigured() {
 }
 
 export function signMobileToken(
-  payload: Omit<MobileTokenPayload, "iat" | "exp">
+  payload: Omit<MobileTokenPayload, "iat" | "exp">,
+  options: { expiresInSeconds?: number } = {},
 ): string | null {
   if (!isMobileAuthConfigured()) {
     console.error("MOBILE_JWT_SECRET (or JWT_SECRET/NEXTAUTH_SECRET fallback) is not configured")
@@ -36,7 +37,7 @@ export function signMobileToken(
   }
 
   return sign(payload, MOBILE_JWT_SECRET, {
-    expiresIn: MOBILE_TOKEN_TTL_SECONDS,
+    expiresIn: options.expiresInSeconds || MOBILE_TOKEN_TTL_SECONDS,
   })
 }
 

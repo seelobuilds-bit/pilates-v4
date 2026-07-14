@@ -7,6 +7,12 @@ import { setCustomerDefaultCardOnFileForRuntime } from "@/lib/stripe-card-on-fil
 import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
 import { grantClientCredits } from "@/lib/location-scoped-credits"
 import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
+import { PAYMENT_PROVIDER_RYFT } from "@/lib/payments/provider"
+import {
+  RyftPaymentNotCompleteError,
+  RyftPaymentOperationError,
+} from "@/lib/ryft-payment-service"
+import { confirmAndFulfilCapturedRyftCheckout } from "@/lib/ryft-captured-fulfillment"
 
 function parsePositiveInt(value: unknown, fallback: number) {
   const parsed = Number.parseInt(String(value || ""), 10)
@@ -26,6 +32,15 @@ function addDays(start: Date, days: number | null) {
   return next
 }
 
+function metadataString(metadata: Record<string, unknown>, key: string, fallback = "") {
+  const value = metadata[key]
+  return typeof value === "string" && value ? value : fallback
+}
+
+function metadataBoolean(metadata: Record<string, unknown>, key: string) {
+  return metadata[key] === true || metadata[key] === "true"
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ subdomain: string }> }
@@ -33,11 +48,20 @@ export async function POST(
   try {
     const { subdomain } = await params
     const body = await request.json()
-    const paymentIntentId = typeof body?.paymentIntentId === "string" ? body.paymentIntentId : null
+    const paymentIntentId =
+      typeof body?.providerPaymentId === "string"
+        ? body.providerPaymentId
+        : typeof body?.paymentReference === "string"
+          ? body.paymentReference
+          : typeof body?.paymentSessionId === "string"
+            ? body.paymentSessionId
+            : typeof body?.paymentIntentId === "string"
+              ? body.paymentIntentId
+              : null
     const paymentId = typeof body?.paymentId === "string" ? body.paymentId : null
 
     if (!paymentIntentId || !paymentId) {
-      return NextResponse.json({ error: "paymentIntentId and paymentId are required" }, { status: 400 })
+      return NextResponse.json({ error: "payment reference and paymentId are required" }, { status: 400 })
     }
 
     const studio = await db.studio.findUnique({
@@ -46,6 +70,7 @@ export async function POST(
         id: true,
         name: true,
         subdomain: true,
+        paymentProvider: true,
         stripeAccountId: true,
         locationScopedCreditsEnabled: true,
       },
@@ -74,30 +99,75 @@ export async function POST(
     if (!payment) {
       return NextResponse.json({ error: "Payment record not found" }, { status: 404 })
     }
+    const paymentProvider = payment.provider
+    if (paymentProvider === PAYMENT_PROVIDER_RYFT) {
+      const fulfilment = await confirmAndFulfilCapturedRyftCheckout({
+        paymentId: payment.id,
+        paymentSessionId: paymentIntentId,
+      })
+      if (fulfilment.kind !== "credits_only") {
+        return NextResponse.json({ error: "Payment context mismatch" }, { status: 409 })
+      }
+      if (fulfilment.outcome === "ROLLED_BACK") {
+        const refund = fulfilment.refund
+        return NextResponse.json(
+          {
+            error: "The payment was captured without the reusable card required for this purchase and has been rolled back.",
+            refundStatus: refund.refundStatus,
+          },
+          { status: 409 }
+        )
+      }
+      const result = fulfilment.result
+      return NextResponse.json({
+        success: true,
+        creditsPurchased: result.creditsPurchased,
+        locationName: result.locationName,
+        offerLabel: result.offerLabel,
+        balanceAfter: result.balanceAfter,
+      })
+    }
+
+    let providerPaymentMethodId: string | null = null
+    let providerCustomerId: string | null = null
+    let providerAccountScopeId: string | null = null
+    let stripeChargeId: string | null = null
+    let stripeRuntime: ReturnType<typeof getStripeRuntime> | null = null
+
     if (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== paymentIntentId) {
       return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
     }
-
     const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
     if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
     }
-
-    const runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
-    const stripe = runtime.stripe
-    const paymentIntent = await stripe.paymentIntents.retrieve(
+    stripeRuntime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
+    const paymentIntent = await stripeRuntime.stripe.paymentIntents.retrieve(
       paymentIntentId,
-      getStripeRequestOptions(runtime)
+      getStripeRequestOptions(stripeRuntime)
     )
-
     if (paymentIntent.status !== "succeeded") {
       return NextResponse.json({
         error: "Payment not completed",
         status: paymentIntent.status,
       }, { status: 400 })
     }
+    const metadata: Record<string, unknown> = paymentIntent.metadata || {}
+    providerPaymentMethodId =
+      typeof paymentIntent.payment_method === "string"
+        ? paymentIntent.payment_method
+        : paymentIntent.payment_method?.id || null
+    providerCustomerId =
+      typeof paymentIntent.customer === "string"
+        ? paymentIntent.customer
+        : paymentIntent.customer?.id || null
+    providerAccountScopeId = stripeRuntime.accountScopeId
+    stripeChargeId =
+      typeof paymentIntent.latest_charge === "string"
+        ? paymentIntent.latest_charge
+        : paymentIntent.latest_charge?.id || null
 
-    if (paymentIntent.metadata?.purchaseKind !== "credits_only") {
+    if (metadataString(metadata, "purchaseKind") !== "credits_only") {
       return NextResponse.json({ error: "This payment is not a credit purchase" }, { status: 400 })
     }
 
@@ -105,37 +175,30 @@ export async function POST(
       return NextResponse.json({
         success: true,
         creditsPurchased: payment.creditLedger.reduce((sum, row) => sum + Math.max(0, row.delta), 0),
-        locationName: paymentIntent.metadata.locationName || "Location",
-        offerLabel: paymentIntent.metadata.offerLabel || "Credits",
+        locationName: metadataString(metadata, "locationName", "Location"),
+        offerLabel: metadataString(metadata, "offerLabel", "Credits"),
       })
     }
 
-    const metadata = paymentIntent.metadata || {}
-    const clientId = metadata.clientId || decoded.clientId
-    const locationId = metadata.locationId || null
-    const locationName = metadata.locationName || "Location"
-    const classTypeName = metadata.classTypeName || "Class"
-    const bookingType = metadata.bookingType || "single"
-    const offerLabel = metadata.offerLabel || "Credits"
+    const clientId = metadataString(metadata, "clientId", decoded.clientId)
+    const locationId = metadataString(metadata, "locationId") || null
+    const locationName = metadataString(metadata, "locationName", "Location")
+    const classTypeName = metadataString(metadata, "classTypeName", "Class")
+    const bookingType = metadataString(metadata, "bookingType", "single")
+    const offerLabel = metadataString(metadata, "offerLabel", "Credits")
     const creditsPurchased = parsePositiveInt(metadata.creditsPurchased, 1)
     const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
-    const stripePaymentMethodId =
-      typeof paymentIntent.payment_method === "string"
-        ? paymentIntent.payment_method
-        : paymentIntent.payment_method?.id || null
-    const stripeCustomerId =
-      typeof paymentIntent.customer === "string"
-        ? paymentIntent.customer
-        : paymentIntent.customer?.id || null
+    const stripePaymentMethodId = providerPaymentMethodId
+    const stripeCustomerId = providerCustomerId
 
     if (clientId !== decoded.clientId) {
       return NextResponse.json({ error: "Payment does not belong to this client" }, { status: 400 })
     }
 
-    if (stripePaymentMethodId && stripeCustomerId) {
+    if (stripeRuntime && stripePaymentMethodId && stripeCustomerId) {
       try {
         await setCustomerDefaultCardOnFileForRuntime({
-          runtime,
+          runtime: stripeRuntime,
           customerId: stripeCustomerId,
           paymentMethodId: stripePaymentMethodId,
         })
@@ -149,17 +212,16 @@ export async function POST(
         where: { id: payment.id },
         data: {
           status: "SUCCEEDED",
-          stripeChargeId: paymentIntent.latest_charge as string,
+          stripeChargeId,
           stripePaymentIntentId: paymentIntentId,
-          stripeConnectedAccountId: runtime.accountScopeId,
-          stripeProcessor: runtime.processor,
+          stripeConnectedAccountId: stripeRuntime.accountScopeId,
+          stripeProcessor: stripeRuntime.processor,
         },
       })
 
       const grantKind = bookingType === "recurring" ? ClientCreditGrantKind.MEMBERSHIP : ClientCreditGrantKind.PACK
       const startsAt = parseDate(metadata.currentIntervalStart, new Date()) || new Date()
       const currentIntervalEnd = parseDate(metadata.currentIntervalEnd)
-      const nextChargeAt = parseDate(metadata.nextChargeAt)
       const expiresAfterDays = parsePositiveInt(metadata.packExpiresAfterDays, 0) || null
       const expiresAt =
         bookingType === "recurring"
@@ -202,7 +264,7 @@ export async function POST(
       return { grantId: grantResult.grantId, balanceAfter: grantResult.balanceAfter }
     })
 
-    if (bookingType === "pack" && metadata.autoRenew === "true" && stripePaymentMethodId) {
+    if (bookingType === "pack" && metadataBoolean(metadata, "autoRenew") && providerPaymentMethodId) {
       const expiresAfterDays = parsePositiveInt(metadata.packExpiresAfterDays, 0) || null
       await upsertClientPackAutoRenewPlan({
         studioId: studio.id,
@@ -214,9 +276,14 @@ export async function POST(
         pricePerCycle: paymentAmount,
         currency: payment.currency,
         stripePaymentMethodId,
-        stripeConnectedAccountId: runtime.accountScopeId,
-        stripeProcessor: runtime.processor,
+        stripeConnectedAccountId: stripeRuntime?.accountScopeId || null,
+        stripeProcessor: stripeRuntime?.processor,
         stripeCustomerId,
+        paymentProvider,
+        providerAccountScopeId,
+        providerCustomerId,
+        providerPaymentMethodId,
+        initialProviderPaymentId: paymentIntentId,
         locationId,
         expiresAfterDays,
       })
@@ -237,9 +304,14 @@ export async function POST(
         pricePerCycle: paymentAmount,
         currency: payment.currency,
         stripePaymentMethodId: stripePaymentMethodId || undefined,
-        stripeConnectedAccountId: runtime.accountScopeId,
-        stripeProcessor: runtime.processor,
+        stripeConnectedAccountId: stripeRuntime?.accountScopeId || null,
+        stripeProcessor: stripeRuntime?.processor,
         stripeCustomerId,
+        paymentProvider,
+        providerAccountScopeId,
+        providerCustomerId,
+        providerPaymentMethodId,
+        initialProviderPaymentId: paymentIntentId,
         nextChargeAt,
         locationId,
         title: offerLabel,
@@ -272,6 +344,18 @@ export async function POST(
     })
   } catch (error) {
     console.error("Error confirming credit purchase:", error)
+    if (error instanceof RyftPaymentNotCompleteError) {
+      return NextResponse.json(
+        { error: error.message, status: error.status },
+        { status: error.status === "PendingAction" ? 402 : 409 }
+      )
+    }
+    if (error instanceof RyftPaymentOperationError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.code === "RYFT_PAYMENT_NOT_FOUND" ? 404 : 409 }
+      )
+    }
     return NextResponse.json({ error: "Failed to confirm credit purchase" }, { status: 500 })
   }
 }

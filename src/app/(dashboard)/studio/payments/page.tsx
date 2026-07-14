@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -73,6 +73,8 @@ function maskStripeAccountId(accountId: string | null | undefined) {
 export default function PaymentsPage() {
   const { data: session } = useSession()
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const legacyStripeRequested = searchParams.get("provider") === "stripe"
   const isDemoSession = session?.user?.isDemoSession === true
   const [stripeStatus, setStripeStatus] = useState<StripeStatus | null>(null)
   const [stripeAccounts, setStripeAccounts] = useState<StudioStripeAccountRecord[]>([])
@@ -90,6 +92,8 @@ export default function PaymentsPage() {
   const [collectionMode, setCollectionMode] = useState<"CARD_ON_FILE" | "TAP_TO_PAY">("CARD_ON_FILE")
   const [submittingCharge, setSubmittingCharge] = useState(false)
   const [chargeFeedback, setChargeFeedback] = useState<string | null>(null)
+  const [paymentProvider, setPaymentProvider] = useState<"STRIPE" | "RYFT" | null>(null)
+  const [providerLoadError, setProviderLoadError] = useState<string | null>(null)
 
   const activeStripeAccounts = stripeAccounts.filter((account) => account.status !== "DISABLED" && !account.disabledAt)
   const selectedStripeAccount =
@@ -125,23 +129,53 @@ export default function PaymentsPage() {
   }, [])
 
   useEffect(() => {
-    fetchStripeStatus()
-    fetchStripeAccounts()
-  }, [])
+    let cancelled = false
+
+    const loadDashboard = async () => {
+      try {
+        const response = await fetch("/api/studio/ryft/provider", { cache: "no-store" })
+        if (!response.ok) throw new Error("Unable to determine the studio payment provider")
+        const value = await response.json()
+        const provider = value?.paymentProvider === "RYFT" ? "RYFT" : "STRIPE"
+        if (cancelled) return
+        setPaymentProvider(provider)
+
+        if (provider === "RYFT" && !legacyStripeRequested) {
+          setLoading(false)
+          setAccountsLoading(false)
+          router.replace("/studio/payments/ryft")
+          return
+        }
+
+        await Promise.all([fetchStripeStatus(), fetchStripeAccounts()])
+      } catch (error) {
+        console.error("Error loading payment provider:", error)
+        if (cancelled) return
+        setProviderLoadError("We could not safely determine which payment provider is active. Refresh this page before managing payments.")
+        setLoading(false)
+        setAccountsLoading(false)
+      }
+    }
+
+    void loadDashboard()
+    return () => {
+      cancelled = true
+    }
+  }, [legacyStripeRequested, router])
 
   useEffect(() => {
-    if (selectedAccountReady) {
+    if ((paymentProvider === "STRIPE" || legacyStripeRequested) && selectedAccountReady) {
       initializeStripeConnect(selectedSessionAccountRecordId)
     } else {
       setStripeConnectInstance(null)
     }
-  }, [selectedAccountReady, selectedSessionAccountRecordId])
+  }, [legacyStripeRequested, paymentProvider, selectedAccountReady, selectedSessionAccountRecordId])
 
   useEffect(() => {
-    if (selectedAccountReady) {
+    if ((paymentProvider === "STRIPE" || legacyStripeRequested) && selectedAccountReady) {
       void fetchClients(clientSearch)
     }
-  }, [selectedAccountReady, clientSearch])
+  }, [clientSearch, legacyStripeRequested, paymentProvider, selectedAccountReady])
 
   const fetchStripeStatus = async () => {
     try {
@@ -202,7 +236,7 @@ export default function PaymentsPage() {
     try {
       const params = new URLSearchParams()
       if (search.trim()) params.set("search", search.trim())
-      const res = await fetch(`/api/studio/stripe/charge?${params.toString()}`)
+      const res = await fetch(`/api/studio/payments/charge?${params.toString()}`)
       if (res.ok) {
         const data = await res.json()
         setClients(data.clients || [])
@@ -230,7 +264,7 @@ export default function PaymentsPage() {
 
     setSubmittingCharge(true)
     try {
-      const res = await fetch("/api/studio/stripe/charge", {
+      const res = await fetch("/api/studio/payments/charge", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -240,6 +274,7 @@ export default function PaymentsPage() {
           amount,
           description: manualDescription,
           mode: collectionMode,
+          requestId: crypto.randomUUID(),
         }),
       })
 
@@ -318,7 +353,18 @@ export default function PaymentsPage() {
     }
   }
 
-  if (loading) {
+  if (providerLoadError) {
+    return (
+      <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
+        <div role="alert" className="mx-auto mt-16 max-w-xl rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+          <p className="font-semibold">Payment provider unavailable</p>
+          <p className="mt-1">{providerLoadError}</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (loading || paymentProvider === null || (paymentProvider === "RYFT" && !legacyStripeRequested)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
@@ -512,6 +558,12 @@ export default function PaymentsPage() {
   // Connected - show dashboard
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
+      {paymentProvider === "RYFT" && legacyStripeRequested ? (
+        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Legacy Stripe reconciliation</p>
+          <p className="mt-1">Ryft remains active for all new payments. This view only exposes historical Stripe account reporting and payouts.</p>
+        </div>
+      ) : null}
       <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
@@ -529,6 +581,13 @@ export default function PaymentsPage() {
           >
             <Settings className="h-4 w-4 mr-2" />
             Settings
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.push("/studio/payments/ryft")}
+          >
+            Test Ryft
           </Button>
         </div>
       </div>
@@ -617,17 +676,19 @@ export default function PaymentsPage() {
           <Banknote className="h-4 w-4 inline mr-2" />
           Payouts
         </button>
-        <button
-          onClick={() => setActiveTab("collection")}
-          className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === "collection"
-              ? "bg-violet-600 text-white"
-              : "bg-white text-gray-600 hover:bg-gray-100"
-          }`}
-        >
-          <Smartphone className="h-4 w-4 inline mr-2" />
-          Collection Modes
-        </button>
+        {paymentProvider === "STRIPE" ? (
+          <button
+            onClick={() => setActiveTab("collection")}
+            className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              activeTab === "collection"
+                ? "bg-violet-600 text-white"
+                : "bg-white text-gray-600 hover:bg-gray-100"
+            }`}
+          >
+            <Smartphone className="h-4 w-4 inline mr-2" />
+            Collection Modes
+          </button>
+        ) : null}
       </div>
 
       {stripeConnectInstance ? (
@@ -695,7 +756,7 @@ export default function PaymentsPage() {
             </Card>
           )}
 
-          {activeTab === "collection" && (
+          {paymentProvider === "STRIPE" && activeTab === "collection" && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
                 <Card className="border-0 shadow-sm">

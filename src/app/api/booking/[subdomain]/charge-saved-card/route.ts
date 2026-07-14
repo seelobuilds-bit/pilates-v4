@@ -7,6 +7,13 @@ import {
   getStripeRuntime,
   STRIPE_PROCESSOR_PRIMARY,
 } from "@/lib/stripe-payment-processor"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { PAYMENT_PROVIDER_RYFT } from "@/lib/payments/provider"
+import {
+  chargeRyftSavedPaymentMethod,
+  RyftPaymentNotCompleteError,
+  RyftPaymentOperationError,
+} from "@/lib/ryft-payment-service"
 
 export async function POST(
   request: NextRequest,
@@ -28,6 +35,7 @@ export async function POST(
       select: {
         id: true,
         subdomain: true,
+        paymentProvider: true,
         stripeAccountId: true,
       },
     })
@@ -50,6 +58,9 @@ export async function POST(
       select: {
         id: true,
         status: true,
+        provider: true,
+        providerPaymentSessionId: true,
+        providerAccountScopeId: true,
         stripePaymentIntentId: true,
         stripeConnectedAccountId: true,
         stripeProcessor: true,
@@ -80,6 +91,20 @@ export async function POST(
       return NextResponse.json({ error: "Payment not found" }, { status: 404 })
     }
 
+    const configuredProvider = resolvePaymentProviderForStudio(studio)
+    if (payment.provider !== configuredProvider) {
+      return NextResponse.json({ error: "Payment provider mismatch" }, { status: 409 })
+    }
+    if (configuredProvider === PAYMENT_PROVIDER_RYFT) {
+      const result = await chargeRyftSavedPaymentMethod({
+        studioId: studio.id,
+        clientId: decoded.clientId,
+        paymentId: payment.id,
+        returnUrl: `${request.nextUrl.origin}/${subdomain}/account`,
+      })
+      return NextResponse.json({ success: true, ...result })
+    }
+
     if (!payment.stripePaymentIntentId) {
       return NextResponse.json({ error: "Payment is not ready yet" }, { status: 400 })
     }
@@ -87,6 +112,8 @@ export async function POST(
     if (payment.status === "SUCCEEDED") {
       return NextResponse.json({
         success: true,
+        provider: "STRIPE",
+        providerPaymentId: payment.stripePaymentIntentId,
         paymentIntentId: payment.stripePaymentIntentId,
         status: "succeeded",
       })
@@ -139,6 +166,8 @@ export async function POST(
     if (paymentIntent.status === "succeeded") {
       return NextResponse.json({
         success: true,
+        provider: "STRIPE",
+        providerPaymentId: paymentIntent.id,
         paymentIntentId: paymentIntent.id,
         status: paymentIntent.status,
       })
@@ -163,6 +192,18 @@ export async function POST(
     )
   } catch (error) {
     console.error("Failed to charge saved card:", error)
+    if (error instanceof RyftPaymentNotCompleteError) {
+      return NextResponse.json(
+        { error: error.message, status: error.status },
+        { status: error.status === "PendingAction" ? 402 : 409 }
+      )
+    }
+    if (error instanceof RyftPaymentOperationError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.code === "RYFT_SAVED_METHOD_MISSING" ? 400 : 409 }
+      )
+    }
     return NextResponse.json(
       { error: "Saved card payment could not be completed. Please use the card form below." },
       { status: 500 }

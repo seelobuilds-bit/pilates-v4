@@ -8,7 +8,7 @@ type Probe =
   | { kind: "enum"; name: string }
   | { kind: "enumValue"; name: string; value: string }
   | { kind: "index"; name: string }
-  | { kind: "constraint"; name: string }
+  | { kind: "constraint"; name: string; table?: string; validated?: boolean }
 
 type SqlReadinessCheck = {
   sqlFile: string
@@ -59,6 +59,284 @@ const prisma = new PrismaClient({
     },
   },
 })
+
+const ryftPaymentEnums = {
+  PaymentProvider: ["STRIPE", "RYFT"],
+  PaymentAccountStatus: ["PENDING", "ACTION_REQUIRED", "ACTIVE", "RESTRICTED", "DISABLED"],
+  PaymentMethodReferenceStatus: ["ACTIVE", "INACTIVE", "EXPIRED", "REVOKED", "DELETED"],
+  PaymentOperationType: [
+    "CREATE_PAYMENT",
+    "CONFIRM_PAYMENT",
+    "CAPTURE_PAYMENT",
+    "VOID_PAYMENT",
+    "CHARGE_SAVED_METHOD",
+    "CREATE_REFUND",
+    "CREATE_CUSTOMER",
+    "SYNC_PAYMENT_METHOD",
+    "CREATE_ACCOUNT",
+    "CREATE_ACCOUNT_LINK",
+    "CREATE_PAYOUT",
+  ],
+  PaymentOperationStatus: [
+    "RESERVED",
+    "IN_PROGRESS",
+    "REQUIRES_ACTION",
+    "SUCCEEDED",
+    "RETRYABLE_FAILED",
+    "TERMINAL_FAILED",
+    "CANCELED",
+  ],
+  PaymentWebhookEventStatus: [
+    "RECEIVED",
+    "PROCESSING",
+    "PROCESSED",
+    "RETRYABLE_FAILED",
+    "DEAD_LETTER",
+    "IGNORED",
+  ],
+  StoredCredentialUsage: ["RECURRING", "UNSCHEDULED"],
+  StoredPaymentConsentStatus: ["ACTIVE", "REVOKED", "SUPERSEDED", "EXPIRED"],
+} as const
+
+const ryftPaymentEnumProbes: Probe[] = Object.entries(ryftPaymentEnums).flatMap(
+  ([name, values]) => [
+    { kind: "enum" as const, name },
+    ...values.map((value) => ({ kind: "enumValue" as const, name, value })),
+  ]
+)
+
+function columnProbes(table: string, columns: readonly string[]): Probe[] {
+  return columns.map((column) => ({ kind: "column", table, column }))
+}
+
+const ryftPaymentColumnProbes: Probe[] = [
+  ...columnProbes("Studio", ["paymentProvider", "paymentProviderUpdatedAt"]),
+  ...columnProbes("ClientBookingPlan", [
+    "paymentProvider",
+    "providerAccountScopeId",
+    "providerCustomerId",
+    "providerPaymentMethodId",
+    "initialProviderPaymentId",
+  ]),
+  ...columnProbes("Payment", [
+    "provider",
+    "providerAccountScopeId",
+    "providerPaymentSessionId",
+    "providerTransactionId",
+    "providerCustomerId",
+    "providerPaymentMethodId",
+    "checkoutContext",
+  ]),
+  ...columnProbes("PaymentRefund", [
+    "provider",
+    "providerAccountScopeId",
+    "providerRefundId",
+    "providerEventId",
+  ]),
+  ...columnProbes("VaultEnrollment", [
+    "paymentProvider",
+    "providerAccountScopeId",
+    "providerCustomerId",
+    "providerPaymentMethodId",
+    "initialProviderPaymentId",
+    "lastBillingAttemptAt",
+    "billingInProgress",
+    "billingAttemptCount",
+    "nextBillingRetryAt",
+    "billingFailureMessage",
+  ]),
+  ...columnProbes("VaultSubscriber", [
+    "paymentProvider",
+    "providerAccountScopeId",
+    "providerCustomerId",
+    "providerPaymentMethodId",
+    "initialProviderPaymentId",
+    "lastBillingAttemptAt",
+    "billingInProgress",
+    "billingAttemptCount",
+    "nextBillingRetryAt",
+    "billingFailureMessage",
+  ]),
+  ...columnProbes("PaymentAccount", [
+    "id",
+    "provider",
+    "providerAccountId",
+    "label",
+    "currency",
+    "country",
+    "businessName",
+    "isDefault",
+    "status",
+    "chargesEnabled",
+    "payoutsEnabled",
+    "detailsSubmitted",
+    "onboardingComplete",
+    "capabilities",
+    "metadata",
+    "disabledAt",
+    "createdAt",
+    "updatedAt",
+    "studioId",
+    "locationId",
+  ]),
+  ...columnProbes("PaymentCustomer", [
+    "id",
+    "provider",
+    "accountScopeId",
+    "providerCustomerId",
+    "emailSnapshot",
+    "metadata",
+    "createdAt",
+    "updatedAt",
+    "studioId",
+    "clientId",
+  ]),
+  ...columnProbes("PaymentMethodReference", [
+    "id",
+    "provider",
+    "accountScopeId",
+    "providerPaymentMethodId",
+    "providerCustomerId",
+    "type",
+    "status",
+    "brand",
+    "last4",
+    "expiryMonth",
+    "expiryYear",
+    "fingerprint",
+    "isDefault",
+    "reusable",
+    "metadata",
+    "createdAt",
+    "updatedAt",
+    "studioId",
+    "clientId",
+  ]),
+  ...columnProbes("PaymentOperation", [
+    "id",
+    "provider",
+    "accountScopeId",
+    "operationKey",
+    "type",
+    "status",
+    "requestFingerprint",
+    "providerResourceId",
+    "providerRequestId",
+    "amountMinor",
+    "currency",
+    "attemptCount",
+    "leaseOwner",
+    "leaseExpiresAt",
+    "lastAttemptAt",
+    "nextRetryAt",
+    "completedAt",
+    "lastErrorCode",
+    "lastErrorMessage",
+    "requestMetadata",
+    "responseMetadata",
+    "createdAt",
+    "updatedAt",
+    "studioId",
+    "paymentId",
+  ]),
+  ...columnProbes("PaymentWebhookEvent", [
+    "id",
+    "provider",
+    "accountScopeId",
+    "providerEventId",
+    "eventType",
+    "payload",
+    "signature",
+    "requestId",
+    "status",
+    "attemptCount",
+    "nextAttemptAt",
+    "leaseOwner",
+    "leaseExpiresAt",
+    "providerCreatedAt",
+    "receivedAt",
+    "processedAt",
+    "lastErrorCode",
+    "lastErrorMessage",
+    "createdAt",
+    "updatedAt",
+    "studioId",
+  ]),
+  ...columnProbes("StoredPaymentConsent", [
+    "id",
+    "provider",
+    "accountScopeId",
+    "providerPaymentMethodId",
+    "usage",
+    "status",
+    "consentVersion",
+    "consentSource",
+    "termsUrl",
+    "termsTextHash",
+    "initialProviderPaymentId",
+    "evidence",
+    "consentedAt",
+    "revokedAt",
+    "expiresAt",
+    "createdAt",
+    "updatedAt",
+    "studioId",
+    "clientId",
+  ]),
+]
+
+const ryftPaymentIndexNames = [
+  "Payment_provider_providerAccountScopeId_providerPaymentSess_key",
+  "PaymentRefund_provider_providerAccountScopeId_providerRefun_key",
+  "ClientBookingPlan_paymentProvider_providerAccountScopeId_idx",
+  "VaultSubscriber_paymentProvider_providerAccountScopeId_idx",
+  "VaultEnrollment_paymentProvider_subscriptionStatus_nextBill_idx",
+  "VaultEnrollment_paymentProvider_providerAccountScopeId_idx",
+  "VaultSubscriber_provider_initialPayment_key",
+  "PaymentAccount_provider_providerAccountId_key",
+  "PaymentAccount_studioId_provider_providerAccountId_key",
+  "PaymentAccount_studioId_provider_isDefault_idx",
+  "PaymentAccount_studioId_provider_status_idx",
+  "PaymentAccount_studioId_provider_locationId_currency_idx",
+  "PaymentCustomer_clientId_provider_accountScopeId_key",
+  "PaymentCustomer_provider_accountScopeId_providerCustomerId_key",
+  "PaymentCustomer_studioId_provider_accountScopeId_idx",
+  "PaymentCustomer_provider_providerCustomerId_idx",
+  "PaymentMethodReference_provider_accountScopeId_providerPaym_key",
+  "PaymentMethodReference_clientId_provider_accountScopeId_sta_idx",
+  "PaymentMethodReference_studioId_provider_accountScopeId_idx",
+  "PaymentMethodReference_provider_accountScopeId_providerCust_idx",
+  "PaymentOperation_provider_accountScopeId_operationKey_key",
+  "PaymentOperation_studioId_status_nextRetryAt_idx",
+  "PaymentOperation_provider_accountScopeId_status_leaseExpire_idx",
+  "PaymentOperation_paymentId_type_status_idx",
+  "PaymentOperation_provider_accountScopeId_providerResourceId_idx",
+  "PaymentWebhookEvent_provider_accountScopeId_providerEventId_key",
+  "PaymentWebhookEvent_status_nextAttemptAt_receivedAt_idx",
+  "PaymentWebhookEvent_provider_accountScopeId_providerCreated_idx",
+  "PaymentWebhookEvent_studioId_receivedAt_idx",
+  "StoredPaymentConsent_provider_accountScopeId_providerPaymen_key",
+  "StoredPaymentConsent_clientId_provider_accountScopeId_statu_idx",
+  "StoredPaymentConsent_studioId_status_expiresAt_idx",
+  "StoredPaymentConsent_provider_accountScopeId_initialProvide_idx",
+  "StoredPaymentConsent_provider_accountScopeId_providerPaymen_idx",
+] as const
+
+const ryftPaymentForeignKeys = [
+  ["PaymentAccount", "PaymentAccount_studioId_fkey"],
+  ["PaymentAccount", "PaymentAccount_locationId_fkey"],
+  ["PaymentCustomer", "PaymentCustomer_studioId_fkey"],
+  ["PaymentCustomer", "PaymentCustomer_clientId_fkey"],
+  ["PaymentMethodReference", "PaymentMethodReference_studioId_fkey"],
+  ["PaymentMethodReference", "PaymentMethodReference_clientId_fkey"],
+  ["PaymentMethodReference", "PaymentMethodReference_provider_accountScopeId_providerCus_fkey"],
+  ["PaymentOperation", "PaymentOperation_studioId_fkey"],
+  ["PaymentOperation", "PaymentOperation_paymentId_fkey"],
+  ["PaymentWebhookEvent", "PaymentWebhookEvent_studioId_fkey"],
+  ["StoredPaymentConsent", "StoredPaymentConsent_studioId_fkey"],
+  ["StoredPaymentConsent", "StoredPaymentConsent_clientId_fkey"],
+  ["StoredPaymentConsent", "StoredPaymentConsent_provider_accountScopeId_providerPayme_fkey"],
+] as const
 
 const readinessChecks: SqlReadinessCheck[] = [
   {
@@ -408,6 +686,26 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "index", name: "Client_studioId_marketingSmsOptIn_isActive_idx" },
     ],
   },
+  {
+    sqlFile: "prisma/sql/add_provider_neutral_payment_foundation.sql",
+    probes: [
+      ...ryftPaymentEnumProbes,
+      ...ryftPaymentColumnProbes,
+      { kind: "table", table: "PaymentAccount" },
+      { kind: "table", table: "PaymentCustomer" },
+      { kind: "table", table: "PaymentMethodReference" },
+      { kind: "table", table: "PaymentOperation" },
+      { kind: "table", table: "PaymentWebhookEvent" },
+      { kind: "table", table: "StoredPaymentConsent" },
+      ...ryftPaymentIndexNames.map((name) => ({ kind: "index" as const, name })),
+      ...ryftPaymentForeignKeys.map(([table, name]) => ({
+        kind: "constraint" as const,
+        table,
+        name,
+        validated: true,
+      })),
+    ],
+  },
 ]
 
 const flaggedGrantTables = [
@@ -429,6 +727,12 @@ const flaggedGrantTables = [
   "ClientLocationCreditBalance",
   "ClientCreditLedger",
   "PaymentRefund",
+  "PaymentAccount",
+  "PaymentCustomer",
+  "PaymentMethodReference",
+  "PaymentOperation",
+  "PaymentWebhookEvent",
+  "StoredPaymentConsent",
 ]
 
 function describeProbe(probe: Probe) {
@@ -496,11 +800,14 @@ async function probeExists(probe: Probe) {
     return rows[0]?.ok === true
   }
 
+  const constraintTable = probe.table ? `public."${probe.table}"` : null
   const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
       FROM pg_constraint
       WHERE conname = ${probe.name}
+        AND (${constraintTable}::text IS NULL OR conrelid = to_regclass(${constraintTable}))
+        AND (${probe.validated ?? null}::boolean IS NULL OR convalidated = ${probe.validated ?? null})
     ) AS ok
   `
   return rows[0]?.ok === true

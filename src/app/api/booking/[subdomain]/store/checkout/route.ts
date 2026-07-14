@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { normalizeCurrencyCode, toMinorCurrencyAmount } from "@/lib/currency-minor-units"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
-import { verifyClientToken } from "@/lib/client-auth"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import {
   verifyStripePaymentRouteCanCharge,
   getStripeMetadata,
@@ -11,6 +11,13 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { PAYMENT_PROVIDER_RYFT } from "@/lib/payments/provider"
+import { resolveRyftPaymentRoute, type RyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  buildRyftCreatePaymentOperationReservation,
+  createRyftPaymentSessionForReservedPayment,
+} from "@/lib/ryft-payment-service"
 
 type CheckoutItemInput = {
   studioProductId: string
@@ -67,6 +74,7 @@ export async function POST(
         id: true,
         name: true,
         subdomain: true,
+        paymentProvider: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
         backupStripeEnabled: true,
@@ -117,15 +125,26 @@ export async function POST(
       return NextResponse.json({ error: "Store is not available" }, { status: 400 })
     }
 
-    const decoded = await verifyClientToken(subdomain)
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
     const client =
       decoded && decoded.studioId === studio.id
-        ? await db.client.findUnique({ where: { id: decoded.clientId } })
+        ? await db.client.findFirst({
+            where: { id: decoded.clientId, studioId: studio.id, isActive: true },
+          })
         : null
+    if (!client) {
+      return NextResponse.json(
+        { error: "Please sign in before checking out" },
+        { status: 401 }
+      )
+    }
 
     const resolvedCustomer: CheckoutCustomerInput = {
-      email: (customer.email || client?.email || "").trim(),
-      name: (customer.name || `${client?.firstName || ""} ${client?.lastName || ""}`.trim()).trim(),
+      // An authenticated identity always wins over public form fields. In
+      // particular, a guest who knows an existing client's email must not be
+      // able to rewrite that client's profile through storefront checkout.
+      email: (client?.email || customer.email || "").trim(),
+      name: (`${client?.firstName || ""} ${client?.lastName || ""}`.trim() || customer.name || "").trim(),
       phone: (customer.phone || client?.phone || "").trim() || undefined,
       shippingName: (customer.shippingName || customer.name || "").trim(),
       shippingAddress: (customer.shippingAddress || "").trim(),
@@ -270,19 +289,44 @@ export async function POST(
       return NextResponse.json({ error: "Order total must be greater than zero" }, { status: 400 })
     }
 
-    const paymentRoute = resolveStripePaymentRoute(studio, { currency: studio.stripeCurrency })
-    try {
-      await verifyStripePaymentRouteCanCharge(paymentRoute)
-    } catch (error) {
+    const provider = resolvePaymentProviderForStudio(studio)
+    let ryftRoute: RyftPaymentRoute | null = null
+    let paymentRoute: ReturnType<typeof resolveStripePaymentRoute> | null = null
+    if (provider === PAYMENT_PROVIDER_RYFT) {
+      try {
+        ryftRoute = await resolveRyftPaymentRoute({
+          studioId: studio.id,
+          currency: studio.stripeCurrency,
+        })
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "Studio is not connected to Ryft" },
+          { status: 400 }
+        )
+      }
+    } else {
+      paymentRoute = resolveStripePaymentRoute(studio, { currency: studio.stripeCurrency })
+      try {
+        await verifyStripePaymentRouteCanCharge(paymentRoute)
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
+          { status: 400 }
+        )
+      }
+    }
+
+    const runtime = paymentRoute ? getStripeRuntimeForRoute(paymentRoute) : null
+    const currency = normalizeCurrencyCode(
+      ryftRoute?.currency || paymentRoute?.currency || studio.stripeCurrency
+    )
+    const totalMinor = toMinorCurrencyAmount(total, currency)
+    if (provider === PAYMENT_PROVIDER_RYFT && totalMinor < 30) {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Studio is not connected to Stripe" },
+        { error: "Ryft requires an order total of at least 30 minor currency units" },
         { status: 400 }
       )
     }
-
-    const runtime = getStripeRuntimeForRoute(paymentRoute)
-    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
-    const totalMinor = toMinorCurrencyAmount(total, currency)
     const stockReservations = buildStockReservations(
       normalizedItems.map((item) => ({
         variantId: item.variantId,
@@ -305,6 +349,7 @@ export async function POST(
       }
       payment: {
         id: string
+        clientId: string
       }
     } | null = null
     let attempts = 0
@@ -312,30 +357,15 @@ export async function POST(
       attempts += 1
       try {
         orderResult = await db.$transaction(async (tx) => {
-          await reserveVariantStock(tx, stockReservations)
+          // Stripe Checkout has a bounded provider-side expiry, so its legacy
+          // flow keeps a short stock hold. Ryft PendingPayment sessions cannot
+          // be safely expired/deleted; reserve Ryft stock only after capture so
+          // an abandoned client secret cannot exhaust inventory.
+          if (provider !== PAYMENT_PROVIDER_RYFT) {
+            await reserveVariantStock(tx, stockReservations)
+          }
 
-          const linkedClient =
-            client ||
-            (await tx.client.upsert({
-              where: {
-                email_studioId: {
-                  email: resolvedCustomer.email.toLowerCase(),
-                  studioId: studio.id,
-                },
-              },
-              create: {
-                email: resolvedCustomer.email.toLowerCase(),
-                ...parseCustomerName(resolvedCustomer.name),
-                phone: resolvedCustomer.phone || null,
-                studioId: studio.id,
-              },
-              update: {
-                firstName: parseCustomerName(resolvedCustomer.name).firstName,
-                lastName: parseCustomerName(resolvedCustomer.name).lastName,
-                phone: resolvedCustomer.phone || undefined,
-                isActive: true,
-              },
-            }))
+          const linkedClient = client
 
           const createdOrder = await tx.merchOrder.create({
             data: {
@@ -360,9 +390,12 @@ export async function POST(
               paymentStatus: "pending",
               paymentMethod: "ONLINE",
               status: "PENDING",
-              notes: stockReservations.length > 0
-                ? "Created from customer storefront checkout; awaiting Stripe checkout; inventory reserved"
-                : "Created from customer storefront checkout; awaiting Stripe checkout",
+              notes:
+                provider === PAYMENT_PROVIDER_RYFT
+                  ? "Created from customer storefront checkout; awaiting RYFT capture; inventory will be reserved atomically at fulfilment"
+                  : stockReservations.length > 0
+                    ? `Created from customer storefront checkout; awaiting ${provider} checkout; inventory reserved`
+                    : `Created from customer storefront checkout; awaiting ${provider} checkout`,
               items: {
                 create: normalizedItems.map((item) => ({
                   studioProductId: item.studioProductId,
@@ -396,11 +429,57 @@ export async function POST(
               description: `Store order ${createdOrder.orderNumber}`,
               origin: "STORE",
               collectionMethod: "ONLINE",
-              stripeConnectedAccountId: paymentRoute.accountScopeId,
-              stripeProcessor: paymentRoute.processor,
+              provider,
+              providerAccountScopeId:
+                ryftRoute?.accountScopeId || paymentRoute?.accountScopeId || null,
+              checkoutContext: {
+                kind: "store_order",
+                orderId: createdOrder.id,
+                studioId: studio.id,
+                clientId: linkedClient.id,
+                inventoryReservationMode:
+                  provider === PAYMENT_PROVIDER_RYFT ? "CAPTURE" : "CHECKOUT",
+              },
+              stripeConnectedAccountId: paymentRoute?.accountScopeId || null,
+              stripeProcessor: paymentRoute?.processor || "PRIMARY",
             },
-            select: { id: true },
+            select: { id: true, clientId: true },
           })
+
+          if (provider === PAYMENT_PROVIDER_RYFT && ryftRoute) {
+            const checkoutContext = {
+              kind: "store_order",
+              orderId: createdOrder.id,
+              studioId: studio.id,
+              clientId: linkedClient.id,
+              inventoryReservationMode: "CAPTURE" as const,
+            }
+            const reservation = buildRyftCreatePaymentOperationReservation({
+              paymentId: payment.id,
+              studioId: studio.id,
+              clientId: linkedClient.id,
+              accountScopeId: ryftRoute.accountScopeId,
+              amountMinor: totalMinor,
+              currency,
+              paymentType: "Standard",
+              checkoutContext,
+            })
+            await tx.paymentOperation.create({
+              data: {
+                provider: "RYFT",
+                accountScopeId: ryftRoute.accountScopeId,
+                operationKey: reservation.operationKey,
+                type: "CREATE_PAYMENT",
+                status: "RESERVED",
+                requestFingerprint: reservation.requestFingerprint,
+                requestMetadata: reservation.requestMetadata,
+                amountMinor: totalMinor,
+                currency,
+                studioId: studio.id,
+                paymentId: payment.id,
+              },
+            })
+          }
 
           await tx.merchOrder.update({
             where: { id: createdOrder.id },
@@ -421,7 +500,111 @@ export async function POST(
       return NextResponse.json({ error: "Failed to create order. Please retry." }, { status: 500 })
     }
 
+    if (provider === PAYMENT_PROVIDER_RYFT && ryftRoute) {
+      try {
+        const origin = request.nextUrl.origin
+        const ryftCheckout = await createRyftPaymentSessionForReservedPayment({
+          paymentId: orderResult.payment.id,
+          studioId: studio.id,
+          client: {
+            id: orderResult.payment.clientId,
+            email: resolvedCustomer.email,
+            firstName: parseCustomerName(resolvedCustomer.name).firstName,
+            lastName: parseCustomerName(resolvedCustomer.name).lastName,
+          },
+          route: ryftRoute,
+          amountMinor: totalMinor,
+          currency,
+          description: `Store order ${orderResult.order.orderNumber}`,
+          checkoutContext: {
+            kind: "store_order",
+            orderId: orderResult.order.id,
+            studioId: studio.id,
+            clientId: orderResult.payment.clientId,
+            inventoryReservationMode: "CAPTURE",
+          },
+          paymentType: "Standard",
+          returnUrl: `${origin}/${subdomain}/store/cart`,
+        })
+
+        return NextResponse.json({
+          success: true,
+          provider: "RYFT",
+          paymentType: ryftCheckout.paymentType,
+          clientSecret: ryftCheckout.clientSecret,
+          paymentSessionId: ryftCheckout.paymentSession.id,
+          providerPaymentSessionId: ryftCheckout.paymentSession.id,
+          paymentId: orderResult.payment.id,
+          publicKey: ryftRoute.publicKey,
+          accountId: ryftRoute.providerAccountId,
+          merchantName: studio.name,
+          merchantCountryCode: ryftRoute.country || undefined,
+          currency,
+          order: {
+            id: orderResult.order.id,
+            orderNumber: orderResult.order.orderNumber,
+            total: orderResult.order.total,
+            totalMinor,
+            currency,
+            itemCount: orderResult.order._count.items,
+            status: orderResult.order.status,
+            paymentStatus: "pending",
+            paymentId: orderResult.payment.id,
+          },
+        })
+      } catch (ryftError) {
+        const message = ryftError instanceof Error ? ryftError.message : "Failed to initialize checkout"
+        const operation = await db.paymentOperation.findFirst({
+          where: {
+            paymentId: orderResult.payment.id,
+            provider: "RYFT",
+            type: "CREATE_PAYMENT",
+          },
+          orderBy: { createdAt: "desc" },
+          select: { status: true },
+        })
+        const ambiguous =
+          operation?.status === "IN_PROGRESS" ||
+          operation?.status === "RETRYABLE_FAILED" ||
+          operation?.status === "SUCCEEDED"
+        if (ambiguous) {
+          await db.payment.update({
+            where: { id: orderResult.payment.id },
+            data: { status: "PROCESSING", failureMessage: message },
+          })
+          return NextResponse.json(
+            {
+              error: "Payment initialization is being reconciled. Do not submit another order.",
+              paymentId: orderResult.payment.id,
+              order: {
+                id: orderResult.order.id,
+                orderNumber: orderResult.order.orderNumber,
+              },
+            },
+            { status: 503 }
+          )
+        }
+
+        await db.$transaction([
+          db.payment.update({
+            where: { id: orderResult.payment.id },
+            data: { status: "FAILED", failureMessage: message },
+          }),
+          db.merchOrder.update({
+            where: { id: orderResult.order.id },
+            data: {
+              paymentStatus: "failed",
+              status: "CANCELLED",
+              notes: `Ryft checkout initialization failed; inventory restored. ${message}`,
+            },
+          }),
+        ])
+        return NextResponse.json({ error: "Failed to initialize payment" }, { status: 500 })
+      }
+    }
+
     try {
+      if (!runtime || !paymentRoute) throw new Error("Stripe checkout route is unavailable")
       const stripe = runtime.stripe
       const origin = request.nextUrl.origin
       const checkoutSession = await stripe.checkout.sessions.create(

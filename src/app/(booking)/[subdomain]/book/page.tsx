@@ -5,6 +5,14 @@ import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { loadStripe } from "@stripe/stripe-js"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
+import { ProviderPaymentCheckout } from "@/components/payments/provider-payment-checkout"
+import {
+  buildConfirmationBody,
+  parseProviderPaymentReference,
+  parseProviderPaymentSession,
+  type ProviderPaymentReference,
+  type ProviderPaymentSession,
+} from "@/components/payments/provider-checkout-contract"
 import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-panel"
 import { BookingAddOnsPanel } from "@/components/booking/booking-add-ons-panel"
 import { BookingFlowChrome } from "@/components/booking/booking-flow-chrome"
@@ -417,6 +425,123 @@ function EmbeddedPaymentForm({
   )
 }
 
+function BookingProviderCheckout({
+  session,
+  subdomain,
+  trackingCode,
+  amount,
+  onSuccess,
+  selectedSlot,
+  selectedClass,
+  selectedLocation,
+  primaryColor,
+  currencyCode,
+  savedPaymentMethod,
+  checkoutIntent,
+}: {
+  session: ProviderPaymentSession
+  subdomain: string
+  trackingCode: string | null
+  amount: number
+  onSuccess: (bookingData: BookingDetails) => void
+  selectedSlot: TimeSlot | null
+  selectedClass: ClassType | null
+  selectedLocation: Location | null
+  primaryColor: string
+  currencyCode: string
+  savedPaymentMethod: SavedPaymentMethod | null
+  checkoutIntent: CheckoutIntent
+}) {
+  if (session.provider === "STRIPE") {
+    return (
+      <StripePaymentWrapper
+        clientSecret={session.clientSecret}
+        publishableKey={session.publishableKey}
+        connectedAccountId={session.connectedAccountId}
+        subdomain={subdomain}
+        paymentId={session.paymentId}
+        trackingCode={trackingCode}
+        amount={amount}
+        onSuccess={onSuccess}
+        selectedSlot={selectedSlot}
+        selectedClass={selectedClass}
+        selectedLocation={selectedLocation}
+        primaryColor={primaryColor}
+        currencyCode={currencyCode}
+        savedPaymentMethod={savedPaymentMethod}
+        checkoutIntent={checkoutIntent}
+      />
+    )
+  }
+
+  async function confirmPayment(reference: ProviderPaymentReference) {
+    const response = await fetch(
+      checkoutIntent === "credits"
+        ? `/api/booking/${subdomain}/confirm-credit-purchase`
+        : `/api/booking/${subdomain}/confirm-payment`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildConfirmationBody(reference, { trackingCode })),
+      }
+    )
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error || "Failed to complete payment")
+
+    if (checkoutIntent === "credits") {
+      onSuccess({
+        kind: "creditPurchase",
+        className: data.offerLabel || selectedClass?.name || "Credits",
+        date: `${data.creditsPurchased || 1} credit${data.creditsPurchased === 1 ? "" : "s"} added`,
+        time: "",
+        location: data.locationName || selectedLocation?.name || "",
+        teacher: "Use later",
+        price: amount,
+        creditsPurchased: data.creditsPurchased || 1,
+        purchaseLabel: data.offerLabel || "Credits",
+      })
+      return
+    }
+
+    const slotTimeZone = resolveSlotTimeZone(selectedSlot, null)
+    onSuccess({
+      kind: "booking",
+      className: selectedClass?.name || data.booking?.className || "Class",
+      date: selectedSlot
+        ? formatDateInTimeZone(selectedSlot.startTime, slotTimeZone, { weekday: "long", month: "long", day: "numeric" })
+        : "",
+      time: selectedSlot ? formatTimeInTimeZone(selectedSlot.startTime, slotTimeZone) : "",
+      location: selectedLocation?.name || data.booking?.location || "",
+      teacher: selectedSlot
+        ? `${selectedSlot.teacher.user.firstName} ${selectedSlot.teacher.user.lastName}`
+        : data.booking?.teacher || "",
+      price: amount,
+    })
+  }
+
+  async function chargeSavedPaymentMethod() {
+    const response = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentId: session.paymentId, provider: session.provider }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error || "Saved card payment failed")
+    return parseProviderPaymentReference(data, session.provider, session.paymentId)
+  }
+
+  return (
+    <ProviderPaymentCheckout
+      session={session}
+      amountLabel={formatCurrency(amount, currencyCode)}
+      primaryColor={primaryColor}
+      savedPaymentMethod={savedPaymentMethod}
+      onConfirm={confirmPayment}
+      chargeSavedPaymentMethod={savedPaymentMethod?.last4 ? chargeSavedPaymentMethod : undefined}
+    />
+  )
+}
+
 interface Location {
   id: string
   name: string
@@ -493,6 +618,7 @@ interface StudioData {
   classTypes: ClassType[]
   teachers: Teacher[]
   stripeEnabled: boolean
+  paymentsEnabled?: boolean
 }
 
 function normalizeCurrencyCode(currency?: string | null) {
@@ -504,7 +630,7 @@ function resolveDisplayCurrency(studioData: StudioData | null, locationId?: stri
   const locationCurrency = locationId
     ? studioData?.locationCurrencies?.find((entry) => entry.locationId === locationId)?.currency
     : null
-  return normalizeCurrencyCode(locationCurrency || studioData?.stripeCurrency || studioData?.defaultCurrency)
+  return normalizeCurrencyCode(locationCurrency || studioData?.defaultCurrency || studioData?.stripeCurrency)
 }
 
 function clientHasMembershipBookingWindowAccess(client: ClientInfo | null, locationId?: string | null) {
@@ -628,6 +754,7 @@ export default function BookingPage() {
   const [bookingViewInitialized, setBookingViewInitialized] = useState(false)
   const [checkoutIntent, setCheckoutIntent] = useState<CheckoutIntent>("booking")
   const [studioData, setStudioData] = useState<StudioData | null>(null)
+  const paymentsEnabled = Boolean(studioData?.paymentsEnabled ?? studioData?.stripeEnabled)
   const [loading, setLoading] = useState(true)
   const [slotsLoading, setSlotsLoading] = useState(false)
   const [bookingComplete, setBookingComplete] = useState(false)
@@ -695,11 +822,8 @@ export default function BookingPage() {
   const [authLoading, setAuthLoading] = useState(false)
   const [bookingLoading, setBookingLoading] = useState(false)
 
-  // Stripe embedded payment state
-  const [clientSecret, setClientSecret] = useState<string | null>(null)
-  const [stripePublishableKey, setStripePublishableKey] = useState<string | null>(null)
-  const [paymentId, setPaymentId] = useState<string | null>(null)
-  const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
+  // Provider-aware embedded payment state (Stripe remains available during the dual run).
+  const [paymentSession, setPaymentSession] = useState<ProviderPaymentSession | null>(null)
   const [paymentCurrency, setPaymentCurrency] = useState<string | null>(null)
   const [savedPaymentMethod, setSavedPaymentMethod] = useState<SavedPaymentMethod | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
@@ -942,7 +1066,6 @@ export default function BookingPage() {
   }, [autoRenew, bookingType, packSize, resolvedBookingFlow, selectedOfferId])
 
   useEffect(() => {
-    const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
     const canUseCreditsForSelection =
       selectedScheduleSlots.length > 0
         ? selectedLocationCredits > 0
@@ -1361,10 +1484,10 @@ export default function BookingPage() {
     setClient(null)
   }
 
-  // Create PaymentIntent when user is logged in and on checkout step with Stripe enabled
+  // Create the provider payment session only after the customer confirms the summary.
   useEffect(() => {
     async function createPaymentIntent() {
-      if (step !== "checkout" || !client || !studioData?.stripeEnabled || clientSecret) return
+      if (step !== "checkout" || !client || !paymentsEnabled || paymentSession) return
       if (!paymentIntentRequested) return
       const selectedClassSessionIds = selectedScheduleSlots.length > 0
         ? selectedScheduleSlots.map((slot) => slot.id)
@@ -1439,10 +1562,7 @@ export default function BookingPage() {
         }
 
         const data = await res.json()
-        setClientSecret(data.clientSecret)
-        setStripePublishableKey(data.publishableKey)
-        setPaymentId(data.paymentId)
-        setConnectedAccountId(data.connectedAccountId)
+        setPaymentSession(parseProviderPaymentSession(data))
         setPaymentCurrency(normalizeCurrencyCode(data.currency || selectedDisplayCurrency))
         setSavedPaymentMethod(data.savedPaymentMethod || data.savedCard || null)
       } catch (err) {
@@ -1460,9 +1580,9 @@ export default function BookingPage() {
     selectedLocation,
     selectedClass,
     selectedScheduleSlots,
-    studioData?.stripeEnabled,
+    paymentsEnabled,
     subdomain,
-    clientSecret,
+    paymentSession,
     paymentIntentRequested,
     activeTrackingCode,
     bookingType,
@@ -1481,10 +1601,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (step !== "checkout") return
-    setClientSecret(null)
-    setStripePublishableKey(null)
-    setPaymentId(null)
-    setConnectedAccountId(null)
+    setPaymentSession(null)
     setPaymentCurrency(null)
     setSavedPaymentMethod(null)
     setPaymentError(null)
@@ -2829,13 +2946,13 @@ export default function BookingPage() {
                       <CreditCard className="w-5 h-5" style={accentTextStyle} />
                       <p className="font-medium text-gray-900">Payment Details</p>
                     </div>
-                    {studioData?.stripeEnabled && (isCreditCheckout || !(bookingType === "single" && useCredit && totalPrice <= 0)) ? (
+                    {paymentsEnabled && (isCreditCheckout || !(bookingType === "single" && useCredit && totalPrice <= 0)) ? (
                       !paymentIntentRequested ? (
                         <div className="space-y-4">
                           <div className="rounded-lg border border-gray-200 bg-white p-4">
                             <p className="text-sm font-semibold text-gray-900">Review before payment</p>
                             <p className="mt-1 text-sm text-gray-500">
-                              We will only prepare the secure Stripe payment after you confirm this booking summary.
+                              We will only prepare the secure payment after you confirm this booking summary.
                             </p>
                           </div>
                           <Button
@@ -2858,8 +2975,7 @@ export default function BookingPage() {
                           <Button 
                             variant="outline" 
                             onClick={() => {
-                              setClientSecret(null)
-                              setStripePublishableKey(null)
+                              setPaymentSession(null)
                               setPaymentError(null)
                               setPaymentCurrency(null)
                             }}
@@ -2867,13 +2983,10 @@ export default function BookingPage() {
                             Try Again
                           </Button>
                         </div>
-                      ) : clientSecret && stripePublishableKey ? (
-                        <StripePaymentWrapper
-                          clientSecret={clientSecret}
-                          publishableKey={stripePublishableKey}
-                          connectedAccountId={connectedAccountId}
+                      ) : paymentSession ? (
+                        <BookingProviderCheckout
+                          session={paymentSession}
                           subdomain={subdomain}
-                          paymentId={paymentId!}
                           trackingCode={activeTrackingCode}
                           amount={calculatePrice()}
                           onSuccess={handlePaymentSuccess}
@@ -2890,7 +3003,7 @@ export default function BookingPage() {
                           <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3" style={primarySurfaceStyle}>
                             <Lock className="w-8 h-8" style={accentTextStyle} />
                           </div>
-                          <p className="text-gray-600 mb-2">Secure payment via Stripe</p>
+                          <p className="text-gray-600 mb-2">Secure payment</p>
                           <p className="text-sm text-gray-400">Card form will appear here</p>
                         </div>
                       )
@@ -2913,7 +3026,7 @@ export default function BookingPage() {
                 </Card>
 
                 {/* Confirm button for free/credit booking paths */}
-                {!isCreditCheckout && (!studioData?.stripeEnabled || (bookingType === "single" && useCredit && totalPrice <= 0)) && (
+                {!isCreditCheckout && (!paymentsEnabled || (bookingType === "single" && useCredit && totalPrice <= 0)) && (
                   <Button
                     onClick={handleConfirmBooking}
                     disabled={bookingLoading}

@@ -1055,7 +1055,7 @@ export default function ClientDetailPage({
                   {
                     mode: "existing_card" as const,
                     title: "Charge saved card",
-                    text: "Use the saved Stripe card",
+                    text: "Use the authorized card on file",
                     icon: CreditCard,
                   },
                   {

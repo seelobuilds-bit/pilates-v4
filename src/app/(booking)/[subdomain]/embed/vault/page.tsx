@@ -52,6 +52,7 @@ type StudioData = {
   primaryColor: string | null
   bookingFontKey?: string | null
   stripeCurrency?: string | null
+  defaultCurrency?: string | null
   bookingFlowConfig?: StudioBookingFlowConfig
 }
 
@@ -147,7 +148,7 @@ export default function VaultEmbedPage() {
 
   const primaryColor = resolveStudioPrimaryColor(studio?.primaryColor)
   const vaultFlow = studio?.bookingFlowConfig?.vault
-  const fallbackCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
+  const fallbackCurrency = (studio?.defaultCurrency || studio?.stripeCurrency || "usd").toLowerCase()
   const showSubscriptionPlans = vaultFlow?.showSubscriptionPlans !== false && plans.length > 0
   const showBundles = vaultFlow?.showBundles !== false
   const showCourses = vaultFlow?.showCourses !== false && courses.length > 0

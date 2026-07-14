@@ -430,12 +430,13 @@ public final class ClientBookingsStore: ObservableObject {
         }
     }
 
-    public func confirmPaymentSheet(paymentIntentId: String, paymentId: String, availableDate: Date = Date()) async -> Bool {
+    public func confirmProviderPayment(provider: String, providerPaymentId: String, paymentId: String, availableDate: Date = Date()) async -> Bool {
         do {
-            _ = try await client.confirmPaymentSheetBooking(
+            _ = try await client.confirmProviderPaymentBooking(
                 baseURL: baseURL,
                 bearerToken: token,
-                paymentIntentId: paymentIntentId,
+                provider: provider,
+                providerPaymentId: providerPaymentId,
                 paymentId: paymentId
             )
             pendingPaymentSheet = nil
@@ -446,6 +447,47 @@ public final class ClientBookingsStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return false
         }
+    }
+
+    public func reconcileProviderPayment(
+        provider: String,
+        providerPaymentId: String,
+        paymentId: String,
+        availableDate: Date = Date()
+    ) async -> Bool {
+        var lastMessage = "Your payment is still being reconciled."
+        for attempt in 0 ..< 45 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            do {
+                _ = try await client.confirmProviderPaymentBooking(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    provider: provider,
+                    providerPaymentId: providerPaymentId,
+                    paymentId: paymentId
+                )
+                pendingPaymentSheet = nil
+                errorMessage = nil
+                await load(availableDate: availableDate)
+                return true
+            } catch {
+                lastMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                let normalized = lastMessage.lowercased()
+                let retryable = normalized.contains("not captured")
+                    || normalized.contains("processing")
+                    || normalized.contains("pending")
+                    || normalized.contains("reconcil")
+                if !retryable {
+                    errorMessage = lastMessage
+                    return false
+                }
+            }
+        }
+        errorMessage = "\(lastMessage) Your booking will update from the provider webhook. Do not pay again."
+        await load(availableDate: availableDate)
+        return false
     }
 
     public func clearPendingPaymentSheet() {

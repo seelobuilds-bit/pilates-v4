@@ -434,15 +434,18 @@ try {
     const routeSource = readFileSync(join(root, routePath), "utf8")
     assert.match(routeSource, /resolveStripePaymentRoute\(/, `${routePath} should resolve the active processor`)
     assert.match(routeSource, /backupStripeEnabled: true/)
-    assert.match(routeSource, /await verifyStripePaymentRouteCanCharge\(paymentRoute\)/)
     assert.match(
       routeSource,
-      /stripeConnectedAccountId: paymentRoute\.accountScopeId/,
+      /await verifyStripePaymentRouteCanCharge\((?:paymentRoute|stripePaymentRoute)\)/
+    )
+    assert.match(
+      routeSource,
+      /stripeConnectedAccountId: (?:paymentRoute|stripePaymentRoute)\??\.accountScopeId/,
       `${routePath} should persist the owning Stripe account scope`
     )
     assert.match(
       routeSource,
-      /stripeProcessor: paymentRoute\.processor/,
+      /stripeProcessor: (?:paymentRoute|stripePaymentRoute)\??\.processor/,
       `${routePath} should persist the resolved processor`
     )
     assert.match(
@@ -462,7 +465,10 @@ try {
     const source = readFileSync(join(root, sourcePath), "utf8")
     assert.match(source, /resolveStripePaymentRoute\(/, `${sourcePath} should select primary or backup`)
     assert.match(source, /backupStripeEnabled: true/)
-    assert.match(source, /await verifyStripePaymentRouteCanCharge\(paymentRoute\)/)
+    assert.match(
+      source,
+      /await verifyStripePaymentRouteCanCharge\((?:paymentRoute|stripePaymentRoute)\)/
+    )
     assert.match(source, /getStripeRuntimeForRoute\(paymentRoute\)/)
     assert.match(source, /stripeProcessor: paymentRoute\.processor/)
     assert.match(source, /getStripeRequestOptions\(runtime(?:,|\))/)
@@ -481,8 +487,8 @@ try {
       /getStripeRuntime\(payment\.stripeProcessor, accountScopeId\)/,
       `${routePath} should use the payment's pinned processor`
     )
-    assert.match(routeSource, /getStripeRequestOptions\(runtime\)/)
-    assert.match(routeSource, /stripeProcessor: runtime\.processor/)
+    assert.match(routeSource, /getStripeRequestOptions\((?:runtime|stripeRuntime)\)/)
+    assert.match(routeSource, /stripeProcessor: (?:runtime|stripeRuntime)\.processor/)
   }
 
   const mobileBookingSource = readFileSync(
@@ -492,7 +498,10 @@ try {
   assert.match(mobileBookingSource, /resolveStripePaymentRoute\(/)
   assert.match(mobileBookingSource, /backupStripeEnabled: true/)
   assert.match(mobileBookingSource, /await verifyStripeProcessorCanCharge\(selection\.stripeProcessor, selection\.paymentAccountId\)/)
-  assert.match(mobileBookingSource, /stripeProcessor: paymentRoute\.processor/)
+  assert.match(
+    mobileBookingSource,
+    /stripeProcessor: (?:paymentRoute|stripePaymentRoute)\.processor/
+  )
   assert.match(mobileBookingSource, /getStripeRuntime\(selection\.stripeProcessor, selection\.paymentAccountId\)/)
   assert.match(mobileBookingSource, /stripeProcessor: selection\.stripeProcessor/)
   assert.match(mobileBookingSource, /idempotencyKey: `mobile-card-booking:/)
@@ -509,7 +518,9 @@ try {
       /connectedAccountId \? \{ stripeAccount: connectedAccountId \} : undefined/,
       `${clientPath} should omit the Connect client option for direct backup payments`
     )
-    assert.match(clientSource, /clientSecret && stripePublishableKey/)
+    assert.match(clientSource, /parseProviderPaymentSession/)
+    assert.match(clientSource, /<ProviderPaymentCheckout/)
+    assert.match(clientSource, /session=\{paymentSession\}/)
   }
 
   const membershipSource = readFileSync(join(root, "src/lib/client-booking-plans.ts"), "utf8")

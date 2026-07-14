@@ -43,6 +43,21 @@ import {
   executeReservedPaymentRefund,
   reservePaymentRefundAttempt,
 } from "@/lib/payment-refund-service"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import {
+  buildRyftStoredPaymentOperationReservation,
+  chargeRyftStoredPaymentMethod,
+} from "@/lib/provider-off-session-payments"
+import { resolveRyftPaymentRoute, type RyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  buildRyftInitialRecurringDetail,
+  type RyftCheckoutContext,
+} from "@/lib/ryft-payment-safety"
+import {
+  createRyftPaymentSessionForReservedPayment,
+  readRyftCheckoutContext,
+  RyftPaymentOperationError,
+} from "@/lib/ryft-payment-service"
 
 function bookingConfirmationRollbackOperationKey(paymentId: string) {
   return `booking-confirm:${paymentId}:rollback:v1`
@@ -97,6 +112,8 @@ function formatStartTime(value: Date) {
 type MobilePaidBookingStudio = {
   id: string
   subdomain: string
+  name?: string | null
+  paymentProvider: string | null
   locationScopedCreditsEnabled: boolean
   stripeAccountId: string | null
   stripeChargesEnabled: boolean
@@ -159,11 +176,15 @@ type MobileBookingSelection = {
   amountMinor: number
   currency: string
   unitClassPriceMinor: number
+  packExpiresAfterDays?: number | null
+  bookingOffer: NonNullable<ReturnType<typeof resolveBookingFlowOffer>>
+}
+
+type StripeMobileBookingSelection = MobileBookingSelection & {
   paymentAccountId: string
   connectedAccountId: string | null
   stripeProcessor: StripeProcessor
   publishableKey: string
-  packExpiresAfterDays?: number | null
 }
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
@@ -181,6 +202,7 @@ function normalizeRequestedPackSize(value: unknown, allowedPackSizes: number[]) 
 function resolveMobileBookingSelection({
   studio,
   classSession,
+  currency,
   rawBookingType,
   rawOfferId,
   rawPackSize,
@@ -188,17 +210,12 @@ function resolveMobileBookingSelection({
 }: {
   studio: MobilePaidBookingStudio
   classSession: MobilePaidBookingSession
+  currency: string
   rawBookingType: unknown
   rawOfferId: unknown
   rawPackSize: unknown
   rawAutoRenew: unknown
 }) {
-  const paymentRoute = resolveStripePaymentRoute(studio, {
-    locationId: classSession.locationId,
-    currency: studio.stripeCurrency,
-  })
-  assertStripePaymentRouteCanCharge(paymentRoute)
-
   const bookingFlow = resolveClassBookingFlowForLocation({
     studioConfig: studio.appConfig?.bookingFlowConfig,
     classOverride: classSession.classType.bookingFlowConfig,
@@ -237,7 +254,7 @@ function resolveMobileBookingSelection({
       : bookingType === "pack"
         ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
         : false
-  const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
+  const normalizedCurrency = normalizeCurrencyCode(currency)
   const totalPrice = calculateBookingFlowPrice({
     basePrice: classSession.classType.price,
     bookingType,
@@ -259,16 +276,282 @@ function resolveMobileBookingSelection({
           ? bookingOffer.creditsPerInterval || 1
           : 1,
     totalPrice,
-    amountMinor: toMinorCurrencyAmount(totalPrice, currency),
-    currency,
-    unitClassPriceMinor: toMinorCurrencyAmount(classSession.classType.price, currency),
-    paymentAccountId: paymentRoute.accountScopeId!,
-    connectedAccountId: paymentRoute.connectedAccountId,
-    stripeProcessor: paymentRoute.processor,
-    publishableKey: paymentRoute.publishableKey,
+    amountMinor: toMinorCurrencyAmount(totalPrice, normalizedCurrency),
+    currency: normalizedCurrency,
+    unitClassPriceMinor: toMinorCurrencyAmount(
+      classSession.classType.price,
+      normalizedCurrency
+    ),
     packExpiresAfterDays:
       bookingType === "pack" && "expiresAfterDays" in bookingOffer ? bookingOffer.expiresAfterDays || null : null,
     bookingOffer,
+  }
+}
+
+type MobileRyftCheckoutContext = Prisma.InputJsonObject & RyftCheckoutContext
+
+function addBookingInterval(start: Date, interval: string, count: number) {
+  const end = new Date(start)
+  if (interval === "month") {
+    end.setMonth(end.getMonth() + count)
+  } else {
+    end.setDate(end.getDate() + count * 7)
+  }
+  return end
+}
+
+function buildMobileRyftCheckoutContext(
+  studio: MobilePaidBookingStudio,
+  client: MobilePaidBookingClient,
+  classSession: MobilePaidBookingSession,
+  selection: MobileBookingSelection
+): MobileRyftCheckoutContext {
+  const recurringOffer =
+    selection.bookingType === "recurring" &&
+    "billingInterval" in selection.bookingOffer
+      ? selection.bookingOffer
+      : null
+  const intervalStart = recurringOffer ? new Date() : null
+  const intervalCount = recurringOffer
+    ? Math.max(1, Math.trunc(recurringOffer.intervalCount || 1))
+    : null
+  const intervalEnd =
+    recurringOffer && intervalStart && intervalCount
+      ? addBookingInterval(
+          intervalStart,
+          recurringOffer.billingInterval,
+          intervalCount
+        )
+      : null
+  const storedCredentialUsage = recurringOffer
+    ? "RECURRING"
+    : selection.bookingType === "pack" && selection.autoRenew
+      ? "UNSCHEDULED"
+      : null
+
+  return {
+    kind: "mobile_booking",
+    studioId: studio.id,
+    clientId: client.id,
+    source: recurringOffer
+      ? "mobile_subscription_booking"
+      : "mobile_payment_sheet_booking",
+    classSessionId: classSession.id,
+    classTypeId: classSession.classType.id,
+    locationId: classSession.locationId,
+    className: classSession.classType.name,
+    classDate: classSession.startTime.toISOString(),
+    teacherName:
+      `${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`.trim(),
+    locationName: classSession.location.name,
+    bookingType: selection.bookingType,
+    offerId: selection.offerId,
+    offerLabel: selection.offerLabel,
+    creditsPurchased: selection.creditsPurchased,
+    packSize: selection.bookingType === "pack" ? selection.packSize : null,
+    autoRenew: selection.bookingType === "pack" ? selection.autoRenew : false,
+    packExpiresAfterDays:
+      selection.bookingType === "pack"
+        ? selection.packExpiresAfterDays || null
+        : null,
+    unitClassPriceMinor: selection.unitClassPriceMinor,
+    recurringInterval: recurringOffer?.billingInterval || null,
+    recurringIntervalCount: intervalCount,
+    creditsPerInterval: recurringOffer?.creditsPerInterval || null,
+    currentIntervalStart: intervalStart?.toISOString() || null,
+    currentIntervalEnd: intervalEnd?.toISOString() || null,
+    nextChargeAt: intervalEnd?.toISOString() || null,
+    storedCredentialUsage,
+    requiresStoredCredential: Boolean(storedCredentialUsage),
+    consentSource: storedCredentialUsage
+      ? "mobile_native_payment_checkout"
+      : null,
+  }
+}
+
+function ryftRebillingDetail(context: MobileRyftCheckoutContext) {
+  if (context.storedCredentialUsage !== "RECURRING") return undefined
+  const start = new Date(String(context.currentIntervalStart || ""))
+  const end = new Date(String(context.currentIntervalEnd || ""))
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+    throw new Error("The recurring billing interval is invalid")
+  }
+  return buildRyftInitialRecurringDetail({
+    intervalStart: start,
+    intervalEnd: end,
+    amountVariance: "Fixed",
+  })
+}
+
+function toRyftMobilePaymentSheet(
+  studio: MobilePaidBookingStudio,
+  result: Awaited<ReturnType<typeof createRyftPaymentSessionForReservedPayment>>
+) {
+  const applePayMerchantIdentifier =
+    process.env.RYFT_APPLE_PAY_MERCHANT_IDENTIFIER?.trim() || undefined
+  return {
+    kind: "PAYMENT_SHEET_REQUIRED" as const,
+    paymentSheet: {
+      provider: "RYFT" as const,
+      clientSecret: result.clientSecret,
+      paymentSessionId: result.paymentSessionId,
+      paymentId: result.paymentId,
+      publishableKey: result.publicKey,
+      merchantDisplayName: result.merchantName || studio.name || studio.subdomain,
+      accountId: result.accountId,
+      merchantCountryCode: result.merchantCountryCode,
+      paymentType: result.paymentType,
+      requiresStoredCredential: result.paymentType !== "Standard",
+      applePayMerchantIdentifier:
+        result.paymentType === "Standard" ? applePayMerchantIdentifier : undefined,
+      amount: result.amount,
+      currency: result.currency,
+    },
+  }
+}
+
+async function createMobileRyftPaymentSheet({
+  studio,
+  client,
+  classSession,
+  selection,
+  route,
+}: {
+  studio: MobilePaidBookingStudio
+  client: MobilePaidBookingClient
+  classSession: MobilePaidBookingSession
+  selection: MobileBookingSelection
+  route: RyftPaymentRoute
+}) {
+  if (!Number.isSafeInteger(selection.amountMinor) || selection.amountMinor < 30) {
+    return {
+      kind: "ERROR" as const,
+      status: 400,
+      message: "Ryft payments must be at least 30 minor currency units",
+    }
+  }
+
+  const freshContext = buildMobileRyftCheckoutContext(
+    studio,
+    client,
+    classSession,
+    selection
+  )
+  const payment = await db.$transaction(async (tx) => {
+    const checkoutKey = [
+      "mobile-booking",
+      studio.id,
+      client.id,
+      classSession.id,
+      selection.offerId,
+    ].join(":")
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${checkoutKey}))`
+    )
+    const existing = await tx.payment.findFirst({
+      where: {
+        studioId: studio.id,
+        clientId: client.id,
+        provider: "RYFT",
+        providerAccountScopeId: route.accountScopeId,
+        amount: selection.amountMinor,
+        currency: selection.currency,
+        status: { in: ["PENDING", "PROCESSING", "SUCCEEDED"] },
+        bookings: { none: {} },
+        AND: [
+          { checkoutContext: { path: ["kind"], equals: "mobile_booking" } },
+          {
+            checkoutContext: {
+              path: ["classSessionId"],
+              equals: classSession.id,
+            },
+          },
+          { checkoutContext: { path: ["offerId"], equals: selection.offerId } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+    })
+    if (existing) return existing
+
+    return tx.payment.create({
+      data: {
+        amount: selection.amountMinor,
+        currency: selection.currency,
+        status: "PENDING",
+        provider: "RYFT",
+        providerAccountScopeId: route.accountScopeId,
+        checkoutContext: freshContext,
+        description: `${classSession.classType.name} - ${selection.offerLabel}`,
+        bookingCashAllocations: buildBookingCashAllocations({
+          seats: [
+            {
+              classSessionId: classSession.id,
+              seatNumber: 1,
+              priceMajor: classSession.classType.price,
+            },
+          ],
+          creditFundedSeatCount: selection.bookingType === "single" ? 0 : 1,
+          currency: selection.currency,
+        }),
+        origin: "BOOKING",
+        collectionMethod: "ONLINE",
+        studioId: studio.id,
+        clientId: client.id,
+      },
+    })
+  })
+
+  const context = payment.checkoutContext
+    ? readRyftCheckoutContext(payment.checkoutContext)
+    : freshContext
+  try {
+    const result = await createRyftPaymentSessionForReservedPayment({
+      paymentId: payment.id,
+      studioId: studio.id,
+      client,
+      route,
+      amountMinor: selection.amountMinor,
+      currency: selection.currency,
+      description: `${classSession.classType.name} - ${selection.offerLabel}`,
+      checkoutContext: context,
+      paymentType:
+        context.storedCredentialUsage === "RECURRING"
+          ? "Recurring"
+          : context.storedCredentialUsage === "UNSCHEDULED"
+            ? "Unscheduled"
+            : "Standard",
+      rebillingDetail: ryftRebillingDetail(context as MobileRyftCheckoutContext),
+      merchantName: studio.name || studio.subdomain,
+      storedCredentialUsage: context.storedCredentialUsage || null,
+      paymentOverrides: {
+        bookingCashAllocations: buildBookingCashAllocations({
+          seats: [
+            {
+              classSessionId: classSession.id,
+              seatNumber: 1,
+              priceMajor: classSession.classType.price,
+            },
+          ],
+          creditFundedSeatCount: selection.bookingType === "single" ? 0 : 1,
+          currency: selection.currency,
+        }),
+        origin: "BOOKING",
+        collectionMethod: "ONLINE",
+      },
+    })
+    return toRyftMobilePaymentSheet(studio, result)
+  } catch (error) {
+    if (error instanceof RyftPaymentOperationError) {
+      return {
+        kind: "ERROR" as const,
+        status: error.ambiguous ? 503 : 400,
+        message: error.message,
+        paymentId: payment.id,
+        pending: error.ambiguous,
+        doNotRetry: error.ambiguous,
+      }
+    }
+    throw error
   }
 }
 
@@ -283,7 +566,7 @@ async function createMobilePaymentSheet({
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
   stripeCustomerId: string
-  selection: MobileBookingSelection
+  selection: StripeMobileBookingSelection
 }) {
   const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
   const publishableKey = runtime.publishableKey
@@ -342,6 +625,10 @@ async function createMobilePaymentSheet({
       amount: selection.amountMinor,
       currency: selection.currency,
       status: "PENDING",
+      provider: "STRIPE",
+      providerAccountScopeId: selection.paymentAccountId,
+      providerPaymentSessionId: paymentIntent.id,
+      providerCustomerId: stripeCustomerId,
       stripePaymentIntentId: paymentIntent.id,
       stripeConnectedAccountId: selection.paymentAccountId,
       stripeProcessor: selection.stripeProcessor,
@@ -391,7 +678,7 @@ async function createMobileSubscriptionPaymentSheet({
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
   stripeCustomerId: string
-  selection: ReturnType<typeof resolveMobileBookingSelection>
+  selection: StripeMobileBookingSelection
 }) {
   if (!selection.bookingOffer || !("billingInterval" in selection.bookingOffer)) {
     return { kind: "ERROR" as const, status: 400, message: "This class does not have a matching membership offer" }
@@ -462,6 +749,10 @@ async function createMobileSubscriptionPaymentSheet({
       amount: selection.amountMinor,
       currency: selection.currency,
       status: "PENDING",
+      provider: "STRIPE",
+      providerAccountScopeId: selection.paymentAccountId,
+      providerPaymentSessionId: paymentIntent.id,
+      providerCustomerId: stripeCustomerId,
       stripePaymentIntentId: paymentIntent.id,
       stripeConnectedAccountId: selection.paymentAccountId,
       stripeProcessor: selection.stripeProcessor,
@@ -509,7 +800,7 @@ async function tryBookPaidClassWithSavedCard({
   studio: MobilePaidBookingStudio
   client: MobilePaidBookingClient
   classSession: MobilePaidBookingSession
-  selection: ReturnType<typeof resolveMobileBookingSelection>
+  selection: StripeMobileBookingSelection
 }) {
   await verifyStripeProcessorCanCharge(selection.stripeProcessor, selection.paymentAccountId)
   const runtime = getStripeRuntime(selection.stripeProcessor, selection.paymentAccountId)
@@ -592,6 +883,10 @@ async function tryBookPaidClassWithSavedCard({
         amount: selection.amountMinor,
         currency: selection.currency,
         status: "PROCESSING",
+        provider: "STRIPE",
+        providerAccountScopeId: selection.paymentAccountId,
+        providerCustomerId: stripeCustomerId,
+        providerPaymentMethodId: paymentMethodId,
         description: `${classSession.classType.name} - ${selection.offerLabel}`,
         bookingCashAllocations: buildBookingCashAllocations({
           seats: [{
@@ -779,6 +1074,8 @@ async function tryBookPaidClassWithSavedCard({
           where: { id: reservation.payment.id },
           data: {
             status: "FAILED",
+            providerPaymentSessionId: intent.id,
+            providerTransactionId: latestCharge?.id || null,
             stripePaymentIntentId: intent.id,
             stripeChargeId: latestCharge?.id || null,
             failureMessage: intent.last_payment_error?.message || `Payment status: ${intent.status}`,
@@ -878,6 +1175,10 @@ async function tryBookPaidClassWithSavedCard({
             currentPayment.status === "PARTIALLY_REFUNDED"
               ? currentPayment.status
               : "SUCCEEDED",
+          providerPaymentSessionId: intent.id,
+          providerTransactionId: latestChargeId,
+          providerCustomerId: stripeCustomerId,
+          providerPaymentMethodId: paymentMethodId,
           stripePaymentIntentId: intent.id,
           stripeChargeId: latestChargeId,
           stripeConnectedAccountId: selection.paymentAccountId,
@@ -1127,6 +1428,10 @@ async function tryBookPaidClassWithSavedCard({
                 currentPayment.status === "PARTIALLY_REFUNDED"
                   ? currentPayment.status
                   : "SUCCEEDED",
+              providerPaymentSessionId: chargedIntent.id,
+              providerTransactionId: chargedIntent.chargeId,
+              providerCustomerId: stripeCustomerId,
+              providerPaymentMethodId: paymentMethodId,
               stripePaymentIntentId: chargedIntent.id,
               stripeChargeId: chargedIntent.chargeId,
               stripeConnectedAccountId: selection.paymentAccountId,
@@ -1243,6 +1548,469 @@ async function tryBookPaidClassWithSavedCard({
   }
 }
 
+async function tryBookPaidClassWithRyft({
+  studio,
+  client,
+  classSession,
+  selection,
+  route,
+}: {
+  studio: MobilePaidBookingStudio
+  client: MobilePaidBookingClient
+  classSession: MobilePaidBookingSession
+  selection: MobileBookingSelection
+  route: RyftPaymentRoute
+}) {
+  if (!Number.isSafeInteger(selection.amountMinor) || selection.amountMinor < 30) {
+    return {
+      kind: "ERROR" as const,
+      status: 400,
+      message: "Ryft payments must be at least 30 minor currency units",
+    }
+  }
+  // A new recurring membership and an auto-renew pack must collect the
+  // appropriate future-use consent in a customer-initiated Ryft checkout.
+  if (selection.bookingType === "recurring" || selection.autoRenew) {
+    return createMobileRyftPaymentSheet({
+      studio,
+      client,
+      classSession,
+      selection,
+      route,
+    })
+  }
+
+  const authority = await db.paymentMethodReference.findFirst({
+    where: {
+      studioId: studio.id,
+      clientId: client.id,
+      provider: "RYFT",
+      accountScopeId: route.accountScopeId,
+      status: "ACTIVE",
+      reusable: true,
+      consents: {
+        some: {
+          usage: "UNSCHEDULED",
+          status: "ACTIVE",
+          revokedAt: null,
+        },
+      },
+    },
+    include: {
+      consents: {
+        where: {
+          usage: "UNSCHEDULED",
+          status: "ACTIVE",
+          revokedAt: null,
+        },
+        orderBy: { consentVersion: "desc" },
+        take: 1,
+      },
+    },
+    orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+  })
+  const consent = authority?.consents[0]
+  if (!authority || !consent) {
+    return createMobileRyftPaymentSheet({
+      studio,
+      client,
+      classSession,
+      selection,
+      route,
+    })
+  }
+
+  const baseContext = buildMobileRyftCheckoutContext(
+    studio,
+    client,
+    classSession,
+    selection
+  )
+  const reservation = await db.$transaction(async (tx) => {
+    await lockClassSession(tx, classSession.id)
+    const activeBookingCount = await tx.booking.count({
+      where: {
+        classSessionId: classSession.id,
+        status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+      },
+    })
+    if (activeBookingCount >= classSession.capacity) {
+      return { kind: "FULL" as const }
+    }
+    const existingBooking = await tx.booking.findFirst({
+      where: { clientId: client.id, classSessionId: classSession.id },
+      select: { id: true, status: true },
+      orderBy: { createdAt: "desc" },
+    })
+    if (
+      existingBooking &&
+      existingBooking.status !== "CANCELLED" &&
+      existingBooking.status !== "NO_SHOW"
+    ) {
+      return { kind: "DUPLICATE" as const }
+    }
+
+    const payment = await tx.payment.create({
+      data: {
+        studioId: studio.id,
+        clientId: client.id,
+        amount: selection.amountMinor,
+        currency: selection.currency,
+        status: "PENDING",
+        provider: "RYFT",
+        providerAccountScopeId: route.accountScopeId,
+        providerCustomerId: authority.providerCustomerId,
+        providerPaymentMethodId: authority.providerPaymentMethodId,
+        description: `${classSession.classType.name} - ${selection.offerLabel}`,
+        bookingCashAllocations: buildBookingCashAllocations({
+          seats: [
+            {
+              classSessionId: classSession.id,
+              seatNumber: 1,
+              priceMajor: classSession.classType.price,
+            },
+          ],
+          creditFundedSeatCount: selection.bookingType === "single" ? 0 : 1,
+          currency: selection.currency,
+        }),
+        checkoutContext: baseContext,
+        origin: "BOOKING",
+        collectionMethod: "CARD_ON_FILE",
+        cardPresent: false,
+      },
+    })
+    const booking = await tx.booking.create({
+      data: {
+        studioId: studio.id,
+        clientId: client.id,
+        classSessionId: classSession.id,
+        status: "PENDING",
+        paidAmount: selection.totalPrice / selection.creditsPurchased,
+        cashPaidAmountMinor:
+          selection.bookingType === "single" ? selection.amountMinor : 0,
+        paymentId: payment.id,
+      },
+      select: { id: true, status: true },
+    })
+    const checkoutContext: MobileRyftCheckoutContext = {
+      ...baseContext,
+      source: "mobile_card_on_file_booking",
+      bookingId: booking.id,
+      storedCredentialUsage: "UNSCHEDULED",
+      consentSource: "mobile_saved_card_booking",
+    }
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: { checkoutContext },
+    })
+    const chargeInput = {
+      paymentId: payment.id,
+      operationKey: `mobile-card-booking:${payment.id}`,
+      studioId: studio.id,
+      clientId: client.id,
+      accountScopeId: route.accountScopeId,
+      providerCustomerId: authority.providerCustomerId,
+      providerPaymentMethodId: authority.providerPaymentMethodId,
+      initialProviderPaymentId: consent.initialProviderPaymentId,
+      usage: "UNSCHEDULED" as const,
+      amountMinor: selection.amountMinor,
+      currency: selection.currency,
+      description:
+        `${classSession.classType.name} - ${client.firstName} ${client.lastName}`.trim(),
+      checkoutContext,
+    }
+    await tx.paymentOperation.create({
+      data: buildRyftStoredPaymentOperationReservation(chargeInput),
+    })
+    return {
+      kind: "RESERVED" as const,
+      payment,
+      booking,
+      checkoutContext,
+      chargeInput,
+    }
+  })
+
+  if (reservation.kind === "FULL") {
+    return { kind: "ERROR" as const, status: 409, message: "Class is full" }
+  }
+  if (reservation.kind === "DUPLICATE") {
+    return {
+      kind: "ERROR" as const,
+      status: 409,
+      message: "You are already booked in this class",
+    }
+  }
+
+  let chargeSucceeded = false
+  try {
+    const charge = await chargeRyftStoredPaymentMethod(reservation.chargeInput)
+    if (charge.state !== "SUCCEEDED") {
+      return {
+        kind: "ERROR" as const,
+        status: 409,
+        message:
+          "The Ryft charge is still being confirmed. Do not pay again; the reserved booking remains pending.",
+        paymentId: reservation.payment.id,
+        pending: true,
+        doNotRetry: true,
+      }
+    }
+    chargeSucceeded = true
+
+    const decision = await db.$transaction(async (tx) => {
+      await lockClassSession(tx, classSession.id)
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Booking" WHERE id = ${reservation.booking.id} FOR UPDATE`
+      )
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${reservation.payment.id} FOR UPDATE`
+      )
+      const [booking, payment, refunds] = await Promise.all([
+        tx.booking.findUnique({ where: { id: reservation.booking.id } }),
+        tx.payment.findUnique({ where: { id: reservation.payment.id } }),
+        tx.paymentRefund.findMany({
+          where: { paymentId: reservation.payment.id },
+          orderBy: [{ attemptNumber: "desc" }, { createdAt: "desc" }],
+        }),
+      ])
+      if (
+        !booking ||
+        !payment ||
+        booking.paymentId !== payment.id ||
+        booking.studioId !== studio.id ||
+        booking.clientId !== client.id ||
+        booking.classSessionId !== classSession.id
+      ) {
+        throw new Error("Ryft saved-card booking identity changed during confirmation")
+      }
+      const existingRollback = refunds.find((refund) =>
+        isExactBookingConfirmationRollback(refund, payment.id)
+      )
+      const hasRefundConflict =
+        payment.status === "REFUNDED" ||
+        payment.status === "PARTIALLY_REFUNDED" ||
+        hasCommittedConflictingPaymentRefund(refunds, payment.id)
+      if (
+        booking.status === "CANCELLED" ||
+        booking.status === "NO_SHOW" ||
+        existingRollback ||
+        hasRefundConflict
+      ) {
+        if (booking.status !== "CANCELLED") {
+          await tx.booking.update({
+            where: { id: booking.id },
+            data: {
+              status: "CANCELLED",
+              cancelledAt: new Date(),
+              cancellationReason:
+                "Ryft payment completed after the booking was stopped",
+            },
+          })
+        }
+        if (!existingRollback && hasRefundConflict) {
+          return { kind: "PAYMENT_REFUND_CONFLICT" as const }
+        }
+        const rollback = await reservePaymentRefundAttempt(tx, {
+          paymentId: payment.id,
+          amountMinor: existingRollback?.amountMinor ?? selection.amountMinor,
+          operationKey:
+            existingRollback?.operationKey ||
+            bookingConfirmationRollbackOperationKey(payment.id),
+          source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+          reason: existingRollback?.reason || "CANCELLED_DURING_CARD_CONFIRMATION",
+        })
+        return {
+          kind: "ROLLBACK_RESERVED" as const,
+          refundAttemptId: rollback.attempt.id,
+        }
+      }
+      if (booking.status === "CONFIRMED") {
+        return {
+          kind: "BOOKED" as const,
+          booking: { id: booking.id, status: booking.status },
+          paymentId: payment.id,
+        }
+      }
+      if (booking.status !== "PENDING") {
+        throw new Error(`Ryft booking is ${booking.status} and cannot be confirmed`)
+      }
+
+      const updatedBooking = await tx.booking.update({
+        where: { id: booking.id },
+        data: { status: "CONFIRMED" },
+        select: { id: true, status: true },
+      })
+      if (selection.bookingType === "pack") {
+        const packExpiresAt =
+          selection.packExpiresAfterDays && selection.packExpiresAfterDays > 0
+            ? new Date(
+                Date.now() +
+                  selection.packExpiresAfterDays * 24 * 60 * 60 * 1000
+              )
+            : null
+        await grantClientCredits(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.locationId,
+          amount: selection.creditsPurchased,
+          ledger: {
+            reason: "pack_purchase",
+            source: "ryft",
+            bookingId: updatedBooking.id,
+            paymentId: payment.id,
+          },
+          grant: {
+            kind: ClientCreditGrantKind.PACK,
+            title: selection.offerLabel,
+            startsAt: new Date(),
+            expiresAt: packExpiresAt,
+            amountPaid: selection.totalPrice,
+            currency: selection.currency,
+          },
+        })
+        const debit = await decrementClientCredit(tx, {
+          studio,
+          studioId: studio.id,
+          clientId: client.id,
+          locationId: classSession.locationId,
+          ledger: {
+            reason: "pack_booking",
+            source: "mobile_card_on_file_booking",
+            bookingId: updatedBooking.id,
+            paymentId: payment.id,
+          },
+        })
+        if (!debit.ok) throw new Error("Pack credit could not be applied")
+      }
+      return {
+        kind: "BOOKED" as const,
+        booking: updatedBooking,
+        paymentId: payment.id,
+      }
+    })
+
+    if (decision.kind === "BOOKED") return decision
+    if (decision.kind === "PAYMENT_REFUND_CONFLICT") {
+      return {
+        kind: "ERROR" as const,
+        status: 409,
+        message:
+          "The payment is already refunded or has a refund in progress. The booking was not confirmed; do not pay again.",
+      }
+    }
+    await executeReservedPaymentRefund(decision.refundAttemptId)
+    return {
+      kind: "ERROR" as const,
+      status: 409,
+      message:
+        "The booking stopped while payment completed. The charge is being refunded and no booking was created.",
+    }
+  } catch (error) {
+    const currentPayment = await db.payment.findUnique({
+      where: { id: reservation.payment.id },
+    })
+    if (chargeSucceeded || currentPayment?.status === "SUCCEEDED") {
+      try {
+        const recovery = await db.$transaction(async (tx) => {
+          await lockClassSession(tx, classSession.id)
+          const booking = await tx.booking.findUnique({
+            where: { id: reservation.booking.id },
+          })
+          if (booking?.status === "CONFIRMED") {
+            return { kind: "BOOKED" as const, booking, paymentId: reservation.payment.id }
+          }
+          if (booking && booking.status !== "CANCELLED") {
+            await tx.booking.update({
+              where: { id: booking.id },
+              data: {
+                status: "CANCELLED",
+                cancelledAt: new Date(),
+                cancellationReason:
+                  "Ryft charge succeeded but booking finalization failed",
+              },
+            })
+          }
+          const rollback = await reservePaymentRefundAttempt(tx, {
+            paymentId: reservation.payment.id,
+            amountMinor: selection.amountMinor,
+            operationKey: bookingConfirmationRollbackOperationKey(
+              reservation.payment.id
+            ),
+            source: PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
+            reason: "CREATION_ERROR",
+          })
+          return {
+            kind: "ROLLBACK_RESERVED" as const,
+            refundAttemptId: rollback.attempt.id,
+          }
+        })
+        if (recovery.kind === "BOOKED") return recovery
+        await executeReservedPaymentRefund(recovery.refundAttemptId)
+        return {
+          kind: "ERROR" as const,
+          status: 409,
+          message:
+            "Payment completed, but the booking could not be finalized. No booking was created and the charge is being refunded.",
+        }
+      } catch (recoveryError) {
+        console.error("Ryft saved-card booking rollback is pending:", recoveryError)
+        return {
+          kind: "ERROR" as const,
+          status: 409,
+          message:
+            "Payment completed, but the booking was not created. Refund reconciliation is pending; do not pay again.",
+          paymentId: reservation.payment.id,
+          pending: true,
+          doNotRetry: true,
+        }
+      }
+    }
+
+    if (
+      currentPayment?.status === "PENDING" ||
+      currentPayment?.status === "PROCESSING"
+    ) {
+      return {
+        kind: "ERROR" as const,
+        status: 409,
+        message:
+          "The Ryft charge could not be classified safely and is being reconciled. Do not pay again; the reserved booking remains pending.",
+        paymentId: reservation.payment.id,
+        pending: true,
+        doNotRetry: true,
+      }
+    }
+
+    const message = error instanceof Error ? error.message : "Ryft charge failed"
+    await db.$transaction([
+      db.payment.update({
+        where: { id: reservation.payment.id },
+        data: {
+          status: "FAILED",
+          failureMessage: message,
+        },
+      }),
+      db.booking.update({
+        where: { id: reservation.booking.id },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          cancellationReason: "Ryft card on file payment failed",
+        },
+      }),
+    ])
+    return createMobileRyftPaymentSheet({
+      studio,
+      client,
+      classSession,
+      selection,
+      route,
+    })
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
@@ -1267,6 +2035,7 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         subdomain: true,
+        paymentProvider: true,
         ownerId: true,
         name: true,
         locationScopedCreditsEnabled: true,
@@ -1381,16 +2150,68 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cannot book a class in the past" }, { status: 400 })
     }
 
-    let bookingSelection: ReturnType<typeof resolveMobileBookingSelection>
+    let paymentProvider: "STRIPE" | "RYFT"
+    let bookingSelection: MobileBookingSelection
+    let stripeBookingSelection: StripeMobileBookingSelection | null = null
+    let ryftPaymentRoute: RyftPaymentRoute | null = null
     try {
-      bookingSelection = resolveMobileBookingSelection({
-        studio,
-        classSession,
-        rawBookingType: body?.bookingType,
-        rawOfferId: body?.offerId,
-        rawPackSize: body?.packSize,
-        rawAutoRenew: body?.autoRenew,
-      })
+      paymentProvider = resolvePaymentProviderForStudio(studio)
+      if (paymentProvider === "RYFT") {
+        ryftPaymentRoute = await resolveRyftPaymentRoute({
+          studioId: studio.id,
+          locationId: classSession.locationId,
+          currency: studio.stripeCurrency,
+        })
+        bookingSelection = resolveMobileBookingSelection({
+          studio,
+          classSession,
+          currency: ryftPaymentRoute.currency,
+          rawBookingType: body?.bookingType,
+          rawOfferId: body?.offerId,
+          rawPackSize: body?.packSize,
+          rawAutoRenew: body?.autoRenew,
+        })
+      } else {
+        const stripePaymentRoute = resolveStripePaymentRoute(studio, {
+          locationId: classSession.locationId,
+          currency: studio.stripeCurrency,
+        })
+        assertStripePaymentRouteCanCharge(stripePaymentRoute)
+        bookingSelection = resolveMobileBookingSelection({
+          studio,
+          classSession,
+          currency: stripePaymentRoute.currency || studio.stripeCurrency || "gbp",
+          rawBookingType: body?.bookingType,
+          rawOfferId: body?.offerId,
+          rawPackSize: body?.packSize,
+          rawAutoRenew: body?.autoRenew,
+        })
+        stripeBookingSelection = {
+          ...bookingSelection,
+          paymentAccountId: stripePaymentRoute.accountScopeId!,
+          connectedAccountId: stripePaymentRoute.connectedAccountId,
+          stripeProcessor: stripePaymentRoute.processor,
+          publishableKey: stripePaymentRoute.publishableKey,
+        }
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "This studio cannot accept payments for the selected location"
+      const configurationFailure =
+        /provider|Ryft|Stripe|payment onboarding|connected|configured/i.test(message)
+      return NextResponse.json(
+        { error: message },
+        { status: configurationFailure ? 503 : 400 }
+      )
+    }
+
+    try {
+      // Keep validation errors distinct from provider configuration errors.
+      if (!bookingSelection.bookingOffer) {
+        throw new Error("This class does not have a matching booking offer")
+      }
     } catch (error) {
       return NextResponse.json(
         { error: error instanceof Error ? error.message : "This booking option is not available" },
@@ -1419,10 +2240,6 @@ export async function POST(request: NextRequest) {
       body?.useCredit === true &&
       (availableCredits > 0 || Boolean(futureMembershipPreview))
 
-    if (classSession._count.bookings >= classSession.capacity) {
-      return NextResponse.json({ error: "Class is full" }, { status: 409 })
-    }
-
     const existingBooking = await db.booking.findFirst({
       where: {
         clientId,
@@ -1431,11 +2248,36 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         status: true,
+        payment: {
+          select: {
+            id: true,
+            provider: true,
+            status: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     })
 
     if (existingBooking) {
+      if (
+        existingBooking.status === "PENDING" &&
+        existingBooking.payment?.provider === "RYFT" &&
+        ["PENDING", "PROCESSING", "SUCCEEDED"].includes(
+          existingBooking.payment.status
+        )
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "This Ryft payment is still being confirmed. Do not start another payment.",
+            paymentId: existingBooking.payment.id,
+            pending: true,
+            doNotRetry: true,
+          },
+          { status: 409 }
+        )
+      }
       if (existingBooking.status === "CANCELLED" || existingBooking.status === "NO_SHOW") {
         const reactivationData: {
           status: "CONFIRMED"
@@ -1586,12 +2428,21 @@ export async function POST(request: NextRequest) {
     }
 
     if (bookingSelection.amountMinor > 0 && !canUseCredit) {
-      const paidBooking = await tryBookPaidClassWithSavedCard({
-        studio,
-        client,
-        classSession,
-        selection: bookingSelection,
-      })
+      const paidBooking =
+        paymentProvider === "RYFT"
+          ? await tryBookPaidClassWithRyft({
+              studio,
+              client,
+              classSession,
+              selection: bookingSelection,
+              route: ryftPaymentRoute!,
+            })
+          : await tryBookPaidClassWithSavedCard({
+              studio,
+              client,
+              classSession,
+              selection: stripeBookingSelection!,
+            })
 
       if (paidBooking.kind === "PAYMENT_SHEET_REQUIRED") {
         return NextResponse.json({
@@ -1603,7 +2454,21 @@ export async function POST(request: NextRequest) {
       }
 
       if (paidBooking.kind === "ERROR") {
-        return NextResponse.json({ error: paidBooking.message }, { status: paidBooking.status })
+        return NextResponse.json(
+          {
+            error: paidBooking.message,
+            ...("paymentId" in paidBooking && paidBooking.paymentId
+              ? { paymentId: paidBooking.paymentId }
+              : {}),
+            ...("pending" in paidBooking && paidBooking.pending
+              ? { pending: true }
+              : {}),
+            ...("doNotRetry" in paidBooking && paidBooking.doNotRetry
+              ? { doNotRetry: true }
+              : {}),
+          },
+          { status: paidBooking.status }
+        )
       }
 
       const booking = paidBooking.booking

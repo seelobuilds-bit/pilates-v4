@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientToken } from "@/lib/client-auth"
 import { resyncMembershipExpiringAutomationJobsForClient } from "@/lib/automation-jobs"
 import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
+import { recordRyftStoredPaymentConsent } from "@/lib/ryft-consent-service"
 
 // POST - Resume subscription auto-renew before current period ends
 export async function POST(
@@ -82,7 +83,11 @@ export async function POST(
     }
 
     const accountScopeId = subscription.stripeConnectedAccountId || studio.stripeAccountId
-    if (subscription.stripeSubscriptionId && accountScopeId) {
+    if (
+      subscription.paymentProvider === "STRIPE" &&
+      subscription.stripeSubscriptionId &&
+      accountScopeId
+    ) {
       const runtime = getStripeRuntime(subscription.stripeProcessor, accountScopeId)
       const stripe = runtime.stripe
       await stripe.subscriptions.update(
@@ -92,12 +97,72 @@ export async function POST(
       )
     }
 
-    await db.vaultSubscriber.update({
-      where: { id: subscription.id },
-      data: {
-        status: "active",
-        cancelledAt: null,
-      },
+    const resumedAt = new Date()
+    await db.$transaction(async (tx) => {
+      if (subscription.paymentProvider === "RYFT") {
+        if (
+          !subscription.clientId ||
+          !subscription.providerAccountScopeId ||
+          !subscription.providerCustomerId ||
+          !subscription.providerPaymentMethodId ||
+          !subscription.initialProviderPaymentId
+        ) {
+          throw new Error("Ryft subscription payment authority is incomplete")
+        }
+        const method = await tx.paymentMethodReference.findFirst({
+          where: {
+            provider: "RYFT",
+            accountScopeId: subscription.providerAccountScopeId,
+            providerCustomerId: subscription.providerCustomerId,
+            providerPaymentMethodId: subscription.providerPaymentMethodId,
+            clientId: subscription.clientId,
+            studioId: studio.id,
+            status: "ACTIVE",
+            reusable: true,
+          },
+        })
+        if (!method) throw new Error("Ryft reusable payment method is no longer active")
+        const previousConsent = await tx.storedPaymentConsent.findFirst({
+          where: {
+            provider: "RYFT",
+            accountScopeId: subscription.providerAccountScopeId,
+            providerPaymentMethodId: subscription.providerPaymentMethodId,
+            initialProviderPaymentId: subscription.initialProviderPaymentId,
+            clientId: subscription.clientId,
+            studioId: studio.id,
+            usage: "RECURRING",
+          },
+          orderBy: { consentVersion: "desc" },
+        })
+        if (!previousConsent) throw new Error("Ryft recurring consent is missing")
+        await recordRyftStoredPaymentConsent(tx, {
+          accountScopeId: subscription.providerAccountScopeId,
+          providerPaymentMethodId: subscription.providerPaymentMethodId,
+          usage: "RECURRING",
+          initialProviderPaymentId: subscription.initialProviderPaymentId,
+          consentSource: "vault_subscription_resume",
+          termsUrl: previousConsent.termsUrl,
+          termsTextHash: previousConsent.termsTextHash,
+          evidence: {
+            resumedAt: resumedAt.toISOString(),
+            previousConsentId: previousConsent.id,
+            subscriptionId: subscription.id,
+          },
+          consentedAt: resumedAt,
+          studioId: studio.id,
+          clientId: subscription.clientId,
+        })
+      }
+      await tx.vaultSubscriber.update({
+        where: { id: subscription.id },
+        data: {
+          status: "active",
+          cancelledAt: null,
+          billingInProgress: false,
+          nextBillingRetryAt: null,
+          billingFailureMessage: null,
+        },
+      })
     })
 
     void resyncMembershipExpiringAutomationJobsForClient(studio.id, decoded.clientId).catch((automationError) => {

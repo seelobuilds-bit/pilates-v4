@@ -20,6 +20,13 @@ import {
   reverseClientCreditDebitForBooking,
   usesLocationScopedCredits,
 } from "@/lib/location-scoped-credits"
+import { chargeRyftStoredPaymentMethod } from "@/lib/provider-off-session-payments"
+import { revokeRyftStoredPaymentConsentLineage } from "@/lib/ryft-consent-service"
+import { resolvePackAutoRenewAttempt } from "@/lib/pack-auto-renew-logic"
+import {
+  isBookingPlanRenewalAuthorized,
+  refundCapturedRyftRebillingPayment,
+} from "@/lib/ryft-rebilling-cancellation"
 
 type MembershipBookingTx = Pick<
   Prisma.TransactionClient,
@@ -30,8 +37,9 @@ type BillingInterval = "week" | "month"
 
 const MEMBERSHIP_REBILL_MAX_RETRIES = 5
 const MEMBERSHIP_REBILL_RETRY_DELAY_DAYS = 1
+const PACK_REBILL_RECONCILIATION_STALE_MS = 30 * 60 * 1_000
 
-type UpsertPackPlanInput = {
+export type UpsertPackPlanInput = {
   studioId: string
   clientId: string
   classTypeName: string
@@ -40,15 +48,20 @@ type UpsertPackPlanInput = {
   creditsPerRenewal: number
   pricePerCycle: number
   currency: string
-  stripePaymentMethodId: string
+  stripePaymentMethodId?: string | null
   stripeConnectedAccountId?: string | null
   stripeCustomerId?: string | null
   stripeProcessor?: StripeProcessor
+  paymentProvider?: "STRIPE" | "RYFT"
+  providerAccountScopeId?: string | null
+  providerCustomerId?: string | null
+  providerPaymentMethodId?: string | null
+  initialProviderPaymentId?: string | null
   locationId?: string | null
   expiresAfterDays?: number | null
 }
 
-type UpsertRecurringPlanInput = {
+export type UpsertRecurringPlanInput = {
   studioId: string
   clientId: string
   classTypeName: string
@@ -60,6 +73,11 @@ type UpsertRecurringPlanInput = {
   stripeConnectedAccountId?: string | null
   stripeCustomerId?: string | null
   stripeProcessor?: StripeProcessor
+  paymentProvider?: "STRIPE" | "RYFT"
+  providerAccountScopeId?: string | null
+  providerCustomerId?: string | null
+  providerPaymentMethodId?: string | null
+  initialProviderPaymentId?: string | null
   nextChargeAt: Date | null
   locationId?: string | null
   title: string
@@ -790,8 +808,13 @@ export function resolveMembershipPauseWindow(args: {
   return { intervalStart, intervalEnd, periodOffset: offset }
 }
 
-export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) {
-  const existing = await db.clientBookingPlan.findFirst({
+type BookingPlanWriter = Pick<Prisma.TransactionClient, "clientBookingPlan">
+
+async function upsertClientPackAutoRenewPlanRecord(
+  database: BookingPlanWriter,
+  input: UpsertPackPlanInput
+) {
+  const existing = await database.clientBookingPlan.findFirst({
     where: {
       studioId: input.studioId,
       clientId: input.clientId,
@@ -812,10 +835,17 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
     pricePerCycle: input.pricePerCycle,
     currency: input.currency,
     nextChargeAt: null,
-    stripePaymentMethodId: input.stripePaymentMethodId,
+    stripePaymentMethodId: input.stripePaymentMethodId || null,
     stripeConnectedAccountId: input.stripeConnectedAccountId || null,
     stripeCustomerId: input.stripeCustomerId || null,
     stripeProcessor: normalizeStripeProcessor(input.stripeProcessor),
+    paymentProvider: input.paymentProvider || "STRIPE",
+    providerAccountScopeId:
+      input.providerAccountScopeId || input.stripeConnectedAccountId || null,
+    providerCustomerId: input.providerCustomerId || input.stripeCustomerId || null,
+    providerPaymentMethodId:
+      input.providerPaymentMethodId || input.stripePaymentMethodId || null,
+    initialProviderPaymentId: input.initialProviderPaymentId || null,
     locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
@@ -826,8 +856,8 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
   }
 
   const plan = existing
-    ? await db.clientBookingPlan.update({ where: { id: existing.id }, data: payload })
-    : await db.clientBookingPlan.create({
+    ? await database.clientBookingPlan.update({ where: { id: existing.id }, data: payload })
+    : await database.clientBookingPlan.create({
         data: {
           studioId: input.studioId,
           clientId: input.clientId,
@@ -836,11 +866,26 @@ export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) 
         },
       })
 
+  return plan
+}
+
+export function upsertClientPackAutoRenewPlanInTransaction(
+  tx: Prisma.TransactionClient,
+  input: UpsertPackPlanInput
+) {
+  return upsertClientPackAutoRenewPlanRecord(tx, input)
+}
+
+export async function upsertClientPackAutoRenewPlan(input: UpsertPackPlanInput) {
+  const plan = await upsertClientPackAutoRenewPlanRecord(db, input)
   await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
   return plan
 }
 
-export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPlanInput) {
+async function upsertClientRecurringBookingPlanRecord(
+  database: BookingPlanWriter,
+  input: UpsertRecurringPlanInput
+) {
   const payload = {
     status: "active",
     title: input.title,
@@ -861,6 +906,13 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
     stripeConnectedAccountId: input.stripeConnectedAccountId || null,
     stripeCustomerId: input.stripeCustomerId || null,
     stripeProcessor: normalizeStripeProcessor(input.stripeProcessor),
+    paymentProvider: input.paymentProvider || "STRIPE",
+    providerAccountScopeId:
+      input.providerAccountScopeId || input.stripeConnectedAccountId || null,
+    providerCustomerId: input.providerCustomerId || input.stripeCustomerId || null,
+    providerPaymentMethodId:
+      input.providerPaymentMethodId || input.stripePaymentMethodId || null,
+    initialProviderPaymentId: input.initialProviderPaymentId || null,
     locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
@@ -869,7 +921,7 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
     cancelledAt: null,
   }
 
-  const existing = await db.clientBookingPlan.findFirst({
+  const existing = await database.clientBookingPlan.findFirst({
     where: {
       studioId: input.studioId,
       clientId: input.clientId,
@@ -882,8 +934,8 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
   })
 
   const plan = existing
-    ? await db.clientBookingPlan.update({ where: { id: existing.id }, data: payload })
-    : await db.clientBookingPlan.create({
+    ? await database.clientBookingPlan.update({ where: { id: existing.id }, data: payload })
+    : await database.clientBookingPlan.create({
         data: {
           studioId: input.studioId,
           clientId: input.clientId,
@@ -893,6 +945,18 @@ export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPla
         },
       })
 
+  return plan
+}
+
+export function upsertClientRecurringBookingPlanInTransaction(
+  tx: Prisma.TransactionClient,
+  input: UpsertRecurringPlanInput
+) {
+  return upsertClientRecurringBookingPlanRecord(tx, input)
+}
+
+export async function upsertClientRecurringBookingPlan(input: UpsertRecurringPlanInput) {
+  const plan = await upsertClientRecurringBookingPlanRecord(db, input)
   await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
   return plan
 }
@@ -930,7 +994,7 @@ export async function triggerClientPackAutoRenew(planId: string) {
     where: {
       id: planId,
       kind: "PACK",
-      status: "active",
+      status: { in: ["active", "billing"] },
       autoRenew: true,
     },
     include: {
@@ -964,7 +1028,235 @@ export async function triggerClientPackAutoRenew(planId: string) {
     clientId: plan.clientId,
     locationId: plan.locationId,
   })
-  if (currentCredits > 0) return { renewed: false, reason: "credits_remaining" as const }
+  if (currentCredits > 0 && plan.status !== "billing") {
+    return { renewed: false, reason: "credits_remaining" as const }
+  }
+
+  if (plan.paymentProvider === "RYFT") {
+    if (
+      !plan.pricePerCycle ||
+      !plan.creditsPerRenewal ||
+      !plan.providerAccountScopeId ||
+      !plan.providerCustomerId ||
+      !plan.providerPaymentMethodId ||
+      !plan.initialProviderPaymentId
+    ) {
+      return { renewed: false, reason: "payment_details_missing" as const }
+    }
+    const currency = normalizeCurrencyCode(plan.currency)
+    const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
+    const renewalSequence = plan.lastRenewedAt?.getTime() || plan.createdAt.getTime()
+    const claimStartedAt = new Date()
+    const staleClaimCutoff = new Date(
+      claimStartedAt.getTime() - PACK_REBILL_RECONCILIATION_STALE_MS
+    )
+    const claim = await db.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${plan.id} FOR UPDATE`
+      )
+      const current = await tx.clientBookingPlan.findUnique({ where: { id: plan.id } })
+      if (!current) return false
+      const currentSequence = current.lastRenewedAt?.getTime() || current.createdAt.getTime()
+      if (
+        currentSequence !== renewalSequence ||
+        current.kind !== "PACK" ||
+        !current.autoRenew ||
+        current.cancelledAt ||
+        !["active", "billing"].includes(current.status)
+      ) {
+        return "NOT_RENEWABLE" as const
+      }
+      if (
+        current.status === "billing" &&
+        current.lastBillingAttemptAt &&
+        current.lastBillingAttemptAt > staleClaimCutoff
+      ) {
+        return "IN_PROGRESS" as const
+      }
+      await tx.clientBookingPlan.update({
+        where: { id: current.id },
+        data: { status: "billing", lastBillingAttemptAt: claimStartedAt },
+      })
+      return "CLAIMED" as const
+    })
+    if (claim === "IN_PROGRESS") {
+      return { renewed: false, reason: "processing" as const }
+    }
+    if (claim !== "CLAIMED") {
+      return { renewed: false, reason: "plan_not_renewable" as const }
+    }
+
+    const paymentPrefix = `pack_auto_renew_${plan.id}_${renewalSequence}_attempt_`
+    const priorAttempts = await db.payment.findMany({
+      where: {
+        id: { startsWith: paymentPrefix },
+        provider: "RYFT",
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+      },
+      select: { id: true, status: true },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    })
+    // A provider write that is pending, processing, successful, or refunded is
+    // always reconciled under its original reservation. Only a definitive
+    // FAILED result is allowed to advance to a new charge attempt.
+    const attemptNumber = resolvePackAutoRenewAttempt(paymentPrefix, priorAttempts)
+    const paymentId = `${paymentPrefix}${attemptNumber}`
+    try {
+      const charge = await chargeRyftStoredPaymentMethod({
+        paymentId,
+        operationKey: `pack-auto-renew:${plan.id}:${renewalSequence}:attempt:${attemptNumber}`,
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        accountScopeId: plan.providerAccountScopeId,
+        providerCustomerId: plan.providerCustomerId,
+        providerPaymentMethodId: plan.providerPaymentMethodId,
+        initialProviderPaymentId: plan.initialProviderPaymentId,
+        usage: "UNSCHEDULED",
+        amountMinor,
+        currency,
+        description: `${plan.title} auto-renew`,
+        checkoutContext: {
+          kind: "PACK_AUTO_RENEW",
+          bookingPlanId: plan.id,
+          creditsPurchased: plan.creditsPerRenewal,
+          renewalSequence,
+          attemptNumber,
+        },
+      })
+      if (charge.state !== "SUCCEEDED") {
+        if (charge.state === "REQUIRES_ACTION") {
+          await db.clientBookingPlan.updateMany({
+            where: {
+              id: plan.id,
+              status: "billing",
+              autoRenew: true,
+              cancelledAt: null,
+            },
+            data: { status: "active" },
+          })
+          return { renewed: false, reason: "requires_action" as const }
+        }
+        if (["PENDING", "PROCESSING", "AUTHORIZED", "UNKNOWN"].includes(charge.state)) {
+          return { renewed: false, reason: "processing" as const }
+        }
+        await db.clientBookingPlan.updateMany({
+          where: {
+            id: plan.id,
+            status: "billing",
+            autoRenew: true,
+            cancelledAt: null,
+          },
+          data: { status: "active" },
+        })
+        return {
+          renewed: false,
+          reason: "failed" as const,
+          message: `Ryft auto-renew did not succeed (${charge.state})`,
+        }
+      }
+
+      const expiresAfterDays =
+        plan.metadata &&
+        typeof plan.metadata === "object" &&
+        !Array.isArray(plan.metadata) &&
+        "expiresAfterDays" in plan.metadata
+          ? Number((plan.metadata as { expiresAfterDays?: unknown }).expiresAfterDays)
+          : null
+      const renewedAt = new Date()
+      const settled = await db.$transaction(async (tx) => {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${plan.id} FOR UPDATE`
+        )
+        const current = await tx.clientBookingPlan.findUniqueOrThrow({
+          where: { id: plan.id },
+        })
+        const currentSequence = current.lastRenewedAt?.getTime() || current.createdAt.getTime()
+        if (currentSequence !== renewalSequence) return "ALREADY_SETTLED" as const
+        if (!isBookingPlanRenewalAuthorized(current, "PACK")) {
+          return "REFUND" as const
+        }
+        await grantClientCredits(tx, {
+          studio: plan.studio,
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          locationId: plan.locationId,
+          amount: plan.creditsPerRenewal!,
+          ledger: {
+            reason: "pack_auto_renew",
+            source: "ryft",
+            paymentId,
+            clientBookingPlanId: plan.id,
+          },
+          grant: {
+            kind: ClientCreditGrantKind.PACK,
+            title: plan.title,
+            startsAt: renewedAt,
+            expiresAt: addDays(renewedAt, expiresAfterDays),
+            amountPaid: plan.pricePerCycle,
+            currency,
+          },
+        })
+        await tx.clientBookingPlan.update({
+          where: { id: current.id },
+          data: { lastRenewedAt: renewedAt, status: "active" },
+        })
+        return "SETTLED" as const
+      })
+      if (settled === "REFUND") {
+        try {
+          const refund = await refundCapturedRyftRebillingPayment({
+            paymentId,
+            amountMinor,
+            entitlementType: "booking-plan",
+            entitlementId: plan.id,
+            cycleKey: String(renewalSequence),
+            reason: "Pack auto-renew was cancelled before the captured Ryft charge could settle.",
+          })
+          return {
+            renewed: false,
+            reason:
+              refund.attempt.status === "SUCCEEDED"
+                ? ("cancelled_after_charge_refunded" as const)
+                : ("cancelled_after_charge_refund_pending" as const),
+            refundStatus: refund.attempt.status,
+          }
+        } catch (refundError) {
+          const message =
+            refundError instanceof Error ? refundError.message : "Ryft refund is pending review"
+          console.error("Failed to refund raced Ryft pack auto-renew:", refundError)
+          return {
+            renewed: false,
+            reason: "cancelled_after_charge_refund_pending" as const,
+            message,
+          }
+        }
+      }
+      return settled === "SETTLED"
+        ? { renewed: true, reason: "succeeded" as const }
+        : { renewed: false, reason: "already_settled" as const }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Ryft auto-renew failed"
+      const payment = await db.payment.findUnique({
+        where: { id: paymentId },
+        select: { status: true },
+      })
+      if (!payment || !["PROCESSING", "SUCCEEDED"].includes(payment.status)) {
+        await db.clientBookingPlan.updateMany({
+          where: {
+            id: plan.id,
+            status: "billing",
+            autoRenew: true,
+            cancelledAt: null,
+          },
+          data: { status: "active" },
+        })
+      }
+      return { renewed: false, reason: "failed" as const, message }
+    }
+  }
+
   const stripeProcessor = normalizeStripeProcessor(plan.stripeProcessor)
   const accountScopeId = plan.stripeConnectedAccountId || plan.studio.stripeAccountId
   if (
@@ -1107,8 +1399,61 @@ export async function triggerClientPackAutoRenew(planId: string) {
   }
 }
 
+export async function processDueClientPackAutoRenewReconciliation(
+  limit = 25,
+  now = new Date()
+) {
+  const staleClaimCutoff = new Date(
+    now.getTime() - PACK_REBILL_RECONCILIATION_STALE_MS
+  )
+  const plans = await db.clientBookingPlan.findMany({
+    where: {
+      kind: "PACK",
+      status: "billing",
+      autoRenew: true,
+      cancelledAt: null,
+      OR: [
+        { lastBillingAttemptAt: null },
+        { lastBillingAttemptAt: { lte: staleClaimCutoff } },
+      ],
+    },
+    select: { id: true },
+    orderBy: { lastBillingAttemptAt: "asc" },
+    take: Math.max(1, Math.min(100, Math.trunc(limit))),
+  })
+
+  const result = {
+    processed: 0,
+    renewed: 0,
+    processing: 0,
+    failed: 0,
+    skipped: 0,
+  }
+  for (const plan of plans) {
+    result.processed += 1
+    const reconciliation = await triggerClientPackAutoRenew(plan.id)
+    if (reconciliation.renewed) {
+      result.renewed += 1
+    } else if (reconciliation.reason === "processing") {
+      result.processing += 1
+    } else if (
+      reconciliation.reason === "failed" ||
+      reconciliation.reason === "cancelled_after_charge_refund_pending"
+    ) {
+      result.failed += 1
+    } else {
+      result.skipped += 1
+    }
+  }
+  return result
+}
+
 export async function processDueClientMembershipRebilling(limit = 50) {
   const now = new Date()
+  const packReconciliation = await processDueClientPackAutoRenewReconciliation(
+    Math.min(50, Math.max(1, limit)),
+    now
+  )
   const staleBillingCutoff = new Date(now.getTime() - 30 * 60 * 1000)
   const pendingRetryQueryCutoff = new Date(now.getTime() - 23 * 60 * 60 * 1000)
   const plans = await db.clientBookingPlan.findMany({
@@ -1185,41 +1530,47 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       continue
     }
 
-    const claim = await db.clientBookingPlan.updateMany({
-      where: {
-        id: plan.id,
-        kind: "MEMBERSHIP",
-        autoRenew: true,
-        OR: [
-          { status: "active", nextChargeAt: { lte: now } },
-          {
-            status: "pending_payment",
-            OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
-            AND: [
-              {
-                OR: [
-                  { failedBillingAt: { lte: now } },
-                  { currentIntervalStart: { lte: now } },
-                  { nextChargeAt: { lte: now } },
-                ],
-              },
-            ],
-          },
-          {
-            status: "billing",
-            nextChargeAt: { lte: now },
-            OR: [
-              { lastBillingAttemptAt: null },
-              { lastBillingAttemptAt: { lt: staleBillingCutoff } },
-            ],
-          },
-        ],
-      },
-      data: {
-        status: "billing",
-        lastBillingAttemptAt: now,
-        billingFailureMessage: null,
-      },
+    const claim = await db.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${plan.id} FOR UPDATE`
+      )
+      return tx.clientBookingPlan.updateMany({
+        where: {
+          id: plan.id,
+          kind: "MEMBERSHIP",
+          autoRenew: true,
+          cancelledAt: null,
+          OR: [
+            { status: "active", nextChargeAt: { lte: now } },
+            {
+              status: "pending_payment",
+              OR: [{ lastBillingAttemptAt: null }, { lastBillingAttemptAt: { lt: pendingRetryQueryCutoff } }],
+              AND: [
+                {
+                  OR: [
+                    { failedBillingAt: { lte: now } },
+                    { currentIntervalStart: { lte: now } },
+                    { nextChargeAt: { lte: now } },
+                  ],
+                },
+              ],
+            },
+            {
+              status: "billing",
+              nextChargeAt: { lte: now },
+              OR: [
+                { lastBillingAttemptAt: null },
+                { lastBillingAttemptAt: { lt: staleBillingCutoff } },
+              ],
+            },
+          ],
+        },
+        data: {
+          status: "billing",
+          lastBillingAttemptAt: now,
+          billingFailureMessage: null,
+        },
+      })
     })
 
     if (claim.count !== 1) {
@@ -1287,8 +1638,13 @@ export async function processDueClientMembershipRebilling(limit = 50) {
 
     async function recordMembershipFailure(message: string) {
       if (!plannedInterval) {
-        await db.clientBookingPlan.update({
-          where: { id: plan.id },
+        await db.clientBookingPlan.updateMany({
+          where: {
+            id: plan.id,
+            status: "billing",
+            autoRenew: true,
+            cancelledAt: null,
+          },
           data: {
             status: "pending_payment",
             lastBillingAttemptAt: now,
@@ -1306,8 +1662,13 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         message,
       })
 
-      await db.clientBookingPlan.update({
-        where: { id: plan.id },
+      const recorded = await db.clientBookingPlan.updateMany({
+        where: {
+          id: plan.id,
+          status: "billing",
+          autoRenew: true,
+          cancelledAt: null,
+        },
         data: {
           status: "pending_payment",
           lastBillingAttemptAt: now,
@@ -1318,6 +1679,10 @@ export async function processDueClientMembershipRebilling(limit = 50) {
           metadata: mergeMembershipRebillingState(plan.metadata, failure.state),
         },
       })
+
+      if (recorded.count !== 1) {
+        return { finalFailure: false, cancelledBookingIds: [] as string[] }
+      }
 
       if (!failure.finalFailure) return { finalFailure: false, cancelledBookingIds: [] as string[] }
 
@@ -1342,13 +1707,236 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     if (
       !plan.pricePerCycle ||
       !plan.creditsPerInterval ||
-      !plan.stripePaymentMethodId ||
-      !plan.stripeConnectedAccountId ||
       !plan.billingInterval ||
       !plan.billingIntervalCount
     ) {
       skipped += 1
       await recordMembershipFailure("Membership billing details are incomplete.")
+      continue
+    }
+
+    const currency = normalizeCurrencyCode(plan.currency)
+    const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
+    const intervalStart = plannedInterval?.intervalStart || now
+    const intervalEnd =
+      plannedInterval?.intervalEnd ||
+      addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
+    const attemptNumber = attempt?.attemptNumber || 1
+    const paymentId = `membership_rebill_${plan.id}_${intervalStart.getTime()}_attempt_${attemptNumber}`
+
+    if (plan.paymentProvider === "RYFT") {
+      if (
+        !plan.providerAccountScopeId ||
+        !plan.providerCustomerId ||
+        !plan.providerPaymentMethodId ||
+        !plan.initialProviderPaymentId
+      ) {
+        skipped += 1
+        await recordMembershipFailure("Ryft membership billing authority is incomplete.")
+        continue
+      }
+      try {
+        const charge = await chargeRyftStoredPaymentMethod({
+          paymentId,
+          operationKey: `membership-rebill:${plan.id}:${intervalStart.getTime()}:attempt:${attemptNumber}`,
+          studioId: plan.studioId,
+          clientId: plan.clientId,
+          accountScopeId: plan.providerAccountScopeId,
+          providerCustomerId: plan.providerCustomerId,
+          providerPaymentMethodId: plan.providerPaymentMethodId,
+          initialProviderPaymentId: plan.initialProviderPaymentId,
+          usage: "RECURRING",
+          amountMinor,
+          currency,
+          description: `${plan.title} membership renewal`,
+          rebillingDetail: {
+            amountVariance: "Fixed",
+            numberOfDaysBetweenPayments: Math.max(
+              1,
+              Math.round((intervalEnd.getTime() - intervalStart.getTime()) / 86_400_000)
+            ),
+          },
+          checkoutContext: {
+            kind: "MEMBERSHIP_REBILL",
+            bookingPlanId: plan.id,
+            creditsGranted: plan.creditsPerInterval,
+            intervalStart: intervalStart.toISOString(),
+            intervalEnd: intervalEnd.toISOString(),
+            attemptNumber,
+          },
+        })
+
+        if (["PENDING", "PROCESSING", "AUTHORIZED", "UNKNOWN"].includes(charge.state)) {
+          await db.clientBookingPlan.updateMany({
+            where: {
+              id: plan.id,
+              status: "billing",
+              autoRenew: true,
+              cancelledAt: null,
+            },
+            data: {
+              status: "billing",
+              lastBillingAttemptAt: now,
+              billingFailureMessage: "Ryft membership renewal is still processing.",
+            },
+          })
+          continue
+        }
+        if (charge.state !== "SUCCEEDED") {
+          failed += 1
+          await recordMembershipFailure(
+            `Ryft renewal requires a new payment method (${charge.state}).`
+          )
+          continue
+        }
+
+        const settlement = await db.$transaction(async (tx) => {
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${plan.id} FOR UPDATE`
+          )
+          const currentPlan = await tx.clientBookingPlan.findUniqueOrThrow({
+            where: { id: plan.id },
+          })
+          if (
+            currentPlan.status === "active" &&
+            currentPlan.currentIntervalStart?.getTime() === intervalStart.getTime() &&
+            currentPlan.currentIntervalEnd?.getTime() === intervalEnd.getTime()
+          ) {
+            return "ALREADY_SETTLED" as const
+          }
+          if (!isBookingPlanRenewalAuthorized(currentPlan, "MEMBERSHIP")) {
+            return "REFUND" as const
+          }
+          const lockedFutureBookingIds =
+            await lockFutureMembershipReservationBookings(tx, {
+              studioId: plan.studioId,
+              clientId: plan.clientId,
+              planId: plan.id,
+              intervalStart,
+              intervalEnd,
+            })
+          await expireClientCreditGrants(tx, {
+            studio: plan.studio,
+            studioId: plan.studioId,
+            clientId: plan.clientId,
+            now,
+          })
+          const existingGrant = await tx.clientCreditGrant.findFirst({
+            where: {
+              clientBookingPlanId: plan.id,
+              kind: ClientCreditGrantKind.MEMBERSHIP,
+              startsAt: intervalStart,
+            },
+            select: { id: true },
+          })
+          let membershipGrantId = existingGrant?.id || null
+          if (!membershipGrantId) {
+            const grant = await grantClientCredits(tx, {
+              studio: plan.studio,
+              studioId: plan.studioId,
+              clientId: plan.clientId,
+              locationId: plan.locationId,
+              amount: plan.creditsPerInterval!,
+              ledger: {
+                reason: "membership_renewal",
+                source: "ryft",
+                paymentId,
+                clientBookingPlanId: plan.id,
+              },
+              grant: {
+                kind: ClientCreditGrantKind.MEMBERSHIP,
+                title: plan.title,
+                startsAt: intervalStart,
+                expiresAt: intervalEnd,
+                amountPaid: plan.pricePerCycle,
+                currency,
+              },
+            })
+            membershipGrantId = grant.grantId
+          }
+          if (!membershipGrantId) throw new Error("Membership renewal grant was not created")
+          const settledFutureBookings = await settleFutureMembershipReservations(tx, {
+            studio: plan.studio,
+            studioId: plan.studioId,
+            clientId: plan.clientId,
+            locationId: plan.locationId,
+            planId: plan.id,
+            grantId: membershipGrantId,
+            paymentId,
+            intervalStart,
+            intervalEnd,
+            lockedBookingIds: lockedFutureBookingIds,
+          })
+          await tx.clientBookingPlan.update({
+            where: { id: plan.id },
+            data: {
+              status: "active",
+              currentIntervalStart: intervalStart,
+              currentIntervalEnd: intervalEnd,
+              nextChargeAt: intervalEnd,
+              creditsUsedInInterval: settledFutureBookings,
+              lastRenewedAt: now,
+              lastBillingAttemptAt: now,
+              failedBillingAt: null,
+              billingFailureMessage: null,
+              metadata: mergeMembershipRebillingState(plan.metadata, null),
+            },
+          })
+          return "SETTLED" as const
+        })
+        if (settlement === "REFUND") {
+          try {
+            await refundCapturedRyftRebillingPayment({
+              paymentId,
+              amountMinor,
+              entitlementType: "booking-plan",
+              entitlementId: plan.id,
+              cycleKey: `${intervalStart.getTime()}:attempt:${attemptNumber}`,
+              reason:
+                "Membership renewal was cancelled before the captured Ryft charge could settle.",
+            })
+          } catch (refundError) {
+            console.error("Failed to refund raced Ryft membership renewal:", refundError)
+          }
+          skipped += 1
+          continue
+        }
+        if (settlement === "ALREADY_SETTLED") {
+          skipped += 1
+          continue
+        }
+        charged += 1
+      } catch (error) {
+        failed += 1
+        const message = error instanceof Error ? error.message : "Ryft membership renewal failed"
+        const payment = await db.payment.findUnique({
+          where: { id: paymentId },
+          select: { status: true },
+        })
+        if (payment && ["PROCESSING", "SUCCEEDED"].includes(payment.status)) {
+          await db.clientBookingPlan.updateMany({
+            where: {
+              id: plan.id,
+              status: "billing",
+              autoRenew: true,
+              cancelledAt: null,
+            },
+            data: {
+              status: "billing",
+              lastBillingAttemptAt: now,
+              billingFailureMessage: `${message} Safe reconciliation will retry without creating a second charge.`,
+            },
+          })
+        } else {
+          await recordMembershipFailure(message)
+        }
+      }
+      continue
+    }
+
+    if (!plan.stripePaymentMethodId || !plan.stripeConnectedAccountId) {
+      skipped += 1
+      await recordMembershipFailure("Stripe membership billing details are incomplete.")
       continue
     }
 
@@ -1369,12 +1957,6 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       continue
     }
 
-    const currency = normalizeCurrencyCode(plan.currency)
-    const amountMinor = toMinorCurrencyAmount(plan.pricePerCycle, currency)
-    const intervalStart = plannedInterval?.intervalStart || now
-    const intervalEnd = plannedInterval?.intervalEnd || addBillingInterval(intervalStart, plan.billingInterval, plan.billingIntervalCount)
-    const attemptNumber = attempt?.attemptNumber || 1
-    const paymentId = `membership_rebill_${plan.id}_${intervalStart.getTime()}_attempt_${attemptNumber}`
     const stripeIdempotencyKey = `membership-rebill:${plan.id}:${intervalStart.getTime()}:attempt:${attemptNumber}`
     const payment = await db.payment.upsert({
       where: { id: paymentId },
@@ -1586,6 +2168,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     finalFailed,
     futureBookingsCancelled,
     paused,
+    packReconciliation,
     retryPolicy: {
       retries: MEMBERSHIP_REBILL_MAX_RETRIES,
       retryDelayDays: MEMBERSHIP_REBILL_RETRY_DELAY_DAYS,
@@ -1598,58 +2181,151 @@ export async function cancelClientBookingPlan(input: {
   clientId: string
   studioId: string
 }) {
-  const bookingPlan = await db.clientBookingPlan.findFirst({
+  const identity = await db.clientBookingPlan.findFirst({
     where: {
       id: input.planId,
       clientId: input.clientId,
       studioId: input.studioId,
     },
+    select: { id: true },
   })
 
-  if (!bookingPlan) {
+  if (!identity) {
     return { ok: false as const, code: "not_found" as const }
   }
 
-  if (bookingPlan.status === "cancelled") {
-    return {
-      ok: true as const,
-      alreadyCancelled: true as const,
-      accessUntil: bookingPlan.currentIntervalEnd || bookingPlan.nextChargeAt,
-      message: "This plan is already cancelled.",
+  const cancelledAt = new Date()
+  const result = await db.$transaction(async (tx) => {
+    // The renewal worker and cancellation contend on this row. Cancellation
+    // cannot revoke authority while provider I/O is already in flight.
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${identity.id} FOR UPDATE`
+    )
+    const bookingPlan = await tx.clientBookingPlan.findFirst({
+      where: {
+        id: identity.id,
+        clientId: input.clientId,
+        studioId: input.studioId,
+      },
+    })
+    if (!bookingPlan) return { kind: "NOT_FOUND" as const }
+    const accessUntil = bookingPlan.currentIntervalEnd || bookingPlan.nextChargeAt
+    if (bookingPlan.status === "billing") {
+      return { kind: "BILLING_IN_PROGRESS" as const, accessUntil }
     }
-  }
+    if (bookingPlan.status === "cancelled" || !bookingPlan.autoRenew) {
+      return {
+        kind: "ALREADY_CANCELLED" as const,
+        accessUntil,
+        message:
+          bookingPlan.status === "cancelled"
+            ? "This plan is already cancelled."
+            : bookingPlan.kind === "PACK"
+              ? "This class pack does not auto-renew."
+              : "This membership is not set to rebill.",
+      }
+    }
 
-  if (!bookingPlan.autoRenew) {
-    return {
-      ok: true as const,
-      alreadyCancelled: true as const,
-      accessUntil: bookingPlan.currentIntervalEnd || bookingPlan.nextChargeAt,
-      message:
+    await tx.clientBookingPlan.update({
+      where: { id: bookingPlan.id },
+      data: {
+        status: bookingPlan.kind === "MEMBERSHIP" ? "ending" : "cancelled",
+        autoRenew: false,
+        cancelledAt,
+        nextChargeAt: accessUntil,
+      },
+    })
+    if (
+      bookingPlan.paymentProvider === "RYFT" &&
+      bookingPlan.providerAccountScopeId &&
+      bookingPlan.providerPaymentMethodId &&
+      bookingPlan.initialProviderPaymentId
+    ) {
+      const [otherPlans, otherEnrollments, otherSubscribers] = await Promise.all([
+        tx.clientBookingPlan.count({
+          where: {
+            id: { not: bookingPlan.id },
+            clientId: bookingPlan.clientId,
+            kind: bookingPlan.kind,
+            paymentProvider: "RYFT",
+            providerAccountScopeId: bookingPlan.providerAccountScopeId,
+            providerPaymentMethodId: bookingPlan.providerPaymentMethodId,
+            initialProviderPaymentId: bookingPlan.initialProviderPaymentId,
+            autoRenew: true,
+          },
+        }),
         bookingPlan.kind === "PACK"
-          ? "This class pack does not auto-renew."
-          : "This membership is not set to rebill.",
+          ? Promise.resolve(0)
+          : tx.vaultEnrollment.count({
+              where: {
+                clientId: bookingPlan.clientId,
+                paymentProvider: "RYFT",
+                providerAccountScopeId: bookingPlan.providerAccountScopeId,
+                providerPaymentMethodId: bookingPlan.providerPaymentMethodId,
+                initialProviderPaymentId: bookingPlan.initialProviderPaymentId,
+                subscriptionStatus: { in: ["active", "past_due", "paused"] },
+              },
+            }),
+        bookingPlan.kind === "PACK"
+          ? Promise.resolve(0)
+          : tx.vaultSubscriber.count({
+              where: {
+                clientId: bookingPlan.clientId,
+                paymentProvider: "RYFT",
+                providerAccountScopeId: bookingPlan.providerAccountScopeId,
+                providerPaymentMethodId: bookingPlan.providerPaymentMethodId,
+                initialProviderPaymentId: bookingPlan.initialProviderPaymentId,
+                status: { not: "cancelled" },
+              },
+            }),
+      ])
+      if (otherPlans + otherEnrollments + otherSubscribers === 0) {
+        await revokeRyftStoredPaymentConsentLineage(tx, {
+          accountScopeId: bookingPlan.providerAccountScopeId,
+          providerPaymentMethodId: bookingPlan.providerPaymentMethodId,
+          initialProviderPaymentId: bookingPlan.initialProviderPaymentId,
+          clientId: bookingPlan.clientId,
+          studioId: bookingPlan.studioId,
+          usage: bookingPlan.kind === "PACK" ? "UNSCHEDULED" : "RECURRING",
+          revokedAt: cancelledAt,
+        })
+      }
+    }
+    return {
+      kind: "CANCELLED" as const,
+      accessUntil,
+      planKind: bookingPlan.kind,
+    }
+  })
+
+  if (result.kind === "NOT_FOUND") {
+    return { ok: false as const, code: "not_found" as const }
+  }
+  if (result.kind === "BILLING_IN_PROGRESS") {
+    return {
+      ok: false as const,
+      code: "billing_in_progress" as const,
+      accessUntil: result.accessUntil,
+      message: "A renewal is currently being reconciled. Please retry shortly.",
     }
   }
-
-  const accessUntil = bookingPlan.currentIntervalEnd || bookingPlan.nextChargeAt
-  await db.clientBookingPlan.update({
-    where: { id: bookingPlan.id },
-    data: {
-      status: bookingPlan.kind === "MEMBERSHIP" ? "ending" : "cancelled",
-      autoRenew: false,
-      cancelledAt: new Date(),
-      nextChargeAt: accessUntil,
-    },
-  })
+  if (result.kind === "ALREADY_CANCELLED") {
+    return {
+      ok: true as const,
+      alreadyCancelled: true as const,
+      accessUntil: result.accessUntil,
+      message: result.message,
+    }
+  }
 
   await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
 
   return {
     ok: true as const,
     alreadyCancelled: false as const,
-    accessUntil,
+    accessUntil: result.accessUntil,
     message:
-      bookingPlan.kind === "PACK"
+      result.planKind === "PACK"
         ? "Class pack auto-renew has been cancelled. Remaining unexpired credits stay on the account."
         : "Membership rebilling has been cancelled. Current period credits remain usable until the period ends.",
   }

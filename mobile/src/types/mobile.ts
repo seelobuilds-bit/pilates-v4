@@ -705,6 +705,10 @@ export type MobilePaymentStatus =
 
 export interface MobilePaymentSummary {
   id: string
+  provider: "STRIPE" | "RYFT"
+  providerAccountScopeId: string | null
+  providerPaymentSessionId: string | null
+  providerTransactionId: string | null
   amount: number
   currency: string
   status: MobilePaymentStatus
@@ -755,11 +759,19 @@ export interface MobilePaymentDetailResponse {
     failureMessage: string | null
     refundedAmount: number | null
     refundedAt: string | null
+    provider: "STRIPE" | "RYFT"
+    providerAccountScopeId: string | null
+    providerPaymentSessionId: string | null
+    providerTransactionId: string | null
+    providerCustomerId: string | null
+    providerPaymentMethodId: string | null
+    providerRefundId: string | null
     stripePaymentIntentId: string | null
     stripeChargeId: string | null
     stripeRefundId: string | null
     stripeCheckoutSessionId: string | null
     stripeFee: number | null
+    processingFee: number | null
     applicationFee: number | null
     netAmount: number | null
     client: {

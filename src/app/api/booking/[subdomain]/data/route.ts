@@ -9,6 +9,7 @@ import {
 } from "@/lib/booking-flow-presentation"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { isBackupStripeEnabledForStudio } from "@/lib/stripe-payment-processor"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
 
 export const dynamic = "force-dynamic"
 
@@ -32,6 +33,7 @@ export async function GET(
         logoUrl: true,
         logoScale: true,
         stripeCurrency: true,
+        paymentProvider: true,
         stripeChargesEnabled: true,
         backupStripeEnabled: true,
         stripeOnboardingComplete: true,
@@ -41,6 +43,20 @@ export async function GET(
           where: {
             disabledAt: null,
             status: { not: "DISABLED" },
+          },
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            chargesEnabled: true,
+            onboardingComplete: true,
+          },
+        },
+        paymentAccounts: {
+          where: {
+            provider: "RYFT",
+            disabledAt: null,
+            status: "ACTIVE",
           },
           select: {
             currency: true,
@@ -104,13 +120,33 @@ export async function GET(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const defaultCurrency = (studio.stripeCurrency || "usd").toLowerCase()
+    let paymentProvider: "STRIPE" | "RYFT" = studio.paymentProvider
+    let providerSelectionValid = true
+    try {
+      paymentProvider = resolvePaymentProviderForStudio(studio)
+    } catch (error) {
+      providerSelectionValid = false
+      console.error("Public booking payment provider is not ready", {
+        studioId: studio.id,
+        error,
+      })
+    }
+    const activeRyftAccounts = studio.paymentAccounts.filter(
+      (account) => account.chargesEnabled && account.onboardingComplete,
+    )
+    const defaultRyftCurrency =
+      activeRyftAccounts.find((account) => account.isDefault)?.currency ||
+      activeRyftAccounts[0]?.currency
+    const defaultCurrency = (
+      paymentProvider === "RYFT" ? defaultRyftCurrency || studio.stripeCurrency || "gbp" : studio.stripeCurrency || "usd"
+    ).toLowerCase()
+    const configuredAccounts = paymentProvider === "RYFT" ? activeRyftAccounts : studio.stripeAccounts
     const configuredCurrencyByLocationId = new Map(
-      studio.stripeAccounts
+      configuredAccounts
         .filter((account) => account.locationId && account.currency)
         .map((account) => [account.locationId!, account.currency.toLowerCase()])
     )
-    const activePaymentAccounts = studio.stripeAccounts.filter((account) => account.chargesEnabled && account.onboardingComplete)
+    const activePaymentAccounts = configuredAccounts.filter((account) => account.chargesEnabled && account.onboardingComplete)
     const locationCurrencies = studio.locations.map((location) => ({
       locationId: location.id,
       currency: configuredCurrencyByLocationId.get(location.id) || inferLocationCurrency(location, defaultCurrency),
@@ -148,6 +184,7 @@ export async function GET(
       logoScale: studio.logoScale,
       stripeCurrency: defaultCurrency,
       defaultCurrency,
+      paymentProvider,
       paymentCurrencies,
       locationCurrencies,
       bookingFontKey: brandingFoundation.typography.bodyFontKey,
@@ -160,10 +197,22 @@ export async function GET(
       teachers: studio.teachers
         .filter((teacher) => !hiddenTeacherIds.has(teacher.id))
         .map((teacher) => presentTeacher(teacher, presentation)),
+      paymentsEnabled:
+        providerSelectionValid &&
+        (paymentProvider === "RYFT"
+          ? activeRyftAccounts.length > 0
+          : isBackupStripeEnabledForStudio(studio) ||
+            (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
+            activePaymentAccounts.length > 0),
+      // Retained during dual-run for older booking clients. It now means the
+      // selected provider is ready rather than that Stripe specifically is on.
       stripeEnabled:
-        isBackupStripeEnabledForStudio(studio) ||
-        (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
-        activePaymentAccounts.length > 0,
+        providerSelectionValid &&
+        (paymentProvider === "RYFT"
+          ? activeRyftAccounts.length > 0
+          : isBackupStripeEnabledForStudio(studio) ||
+            (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
+            activePaymentAccounts.length > 0),
       hasStore: studio.merchStore?.isEnabled ?? false,
       hasVault: studio.vaultSubscriptionPlans.length > 0
     }, {

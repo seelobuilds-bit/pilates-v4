@@ -23,6 +23,13 @@ import {
   executeReservedPaymentRefund,
   reservePaymentRefundAttempt,
 } from "@/lib/payment-refund-service"
+import { PAYMENT_PROVIDER_RYFT } from "@/lib/payments/provider"
+import {
+  RyftPaymentNotCompleteError,
+  RyftPaymentOperationError,
+} from "@/lib/ryft-payment-service"
+import { confirmAndFulfilCapturedRyftCheckout } from "@/lib/ryft-captured-fulfillment"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -79,6 +86,17 @@ function bookingConfirmationRollbackOperationKey(paymentId: string) {
   return `booking-confirm:${paymentId}:rollback:v1`
 }
 
+type ConfirmedPaymentSnapshot = {
+  id: string
+  metadata: Record<string, string>
+  amount: number
+  amount_received: number
+  currency: string
+  payment_method: string | null
+  customer: string | null
+  latest_charge: string | null
+}
+
 // POST - Confirm payment succeeded and create booking
 export async function POST(
   request: NextRequest,
@@ -87,11 +105,21 @@ export async function POST(
   try {
     const { subdomain } = await params
     const body = await request.json()
-    const { paymentIntentId, paymentId } = body
+    const paymentIntentId =
+      typeof body?.providerPaymentId === "string"
+        ? body.providerPaymentId
+        : typeof body?.paymentReference === "string"
+          ? body.paymentReference
+          : typeof body?.paymentSessionId === "string"
+            ? body.paymentSessionId
+            : typeof body?.paymentIntentId === "string"
+              ? body.paymentIntentId
+              : null
+    const paymentId = typeof body?.paymentId === "string" ? body.paymentId : null
 
     if (!paymentIntentId || !paymentId) {
       return NextResponse.json(
-        { error: "paymentIntentId and paymentId are required" },
+        { error: "payment reference and paymentId are required" },
         { status: 400 }
       )
     }
@@ -103,6 +131,7 @@ export async function POST(
         id: true,
         name: true,
         subdomain: true,
+        paymentProvider: true,
         stripeAccountId: true,
         locationScopedCreditsEnabled: true,
       },
@@ -110,6 +139,10 @@ export async function POST(
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
+    if (!decoded || decoded.studioId !== studio.id) {
+      return NextResponse.json({ error: "Please sign in before confirming payment" }, { status: 401 })
     }
 
     // Get payment record. If the browser submits a stale paymentId after Stripe succeeds,
@@ -122,41 +155,155 @@ export async function POST(
       return NextResponse.json({ error: "Payment record not found" }, { status: 404 })
     }
 
-    if (payment.studioId !== studio.id) {
+    if (payment.studioId !== studio.id || payment.clientId !== decoded.clientId) {
       return NextResponse.json({ error: "Payment does not belong to this studio" }, { status: 400 })
     }
 
+    // Confirm against the immutable provider recorded when checkout started.
+    // This lets in-flight Ryft payments finish safely after a studio rolls back
+    // to Stripe (and preserves historical Stripe obligations after cutover).
+    const paymentProvider = payment.provider
+    if (paymentProvider === PAYMENT_PROVIDER_RYFT) {
+      const fulfilment = await confirmAndFulfilCapturedRyftCheckout({
+        paymentId: payment.id,
+        paymentSessionId: paymentIntentId,
+      })
+      if (fulfilment.kind !== "booking") {
+        return NextResponse.json({ error: "Payment context mismatch" }, { status: 409 })
+      }
+      if (fulfilment.outcome === "ROLLED_BACK") {
+        return NextResponse.json(
+          {
+            error: "The booking could not be safely completed and the captured payment has been rolled back.",
+            refundStatus: fulfilment.refund.refundStatus,
+          },
+          { status: 409 }
+        )
+      }
+      if (fulfilment.outcome === "ALREADY_CONSUMED") {
+        return NextResponse.json(
+          { error: "This captured payment was already used by a booking that is no longer active." },
+          { status: 409 }
+        )
+      }
+      const result = fulfilment.result
+      const booking = result.booking
+      const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
+      if (result.trackingCode) {
+        const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || ""
+        const userAgent = request.headers.get("user-agent") || ""
+        void trackSocialLinkConversion({
+          studioId: studio.id,
+          trackingCode: result.trackingCode,
+          bookingId: booking.id,
+          revenue: paymentAmount,
+          fingerprint: `${forwardedFor}|${userAgent}|${payment.id}`,
+        }).catch((trackingError) => {
+          console.error("[BOOKING] Failed to track social conversion:", trackingError)
+        })
+      }
+      try {
+        await sendBookingConfirmationEmail({
+          studioId: studio.id,
+          studioName: studio.name,
+          clientEmail: booking.client.email,
+          clientName: booking.client.firstName,
+          booking: {
+            bookingId: booking.id,
+            className: booking.classSession.classType.name,
+            teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+            locationName: booking.classSession.location.name,
+            locationAddress: booking.classSession.location.address || undefined,
+            startTime: booking.classSession.startTime,
+            endTime: booking.classSession.endTime,
+            timeZone:
+              booking.classSession.timezone ||
+              booking.classSession.location.timezone ||
+              undefined,
+            amount: paymentAmount,
+            status: booking.status,
+          },
+          manageBookingUrl: buildStudioAccountUrl({
+            subdomain,
+            requestOrigin: request.nextUrl.origin,
+          }),
+        })
+      } catch (emailError) {
+        console.error("[BOOKING] Failed to send booking confirmation:", emailError)
+      }
+      return NextResponse.json({
+        success: true,
+        booking: {
+          id: booking.id,
+          ids: result.bookings.map((bookedSeat) => bookedSeat.id),
+          quantity: result.requestedQuantity,
+          className: booking.classSession.classType.name,
+          date: booking.classSession.startTime,
+          location: booking.classSession.location.name,
+          teacher: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+          price: paymentAmount,
+        },
+      })
+    }
+
+    let runtime: ReturnType<typeof getStripeRuntime> | null = null
+    let providerPaymentMethodId: string | null = null
+    let providerCustomerId: string | null = null
+    let providerAccountScopeId: string | null = null
     if (payment.stripePaymentIntentId !== paymentIntentId) {
       const intentPayment = await db.payment.findUnique({
         where: { stripePaymentIntentId: paymentIntentId },
       })
 
-      if (!intentPayment || intentPayment.studioId !== studio.id) {
+      if (
+        !intentPayment ||
+        intentPayment.studioId !== studio.id ||
+        intentPayment.clientId !== decoded.clientId
+      ) {
         return NextResponse.json({ error: "Payment mismatch" }, { status: 400 })
       }
 
       payment = intentPayment
     }
-
     const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
     if (!accountScopeId) {
       return NextResponse.json({ error: "Payment account not found" }, { status: 400 })
     }
-
-    const runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
-    const stripe = runtime.stripe
-
-    // Verify payment intent status against the connected account used at creation time.
-    const paymentIntent = await stripe.paymentIntents.retrieve(
+    runtime = getStripeRuntime(payment.stripeProcessor, accountScopeId)
+    const stripePaymentIntent = await runtime.stripe.paymentIntents.retrieve(
       paymentIntentId,
       getStripeRequestOptions(runtime)
     )
-
-    if (paymentIntent.status !== "succeeded") {
+    if (stripePaymentIntent.status !== "succeeded") {
       return NextResponse.json({
         error: "Payment not completed",
-        status: paymentIntent.status
+        status: stripePaymentIntent.status
       }, { status: 400 })
+    }
+    const stripePaymentMethodId =
+      typeof stripePaymentIntent.payment_method === "string"
+        ? stripePaymentIntent.payment_method
+        : stripePaymentIntent.payment_method?.id || null
+    const stripeCustomerId =
+      typeof stripePaymentIntent.customer === "string"
+        ? stripePaymentIntent.customer
+        : stripePaymentIntent.customer?.id || null
+    const stripeChargeId =
+      typeof stripePaymentIntent.latest_charge === "string"
+        ? stripePaymentIntent.latest_charge
+        : stripePaymentIntent.latest_charge?.id || null
+    providerPaymentMethodId = stripePaymentMethodId
+    providerCustomerId = stripeCustomerId
+    providerAccountScopeId = runtime.accountScopeId
+    const paymentIntent: ConfirmedPaymentSnapshot = {
+      id: stripePaymentIntent.id,
+      metadata: stripePaymentIntent.metadata,
+      amount: stripePaymentIntent.amount,
+      amount_received: stripePaymentIntent.amount_received,
+      currency: stripePaymentIntent.currency,
+      payment_method: stripePaymentMethodId,
+      customer: stripeCustomerId,
+      latest_charge: stripeChargeId,
     }
 
     // Get class session ID from metadata
@@ -192,14 +339,6 @@ export async function POST(
       currentIntervalEndRaw && !Number.isNaN(new Date(currentIntervalEndRaw).getTime())
         ? new Date(currentIntervalEndRaw)
         : nextChargeAt
-    const stripePaymentMethodId =
-      typeof paymentIntent.payment_method === "string"
-        ? paymentIntent.payment_method
-        : paymentIntent.payment_method?.id || null
-    const stripeCustomerId =
-      typeof paymentIntent.customer === "string"
-        ? paymentIntent.customer
-        : paymentIntent.customer?.id || null
     const paymentAmount = toMajorCurrencyAmount(payment.amount, payment.currency)
     const metadataBookedSeats = Number.parseInt(paymentIntent.metadata?.totalBookedSeats || "", 10)
     const totalBookedSeats = Math.max(
@@ -230,26 +369,23 @@ export async function POST(
       return NextResponse.json(
         {
           error:
-            "The confirmed Stripe amount or currency does not match the payment record. No booking or automatic refund was attempted.",
+            "The confirmed payment amount or currency does not match the payment record. No booking or automatic refund was attempted.",
         },
         { status: 409 }
       )
     }
-    const latestChargeId =
-      typeof paymentIntent.latest_charge === "string"
-        ? paymentIntent.latest_charge
-        : paymentIntent.latest_charge?.id || null
+    const latestChargeId = paymentIntent.latest_charge
     if (!latestChargeId) {
       return NextResponse.json(
         {
           error:
-            "Stripe confirmed the payment without a charge reference. No booking or automatic refund was attempted.",
+            "The provider confirmed the payment without a transaction reference. No booking or automatic refund was attempted.",
         },
         { status: 409 }
       )
     }
 
-    if (stripePaymentMethodId && stripeCustomerId) {
+    if (runtime && stripePaymentMethodId && stripeCustomerId) {
       try {
         await setCustomerDefaultCardOnFileForRuntime({
           runtime,
@@ -830,7 +966,7 @@ export async function POST(
     const trackingCode = paymentIntent.metadata?.trackingCode || null
 
     try {
-      if (bookingType === "pack" && autoRenewRequested && stripePaymentMethodId) {
+      if (bookingType === "pack" && autoRenewRequested && providerPaymentMethodId) {
         await upsertClientPackAutoRenewPlan({
           studioId: studio.id,
           clientId,
@@ -842,9 +978,14 @@ export async function POST(
           pricePerCycle: offerBaseAmount,
           currency: payment.currency,
           stripePaymentMethodId,
-          stripeConnectedAccountId: runtime.accountScopeId,
-          stripeProcessor: runtime.processor,
+          stripeConnectedAccountId: runtime?.accountScopeId || null,
+          stripeProcessor: runtime?.processor,
           stripeCustomerId,
+          paymentProvider,
+          providerAccountScopeId,
+          providerCustomerId,
+          providerPaymentMethodId,
+          initialProviderPaymentId: paymentIntentId,
           expiresAfterDays:
             Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0 ? packExpiresAfterDays : null,
         })
@@ -868,9 +1009,14 @@ export async function POST(
           pricePerCycle: offerBaseAmount,
           currency: payment.currency,
           stripePaymentMethodId,
-          stripeConnectedAccountId: runtime.accountScopeId,
-          stripeProcessor: runtime.processor,
+          stripeConnectedAccountId: runtime?.accountScopeId || null,
+          stripeProcessor: runtime?.processor,
           stripeCustomerId,
+          paymentProvider,
+          providerAccountScopeId,
+          providerCustomerId,
+          providerPaymentMethodId,
+          initialProviderPaymentId: paymentIntentId,
           nextChargeAt,
           title: offerLabel,
           description: recurringDescription,
@@ -958,6 +1104,18 @@ export async function POST(
     })
   } catch (error) {
     console.error("Error confirming payment:", error)
+    if (error instanceof RyftPaymentNotCompleteError) {
+      return NextResponse.json(
+        { error: error.message, status: error.status },
+        { status: error.status === "PendingAction" ? 402 : 409 }
+      )
+    }
+    if (error instanceof RyftPaymentOperationError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.code === "RYFT_PAYMENT_NOT_FOUND" ? 404 : 409 }
+      )
+    }
     return NextResponse.json({ error: "Failed to confirm payment" }, { status: 500 })
   }
 }

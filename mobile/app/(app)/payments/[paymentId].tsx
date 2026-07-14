@@ -106,7 +106,7 @@ export default function PaymentDetailScreen() {
             <Text style={styles.sectionTitle}>At a glance</Text>
             <View style={styles.rowItem}><Text style={styles.rowLabel}>Amount</Text><Text style={styles.rowValue}>{formatCurrency(data.payment.amount, currency)}</Text></View>
             <View style={styles.rowItem}><Text style={styles.rowLabel}>Net Amount</Text><Text style={styles.rowValue}>{formatCurrency(data.payment.netAmount || 0, currency)}</Text></View>
-            <View style={styles.rowItem}><Text style={styles.rowLabel}>Stripe Fee</Text><Text style={styles.rowValue}>{formatCurrency(data.payment.stripeFee || 0, currency)}</Text></View>
+            <View style={styles.rowItem}><Text style={styles.rowLabel}>Processing Fee</Text><Text style={styles.rowValue}>{formatCurrency(data.payment.processingFee || 0, currency)}</Text></View>
             <View style={styles.rowItem}><Text style={styles.rowLabel}>Application Fee</Text><Text style={styles.rowValue}>{formatCurrency(data.payment.applicationFee || 0, currency)}</Text></View>
             <View style={styles.rowItem}><Text style={styles.rowLabel}>Refunded</Text><Text style={styles.rowValue}>{formatCurrency(data.payment.refundedAmount || 0, currency)}</Text></View>
             <Text style={styles.metaText}>Refunded At: {formatDateTime(data.payment.refundedAt)}</Text>
@@ -114,10 +114,11 @@ export default function PaymentDetailScreen() {
 
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Payment IDs</Text>
-            <Text style={styles.metaText}>Payment Intent: {data.payment.stripePaymentIntentId || "-"}</Text>
-            <Text style={styles.metaText}>Charge: {data.payment.stripeChargeId || "-"}</Text>
-            <Text style={styles.metaText}>Checkout Session: {data.payment.stripeCheckoutSessionId || "-"}</Text>
-            <Text style={styles.metaText}>Refund: {data.payment.stripeRefundId || "-"}</Text>
+            <Text style={styles.metaText}>Provider: {data.payment.provider}</Text>
+            <Text style={styles.metaText}>Account: {data.payment.providerAccountScopeId || "-"}</Text>
+            <Text style={styles.metaText}>Payment Session: {data.payment.providerPaymentSessionId || "-"}</Text>
+            <Text style={styles.metaText}>Transaction: {data.payment.providerTransactionId || "-"}</Text>
+            <Text style={styles.metaText}>Refund: {data.payment.providerRefundId || "-"}</Text>
           </View>
 
           <View style={styles.sectionCard}>

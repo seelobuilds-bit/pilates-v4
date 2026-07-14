@@ -5,6 +5,13 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { ProviderPaymentCheckout } from "@/components/payments/provider-payment-checkout"
+import {
+  buildConfirmationBody,
+  parseProviderPaymentSession,
+  type ProviderPaymentReference,
+  type ProviderPaymentSession,
+} from "@/components/payments/provider-checkout-contract"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
@@ -44,6 +51,12 @@ interface CheckoutForm {
   shippingCountry: string
 }
 
+function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
+  if (typeof window === "undefined") return {}
+  const token = window.localStorage.getItem(`embed_client_token:${subdomain}`)
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 export default function StoreCartPage({ params }: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = use(params)
   const router = useRouter()
@@ -52,6 +65,11 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   const [loading, setLoading] = useState(true)
   const [placingOrder, setPlacingOrder] = useState(false)
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
+  const [paymentSession, setPaymentSession] = useState<ProviderPaymentSession | null>(null)
+  const [pendingOrderNumber, setPendingOrderNumber] = useState<string | null>(null)
+  const [pendingPaymentId, setPendingPaymentId] = useState<string | null>(null)
+  const [reconciliationPending, setReconciliationPending] = useState(false)
+  const [paymentAmount, setPaymentAmount] = useState<{ total: number; currency?: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<CheckoutForm>({
     email: "",
@@ -67,6 +85,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
   })
 
   const cartKey = `store_cart_${subdomain}`
+  const reconciliationKey = `store_payment_reconciliation_${subdomain}`
 
   const fetchContext = useCallback(async () => {
     try {
@@ -93,13 +112,23 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
       const raw = window.localStorage.getItem(cartKey)
       setItems(raw ? (JSON.parse(raw) as CartItem[]) : [])
+      const pendingRaw = window.localStorage.getItem(reconciliationKey)
+      if (pendingRaw) {
+        const pending = JSON.parse(pendingRaw) as { orderNumber?: string; paymentId?: string }
+        if (pending.orderNumber && pending.paymentId) {
+          setPendingOrderNumber(pending.orderNumber)
+          setPendingPaymentId(pending.paymentId)
+          setReconciliationPending(true)
+          setError("This payment is being reconciled. Do not place or pay for this order again.")
+        }
+      }
     } catch (err) {
       console.error("Failed to load cart context:", err)
       setError("Failed to load cart")
     }
 
     setLoading(false)
-  }, [cartKey, subdomain])
+  }, [cartKey, reconciliationKey, subdomain])
 
   useEffect(() => {
     void fetchContext()
@@ -154,7 +183,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
     try {
       const res = await fetch(`/api/booking/${subdomain}/store/checkout`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
         body: JSON.stringify({
           items: items.map((item) => ({
             studioProductId: item.studioProductId,
@@ -178,6 +207,23 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
       const data = await res.json()
       if (!res.ok) {
+        if (
+          res.status === 503 &&
+          typeof data.paymentId === "string" &&
+          typeof data.order?.orderNumber === "string"
+        ) {
+          setPendingOrderNumber(data.order.orderNumber)
+          setPendingPaymentId(data.paymentId)
+          setReconciliationPending(true)
+          const message = data.error || "This payment is being reconciled. Do not pay again."
+          setError(message)
+          window.localStorage.setItem(
+            reconciliationKey,
+            JSON.stringify({ orderNumber: data.order.orderNumber, paymentId: data.paymentId })
+          )
+          setPlacingOrder(false)
+          return
+        }
         setError(data.error || "Failed to place order")
         setPlacingOrder(false)
         return
@@ -188,15 +234,63 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
         return
       }
 
+      if (data.provider || data.paymentSessionId || data.clientSecret) {
+        const createdOrderNumber = data.order?.orderNumber || null
+        setPendingOrderNumber(createdOrderNumber)
+        let nextSession: ProviderPaymentSession
+        try {
+          nextSession = parseProviderPaymentSession({
+            ...data,
+            paymentId: data.paymentId || data.order?.paymentId,
+          })
+        } catch (parseError) {
+          const detail = parseError instanceof Error ? parseError.message : "Invalid payment response"
+          throw new Error(
+            createdOrderNumber
+              ? `Order #${createdOrderNumber} was reserved, but the secure payment form could not load. Do not submit another order. ${detail}`
+              : detail
+          )
+        }
+        setPaymentSession(nextSession)
+        if (nextSession.provider === "RYFT" && createdOrderNumber) {
+          setPendingPaymentId(nextSession.paymentId)
+          window.localStorage.setItem(
+            reconciliationKey,
+            JSON.stringify({ orderNumber: createdOrderNumber, paymentId: nextSession.paymentId })
+          )
+        }
+        setPaymentAmount({ total: data.order?.total ?? total, currency: data.order?.currency || store?.currency })
+        setPlacingOrder(false)
+        return
+      }
+
       window.localStorage.removeItem(cartKey)
       setItems([])
       setOrderNumber(data.order?.orderNumber || null)
       setPlacingOrder(false)
     } catch (err) {
       console.error("Checkout failed:", err)
-      setError("Failed to place order")
+      setError(err instanceof Error ? err.message : "Failed to place order")
       setPlacingOrder(false)
     }
+  }
+
+  async function confirmStorePayment(reference: ProviderPaymentReference) {
+    const response = await fetch(`/api/booking/${subdomain}/store/confirm-payment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
+      body: JSON.stringify(buildConfirmationBody(reference)),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error || "Failed to confirm store payment")
+
+    window.localStorage.removeItem(cartKey)
+    window.localStorage.removeItem(reconciliationKey)
+    setItems([])
+    setPaymentSession(null)
+    setPendingPaymentId(null)
+    setReconciliationPending(false)
+    setOrderNumber(data.order?.orderNumber || pendingOrderNumber)
   }
 
   if (loading) {
@@ -284,13 +378,13 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                       {item.variantName && <p className="text-sm text-gray-500">{item.variantName}</p>}
                       <p className="text-sm text-gray-600 mt-1">{formatCurrency(item.unitPrice, store.currency)} each</p>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={() => removeItem(index)}>
+                    <Button variant="ghost" size="sm" onClick={() => removeItem(index)} disabled={Boolean(paymentSession || pendingOrderNumber)}>
                       <Trash2 className="h-4 w-4 text-red-500" />
                     </Button>
                   </div>
                   <div className="flex items-center justify-between mt-3">
                     <div className="flex items-center gap-2">
-                      <Button variant="outline" size="icon" onClick={() => updateQuantity(index, -1)}>
+                      <Button variant="outline" size="icon" onClick={() => updateQuantity(index, -1)} disabled={Boolean(paymentSession || pendingOrderNumber)}>
                         <Minus className="h-4 w-4" />
                       </Button>
                       <span className="w-8 text-center">{item.quantity}</span>
@@ -298,7 +392,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                         variant="outline"
                         size="icon"
                         onClick={() => updateQuantity(index, 1)}
-                        disabled={item.stockQuantity !== null && item.stockQuantity !== undefined && item.quantity >= item.stockQuantity}
+                        disabled={Boolean(paymentSession || pendingOrderNumber) || (item.stockQuantity !== null && item.stockQuantity !== undefined && item.quantity >= item.stockQuantity)}
                       >
                         <Plus className="h-4 w-4" />
                       </Button>
@@ -319,6 +413,33 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
             <CardTitle>Checkout</CardTitle>
           </CardHeader>
           <CardContent>
+            {paymentSession ? (
+              <ProviderPaymentCheckout
+                session={paymentSession}
+                amountLabel={formatCurrency(paymentAmount?.total ?? total, paymentAmount?.currency || store.currency)}
+                primaryColor={store.accentColor}
+                merchantName={store.name}
+                onConfirm={confirmStorePayment}
+              />
+            ) : reconciliationPending && pendingOrderNumber && pendingPaymentId ? (
+              <div role="status" className="space-y-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950">
+                <div>
+                  <p className="font-semibold">Payment reconciliation in progress</p>
+                  <p className="mt-1 text-sm">
+                    Order {pendingOrderNumber} may already have reached the payment provider. Do not submit this cart or pay again while we verify it.
+                  </p>
+                </div>
+                <div className="rounded border border-amber-200 bg-white/70 p-3 text-xs">
+                  <p>Order: {pendingOrderNumber}</p>
+                  <p>Payment reference: {pendingPaymentId}</p>
+                </div>
+                <Link href={`/${subdomain}/account`}>
+                  <Button type="button" variant="outline" className="w-full">
+                    View account orders
+                  </Button>
+                </Link>
+              </div>
+            ) : (
             <form onSubmit={handleCheckout} className="space-y-3">
               <div className="space-y-1">
                 <Label htmlFor="name">Full Name</Label>
@@ -433,7 +554,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
 
               {error && <p className="text-sm text-red-600">{error}</p>}
 
-              <Button type="submit" className="w-full" disabled={placingOrder || items.length === 0}>
+              <Button type="submit" className="w-full" disabled={placingOrder || items.length === 0 || Boolean(pendingOrderNumber)}>
                 {placingOrder ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -444,6 +565,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
                 )}
               </Button>
             </form>
+            )}
           </CardContent>
         </Card>
       </div>

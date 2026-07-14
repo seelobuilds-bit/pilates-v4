@@ -6,6 +6,14 @@ import Image from "next/image"
 import { useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { ProviderPaymentCheckout } from "@/components/payments/provider-payment-checkout"
+import {
+  buildConfirmationBody,
+  parseProviderPaymentSession,
+  type ProviderPaymentReference,
+  type ProviderPaymentSession,
+} from "@/components/payments/provider-checkout-contract"
+import { formatCurrency } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseChat } from "@/components/vault/course-chat"
@@ -50,6 +58,9 @@ interface Course {
     id: string
     status: string
     progressPercent: number
+    subscriptionStatus: string | null
+    nextBillingDate: string | null
+    expiresAt: string | null
     progress: Array<{ lessonId: string; isCompleted: boolean }>
   } | null
   modules: Array<{
@@ -83,6 +94,7 @@ interface Course {
     teacher: { user: { firstName: string; lastName: string } } | null
   }>
   studio: { name: string; subdomain: string }
+  currency?: string | null
 }
 
 export default function CourseDetailPage({ 
@@ -97,6 +109,11 @@ export default function CourseDetailPage({
   const [loading, setLoading] = useState(true)
   const [course, setCourse] = useState<Course | null>(null)
   const [enrolling, setEnrolling] = useState(false)
+  const [paymentSession, setPaymentSession] = useState<ProviderPaymentSession | null>(null)
+  const [paymentCurrency, setPaymentCurrency] = useState<string>("usd")
+  const [enrollmentError, setEnrollmentError] = useState<string | null>(null)
+  const [cancellingSubscription, setCancellingSubscription] = useState(false)
+  const [cancellationMessage, setCancellationMessage] = useState<string | null>(null)
 
   useEffect(() => {
     fetchCourse()
@@ -131,31 +148,108 @@ export default function CourseDetailPage({
 
   async function enroll() {
     if (!course) return
-    
+
     setEnrolling(true)
+    setEnrollmentError(null)
     try {
+      if (course.pricingType !== "FREE") {
+        const paymentResponse = await fetch(
+          `/api/booking/${resolvedParams.subdomain}/vault/courses/${course.id}/payment-session`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ affiliateCode }),
+          }
+        )
+        const paymentData = await paymentResponse.json().catch(() => ({}))
+        if (!paymentResponse.ok) {
+          throw new Error(paymentData.error || "Payment could not be initialized")
+        }
+        setPaymentSession(parseProviderPaymentSession(paymentData))
+        setPaymentCurrency((paymentData.currency || course.currency || "usd").toLowerCase())
+        return
+      }
+
       const res = await fetch("/api/vault/enrollments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           courseId: course.id,
           affiliateCode,
-          paymentInfo: course.pricingType === "FREE" ? null : {
-            amount: course.price,
-            method: "card",
-            transactionId: `demo_${Date.now()}`
-          }
+          paymentInfo: null,
         })
       })
-
-      if (res.ok) {
-        // Refresh course data
-        fetchCourse()
-      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to enroll")
+      await fetchCourse()
     } catch (err) {
       console.error("Failed to enroll:", err)
+      setEnrollmentError(err instanceof Error ? err.message : "Failed to enroll")
+    } finally {
+      setEnrolling(false)
     }
-    setEnrolling(false)
+  }
+
+  async function confirmEnrollmentPayment(reference: ProviderPaymentReference) {
+    if (!course) throw new Error("Course is no longer available")
+    const response = await fetch(
+      `/api/booking/${resolvedParams.subdomain}/vault/courses/${course.id}/confirm-payment`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildConfirmationBody(reference, { affiliateCode })),
+      }
+    )
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error || "Payment could not be confirmed")
+    setPaymentSession(null)
+    await fetchCourse()
+  }
+
+  function formatAccessDate(value: string | null | undefined) {
+    if (!value) return null
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return null
+    return date.toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    })
+  }
+
+  async function cancelCourseSubscription() {
+    if (!course?.enrollment) return
+    const accessDate = formatAccessDate(course.enrollment.nextBillingDate)
+    const confirmed = window.confirm(
+      `Cancel future renewals for ${course.title}? This does not refund any previous payment.${
+        accessDate ? ` You will keep access through ${accessDate}.` : ""
+      }`
+    )
+    if (!confirmed) return
+
+    setCancellingSubscription(true)
+    setCancellationMessage(null)
+    try {
+      const response = await fetch(
+        `/api/booking/${resolvedParams.subdomain}/vault/courses/${course.id}/cancel-subscription`,
+        { method: "POST" }
+      )
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || "Subscription could not be cancelled")
+      const endsAt = formatAccessDate(data.enrollment?.accessEndsAt)
+      setCancellationMessage(
+        endsAt
+          ? `Future renewals are cancelled. Access continues through ${endsAt}. No refund was issued.`
+          : "Future renewals are cancelled. No refund was issued."
+      )
+      await fetchCourse()
+    } catch (error) {
+      setCancellationMessage(
+        error instanceof Error ? error.message : "Subscription could not be cancelled"
+      )
+    } finally {
+      setCancellingSubscription(false)
+    }
   }
 
   function formatDuration(seconds: number | null) {
@@ -292,6 +386,47 @@ export default function CourseDetailPage({
                       <Button className="w-full bg-violet-600 hover:bg-violet-700">
                         Continue Learning
                       </Button>
+                      {course.pricingType === "SUBSCRIPTION" && course.enrollment?.subscriptionStatus ? (
+                        <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700">
+                          <p className="font-medium text-gray-900">
+                            Subscription status: {course.enrollment.subscriptionStatus.replaceAll("_", " ")}
+                          </p>
+                          {course.enrollment.subscriptionStatus === "cancelled" ? (
+                            <p>
+                              Future renewals are cancelled.
+                              {formatAccessDate(course.enrollment.expiresAt)
+                                ? ` Access continues through ${formatAccessDate(course.enrollment.expiresAt)}.`
+                                : ""}
+                            </p>
+                          ) : (
+                            <>
+                              <p>
+                                {formatAccessDate(course.enrollment.nextBillingDate)
+                                  ? `Your next renewal is ${formatAccessDate(course.enrollment.nextBillingDate)}.`
+                                  : "Your renewal date is being updated."}
+                              </p>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="w-full"
+                                disabled={cancellingSubscription}
+                                onClick={() => void cancelCourseSubscription()}
+                              >
+                                {cancellingSubscription ? (
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                ) : null}
+                                Cancel future renewals
+                              </Button>
+                              <p className="text-xs text-gray-500">
+                                Cancelling stops future charges and does not refund previous payments.
+                              </p>
+                            </>
+                          )}
+                          {cancellationMessage ? (
+                            <p role="status" className="text-xs text-gray-700">{cancellationMessage}</p>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="space-y-4">
@@ -310,16 +445,30 @@ export default function CourseDetailPage({
                         )}
                       </div>
                       
-                      <Button 
-                        onClick={enroll}
-                        disabled={enrolling}
-                        className="w-full bg-violet-600 hover:bg-violet-700"
-                      >
-                        {enrolling ? (
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                        ) : null}
-                        {course.pricingType === "FREE" ? "Enroll for Free" : "Enroll Now"}
-                      </Button>
+                      {paymentSession ? (
+                        <ProviderPaymentCheckout
+                          session={paymentSession}
+                          amountLabel={formatCurrency(
+                            course.pricingType === "SUBSCRIPTION" ? course.subscriptionPrice || course.price : course.price,
+                            paymentCurrency
+                          )}
+                          merchantName={course.studio.name}
+                          onConfirm={confirmEnrollmentPayment}
+                        />
+                      ) : (
+                        <Button
+                          onClick={enroll}
+                          disabled={enrolling}
+                          className="w-full bg-violet-600 hover:bg-violet-700"
+                        >
+                          {enrolling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                          {course.pricingType === "FREE" ? "Enroll for Free" : "Continue to Secure Payment"}
+                        </Button>
+                      )}
+
+                      {enrollmentError ? (
+                        <p role="alert" className="text-center text-sm text-red-600">{enrollmentError}</p>
+                      ) : null}
                       
                       {course.accessType === "LIFETIME" && (
                         <p className="text-xs text-center text-gray-500">
@@ -540,12 +689,6 @@ export default function CourseDetailPage({
     </div>
   )
 }
-
-
-
-
-
-
 
 
 

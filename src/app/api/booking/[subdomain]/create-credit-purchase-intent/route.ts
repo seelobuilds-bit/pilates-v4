@@ -19,6 +19,15 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { PAYMENT_PROVIDER_RYFT } from "@/lib/payments/provider"
+import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  buildRyftInitialRecurringDetail,
+  createRyftCheckoutPayment,
+  RyftPaymentOperationError,
+  type RyftCheckoutContext,
+} from "@/lib/ryft-payment-service"
 
 function normalizeRequestedBookingType(value: unknown, fallback: BookingFlowMode): BookingFlowMode {
   if (value === "intro" || value === "single" || value === "recurring" || value === "pack") {
@@ -66,6 +75,7 @@ export async function POST(
         id: true,
         name: true,
         subdomain: true,
+        paymentProvider: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
         backupStripeEnabled: true,
@@ -144,17 +154,29 @@ export async function POST(
       return NextResponse.json({ error: "Credit type not found" }, { status: 404 })
     }
 
-    const paymentRoute = resolveStripePaymentRoute(studio, {
-      locationId: location.id,
-      currency: studio.stripeCurrency,
-    })
-    try {
-      await verifyStripePaymentRouteCanCharge(paymentRoute)
-    } catch (error) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : "This studio has not set up payments for the selected location yet" },
-        { status: 400 }
-      )
+    const provider = resolvePaymentProviderForStudio(studio)
+    const stripePaymentRoute = provider === PAYMENT_PROVIDER_RYFT
+      ? null
+      : resolveStripePaymentRoute(studio, {
+          locationId: location.id,
+          currency: studio.stripeCurrency,
+        })
+    const ryftPaymentRoute = provider === PAYMENT_PROVIDER_RYFT
+      ? await resolveRyftPaymentRoute({
+          studioId: studio.id,
+          locationId: location.id,
+          currency: studio.stripeCurrency,
+        })
+      : null
+    if (stripePaymentRoute) {
+      try {
+        await verifyStripePaymentRouteCanCharge(stripePaymentRoute)
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : "This studio has not set up payments for the selected location yet" },
+          { status: 400 }
+        )
+      }
     }
 
     const bookingFlow = resolveClassBookingFlowForLocation({
@@ -179,7 +201,7 @@ export async function POST(
         : normalizeRequestedPackSize(rawPackSize, bookingFlow.packSizes)
     const autoRenew =
       bookingType === "pack" && "autoRenewEnabled" in bookingOffer
-        ? bookingOffer.autoRenewEnabled && rawAutoRenew === true
+        ? bookingOffer.autoRenewEnabled === true && rawAutoRenew === true
         : bookingType === "pack"
           ? bookingFlow.autoRenewPackEnabled && rawAutoRenew === true
           : false
@@ -239,29 +261,35 @@ export async function POST(
       }
     }
 
-    const runtime = getStripeRuntimeForRoute(paymentRoute)
-    const stripe = runtime.stripe
-    const stripeCustomerId = await ensureStripeCustomerForRuntime({
-      runtime,
-      legacyStudioStripeAccountId: studio.stripeAccountId,
-      client: {
-        id: client.id,
-        email: client.email,
-        firstName: client.firstName,
-        lastName: client.lastName,
-        studioId: studio.id,
-        stripeCustomerId: client.stripeCustomerId,
-      },
-    })
-    const savedCard = await resolveCustomerCardOnFileForRuntime({
-      runtime,
-      customerId: stripeCustomerId,
-    }).catch((error) => {
-      console.error("Failed to resolve saved card for credit checkout:", error)
-      return null
-    })
+    const runtime = stripePaymentRoute ? getStripeRuntimeForRoute(stripePaymentRoute) : null
+    const stripe = runtime?.stripe || null
+    const stripeCustomerId = runtime
+      ? await ensureStripeCustomerForRuntime({
+          runtime,
+          legacyStudioStripeAccountId: studio.stripeAccountId,
+          client: {
+            id: client.id,
+            email: client.email,
+            firstName: client.firstName,
+            lastName: client.lastName,
+            studioId: studio.id,
+            stripeCustomerId: client.stripeCustomerId,
+          },
+        })
+      : null
+    const savedCard = runtime && stripeCustomerId
+      ? await resolveCustomerCardOnFileForRuntime({
+          runtime,
+          customerId: stripeCustomerId,
+        }).catch((error) => {
+          console.error("Failed to resolve saved card for credit checkout:", error)
+          return null
+        })
+      : null
 
-    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(
+      ryftPaymentRoute?.currency || stripePaymentRoute?.currency || studio.stripeCurrency
+    )
     let creditsPurchased = 1
     if (bookingType === "pack" || bookingType === "intro") {
       creditsPurchased = packSize
@@ -288,6 +316,88 @@ export async function POST(
       bookingOffer.expiresAfterDays
         ? bookingOffer.expiresAfterDays
         : null
+
+    const checkoutContext: RyftCheckoutContext = {
+      kind: "credits_only",
+      storedCredentialUsage:
+        bookingType === "recurring"
+          ? "RECURRING"
+          : bookingType === "pack" && autoRenew
+            ? "UNSCHEDULED"
+            : undefined,
+      savedCredentialUsage:
+        bookingType === "recurring" || (bookingType === "pack" && autoRenew)
+          ? undefined
+          : "UNSCHEDULED",
+      consentSource:
+        bookingType === "recurring"
+          ? "credit_membership_checkout"
+          : bookingType === "pack" && autoRenew
+            ? "credit_pack_auto_renew_checkout"
+            : undefined,
+      requiresStoredCredential:
+        bookingType === "recurring" || (bookingType === "pack" && autoRenew),
+      purchaseKind: "credits_only",
+      clientId: client.id,
+      studioId: studio.id,
+      locationId: location.id,
+      locationName: location.name,
+      classTypeId: classType.id,
+      classTypeName: classType.name,
+      bookingType,
+      offerId: bookingOffer.id,
+      offerLabel: bookingOffer.label,
+      creditsPurchased,
+      packSize: bookingType === "pack" || bookingType === "intro" ? packSize : null,
+      autoRenew: bookingType === "pack" ? autoRenew : false,
+      packExpiresAfterDays: expiresAfterDays,
+      recurringInterval:
+        bookingType === "recurring" && "billingInterval" in bookingOffer
+          ? bookingOffer.billingInterval
+          : null,
+      recurringIntervalCount:
+        bookingType === "recurring" && "intervalCount" in bookingOffer
+          ? bookingOffer.intervalCount
+          : null,
+      currentIntervalStart: intervalStart.toISOString(),
+      currentIntervalEnd: intervalEnd?.toISOString() || null,
+      nextChargeAt: intervalEnd?.toISOString() || null,
+    }
+    if (ryftPaymentRoute) {
+      const checkout = await createRyftCheckoutPayment({
+        studioId: studio.id,
+        client: { ...client, studioId: studio.id },
+        route: ryftPaymentRoute,
+        amountMinor,
+        currency,
+        description: `${bookingOffer.label} credits - ${location.name}`,
+        checkoutContext,
+        paymentType:
+          bookingType === "recurring"
+            ? "Recurring"
+            : bookingType === "pack" && autoRenew
+              ? "Unscheduled"
+              : "Standard",
+        rebillingDetail:
+          bookingType === "recurring" && intervalEnd
+            ? buildRyftInitialRecurringDetail({ intervalStart, intervalEnd })
+            : undefined,
+        returnUrl: `${request.nextUrl.origin}/${subdomain}/account`,
+        merchantName: studio.name,
+      })
+      return NextResponse.json({
+        ...checkout,
+        bookingType,
+        offerId: bookingOffer.id,
+        creditsPurchased,
+        autoRenew: bookingType === "pack" ? autoRenew : bookingType === "recurring",
+        locationName: location.name,
+        classTypeName: classType.name,
+      })
+    }
+    if (!stripe || !runtime || !stripePaymentRoute || !stripeCustomerId) {
+      throw new Error("Stripe payment runtime is unavailable")
+    }
 
     const paymentIntent = await stripe.paymentIntents.create(
       {
@@ -319,7 +429,7 @@ export async function POST(
           currentIntervalStart: intervalStart.toISOString(),
           currentIntervalEnd: intervalEnd ? intervalEnd.toISOString() : "",
           nextChargeAt: intervalEnd ? intervalEnd.toISOString() : "",
-          ...getStripeMetadata(paymentRoute.processor),
+          ...getStripeMetadata(stripePaymentRoute.processor),
         },
       },
       getStripeRequestOptions(runtime)
@@ -331,8 +441,8 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
-        stripeConnectedAccountId: paymentRoute.accountScopeId,
-        stripeProcessor: paymentRoute.processor,
+        stripeConnectedAccountId: stripePaymentRoute.accountScopeId,
+        stripeProcessor: stripePaymentRoute.processor,
         description: `${bookingOffer.label} credits - ${location.name}`,
         studioId: studio.id,
         clientId: client.id,
@@ -340,6 +450,7 @@ export async function POST(
     })
 
     return NextResponse.json({
+      provider: "STRIPE",
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
@@ -348,6 +459,7 @@ export async function POST(
       amount: amountMinor,
       currency,
       savedCard,
+      savedPaymentMethod: savedCard,
       bookingType,
       offerId: bookingOffer.id,
       creditsPurchased,
@@ -357,6 +469,9 @@ export async function POST(
     })
   } catch (error) {
     console.error("Error creating credit purchase intent:", error)
+    if (error instanceof RyftPaymentOperationError && !error.ambiguous) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: "Failed to create credit purchase" }, { status: 500 })
   }
 }

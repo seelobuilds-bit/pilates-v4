@@ -6,6 +6,10 @@ import UIKit
 #if canImport(StripePaymentSheet)
 import StripePaymentSheet
 #endif
+#if canImport(RyftCore) && canImport(RyftUI)
+import RyftCore
+import RyftUI
+#endif
 
 public struct NativeAuthenticatedContext: Sendable {
     public let baseURL: URL
@@ -18,6 +22,11 @@ public struct NativeAuthenticatedContext: Sendable {
 }
 
 #if os(iOS) && canImport(StripePaymentSheet)
+private struct NativePaymentConfigurationError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
 struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
     let payload: MobileBookingPaymentSheet
     let onCompletion: (PaymentSheetResult) -> Void
@@ -38,27 +47,160 @@ struct NativeStripePaymentSheetView: UIViewControllerRepresentable {
 
     final class Coordinator {
         private var didPresent = false
-        private let paymentSheet: PaymentSheet
+        private let paymentSheet: PaymentSheet?
+        private let configurationError: Error?
         private let onCompletion: (PaymentSheetResult) -> Void
 
         init(payload: MobileBookingPaymentSheet, onCompletion: @escaping (PaymentSheetResult) -> Void) {
+            guard
+                let paymentIntentClientSecret = payload.paymentIntentClientSecret,
+                let customerId = payload.customerId,
+                let customerEphemeralKeySecret = payload.customerEphemeralKeySecret
+            else {
+                paymentSheet = nil
+                configurationError = NativePaymentConfigurationError(
+                    message: "Stripe checkout configuration is incomplete. Please try again."
+                )
+                self.onCompletion = onCompletion
+                return
+            }
             STPAPIClient.shared.publishableKey = payload.publishableKey
             var configuration = PaymentSheet.Configuration()
             configuration.merchantDisplayName = payload.merchantDisplayName
-            configuration.customer = .init(id: payload.customerId, ephemeralKeySecret: payload.customerEphemeralKeySecret)
+            configuration.customer = .init(id: customerId, ephemeralKeySecret: customerEphemeralKeySecret)
             configuration.allowsDelayedPaymentMethods = false
             configuration.returnURL = "reformedpilates://stripe-redirect"
             paymentSheet = PaymentSheet(
-                paymentIntentClientSecret: payload.paymentIntentClientSecret,
+                paymentIntentClientSecret: paymentIntentClientSecret,
                 configuration: configuration
             )
+            configurationError = nil
             self.onCompletion = onCompletion
         }
 
         func present(from viewController: UIViewController) {
             guard !didPresent else { return }
             didPresent = true
+            guard let paymentSheet else {
+                onCompletion(.failed(error: configurationError ?? NativePaymentConfigurationError(
+                    message: "Stripe checkout could not be opened."
+                )))
+                return
+            }
             paymentSheet.present(from: viewController, completion: onCompletion)
+        }
+    }
+}
+#endif
+
+#if os(iOS) && canImport(RyftCore) && canImport(RyftUI)
+enum NativeRyftPaymentResult {
+    case completed
+    case processing
+    case cancelled
+    case failed(message: String)
+}
+
+@MainActor
+struct NativeRyftPaymentSheetView: UIViewControllerRepresentable {
+    let payload: MobileBookingPaymentSheet
+    let onCompletion: (NativeRyftPaymentResult) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(payload: payload, onCompletion: onCompletion)
+    }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let viewController = UIViewController()
+        DispatchQueue.main.async {
+            context.coordinator.present(from: viewController)
+        }
+        return viewController
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency RyftDropInPaymentDelegate {
+        private var didPresent = false
+        private let payload: MobileBookingPaymentSheet
+        private let onCompletion: (NativeRyftPaymentResult) -> Void
+        private var dropIn: RyftDropInPaymentViewController?
+
+        init(payload: MobileBookingPaymentSheet, onCompletion: @escaping (NativeRyftPaymentResult) -> Void) {
+            self.payload = payload
+            self.onCompletion = onCompletion
+        }
+
+        func present(from viewController: UIViewController) {
+            guard !didPresent else { return }
+            didPresent = true
+            guard let clientSecret = payload.clientSecret, !clientSecret.isEmpty else {
+                onCompletion(.failed(message: "Ryft checkout is missing its client secret. Please try again."))
+                return
+            }
+            guard !payload.publishableKey.isEmpty else {
+                onCompletion(.failed(message: "Ryft checkout is not configured for this studio."))
+                return
+            }
+
+            let requiresStoredCredential = payload.requiresStoredCredential == true
+            let applePayConfiguration: RyftApplePayConfig?
+            if
+                !requiresStoredCredential,
+                let merchantIdentifier = payload.applePayMerchantIdentifier,
+                !merchantIdentifier.isEmpty,
+                let countryCode = payload.merchantCountryCode,
+                !countryCode.isEmpty
+            {
+                applePayConfiguration = RyftApplePayConfig(
+                    merchantIdentifier: merchantIdentifier,
+                    merchantCountryCode: countryCode,
+                    merchantName: payload.merchantDisplayName
+                )
+            } else {
+                applePayConfiguration = nil
+            }
+
+            let controller = RyftDropInPaymentViewController(
+                config: RyftDropInConfiguration(
+                    clientSecret: clientSecret,
+                    accountId: payload.accountId,
+                    display: .init(
+                        payButtonTitle: requiresStoredCredential
+                            ? "Pay & authorise future charges"
+                            : nil,
+                        // Ryft iOS 2.0.0 exposes no independent force-store
+                        // flag. setupCard is the only public Drop-In mode that
+                        // sends paymentMethodOptions.store=true. The server
+                        // still verifies the charged session and automatically
+                        // refunds it if Ryft does not return a stored method.
+                        usage: requiresStoredCredential ? .setupCard : .payment
+                    ),
+                    applePay: applePayConfiguration,
+                    fieldCollection: .init(nameOnCard: true)
+                ),
+                publicApiKey: payload.publishableKey,
+                delegate: self
+            )
+            dropIn = controller
+            viewController.present(controller, animated: true)
+        }
+
+        func onPaymentResult(result: RyftPaymentResult) {
+            switch result {
+            case .success(let paymentSession):
+                onCompletion(paymentSession.status == .captured ? .completed : .processing)
+            case .cancelled:
+                onCompletion(.cancelled)
+            case .failed(let error):
+                onCompletion(.failed(message: error.displayError))
+            case .pendingAction(let paymentSession, let requiredAction):
+                dropIn?.handleRequiredAction(
+                    returnUrl: URL(string: paymentSession.returnUrl),
+                    requiredAction
+                )
+            }
         }
     }
 }
@@ -494,27 +636,81 @@ struct ClientBookingsLiveScreen: View {
                 )
             }
         }
-#if os(iOS) && canImport(StripePaymentSheet)
+#if os(iOS)
         .sheet(item: $paymentSheetPayload, onDismiss: {
             store.clearPendingPaymentSheet()
             Task { await store.load(availableDate: selectedDate) }
         }) { payload in
-            NativeStripePaymentSheetView(payload: payload) { result in
-                Task { @MainActor in
-                    switch result {
-                    case .completed:
-                        _ = await store.confirmPaymentSheet(
-                            paymentIntentId: payload.paymentIntentId,
-                            paymentId: payload.paymentId,
-                            availableDate: selectedDate
-                        )
-                    case .canceled:
-                        store.clearPendingPaymentSheet()
-                    case .failed(let error):
-                        store.clearPendingPaymentSheet()
-                        store.setPaymentError(error.localizedDescription)
+            Group {
+                if payload.normalizedProvider == "RYFT" {
+#if canImport(RyftCore) && canImport(RyftUI)
+                    NativeRyftPaymentSheetView(payload: payload) { result in
+                        Task { @MainActor in
+                            switch result {
+                            case .completed:
+                                if let providerPaymentId = payload.effectiveProviderPaymentId {
+                                    _ = await store.reconcileProviderPayment(
+                                        provider: payload.normalizedProvider,
+                                        providerPaymentId: providerPaymentId,
+                                        paymentId: payload.paymentId,
+                                        availableDate: selectedDate
+                                    )
+                                } else {
+                                    store.setPaymentError("Ryft did not return a payment reference.")
+                                }
+                            case .processing:
+                                store.clearPendingPaymentSheet()
+                                store.setPaymentError(
+                                    "Ryft is still processing this payment. Do not pay again; checking for confirmation now."
+                                )
+                                if let providerPaymentId = payload.effectiveProviderPaymentId {
+                                    _ = await store.reconcileProviderPayment(
+                                        provider: payload.normalizedProvider,
+                                        providerPaymentId: providerPaymentId,
+                                        paymentId: payload.paymentId,
+                                        availableDate: selectedDate
+                                    )
+                                }
+                            case .cancelled:
+                                store.clearPendingPaymentSheet()
+                            case .failed(let message):
+                                store.clearPendingPaymentSheet()
+                                store.setPaymentError(message)
+                            }
+                            paymentSheetPayload = nil
+                        }
                     }
-                    paymentSheetPayload = nil
+#else
+                    Text("Ryft checkout is unavailable in this build.")
+#endif
+                } else {
+#if canImport(StripePaymentSheet)
+                    NativeStripePaymentSheetView(payload: payload) { result in
+                        Task { @MainActor in
+                            switch result {
+                            case .completed:
+                                if let providerPaymentId = payload.effectiveProviderPaymentId {
+                                    _ = await store.confirmProviderPayment(
+                                        provider: payload.normalizedProvider,
+                                        providerPaymentId: providerPaymentId,
+                                        paymentId: payload.paymentId,
+                                        availableDate: selectedDate
+                                    )
+                                } else {
+                                    store.setPaymentError("Stripe did not return a payment reference.")
+                                }
+                            case .canceled:
+                                store.clearPendingPaymentSheet()
+                            case .failed(let error):
+                                store.clearPendingPaymentSheet()
+                                store.setPaymentError(error.localizedDescription)
+                            }
+                            paymentSheetPayload = nil
+                        }
+                    }
+#else
+                    Text("Stripe checkout is unavailable in this build.")
+#endif
                 }
             }
             .ignoresSafeArea()

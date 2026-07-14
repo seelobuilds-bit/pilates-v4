@@ -328,12 +328,25 @@ export default function SettingsPage() {
 
   useEffect(() => {
     fetchStudioData()
-    fetchStripeStatus()
+    fetchConfiguredProviderPaymentStatus()
     fetchMultiStripeAccounts()
     fetchLocations()
     fetchActiveTemplates()
     fetchClientAccountSetupClients()
   }, [])
+
+  const fetchConfiguredProviderPaymentStatus = async () => {
+    try {
+      const providerResponse = await fetch("/api/studio/ryft/provider", { cache: "no-store" })
+      if (!providerResponse.ok) return
+      const providerData = await providerResponse.json()
+      if (providerData?.paymentProvider === "RYFT") return
+      await fetchStripeStatus()
+    } catch (error) {
+      // Fail closed: a provider lookup failure must not silently query Stripe.
+      console.error("Error determining configured payment provider:", error)
+    }
+  }
   
   const fetchActiveTemplates = async () => {
     try {

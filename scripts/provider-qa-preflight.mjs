@@ -59,6 +59,23 @@ const checks = [
     ],
   },
   {
+    name: "Ryft payments",
+    env: [
+      ["RYFT_SECRET_KEY"],
+      ["NEXT_PUBLIC_RYFT_PUBLIC_KEY"],
+      ["RYFT_WEBHOOK_SECRET"],
+      ["RYFT_ENVIRONMENT"],
+    ],
+    optionalEnv: [["RYFT_WEBHOOK_SECRET_PREVIOUS"], ["RYFT_STUDIO_IDS", "RYFT_STUDIO_SUBDOMAINS"]],
+    evidence: [
+      ["QA_RYFT_HOSTED_SUBACCOUNTS", "UK/GBP and Ireland/EUR hosted Sub-Accounts are onboarded and account routing is verified"],
+      ["QA_RYFT_WEBHOOK_DEPLOYED", "the Ryft webhook is deployed, signature verified, and subscribed to payment/account/refund/payout/dispute events"],
+      ["QA_RYFT_PAYMENT_MATRIX_VERIFIED", "card, 3DS, wallet, saved-card, recurring, refund, and reconciliation scenarios passed in Ryft sandbox"],
+      ["QA_RYFT_NO_DOUBLE_CHARGE_VERIFIED", "ambiguous timeouts, duplicate workers, and webhook replay cannot produce duplicate value or charges"],
+      ["QA_RYFT_IOS_DEVICE_VERIFIED", "Ryft Drop-In card, Apple Pay, cancellation, failure, and 3DS were verified on a physical iPhone"],
+    ],
+  },
+  {
     name: "Resend email",
     env: [["RESEND_API_KEY"], ["RESEND_WEBHOOK_SECRET"]],
     optionalEnv: [["FALLBACK_EMAIL_DOMAIN"]],

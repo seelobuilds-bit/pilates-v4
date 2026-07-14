@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 
 // GET - Fetch a single course with full details
 export async function GET(
@@ -11,6 +12,9 @@ export async function GET(
   const { courseId } = await params
   const session = await getSession()
   const requestedSubdomain = request.nextUrl.searchParams.get("subdomain")
+  const bookingClient = requestedSubdomain
+    ? await verifyClientTokenFromRequest(request, requestedSubdomain)
+    : null
 
   try {
     const course = await db.vaultCourse.findUnique({
@@ -152,6 +156,20 @@ export async function GET(
           })
         }
       }
+    } else if (
+      bookingClient &&
+      bookingClient.studioId === course.studioId &&
+      requestedSubdomain === course.studio.subdomain
+    ) {
+      enrollment = await db.vaultEnrollment.findUnique({
+        where: {
+          courseId_clientId: {
+            courseId,
+            clientId: bookingClient.clientId,
+          },
+        },
+        include: { progress: true },
+      })
     }
 
     // Count total lessons
@@ -159,12 +177,18 @@ export async function GET(
       (sum, mod) => sum + mod.lessons.length,
       0
     )
+    const enrollmentHasAccess = Boolean(
+      enrollment &&
+      enrollment.status !== "EXPIRED" &&
+      enrollment.status !== "CANCELLED" &&
+      (!enrollment.expiresAt || enrollment.expiresAt > new Date())
+    )
 
     return NextResponse.json({
       ...course,
       totalLessons,
       enrollment,
-      isEnrolled: !!enrollment,
+      isEnrolled: enrollmentHasAccess,
       hasSubscriptionAccess
     })
   } catch (error) {
@@ -339,8 +363,6 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete course" }, { status: 500 })
   }
 }
-
-
 
 
 

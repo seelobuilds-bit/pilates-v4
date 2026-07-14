@@ -7,6 +7,14 @@ import Link from "next/link"
 import { loadStripe } from "@stripe/stripe-js"
 import { Elements, PaymentElement, ExpressCheckoutElement, useStripe, useElements } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
+import { ProviderPaymentCheckout } from "@/components/payments/provider-payment-checkout"
+import {
+  buildConfirmationBody,
+  parseProviderPaymentReference,
+  parseProviderPaymentSession,
+  type ProviderPaymentReference,
+  type ProviderPaymentSession,
+} from "@/components/payments/provider-checkout-contract"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -410,6 +418,106 @@ function SubscriptionPaymentForm({
         </div>
       </form>
     </div>
+  )
+}
+
+function SubscriptionProviderCheckout({
+  session,
+  subdomain,
+  savedCard,
+  amount,
+  currency,
+  planName,
+  interval,
+  primaryColor,
+  onSuccess,
+  onCancel,
+}: {
+  session: ProviderPaymentSession
+  subdomain: string
+  savedCard: SavedCard | null
+  amount: number
+  currency: string
+  planName: string
+  interval: string
+  primaryColor: string
+  onSuccess: () => void
+  onCancel: () => void
+}) {
+  const formattedAmount = useMemo(() => {
+    try {
+      return new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: (currency || "usd").toUpperCase(),
+      }).format(toMajorCurrencyAmount(amount, currency))
+    } catch {
+      return `${toMajorCurrencyAmount(amount, currency)}`
+    }
+  }, [amount, currency])
+
+  if (session.provider === "STRIPE") {
+    return (
+      <SubscriptionPaymentWrapper
+        clientSecret={session.clientSecret}
+        publishableKey={session.publishableKey}
+        connectedAccountId={session.connectedAccountId}
+        subdomain={subdomain}
+        paymentId={session.paymentId}
+        savedCard={savedCard}
+        amount={amount}
+        currency={currency}
+        planName={planName}
+        interval={interval}
+        primaryColor={primaryColor}
+        onSuccess={onSuccess}
+        onCancel={onCancel}
+      />
+    )
+  }
+
+  async function confirmPayment(reference: ProviderPaymentReference) {
+    const response = await fetch(`/api/booking/${subdomain}/confirm-subscription`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
+      body: JSON.stringify(buildConfirmationBody(reference)),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error || "Failed to complete subscription")
+    onSuccess()
+  }
+
+  async function chargeSavedPaymentMethod() {
+    const response = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getStoredClientAuthHeaders(subdomain) },
+      body: JSON.stringify({ paymentId: session.paymentId, provider: session.provider }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error || "Saved card payment could not be completed")
+    return parseProviderPaymentReference(data, session.provider, session.paymentId)
+  }
+
+  const summary = (
+    <div className="mb-6 rounded-lg bg-gray-50 p-4">
+      <h4 className="mb-2 font-medium text-gray-900">Order Summary</h4>
+      <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <span className="text-gray-600">{planName} ({interval})</span>
+        <span className="font-semibold text-gray-900">{formattedAmount}</span>
+      </div>
+    </div>
+  )
+
+  return (
+    <ProviderPaymentCheckout
+      session={session}
+      amountLabel={formattedAmount}
+      primaryColor={primaryColor}
+      savedPaymentMethod={savedCard}
+      summary={summary}
+      onCancel={onCancel}
+      onConfirm={confirmPayment}
+      chargeSavedPaymentMethod={savedCard?.last4 ? chargeSavedPaymentMethod : undefined}
+    />
   )
 }
 
@@ -902,9 +1010,11 @@ interface Studio {
   primaryColor: string
   bookingFontKey?: string | null
   stripeCurrency?: string
+  defaultCurrency?: string
   hasStore?: boolean
   hasVault?: boolean
   stripeEnabled?: boolean
+  paymentsEnabled?: boolean
 }
 
 interface SavedCard {
@@ -979,13 +1089,11 @@ export default function AccountPage() {
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null)
   const [selectedInterval, setSelectedInterval] = useState<"monthly" | "yearly">("monthly")
   
-  // Stripe payment state
-  const [clientSecret, setClientSecret] = useState<string | null>(null)
-  const [stripePublishableKey, setStripePublishableKey] = useState<string | null>(null)
-  const [paymentId, setPaymentId] = useState<string | null>(null)
-  const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null)
+  // Provider-aware payment state (legacy Stripe sessions remain supported).
+  const [paymentSession, setPaymentSession] = useState<ProviderPaymentSession | null>(null)
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null)
   const [paymentAmount, setPaymentAmount] = useState<number>(0)
+  const [paymentCurrency, setPaymentCurrency] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [paymentError, setPaymentError] = useState<string | null>(null)
 
@@ -1309,11 +1417,9 @@ export default function AccountPage() {
 
     setSelectedPlan(plan)
     setSelectedInterval(interval)
-    setClientSecret(null)
-    setStripePublishableKey(null)
-    setPaymentId(null)
-    setConnectedAccountId(null)
+    setPaymentSession(null)
     setSavedCard(null)
+    setPaymentCurrency(null)
     setPaymentError(null)
 
     if (selectedPrice === null) {
@@ -1328,8 +1434,7 @@ export default function AccountPage() {
       return
     }
     
-    // Check if studio has Stripe enabled
-    if (studio?.stripeEnabled) {
+    if (studio?.paymentsEnabled ?? studio?.stripeEnabled) {
       setCreatingPaymentIntent(true)
       
       try {
@@ -1345,12 +1450,10 @@ export default function AccountPage() {
         }
 
         const data = await res.json()
-        setClientSecret(data.clientSecret)
-        setStripePublishableKey(data.publishableKey)
-        setPaymentId(data.paymentId)
-        setConnectedAccountId(data.connectedAccountId)
+        setPaymentSession(parseProviderPaymentSession(data))
         setSavedCard(data.savedCard?.last4 ? data.savedCard : null)
         setPaymentAmount(data.amount)
+        setPaymentCurrency(typeof data.currency === "string" ? data.currency : null)
       } catch (err) {
         setPaymentError(err instanceof Error ? err.message : "Failed to initialize payment")
       }
@@ -1389,11 +1492,9 @@ export default function AccountPage() {
   function handleSubscriptionSuccess() {
     setShowSubscriptionModal(false)
     setSelectedPlan(null)
-    setClientSecret(null)
-    setStripePublishableKey(null)
-    setPaymentId(null)
-    setConnectedAccountId(null)
+    setPaymentSession(null)
     setSavedCard(null)
+    setPaymentCurrency(null)
     // Refresh data
     fetchData()
   }
@@ -1401,11 +1502,9 @@ export default function AccountPage() {
   function handleCancelPayment() {
     setShowSubscriptionModal(false)
     setSelectedPlan(null)
-    setClientSecret(null)
-    setStripePublishableKey(null)
-    setPaymentId(null)
-    setConnectedAccountId(null)
+    setPaymentSession(null)
     setSavedCard(null)
+    setPaymentCurrency(null)
     setPaymentError(null)
   }
 
@@ -1967,7 +2066,7 @@ export default function AccountPage() {
                       <div className="flex gap-3">
                         <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
                         <div>
-                          <p className="font-medium text-red-900">We couldn't load your bookings</p>
+                          <p className="font-medium text-red-900">We couldn&apos;t load your bookings</p>
                           <p className="mt-1 text-sm text-red-700">{bookingsError}</p>
                         </div>
                       </div>
@@ -2649,7 +2748,7 @@ export default function AccountPage() {
                           </div>
                           <div className="text-right">
                             <p className="font-semibold text-gray-900">
-                              {formatCurrency(order.totalAmount, order.currency || studio.stripeCurrency || "usd")}
+                              {formatCurrency(order.totalAmount, order.currency || studio.defaultCurrency || studio.stripeCurrency || "usd")}
                             </p>
                             <Badge variant="secondary">{order.status}</Badge>
                           </div>
@@ -3007,16 +3106,13 @@ export default function AccountPage() {
                     Try Again
                   </Button>
                 </div>
-              ) : clientSecret && stripePublishableKey ? (
-                <SubscriptionPaymentWrapper
-                  clientSecret={clientSecret}
-                  publishableKey={stripePublishableKey}
-                  connectedAccountId={connectedAccountId}
+              ) : paymentSession ? (
+                <SubscriptionProviderCheckout
+                  session={paymentSession}
                   subdomain={subdomain}
-                  paymentId={paymentId!}
                   savedCard={savedCard}
                   amount={paymentAmount}
-                  currency={studio.stripeCurrency || "usd"}
+                  currency={paymentCurrency || studio.defaultCurrency || studio.stripeCurrency || "usd"}
                   planName={selectedPlan.name}
                   interval={selectedInterval}
                   primaryColor={primaryColor}
@@ -3036,7 +3132,7 @@ export default function AccountPage() {
                       <span className="font-semibold text-gray-900">
                         {new Intl.NumberFormat(undefined, {
                           style: "currency",
-                          currency: (studio.stripeCurrency || "usd").toUpperCase(),
+                          currency: (studio.defaultCurrency || studio.stripeCurrency || "usd").toUpperCase(),
                         }).format(selectedInterval === "yearly" ? (selectedPlan.yearlyPrice || 0) : selectedPlan.monthlyPrice)}
                       </span>
                     </div>

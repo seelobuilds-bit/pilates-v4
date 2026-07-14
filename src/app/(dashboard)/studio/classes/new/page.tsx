@@ -54,7 +54,7 @@ export default function NewClassTypePage() {
         const [settingsRes, locationsRes, stripeAccountsRes] = await Promise.all([
           fetch("/api/studio/settings"),
           fetch("/api/studio/locations"),
-          fetch("/api/studio/stripe/accounts"),
+          fetch("/api/studio/payments/accounts"),
         ])
         if (!settingsRes.ok) return
         const data = await settingsRes.json()

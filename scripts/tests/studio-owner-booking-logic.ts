@@ -60,8 +60,23 @@ assert.match(
 )
 assert.match(
   staffBookingHelper,
-  /requestedCurrency \|\| paymentRoute\.currency/,
+  /requestedCurrency \|\| studio\.stripeCurrency/,
   "manual/offline staff payments should allow an explicit currency override",
+)
+assert.match(
+  staffBookingHelper,
+  /resolvePaymentProviderForStudio\(studio\)[\s\S]*resolveRyftPaymentRoute/,
+  "saved-card staff bookings should route through the studio's selected provider",
+)
+assert.match(
+  staffBookingHelper,
+  /chargeRyftStoredPaymentMethod[\s\S]*result\.state !== "SUCCEEDED"/,
+  "Ryft staff bookings should use authorized lineage and confirm only a captured charge",
+)
+assert.match(
+  staffBookingHelper,
+  /currentPayment\?\.status === "PROCESSING"[\s\S]*booking is held as pending/,
+  "an uncertain Ryft staff charge must retain the pending booking and prevent a second charge",
 )
 
 assert.match(
@@ -106,8 +121,8 @@ assert.match(
 )
 assert.match(
   teacherClientProfileBookingRoute,
-  /allowedModes: \["existing_external", "existing_card"\]/,
-  "teacher client profile booking route should keep teacher-safe payment modes",
+  /allowedModes: \["existing_external", "existing_card", "existing_credit", "existing_comp"\]/,
+  "teacher client profile booking route should expose the same authenticated staff collection modes as the class view",
 )
 
 assert.match(

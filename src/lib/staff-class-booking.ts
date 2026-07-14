@@ -15,6 +15,12 @@ import {
   resolveStripePaymentRoute,
   type StripeProcessor,
 } from "@/lib/stripe-payment-processor"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { resolveRyftPaymentRoute, type RyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  buildRyftStoredPaymentOperationReservation,
+  chargeRyftStoredPaymentMethod,
+} from "@/lib/provider-off-session-payments"
 
 export type StaffBookingMode =
   | "existing_external"
@@ -166,6 +172,7 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
     select: {
       id: true,
       subdomain: true,
+      paymentProvider: true,
       stripeAccountId: true,
       stripeChargesEnabled: true,
       backupStripeEnabled: true,
@@ -196,25 +203,54 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
 
   if (!studio) return { kind: "STUDIO_NOT_FOUND", message: "Studio not found" }
 
-  const paymentRoute = resolveStripePaymentRoute(studio, {
-    locationId: classSession.locationId,
-    currency: studio.stripeCurrency,
-  })
+  let cardProvider: "STRIPE" | "RYFT" = "STRIPE"
+  let stripePaymentRoute: ReturnType<typeof resolveStripePaymentRoute> | null = null
+  let ryftPaymentRoute: RyftPaymentRoute | null = null
+  if (mode === "existing_card") {
+    try {
+      cardProvider = resolvePaymentProviderForStudio(studio)
+      if (cardProvider === "RYFT") {
+        ryftPaymentRoute = await resolveRyftPaymentRoute({
+          studioId: studio.id,
+          locationId: classSession.locationId,
+          currency: studio.stripeCurrency,
+        })
+      } else {
+        stripePaymentRoute = resolveStripePaymentRoute(studio, {
+          locationId: classSession.locationId,
+          currency: studio.stripeCurrency,
+        })
+      }
+    } catch (error) {
+      return {
+        kind: "PAYMENT_FAILED",
+        message: error instanceof Error ? error.message : "Payment account is not ready",
+      }
+    }
+  }
   const seatQuantity = normalizeSeatQuantity(input.body.quantity)
   const amountMajor = normalizeAmount(input.body.amount, (classSession.classType.price || 0) * seatQuantity)
   const requestedCurrency = typeof input.body.currency === "string" ? input.body.currency : null
+  const routedCurrency = stripePaymentRoute?.currency || ryftPaymentRoute?.currency
   const currency = normalizeCurrencyCode(
     mode === "existing_card"
-      ? paymentRoute.currency || studio.stripeCurrency || requestedCurrency || "usd"
-      : requestedCurrency || paymentRoute.currency || studio.stripeCurrency || "usd"
+      ? routedCurrency || studio.stripeCurrency || requestedCurrency || "usd"
+      : requestedCurrency || studio.stripeCurrency || "usd"
   )
+  const amountMinor = toMinorCurrencyAmount(amountMajor, currency)
+  if (mode === "existing_card" && cardProvider === "RYFT" && amountMinor < 30) {
+    return {
+      kind: "PAYMENT_FAILED",
+      message: "Ryft card-on-file charges must be at least 30 minor currency units",
+    }
+  }
   const existingClientId =
     input.fixedClientId || (typeof input.body.clientId === "string" ? input.body.clientId.trim() : "")
   const clientName = splitDisplayName(input.body.clientName || input.body.guestName)
   const clientEmail = normalizeEmail(input.body.clientEmail)
   let cardPaymentId: string | null = null
   let cardPaymentAccountId: string | null = null
-  let cardPaymentProcessor: StripeProcessor = paymentRoute.processor
+  let cardPaymentProcessor: StripeProcessor | null = stripePaymentRoute?.processor || null
 
   const decision = await db.$transaction(async (tx) => {
     await lockClassSession(tx, classSession.id)
@@ -333,6 +369,38 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
 
     if (!client) return { kind: "CLIENT_NOT_FOUND" as const }
 
+    const ryftStoredMethod =
+      mode === "existing_card" && cardProvider === "RYFT"
+        ? await tx.paymentMethodReference.findFirst({
+            where: {
+              studioId: input.studioId,
+              clientId: client.id,
+              provider: "RYFT",
+              accountScopeId: ryftPaymentRoute!.accountScopeId,
+              status: "ACTIVE",
+              reusable: true,
+              consents: {
+                some: { usage: "UNSCHEDULED", status: "ACTIVE", revokedAt: null },
+              },
+            },
+            include: {
+              consents: {
+                where: { usage: "UNSCHEDULED", status: "ACTIVE", revokedAt: null },
+                orderBy: { consentVersion: "desc" },
+                take: 1,
+              },
+            },
+            orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+          })
+        : null
+    const ryftConsent = ryftStoredMethod?.consents[0]
+    if (mode === "existing_card" && cardProvider === "RYFT" && (!ryftStoredMethod || !ryftConsent)) {
+      return {
+        kind: "PAYMENT_FAILED" as const,
+        message: "The client has not authorized a reusable Ryft card for staff charges",
+      }
+    }
+
     const shouldCreatePayment = mode === "existing_external" || mode === "existing_card" || mode === "guest" || mode === "create_client"
     const payment = shouldCreatePayment
       ? await tx.payment.create({
@@ -340,9 +408,14 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             studioId: input.studioId,
             clientId: client.id,
             initiatedByUserId: input.actorUserId,
-            amount: toMinorCurrencyAmount(amountMajor, currency),
+            amount: amountMinor,
             currency,
-            status: mode === "existing_card" ? "PROCESSING" : "SUCCEEDED",
+            status:
+              mode === "existing_card"
+                ? cardProvider === "RYFT"
+                  ? "PENDING"
+                  : "PROCESSING"
+                : "SUCCEEDED",
             description:
               mode === "existing_card"
                 ? `${classSession.classType.name} - card on file`
@@ -351,10 +424,26 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             collectionMethod: mode === "existing_card" ? "CARD_ON_FILE" : "EXTERNAL",
             cardPresent: false,
             ...(mode === "existing_card"
-              ? {
-                  stripeConnectedAccountId: paymentRoute.accountScopeId,
-                  stripeProcessor: paymentRoute.processor,
-                }
+              ? cardProvider === "RYFT"
+                ? {
+                    provider: "RYFT" as const,
+                    providerAccountScopeId: ryftPaymentRoute!.accountScopeId,
+                    providerCustomerId: ryftStoredMethod!.providerCustomerId,
+                    providerPaymentMethodId: ryftStoredMethod!.providerPaymentMethodId,
+                    checkoutContext: {
+                      kind: "staff_class_booking",
+                      classSessionId: classSession.id,
+                      source: input.source,
+                      initialProviderPaymentId: ryftConsent!.initialProviderPaymentId,
+                      storedCredentialUsage: "UNSCHEDULED",
+                      consentSource: "staff_saved_card_booking",
+                    },
+                  }
+                : {
+                    provider: "STRIPE" as const,
+                    stripeConnectedAccountId: stripePaymentRoute!.accountScopeId,
+                    stripeProcessor: stripePaymentRoute!.processor,
+                  }
               : {}),
           },
         })
@@ -439,7 +528,44 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
       cardPaymentId = payment.id
     }
 
-    return { kind: "BOOKED" as const, booking, bookings, payment, client }
+    const ryftChargeInput =
+      mode === "existing_card" && cardProvider === "RYFT" && payment
+        ? {
+            paymentId: payment.id,
+            operationKey: `staff-class-booking:${payment.id}`,
+            studioId: input.studioId,
+            clientId: client.id,
+            accountScopeId: ryftPaymentRoute!.accountScopeId,
+            providerCustomerId: ryftStoredMethod!.providerCustomerId,
+            providerPaymentMethodId: ryftStoredMethod!.providerPaymentMethodId,
+            initialProviderPaymentId: ryftConsent!.initialProviderPaymentId,
+            usage: "UNSCHEDULED" as const,
+            amountMinor: Math.trunc(payment.amount),
+            currency: payment.currency,
+            description: `${classSession.classType.name} - ${client.firstName} ${client.lastName}`.trim(),
+            checkoutContext: {
+              kind: "staff_class_booking",
+              classSessionId: classSession.id,
+              bookingId: booking.id,
+              bookingIds: bookings.map((item) => item.id),
+              quantity: seatQuantity,
+              source: input.source,
+              storedCredentialUsage: "UNSCHEDULED",
+              consentSource: "staff_saved_card_booking",
+            },
+          }
+        : null
+    if (ryftChargeInput) {
+      await tx.payment.update({
+        where: { id: payment!.id },
+        data: { checkoutContext: ryftChargeInput.checkoutContext },
+      })
+      await tx.paymentOperation.create({
+        data: buildRyftStoredPaymentOperationReservation(ryftChargeInput),
+      })
+    }
+
+    return { kind: "BOOKED" as const, booking, bookings, payment, client, ryftChargeInput }
   }, {
     maxWait: 10000,
     timeout: 30000,
@@ -455,34 +581,54 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   }
 
   if (mode === "existing_card") {
-    cardPaymentAccountId = paymentRoute.accountScopeId
-    cardPaymentProcessor = paymentRoute.processor
+    cardPaymentAccountId =
+      cardProvider === "RYFT"
+        ? ryftPaymentRoute!.accountScopeId
+        : stripePaymentRoute!.accountScopeId
+    cardPaymentProcessor = stripePaymentRoute?.processor || null
 
     try {
-      await verifyStripePaymentRouteCanCharge(paymentRoute)
       if (!decision.payment) {
         throw new Error("Payment was not created")
       }
 
-      const runtime = getStripeRuntimeForRoute(paymentRoute)
-      const customerId = await ensureStripeCustomerForRuntime({
-        runtime,
-        legacyStudioStripeAccountId: studio.stripeAccountId,
-        client: {
-          id: decision.client.id,
-          email: decision.client.email,
-          firstName: decision.client.firstName,
-          lastName: decision.client.lastName,
-          studioId: decision.client.studioId,
-          stripeCustomerId: decision.client.stripeCustomerId,
-        },
-      })
-      const paymentMethodId = await requireCustomerCardOnFilePaymentMethodForRuntime({
-        runtime,
-        customerId,
-      })
+      if (cardProvider === "RYFT") {
+        if (!decision.ryftChargeInput) {
+          throw new Error("Ryft charge reservation is missing")
+        }
+        const result = await chargeRyftStoredPaymentMethod(decision.ryftChargeInput)
+        if (result.state !== "SUCCEEDED") {
+          throw new Error(
+            "The Ryft charge is still being reconciled. The reserved booking remains pending; do not charge again."
+          )
+        }
+        await db.booking.updateMany({
+          where: { id: { in: decision.bookings.map((booking) => booking.id) } },
+          data: { status: "CONFIRMED" },
+        })
+      } else {
+        const paymentRoute = stripePaymentRoute!
+        await verifyStripePaymentRouteCanCharge(paymentRoute)
 
-      const intent = await runtime.stripe.paymentIntents.create(
+        const runtime = getStripeRuntimeForRoute(paymentRoute)
+        const customerId = await ensureStripeCustomerForRuntime({
+          runtime,
+          legacyStudioStripeAccountId: studio.stripeAccountId,
+          client: {
+            id: decision.client.id,
+            email: decision.client.email,
+            firstName: decision.client.firstName,
+            lastName: decision.client.lastName,
+            studioId: decision.client.studioId,
+            stripeCustomerId: decision.client.stripeCustomerId,
+          },
+        })
+        const paymentMethodId = await requireCustomerCardOnFilePaymentMethodForRuntime({
+          runtime,
+          customerId,
+        })
+
+        const intent = await runtime.stripe.paymentIntents.create(
         {
           amount: decision.payment.amount,
           currency: decision.payment.currency,
@@ -510,41 +656,59 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
         })
       )
 
-      const latestCharge =
-        typeof intent.latest_charge === "object" && intent.latest_charge ? intent.latest_charge : null
+        const latestCharge =
+          typeof intent.latest_charge === "object" && intent.latest_charge ? intent.latest_charge : null
 
-      if (intent.status !== "succeeded") {
-        throw new Error(intent.last_payment_error?.message || `Payment status: ${intent.status}`)
+        if (intent.status !== "succeeded") {
+          throw new Error(intent.last_payment_error?.message || `Payment status: ${intent.status}`)
+        }
+
+        await db.$transaction([
+          db.payment.update({
+            where: { id: decision.payment.id },
+            data: {
+              status: "SUCCEEDED",
+              stripePaymentIntentId: intent.id,
+              stripeConnectedAccountId: paymentRoute.accountScopeId,
+              stripeProcessor: paymentRoute.processor,
+              stripeChargeId: latestCharge?.id || null,
+              receiptUrl: latestCharge?.receipt_url || null,
+              failureMessage: null,
+            },
+          }),
+          db.booking.updateMany({
+            where: { id: { in: decision.bookings.map((booking) => booking.id) } },
+            data: { status: "CONFIRMED" },
+          }),
+        ])
       }
-
-      await db.$transaction([
-        db.payment.update({
-          where: { id: decision.payment.id },
-          data: {
-            status: "SUCCEEDED",
-            stripePaymentIntentId: intent.id,
-            stripeConnectedAccountId: paymentRoute.accountScopeId,
-            stripeProcessor: paymentRoute.processor,
-            stripeChargeId: latestCharge?.id || null,
-            receiptUrl: latestCharge?.receipt_url || null,
-            failureMessage: null,
-          },
-        }),
-        db.booking.updateMany({
-          where: { id: { in: decision.bookings.map((booking) => booking.id) } },
-          data: { status: "CONFIRMED" },
-        }),
-      ])
     } catch (error) {
       const message = error instanceof Error ? error.message : "Saved card payment failed"
+      const currentPayment = await db.payment.findUnique({
+        where: { id: cardPaymentId || decision.payment!.id },
+        select: { status: true },
+      })
+      if (cardProvider === "RYFT" && currentPayment?.status === "PROCESSING") {
+        return {
+          kind: "PAYMENT_FAILED",
+          message:
+            "The Ryft charge outcome is still being reconciled. The booking is held as pending; do not charge or book again.",
+        }
+      }
       await db.$transaction([
         db.payment.update({
           where: { id: cardPaymentId || decision.payment!.id },
           data: {
             status: "FAILED",
             failureMessage: message,
-            stripeConnectedAccountId: cardPaymentAccountId,
-            stripeProcessor: cardPaymentProcessor,
+            ...(cardProvider === "STRIPE"
+              ? {
+                  stripeConnectedAccountId: cardPaymentAccountId,
+                  stripeProcessor: cardPaymentProcessor || "PRIMARY",
+                }
+              : {
+                  providerAccountScopeId: cardPaymentAccountId,
+                }),
           },
         }),
         db.booking.updateMany({

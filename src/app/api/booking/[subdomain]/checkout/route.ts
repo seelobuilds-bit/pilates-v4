@@ -16,6 +16,7 @@ import {
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
 
 // POST - Create a checkout session for booking
 export async function POST(
@@ -48,6 +49,7 @@ export async function POST(
       where: { subdomain },
       select: {
         id: true,
+        paymentProvider: true,
         name: true,
         subdomain: true,
         country: true,
@@ -82,6 +84,15 @@ export async function POST(
 
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+    if (resolvePaymentProviderForStudio(studio) === "RYFT") {
+      return NextResponse.json(
+        {
+          error:
+            "This legacy hosted checkout is unavailable for Ryft studios. Sign in and use the secure booking checkout.",
+        },
+        { status: 410 },
+      )
     }
 
     // Get class session

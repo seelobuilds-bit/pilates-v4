@@ -235,7 +235,7 @@ assert.match(
 )
 assert.match(
   embedPaymentIntentRouteSource,
-  /stripeConnectedAccountId: paymentRoute\.accountScopeId,\s+stripeProcessor: paymentRoute\.processor/,
+  /stripeConnectedAccountId: (?:stripePaymentRoute|paymentRoute)\.accountScopeId,\s+stripeProcessor: (?:stripePaymentRoute|paymentRoute)\.processor/,
   "booking embed payments should persist both the owning account scope and processor"
 )
 assert.match(
@@ -279,7 +279,7 @@ assert.match(
 )
 assert.match(
   embedConfirmPaymentRouteSource,
-  /await db\.payment\.update\(\{\s+where: \{ id: payment\.id \}/,
+  /await (?:db|tx)\.payment\.update\(\{\s+where: \{ id: payment\.id \}/,
   "booking embed payment confirmation should update the recovered payment row, not a stale submitted paymentId"
 )
 
@@ -303,7 +303,7 @@ assert.match(
 const mobileConfirmPaymentRouteSource = fs.readFileSync("src/app/api/mobile/schedule/confirm-payment/route.ts", "utf8")
 assert.match(
   mobileConfirmPaymentRouteSource,
-  /const accountScopeId = payment\.stripeConnectedAccountId \|\| studio\.stripeAccountId/,
+  /const (?:stripeAccountScopeId|accountScopeId) =\s*payment\.stripeConnectedAccountId \|\| studio\.stripeAccountId/,
   "mobile payment confirmation should use the account scope stored on the payment"
 )
 assert.match(

@@ -184,18 +184,38 @@ public struct MobileBookingMutationResponse: Decodable, Sendable {
 }
 
 public struct MobileBookingPaymentSheet: Decodable, Sendable, Identifiable {
-    public let paymentIntentClientSecret: String
-    public let paymentIntentId: String
+    public let provider: String?
+    public let paymentIntentClientSecret: String?
+    public let paymentIntentId: String?
+    public let paymentSessionId: String?
+    public let clientSecret: String?
     public let paymentId: String
-    public let customerId: String
-    public let customerEphemeralKeySecret: String
+    public let customerId: String?
+    public let customerEphemeralKeySecret: String?
     public let publishableKey: String
     public let merchantDisplayName: String
-    public let connectedAccountId: String
+    public let connectedAccountId: String?
+    public let accountId: String?
+    public let merchantCountryCode: String?
+    public let applePayMerchantIdentifier: String?
+    public let paymentType: String?
+    public let requiresStoredCredential: Bool?
     public let amount: Int
     public let currency: String
 
-    public var id: String { paymentIntentId }
+    public var normalizedProvider: String {
+        provider?.uppercased() == "RYFT" ? "RYFT" : "STRIPE"
+    }
+
+    public var effectiveClientSecret: String? {
+        normalizedProvider == "RYFT" ? clientSecret : paymentIntentClientSecret
+    }
+
+    public var effectiveProviderPaymentId: String? {
+        normalizedProvider == "RYFT" ? paymentSessionId : paymentIntentId
+    }
+
+    public var id: String { effectiveProviderPaymentId ?? paymentId }
 }
 
 public struct MobileClientPlanCancelMutationResponse: Decodable, Sendable {
@@ -1643,7 +1663,7 @@ public protocol NativeFeatureClientProtocol: Sendable {
         adminNotes: String?
     ) async throws -> MobileTimeOffMutationResponse
     func bookClass(baseURL: URL, bearerToken: String, classSessionId: String) async throws -> MobileBookingMutationResponse
-    func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
+    func confirmProviderPaymentBooking(baseURL: URL, bearerToken: String, provider: String, providerPaymentId: String, paymentId: String) async throws -> MobileBookingMutationResponse
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
     func cancelClientPlan(baseURL: URL, bearerToken: String, planId: String) async throws -> MobileClientPlanCancelMutationResponse
@@ -1790,10 +1810,13 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 
-    public func confirmPaymentSheetBooking(baseURL: URL, bearerToken: String, paymentIntentId: String, paymentId: String) async throws -> MobileBookingMutationResponse {
+    public func confirmProviderPaymentBooking(baseURL: URL, bearerToken: String, provider: String, providerPaymentId: String, paymentId: String) async throws -> MobileBookingMutationResponse {
         let url = baseURL.appending(path: "/api/mobile/schedule/confirm-payment")
         let body = try JSONEncoder().encode([
-            "paymentIntentId": paymentIntentId,
+            "provider": provider,
+            "providerPaymentId": providerPaymentId,
+            "paymentIntentId": provider == "STRIPE" ? providerPaymentId : "",
+            "paymentSessionId": provider == "RYFT" ? providerPaymentId : "",
             "paymentId": paymentId,
         ])
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)

@@ -139,7 +139,7 @@ assert.match(
 
 assert.match(
   publicAccountSource,
-  /formatCurrency\(order\.totalAmount, order\.currency \|\| studio\.stripeCurrency \|\| "usd"\)/,
+  /formatCurrency\(order\.totalAmount, order\.currency \|\| studio\.defaultCurrency \|\| studio\.stripeCurrency \|\| "usd"\)/,
   "public account order totals should use the resolved order currency instead of a hardcoded symbol",
 )
 

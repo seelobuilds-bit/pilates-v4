@@ -11,6 +11,15 @@ import {
   getStripeRuntimeForRoute,
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
+import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { PAYMENT_PROVIDER_RYFT } from "@/lib/payments/provider"
+import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  buildRyftInitialRecurringDetail,
+  createRyftCheckoutPayment,
+  RyftPaymentOperationError,
+} from "@/lib/ryft-payment-service"
+import { buildNextVaultBillingDate } from "@/lib/commerce-payment-context"
 
 // POST - Create a PaymentIntent for subscription payment
 export async function POST(
@@ -33,6 +42,7 @@ export async function POST(
         id: true,
         name: true,
         subdomain: true,
+        paymentProvider: true,
         stripeAccountId: true,
         stripeChargesEnabled: true,
         backupStripeEnabled: true,
@@ -83,13 +93,21 @@ export async function POST(
       return NextResponse.json({ error: "Invalid billing interval" }, { status: 400 })
     }
 
-    const paymentRoute = resolveStripePaymentRoute(studio)
-    try {
-      await verifyStripePaymentRouteCanCharge(paymentRoute)
-    } catch (error) {
-      return NextResponse.json({
-        error: error instanceof Error ? error.message : "This studio has not set up payments yet"
-      }, { status: 400 })
+    const provider = resolvePaymentProviderForStudio(studio)
+    const stripePaymentRoute = provider === PAYMENT_PROVIDER_RYFT
+      ? null
+      : resolveStripePaymentRoute(studio)
+    const ryftPaymentRoute = provider === PAYMENT_PROVIDER_RYFT
+      ? await resolveRyftPaymentRoute({ studioId: studio.id, currency: studio.stripeCurrency })
+      : null
+    if (stripePaymentRoute) {
+      try {
+        await verifyStripePaymentRouteCanCharge(stripePaymentRoute)
+      } catch (error) {
+        return NextResponse.json({
+          error: error instanceof Error ? error.message : "This studio has not set up payments yet"
+        }, { status: 400 })
+      }
     }
 
     // Get plan
@@ -118,36 +136,86 @@ export async function POST(
       return NextResponse.json({ error: "Already subscribed or cancellation is pending for this plan" }, { status: 400 })
     }
 
-    const runtime = getStripeRuntimeForRoute(paymentRoute)
-    const stripe = runtime.stripe
+    const runtime = stripePaymentRoute ? getStripeRuntimeForRoute(stripePaymentRoute) : null
+    const stripe = runtime?.stripe || null
 
-    const stripeCustomerId = await ensureStripeCustomerForRuntime({
-      runtime,
-      legacyStudioStripeAccountId: studio.stripeAccountId,
-      client: {
-        id: client.id,
-        email: client.email,
-        firstName: client.firstName,
-        lastName: client.lastName,
-        studioId: studio.id,
-        stripeCustomerId: client.stripeCustomerId,
-      },
-    })
-    const savedCard = await resolveCustomerCardOnFileForRuntime({
-      runtime,
-      customerId: stripeCustomerId,
-    }).catch((error) => {
-      console.error("Failed to resolve saved card for subscription checkout:", error)
-      return null
-    })
+    const stripeCustomerId = runtime
+      ? await ensureStripeCustomerForRuntime({
+          runtime,
+          legacyStudioStripeAccountId: studio.stripeAccountId,
+          client: {
+            id: client.id,
+            email: client.email,
+            firstName: client.firstName,
+            lastName: client.lastName,
+            studioId: studio.id,
+            stripeCustomerId: client.stripeCustomerId,
+          },
+        })
+      : null
+    const savedCard = runtime && stripeCustomerId
+      ? await resolveCustomerCardOnFileForRuntime({
+          runtime,
+          customerId: stripeCustomerId,
+        }).catch((error) => {
+          console.error("Failed to resolve saved card for subscription checkout:", error)
+          return null
+        })
+      : null
 
     // Calculate amount based on interval
     const price = interval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice
     if (!price) {
       return NextResponse.json({ error: "Plan price not configured" }, { status: 400 })
     }
-    const currency = normalizeCurrencyCode(paymentRoute.currency || studio.stripeCurrency)
+    const currency = normalizeCurrencyCode(
+      ryftPaymentRoute?.currency || stripePaymentRoute?.currency || studio.stripeCurrency
+    )
     const amountMinor = toMinorCurrencyAmount(price, currency)
+
+    if (ryftPaymentRoute) {
+      const intervalStart = new Date()
+      const intervalEnd = buildNextVaultBillingDate(interval, intervalStart)
+      const checkout = await createRyftCheckoutPayment({
+        studioId: studio.id,
+        client: {
+          id: client.id,
+          email: client.email,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          phone: client.phone,
+          studioId: studio.id,
+        },
+        route: ryftPaymentRoute,
+        amountMinor,
+        currency,
+        description: `${plan.name} - ${interval === "yearly" ? "Annual" : "Monthly"} Subscription`,
+        checkoutContext: {
+          kind: "vault_subscription",
+          storedCredentialUsage: "RECURRING",
+          consentSource: "vault_subscription_checkout",
+          requiresStoredCredential: true,
+          clientId: client.id,
+          studioId: studio.id,
+          planId: plan.id,
+          planName: plan.name,
+          interval,
+          type: "vault_subscription",
+        },
+        paymentType: "Recurring",
+        rebillingDetail: buildRyftInitialRecurringDetail({
+          intervalStart,
+          intervalEnd,
+        }),
+        returnUrl: `${request.nextUrl.origin}/${subdomain}/account`,
+        merchantName: studio.name,
+        paymentOverrides: { origin: "IN_APP_PURCHASE" },
+      })
+      return NextResponse.json({ ...checkout, interval, planId: plan.id })
+    }
+    if (!stripe || !runtime || !stripePaymentRoute || !stripeCustomerId) {
+      throw new Error("Stripe payment runtime is unavailable")
+    }
 
     // Create PaymentIntent
     const paymentIntent = await stripe.paymentIntents.create({
@@ -166,7 +234,7 @@ export async function POST(
         planName: plan.name,
         interval,
         type: "vault_subscription",
-        ...getStripeMetadata(paymentRoute.processor),
+        ...getStripeMetadata(stripePaymentRoute.processor),
       },
     }, getStripeRequestOptions(runtime))
 
@@ -177,15 +245,16 @@ export async function POST(
         currency,
         status: "PENDING",
         stripePaymentIntentId: paymentIntent.id,
-        stripeConnectedAccountId: paymentRoute.accountScopeId,
-        stripeProcessor: paymentRoute.processor,
+        stripeConnectedAccountId: stripePaymentRoute.accountScopeId,
+        stripeProcessor: stripePaymentRoute.processor,
         description: `${plan.name} - ${interval === "yearly" ? "Annual" : "Monthly"} Subscription`,
         studioId: studio.id,
         clientId: client.id,
       },
     })
 
-    return NextResponse.json({ 
+    return NextResponse.json({
+      provider: "STRIPE",
       clientSecret: paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
       paymentId: payment.id,
@@ -194,9 +263,13 @@ export async function POST(
       amount: amountMinor,
       currency,
       savedCard,
+      savedPaymentMethod: savedCard,
     })
   } catch (error) {
     console.error("Error creating subscription payment intent:", error)
+    if (error instanceof RyftPaymentOperationError && !error.ambiguous) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })
   }
 }

@@ -99,7 +99,7 @@ export default function StudioBookingFlowPage() {
     try {
       const [locationsRes, accountsRes] = await Promise.all([
         fetch("/api/studio/locations", { cache: "no-store" }),
-        fetch("/api/studio/stripe/accounts", { cache: "no-store" }),
+        fetch("/api/studio/payments/accounts", { cache: "no-store" }),
       ])
 
       if (!locationsRes.ok) return

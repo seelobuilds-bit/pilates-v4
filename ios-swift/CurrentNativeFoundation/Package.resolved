@@ -1,6 +1,24 @@
 {
-  "originHash" : "e14c1371a4f1f14799030d4e399f4aa9689a8e22351b67235cd121cee24af734",
+  "originHash" : "33b89f9a49e01a963124e4a307ca3a264260322a13099743c30de009c5f3cfa3",
   "pins" : [
+    {
+      "identity" : "ravelin-3ds-sdk-ios-xcframework-distribution",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/unravelin/ravelin-3ds-sdk-ios-xcframework-distribution.git",
+      "state" : {
+        "revision" : "9102a94b32752f3b35ae0ab0d676ec4c24ccb9d0",
+        "version" : "2.0.1"
+      }
+    },
+    {
+      "identity" : "ryft-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RyftPay/ryft-ios",
+      "state" : {
+        "revision" : "4eb0ff159e2c6ca638ea6f2ff55c808dcb100da0",
+        "version" : "2.0.0"
+      }
+    },
     {
       "identity" : "stripe-ios-spm",
       "kind" : "remoteSourceControl",
