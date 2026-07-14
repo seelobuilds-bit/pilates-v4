@@ -4,6 +4,7 @@ import {
   RyftClient,
   RyftProductionWriteDisabledError,
 } from "../../src/lib/ryft/client"
+import { createHostedRyftPortalAccessLink } from "../../src/lib/ryft/portal-link"
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), {
@@ -51,6 +52,151 @@ async function main() {
     "https://sandbox-api.ryftpay.com/v1/accounts/ac_subaccount/payout-methods"
   )
   assert.equal(requests[1].init?.method, "GET")
+
+  const registeredPortalRequests: Array<{ url: string; body: unknown }> = []
+  const registeredPortalClient = new RyftClient({
+    secretKey: "sk_sandbox_test",
+    baseUrl: "https://sandbox-api.ryftpay.com/v1",
+    fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+      registeredPortalRequests.push({
+        url: String(url),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      })
+      return jsonResponse({
+        url: "https://sandbox-dash.ryftpay.com/signin?atl=test",
+        createdTimestamp: 1_720_000_000,
+        expiresTimestamp: 1_720_007_200,
+      })
+    }) as typeof fetch,
+  })
+  const registeredPortalLink = await createHostedRyftPortalAccessLink({
+    client: registeredPortalClient,
+    accountId: "ac_registered",
+    email: "owner@example.com",
+    redirectUrl: "https://preview.example.com/studio/payments/ryft",
+  })
+  assert.equal(registeredPortalLink.expiresTimestamp, 1_720_007_200)
+  assert.equal(registeredPortalLink.mode, "authorize")
+  assert.deepEqual(registeredPortalRequests, [
+    {
+      url: "https://sandbox-api.ryftpay.com/v1/accounts/authorize",
+      body: {
+        email: "owner@example.com",
+        redirectUrl: "https://preview.example.com/studio/payments/ryft",
+      },
+    },
+  ])
+
+  const unregisteredPortalRequests: string[] = []
+  const unregisteredPortalClient = new RyftClient({
+    secretKey: "sk_sandbox_test",
+    baseUrl: "https://sandbox-api.ryftpay.com/v1",
+    fetch: (async (url: string | URL | Request) => {
+      unregisteredPortalRequests.push(String(url))
+      if (unregisteredPortalRequests.length === 1) {
+        return jsonResponse(
+          { requestId: "req_unregistered", errors: [{ message: "Account not found" }] },
+          { status: 404 },
+        )
+      }
+      return jsonResponse({
+        url: "https://sandbox-dash.ryftpay.com/register?atl=test",
+        createdTimestamp: 1_720_000_000,
+        expiresTimestamp: 1_720_007_200,
+      })
+    }) as typeof fetch,
+  })
+  await createHostedRyftPortalAccessLink({
+    client: unregisteredPortalClient,
+    accountId: "ac_unregistered",
+    email: "new-owner@example.com",
+    redirectUrl: "https://preview.example.com/studio/payments/ryft",
+  })
+  assert.deepEqual(unregisteredPortalRequests, [
+    "https://sandbox-api.ryftpay.com/v1/accounts/authorize",
+    "https://sandbox-api.ryftpay.com/v1/account-links",
+  ])
+
+  const documentedUnregisteredRequests: string[] = []
+  const documentedUnregisteredClient = new RyftClient({
+    secretKey: "sk_sandbox_test",
+    baseUrl: "https://sandbox-api.ryftpay.com/v1",
+    fetch: (async (url: string | URL | Request) => {
+      documentedUnregisteredRequests.push(String(url))
+      if (documentedUnregisteredRequests.length === 1) {
+        return jsonResponse(
+          {
+            code: "400",
+            errors: [{
+              code: "not_found",
+              message: "The given sub account has not yet been registered - please use /v1/account-links to create a registration link",
+            }],
+          },
+          { status: 400 },
+        )
+      }
+      return jsonResponse({
+        url: "https://sandbox-dash.ryftpay.com/register?atl=test",
+      })
+    }) as typeof fetch,
+  })
+  const documentedUnregisteredLink = await createHostedRyftPortalAccessLink({
+    client: documentedUnregisteredClient,
+    accountId: "ac_unregistered",
+    email: "new-owner@example.com",
+    redirectUrl: "https://preview.example.com/studio/payments/ryft",
+  })
+  assert.equal(documentedUnregisteredLink.mode, "onboarding")
+  assert.equal(documentedUnregisteredLink.expiresTimestamp, null)
+  assert.equal(documentedUnregisteredRequests.length, 2)
+
+  let unrelatedBadRequestCount = 0
+  const unrelatedBadRequestClient = new RyftClient({
+    secretKey: "sk_sandbox_test",
+    fetch: (async () => {
+      unrelatedBadRequestCount += 1
+      return jsonResponse(
+        { errors: [{ code: "invalid_request", message: "Invalid redirect URL" }] },
+        { status: 400 },
+      )
+    }) as typeof fetch,
+  })
+  await assert.rejects(
+    () => createHostedRyftPortalAccessLink({
+      client: unrelatedBadRequestClient,
+      accountId: "ac_registered",
+      email: "owner@example.com",
+      redirectUrl: "https://preview.example.com/studio/payments/ryft",
+    }),
+    (error: unknown) => error instanceof RyftApiError && error.status === 400,
+  )
+  assert.equal(unrelatedBadRequestCount, 1)
+
+  let failedAuthorizationRequests = 0
+  const failedAuthorizationClient = new RyftClient({
+    secretKey: "sk_sandbox_test",
+    fetch: (async () => {
+      failedAuthorizationRequests += 1
+      return jsonResponse(
+        { requestId: "req_failed_auth", errors: [{ message: "Service unavailable" }] },
+        { status: 503 },
+      )
+    }) as typeof fetch,
+  })
+  await assert.rejects(
+    () => createHostedRyftPortalAccessLink({
+      client: failedAuthorizationClient,
+      accountId: "ac_registered",
+      email: "owner@example.com",
+      redirectUrl: "https://preview.example.com/studio/payments/ryft",
+    }),
+    (error: unknown) => error instanceof RyftApiError && error.status === 503,
+  )
+  assert.equal(
+    failedAuthorizationRequests,
+    1,
+    "provider failures other than the documented 404 must not create an onboarding link",
+  )
 
   let readAttempts = 0
   const delays: number[] = []

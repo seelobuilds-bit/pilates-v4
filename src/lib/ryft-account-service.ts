@@ -17,6 +17,7 @@ import {
 } from "@/lib/ryft-account-state"
 import { createRyftClient, type RyftClient } from "@/lib/ryft/client"
 import { getRyftServerConfig } from "@/lib/ryft/config"
+import { createHostedRyftPortalAccessLink } from "@/lib/ryft/portal-link"
 import {
   assertRyftMigrationReady,
   loadStudioRyftMigrationSnapshot,
@@ -556,8 +557,15 @@ export async function createRyftPortalLink(input: {
   }
 
   const client = input.client || createRyftClient()
-  return client.accountLinks.create({
+  const remoteAccount = await client.accounts.get(input.account.providerAccountId)
+  if (remoteAccount.onboardingFlow === "NonHosted") {
+    throw new Error("Ryft Portal access is only available for Hosted accounts")
+  }
+
+  return createHostedRyftPortalAccessLink({
+    client,
     accountId: input.account.providerAccountId,
+    email: remoteAccount.email,
     redirectUrl: redirect.toString(),
   })
 }

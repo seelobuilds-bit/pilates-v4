@@ -23,11 +23,14 @@ export async function POST(_request: NextRequest, context: RouteContext) {
     const returnUrl = new URL(`/hq/studios/${encodeURIComponent(studioId)}`, getApplicationBaseUrl())
     returnUrl.searchParams.set("tab", "onboarding")
     returnUrl.searchParams.set("ryft", "return")
-    returnUrl.searchParams.set("account", account.id)
+    returnUrl.searchParams.set("paymentAccount", account.id)
     const link = await createRyftPortalLink({ account, redirectUrl: returnUrl.toString() })
     return NextResponse.json({
       url: link.url,
-      expiresAt: new Date(link.expiresTimestamp * 1000).toISOString(),
+      expiresAt: link.expiresTimestamp
+        ? new Date(link.expiresTimestamp * 1000).toISOString()
+        : null,
+      mode: link.mode,
       accountId: account.providerAccountId,
     })
   } catch (error) {

@@ -151,7 +151,28 @@ export function RyftAccountManager() {
   useEffect(() => {
     if (searchParams.get("onboarding") !== "return" || !data || onboardingSyncAttempted.current) return
     onboardingSyncAttempted.current = true
-    const accountsToSync = data.accounts.filter((account) => !account.isDraft && !accountIsReady(account))
+    const returnedPaymentAccountId = searchParams.get("paymentAccount")
+    const returnedProviderAccountId = searchParams.get("account")
+    const returnedPaymentAccount = returnedPaymentAccountId
+      ? data.accounts.find((account) => account.id === returnedPaymentAccountId)
+      : null
+    if (returnedPaymentAccountId && !returnedPaymentAccount) {
+      setError("The Ryft return did not match one of this studio's payment accounts. No routing was changed.")
+      return
+    }
+    if (
+      returnedPaymentAccount &&
+      returnedProviderAccountId &&
+      returnedPaymentAccount.providerAccountId !== returnedProviderAccountId
+    ) {
+      setError("Ryft signed in to a different account. No routing was changed; choose the intended account in Ryft and try again.")
+      return
+    }
+    const accountsToSync = returnedPaymentAccount
+      ? (!returnedPaymentAccount.isDraft && !accountIsReady(returnedPaymentAccount)
+          ? [returnedPaymentAccount]
+          : [])
+      : data.accounts.filter((account) => !account.isDraft && !accountIsReady(account))
     if (accountsToSync.length === 0) {
       setMessage("Welcome back from Ryft. Your account status is up to date.")
       return
@@ -481,7 +502,7 @@ export function RyftAccountManager() {
                       {busy === `sync:${account.id}` ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Check status
                     </Button>
                     <Button variant="outline" size="sm" disabled={busy !== null || account.isDraft} onClick={() => void accountAction(account, "portal")}>
-                      <ExternalLink className="mr-2 h-4 w-4" />{account.onboardingComplete ? "Open Ryft Portal" : "Continue setup"}
+                      <ExternalLink className="mr-2 h-4 w-4" />{account.detailsSubmitted ? "Open Ryft Portal" : "Continue setup"}
                     </Button>
                   </div>
                 </div>
