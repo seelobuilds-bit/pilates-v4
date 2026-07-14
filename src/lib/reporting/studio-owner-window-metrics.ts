@@ -2,6 +2,7 @@ import { BookingStatus } from "@prisma/client"
 import { countAttendedBookings } from "./attendance"
 import { ratioPercentage, roundCurrency } from "./metrics"
 import { buildRevenueSummary } from "./revenue-summary"
+import type { StandaloneReportPayment } from "./standalone-payments"
 import type { StoreRevenueOrderLike } from "./store-revenue"
 
 const NON_CANCELLED_STATUSES = new Set<BookingStatus>(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"])
@@ -33,6 +34,8 @@ export function buildStudioOwnerWindowMetrics(args: {
   previousBookings: BookingLike[]
   currentStoreOrders?: StoreRevenueOrderLike[]
   previousStoreOrders?: StoreRevenueOrderLike[]
+  currentPayments?: StandaloneReportPayment[]
+  previousPayments?: StandaloneReportPayment[]
   currentSessions: SessionLike[]
   previousSessions: SessionLike[]
   currentNewClients: number
@@ -44,6 +47,8 @@ export function buildStudioOwnerWindowMetrics(args: {
     previousBookings,
     currentStoreOrders = [],
     previousStoreOrders = [],
+    currentPayments = [],
+    previousPayments = [],
     currentSessions,
     previousSessions,
     currentNewClients,
@@ -57,6 +62,8 @@ export function buildStudioOwnerWindowMetrics(args: {
     monthlyBookings: [],
     storeOrders: currentStoreOrders,
     previousStoreOrders,
+    standalonePayments: currentPayments,
+    previousStandalonePayments: previousPayments,
     referenceDate: periodEnd,
   })
 

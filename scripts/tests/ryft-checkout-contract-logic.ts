@@ -43,13 +43,20 @@ assert.equal(neutralRyft.paymentSessionId, "ps_neutral_123")
 assert.equal(neutralRyft.paymentType, "Standard")
 
 const stripe = parseProviderPaymentSession({
+  provider: "STRIPE",
   clientSecret: "pi_123_secret_abc",
   publishableKey: "pk_test_123",
   connectedAccountId: "acct_123",
   paymentId: "local_payment_456",
 })
 
-assert.equal(stripe.provider, "STRIPE", "legacy responses must remain Stripe-compatible")
+assert.equal(stripe.provider, "STRIPE", "explicit emergency Stripe responses remain supported")
+
+assert.throws(
+  () => parseProviderPaymentSession({ clientSecret: "secret", publishableKey: "pk", paymentId: "local" }),
+  /identify its payment provider/,
+  "provider-less responses must fail closed instead of silently opening Stripe"
+)
 
 assert.throws(
   () => parseProviderPaymentSession({ provider: "RYFT", paymentType: "Standard", clientSecret: "secret", publicKey: "pk", paymentId: "local" }),

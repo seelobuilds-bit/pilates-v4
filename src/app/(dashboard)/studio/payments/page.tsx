@@ -74,7 +74,8 @@ export default function PaymentsPage() {
   const { data: session } = useSession()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const legacyStripeRequested = searchParams.get("provider") === "stripe"
+  const historicalPaymentId = searchParams.get("paymentId")
+  const legacyStripeRequested = searchParams.get("provider") === "stripe" || Boolean(historicalPaymentId)
   const isDemoSession = session?.user?.isDemoSession === true
   const [stripeStatus, setStripeStatus] = useState<StripeStatus | null>(null)
   const [stripeAccounts, setStripeAccounts] = useState<StudioStripeAccountRecord[]>([])
@@ -132,6 +133,15 @@ export default function PaymentsPage() {
     let cancelled = false
 
     const loadDashboard = async () => {
+      // Payments is Ryft-first. Stripe is deliberately kept behind the explicit
+      // emergency/historical link on the Ryft administration page.
+      if (!legacyStripeRequested) {
+        setLoading(false)
+        setAccountsLoading(false)
+        router.replace("/studio/payments/ryft")
+        return
+      }
+
       try {
         const response = await fetch("/api/studio/ryft/provider", { cache: "no-store" })
         if (!response.ok) throw new Error("Unable to determine the studio payment provider")
@@ -139,13 +149,6 @@ export default function PaymentsPage() {
         const provider = value?.paymentProvider === "RYFT" ? "RYFT" : "STRIPE"
         if (cancelled) return
         setPaymentProvider(provider)
-
-        if (provider === "RYFT" && !legacyStripeRequested) {
-          setLoading(false)
-          setAccountsLoading(false)
-          router.replace("/studio/payments/ryft")
-          return
-        }
 
         await Promise.all([fetchStripeStatus(), fetchStripeAccounts()])
       } catch (error) {
@@ -364,7 +367,7 @@ export default function PaymentsPage() {
     )
   }
 
-  if (loading || paymentProvider === null || (paymentProvider === "RYFT" && !legacyStripeRequested)) {
+  if (loading || paymentProvider === null || !legacyStripeRequested) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
@@ -566,8 +569,15 @@ export default function PaymentsPage() {
       ) : null}
       <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
-          <p className="text-gray-500 mt-1">Manage your payments and payouts</p>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold text-gray-900">{historicalPaymentId ? "Historical payment" : "Emergency & historical Stripe"}</h1>
+            <Badge variant="outline">Fallback only</Badge>
+          </div>
+          <p className="text-gray-500 mt-1">
+            {historicalPaymentId
+              ? "This link opened the historical payment dashboard so the original transaction can still be reviewed."
+              : "Use this view only for payments originally processed by Stripe or an emergency rollback."}
+          </p>
         </div>
         <div className="flex items-center gap-3">
           <Badge className="bg-emerald-100 text-emerald-700">
@@ -587,7 +597,7 @@ export default function PaymentsPage() {
             size="sm"
             onClick={() => router.push("/studio/payments/ryft")}
           >
-            Test Ryft
+            Back to Ryft payments
           </Button>
         </div>
       </div>

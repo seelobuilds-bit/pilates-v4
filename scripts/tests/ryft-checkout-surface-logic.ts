@@ -13,6 +13,33 @@ assert.match(checkout, /GooglePay/)
 assert.match(checkout, /manuallyHandleActions=\{false\}/)
 assert.match(checkout, /completedRef/)
 assert.match(checkout, /resultKeysRef/)
+assert.match(
+  checkout,
+  /type RyftCheckoutProps = Omit<[\s\S]{0,180}"savedPaymentMethod" \| "chargeSavedPaymentMethod"/
+)
+const ryftForm = checkout.slice(
+  checkout.indexOf("function RyftCheckoutForm"),
+  checkout.indexOf("function RyftCheckout(")
+)
+assert.doesNotMatch(
+  ryftForm,
+  /savedPaymentMethod|chargeSavedPaymentMethod/,
+  "the normal Ryft card-entry session must not expose the incompatible saved-card action"
+)
+const providerDispatch = checkout.slice(
+  checkout.indexOf("export function ProviderPaymentCheckout")
+)
+assert.doesNotMatch(
+  providerDispatch,
+  /savedPaymentMethod|chargeSavedPaymentMethod/,
+  "saved-card props must not be forwarded into the Ryft checkout"
+)
+const stripeForm = checkout.slice(
+  checkout.indexOf("function StripePaymentForm"),
+  checkout.indexOf("function StripeCheckout(")
+)
+assert.match(stripeForm, /SavedCardButton/)
+assert.match(stripeForm, /chargeSavedPaymentMethod/)
 
 for (const page of [
   "src/app/(booking)/[subdomain]/book/page.tsx",

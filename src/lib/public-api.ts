@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 
 export const PUBLIC_API_SCOPES = [
   "studio.read",
@@ -119,6 +120,22 @@ export async function requirePublicApiAuth(request: NextRequest, requiredScopes:
           subdomain: true,
           primaryColor: true,
           stripeCurrency: true,
+          paymentProvider: true,
+          country: true,
+          paymentAccounts: {
+            where: { provider: "RYFT", disabledAt: null },
+            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+            select: {
+              currency: true,
+              locationId: true,
+              isDefault: true,
+              status: true,
+              chargesEnabled: true,
+              payoutsEnabled: true,
+              onboardingComplete: true,
+              disabledAt: true,
+            },
+          },
         },
       },
     },
@@ -170,7 +187,7 @@ export async function requirePublicApiAuth(request: NextRequest, requiredScopes:
         name: record.studio.name,
         subdomain: record.studio.subdomain,
         primaryColor: record.studio.primaryColor,
-        currency: record.studio.stripeCurrency,
+        currency: resolveProviderDefaultCurrency(record.studio),
       },
       scopes,
     } satisfies PublicApiAuth,

@@ -1441,7 +1441,11 @@ export default function AccountPage() {
         const res = await fetch(`/api/booking/${subdomain}/create-subscription-intent`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...getClientAuthHeaders() },
-          body: JSON.stringify({ planId: plan.id, interval })
+          body: JSON.stringify({
+            planId: plan.id,
+            interval,
+            currency: studio.defaultCurrency || studio.stripeCurrency,
+          })
         })
 
         if (!res.ok) {

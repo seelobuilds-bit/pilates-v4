@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import { selectRyftPaymentAccount } from "@/lib/ryft-payment-routing"
 
 export const dynamic = "force-dynamic"
 
@@ -21,6 +22,11 @@ export async function GET() {
       subdomain: true,
       paymentProvider: true,
       stripeCurrency: true,
+      country: true,
+      locations: {
+        where: { isActive: true },
+        select: { id: true },
+      },
     },
   })
   if (!studio) return NextResponse.json({ error: "Studio not found" }, { status: 404 })
@@ -33,6 +39,7 @@ export async function GET() {
         orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
         select: {
           id: true,
+          provider: true,
           providerAccountId: true,
           label: true,
           currency: true,
@@ -42,15 +49,37 @@ export async function GET() {
           status: true,
           chargesEnabled: true,
           payoutsEnabled: true,
+          detailsSubmitted: true,
           onboardingComplete: true,
           disabledAt: true,
         },
       })
+      const readyDefaultAccount = selectRyftPaymentAccount(accounts, {})
+      const configuredDefaultAccounts = accounts.filter(
+        (account) =>
+          account.isDefault && account.locationId === null && account.disabledAt === null
+      )
+      const configuredDefaultAccount =
+        configuredDefaultAccounts.length === 1 ? configuredDefaultAccounts[0] : null
+      const defaultCurrency =
+        readyDefaultAccount?.currency ||
+        configuredDefaultAccount?.currency ||
+        (studio.country === "IE" ? "eur" : studio.country === "US" ? "usd" : "gbp")
+      const locationRoutes = studio.locations.map((location) => {
+        const account = selectRyftPaymentAccount(accounts, { locationId: location.id })
+        return {
+          locationId: location.id,
+          currency: account?.currency || null,
+          ready: Boolean(account),
+          routedLocationId: account?.locationId || null,
+        }
+      })
       return NextResponse.json(
         {
           provider,
-          defaultCurrency: studio.stripeCurrency || "gbp",
+          defaultCurrency,
           accounts,
+          locationRoutes,
         },
         { headers: { "Cache-Control": "no-store" } }
       )

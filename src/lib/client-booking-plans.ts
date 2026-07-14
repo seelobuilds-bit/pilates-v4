@@ -52,11 +52,11 @@ export type UpsertPackPlanInput = {
   stripeConnectedAccountId?: string | null
   stripeCustomerId?: string | null
   stripeProcessor?: StripeProcessor
-  paymentProvider?: "STRIPE" | "RYFT"
-  providerAccountScopeId?: string | null
+  paymentProvider: "STRIPE" | "RYFT"
+  providerAccountScopeId: string | null
   providerCustomerId?: string | null
   providerPaymentMethodId?: string | null
-  initialProviderPaymentId?: string | null
+  initialProviderPaymentId: string | null
   locationId?: string | null
   expiresAfterDays?: number | null
 }
@@ -73,11 +73,11 @@ export type UpsertRecurringPlanInput = {
   stripeConnectedAccountId?: string | null
   stripeCustomerId?: string | null
   stripeProcessor?: StripeProcessor
-  paymentProvider?: "STRIPE" | "RYFT"
-  providerAccountScopeId?: string | null
+  paymentProvider: "STRIPE" | "RYFT"
+  providerAccountScopeId: string | null
   providerCustomerId?: string | null
   providerPaymentMethodId?: string | null
-  initialProviderPaymentId?: string | null
+  initialProviderPaymentId: string | null
   nextChargeAt: Date | null
   locationId?: string | null
   title: string
@@ -814,12 +814,22 @@ async function upsertClientPackAutoRenewPlanRecord(
   database: BookingPlanWriter,
   input: UpsertPackPlanInput
 ) {
+  const providerAccountScopeId =
+    input.providerAccountScopeId ||
+    (input.paymentProvider === "STRIPE" ? input.stripeConnectedAccountId : null) ||
+    null
+  if (!providerAccountScopeId || !input.initialProviderPaymentId) {
+    throw new Error("A provider account and initial payment are required for pack auto-renew")
+  }
   const existing = await database.clientBookingPlan.findFirst({
     where: {
       studioId: input.studioId,
       clientId: input.clientId,
       kind: "PACK",
-      ...(input.locationId ? { locationId: input.locationId } : {}),
+      locationId: input.locationId || null,
+      paymentProvider: input.paymentProvider,
+      providerAccountScopeId,
+      initialProviderPaymentId: input.initialProviderPaymentId,
     },
     select: { id: true },
   })
@@ -835,17 +845,24 @@ async function upsertClientPackAutoRenewPlanRecord(
     pricePerCycle: input.pricePerCycle,
     currency: input.currency,
     nextChargeAt: null,
-    stripePaymentMethodId: input.stripePaymentMethodId || null,
-    stripeConnectedAccountId: input.stripeConnectedAccountId || null,
-    stripeCustomerId: input.stripeCustomerId || null,
+    stripePaymentMethodId:
+      input.paymentProvider === "STRIPE" ? input.stripePaymentMethodId || null : null,
+    stripeConnectedAccountId:
+      input.paymentProvider === "STRIPE" ? input.stripeConnectedAccountId || null : null,
+    stripeCustomerId:
+      input.paymentProvider === "STRIPE" ? input.stripeCustomerId || null : null,
     stripeProcessor: normalizeStripeProcessor(input.stripeProcessor),
-    paymentProvider: input.paymentProvider || "STRIPE",
-    providerAccountScopeId:
-      input.providerAccountScopeId || input.stripeConnectedAccountId || null,
-    providerCustomerId: input.providerCustomerId || input.stripeCustomerId || null,
+    paymentProvider: input.paymentProvider,
+    providerAccountScopeId,
+    providerCustomerId:
+      input.providerCustomerId ||
+      (input.paymentProvider === "STRIPE" ? input.stripeCustomerId : null) ||
+      null,
     providerPaymentMethodId:
-      input.providerPaymentMethodId || input.stripePaymentMethodId || null,
-    initialProviderPaymentId: input.initialProviderPaymentId || null,
+      input.providerPaymentMethodId ||
+      (input.paymentProvider === "STRIPE" ? input.stripePaymentMethodId : null) ||
+      null,
+    initialProviderPaymentId: input.initialProviderPaymentId,
     locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
@@ -886,6 +903,13 @@ async function upsertClientRecurringBookingPlanRecord(
   database: BookingPlanWriter,
   input: UpsertRecurringPlanInput
 ) {
+  const providerAccountScopeId =
+    input.providerAccountScopeId ||
+    (input.paymentProvider === "STRIPE" ? input.stripeConnectedAccountId : null) ||
+    null
+  if (!providerAccountScopeId || !input.initialProviderPaymentId) {
+    throw new Error("A provider account and initial payment are required for recurring billing")
+  }
   const payload = {
     status: "active",
     title: input.title,
@@ -902,17 +926,24 @@ async function upsertClientRecurringBookingPlanRecord(
     currentIntervalEnd: input.currentIntervalEnd,
     nextChargeAt: input.nextChargeAt,
     stripeSubscriptionId: null,
-    stripePaymentMethodId: input.stripePaymentMethodId || null,
-    stripeConnectedAccountId: input.stripeConnectedAccountId || null,
-    stripeCustomerId: input.stripeCustomerId || null,
+    stripePaymentMethodId:
+      input.paymentProvider === "STRIPE" ? input.stripePaymentMethodId || null : null,
+    stripeConnectedAccountId:
+      input.paymentProvider === "STRIPE" ? input.stripeConnectedAccountId || null : null,
+    stripeCustomerId:
+      input.paymentProvider === "STRIPE" ? input.stripeCustomerId || null : null,
     stripeProcessor: normalizeStripeProcessor(input.stripeProcessor),
-    paymentProvider: input.paymentProvider || "STRIPE",
-    providerAccountScopeId:
-      input.providerAccountScopeId || input.stripeConnectedAccountId || null,
-    providerCustomerId: input.providerCustomerId || input.stripeCustomerId || null,
+    paymentProvider: input.paymentProvider,
+    providerAccountScopeId,
+    providerCustomerId:
+      input.providerCustomerId ||
+      (input.paymentProvider === "STRIPE" ? input.stripeCustomerId : null) ||
+      null,
     providerPaymentMethodId:
-      input.providerPaymentMethodId || input.stripePaymentMethodId || null,
-    initialProviderPaymentId: input.initialProviderPaymentId || null,
+      input.providerPaymentMethodId ||
+      (input.paymentProvider === "STRIPE" ? input.stripePaymentMethodId : null) ||
+      null,
+    initialProviderPaymentId: input.initialProviderPaymentId,
     locationId: input.locationId || null,
     classTypeName: input.classTypeName,
     teacherName: input.teacherName,
@@ -928,6 +959,9 @@ async function upsertClientRecurringBookingPlanRecord(
       kind: "MEMBERSHIP",
       title: input.title,
       locationId: input.locationId || null,
+      paymentProvider: input.paymentProvider,
+      providerAccountScopeId,
+      initialProviderPaymentId: input.initialProviderPaymentId,
       status: { in: ["active", "pending_payment", "ending"] },
     },
     select: { id: true },
@@ -1294,6 +1328,8 @@ export async function triggerClientPackAutoRenew(planId: string) {
       amount: amountMinor,
       currency,
       status: "PENDING",
+      provider: "STRIPE",
+      providerAccountScopeId: accountScopeId,
       description: `${plan.title} auto-renew`,
       stripeConnectedAccountId: accountScopeId,
       stripeProcessor,
@@ -1972,6 +2008,8 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         amount: amountMinor,
         currency,
         status: "PENDING",
+        provider: "STRIPE",
+        providerAccountScopeId: plan.stripeConnectedAccountId,
         description: `${plan.title} membership renewal`,
         stripeConnectedAccountId: plan.stripeConnectedAccountId,
         stripeProcessor,

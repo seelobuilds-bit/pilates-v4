@@ -203,16 +203,27 @@ public struct MobileBookingPaymentSheet: Decodable, Sendable, Identifiable {
     public let amount: Int
     public let currency: String
 
-    public var normalizedProvider: String {
-        provider?.uppercased() == "RYFT" ? "RYFT" : "STRIPE"
+    public var normalizedProvider: String? {
+        guard let value = provider?.uppercased(), value == "RYFT" || value == "STRIPE" else {
+            return nil
+        }
+        return value
     }
 
     public var effectiveClientSecret: String? {
-        normalizedProvider == "RYFT" ? clientSecret : paymentIntentClientSecret
+        switch normalizedProvider {
+        case "RYFT": clientSecret
+        case "STRIPE": paymentIntentClientSecret
+        default: nil
+        }
     }
 
     public var effectiveProviderPaymentId: String? {
-        normalizedProvider == "RYFT" ? paymentSessionId : paymentIntentId
+        switch normalizedProvider {
+        case "RYFT": paymentSessionId
+        case "STRIPE": paymentIntentId
+        default: nil
+        }
     }
 
     public var id: String { effectiveProviderPaymentId ?? paymentId }

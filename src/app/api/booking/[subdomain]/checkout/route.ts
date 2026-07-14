@@ -269,6 +269,8 @@ export async function POST(
         amount: amountMinor,
         currency,
         status: "PENDING",
+        provider: "STRIPE",
+        providerAccountScopeId: paymentRoute.accountScopeId,
         stripeCheckoutSessionId: checkoutSession.id,
         stripeConnectedAccountId: paymentRoute.accountScopeId,
         stripeProcessor: paymentRoute.processor,

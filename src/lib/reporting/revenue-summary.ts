@@ -3,7 +3,6 @@ import {
   buildMonthlyBucketLookup,
   buildMonthlyRevenueBuckets,
 } from "./monthly"
-import { resolveBookingRevenue } from "./revenue"
 import {
   type RevenueRefundMode,
   resolveStoreOrderRevenue,
@@ -13,7 +12,8 @@ import {
 } from "./store-revenue"
 import {
   standalonePaymentDate,
-  standalonePaymentLabel,
+  standalonePaymentClassAttributions,
+  standalonePaymentLocationAttributions,
   standalonePaymentRevenue,
   type StandaloneReportPayment,
 } from "./standalone-payments"
@@ -59,10 +59,24 @@ type RevenueSummary = {
 }
 
 function resolveReportedBookingRevenue(booking: RevenueBookingLike, refundMode: RevenueRefundMode) {
-  if (booking.payment) return 0
-  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
-  if (refundMode === "gross") return gross
-  return gross
+  // Every captured booking payment is loaded once through
+  // standalonePayments. Booking rows remain the attendance/class dimension,
+  // never a second source of cash revenue.
+  void booking
+  void refundMode
+  return 0
+}
+
+function addAttributedRevenue(
+  target: Record<string, number>,
+  amount: number,
+  attributions: Array<{ name: string; share: number }>
+) {
+  for (const attribution of attributions) {
+    const attributedAmount = amount * attribution.share
+    if (attributedAmount <= 0) continue
+    target[attribution.name] = (target[attribution.name] || 0) + attributedAmount
+  }
 }
 
 export function buildRevenueSummary({
@@ -130,6 +144,7 @@ export function buildRevenueSummary({
   for (const booking of bookings) {
     if (booking.status === "CANCELLED") continue
     const amount = resolveReportedBookingRevenue(booking, refundMode)
+    if (amount <= 0) continue
     const convertedAmount = addRevenue(amount, booking.payment?.currency || booking.currency)
 
     const locationName = booking.classSession.location?.name
@@ -158,9 +173,16 @@ export function buildRevenueSummary({
     if (amount <= 0) continue
     const convertedAmount = addRevenue(amount, payment.currency)
 
-    const sourceName = standalonePaymentLabel(payment)
-    revenueByClassType[sourceName] = (revenueByClassType[sourceName] || 0) + convertedAmount
-    revenueByLocation["Imported payments"] = (revenueByLocation["Imported payments"] || 0) + convertedAmount
+    addAttributedRevenue(
+      revenueByClassType,
+      convertedAmount,
+      standalonePaymentClassAttributions(payment)
+    )
+    addAttributedRevenue(
+      revenueByLocation,
+      convertedAmount,
+      standalonePaymentLocationAttributions(payment)
+    )
   }
 
   const previousBookingRevenue = previousBookings.reduce((sum, booking) => {

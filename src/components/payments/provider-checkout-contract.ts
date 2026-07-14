@@ -71,15 +71,17 @@ function requiredRyftPaymentType(record: UnknownRecord): RyftControllerPaymentTy
 }
 
 /**
- * Normalises both the new provider-aware contract and the legacy Stripe response.
- * A response without `provider` is deliberately treated as Stripe unless it has a
- * Ryft Payment Session identifier, preserving existing studios during migration.
+ * Normalises the provider-aware checkout contract. The provider is a financial
+ * routing boundary, so a missing value must stop checkout instead of silently
+ * opening a different provider's payment form.
  */
 export function parseProviderPaymentSession(value: unknown): ProviderPaymentSession {
   const record = asRecord(value)
-  const rawProvider = optionalString(record, "provider")?.toUpperCase()
-  const inferredProvider = optionalString(record, "paymentSessionId") || optionalString(record, "providerPaymentSessionId") ? "RYFT" : "STRIPE"
-  const provider = rawProvider || inferredProvider
+  const provider = requiredString(
+    record,
+    "provider",
+    "Payment initialization did not identify its payment provider"
+  ).toUpperCase()
   const clientSecret = requiredString(record, "clientSecret", "Payment initialization did not return a client secret")
   const paymentId = requiredString(record, "paymentId", "Payment initialization did not return a payment record")
 

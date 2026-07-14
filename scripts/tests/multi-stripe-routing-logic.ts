@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import fs from "node:fs"
-import { resolveStripeAccountFromStudio } from "../../src/lib/studio-stripe-accounts"
+import {
+  resolveStripeAccountFromStudio,
+  resolveStripeCurrencyFromStudio,
+} from "../../src/lib/studio-stripe-accounts"
 import { resolveAccountScopedStripeCustomerId } from "../../src/lib/stripe-customer-logic"
 
 const baseStudio = {
@@ -92,6 +95,33 @@ const activeAccount = (overrides: Partial<NonNullable<Parameters<typeof resolveS
 
   assert.equal(resolved.accountId, "acct_legacy")
   assert.equal(resolved.source, "legacy")
+}
+
+{
+  const currency = resolveStripeCurrencyFromStudio(
+    {
+      ...baseStudio,
+      multiStripeAccountsAllowed: true,
+      multiStripeAccountsEnabled: true,
+      stripeAccounts: [
+        activeAccount({
+          id: "restricted-eur",
+          stripeAccountId: "acct_restricted_eur",
+          currency: "eur",
+          locationId: "loc_restricted",
+          chargesEnabled: false,
+          status: "RESTRICTED",
+        }),
+      ],
+    },
+    { locationId: "loc_restricted", currency: "usd" }
+  )
+
+  assert.equal(
+    currency,
+    "eur",
+    "staff previews should preserve a restricted location account's currency while backup routing is active"
+  )
 }
 
 {
@@ -329,14 +359,24 @@ for (const scheduleRoutePath of [
   const scheduleRouteSource = fs.readFileSync(scheduleRoutePath, "utf8")
   assert.match(
     scheduleRouteSource,
-    /resolveStripeCurrencyFromStudio\(studio, \{[\s\S]*locationId: classSession\.location(?:Id|\.id),[\s\S]*currency: studio\.stripeCurrency/,
-    `${scheduleRoutePath} should preserve a restricted location account's currency while backup routing is active`
-  )
-  assert.doesNotMatch(
-    scheduleRouteSource,
-    /resolveStripeAccountFromStudio\(/,
-    `${scheduleRoutePath} should not discard restricted location currencies when presenting staff booking prices`
+    /resolveStaffClassPaymentRoute\(studio, \{[\s\S]*locationId: classSession\.location(?:Id|\.id)/,
+    `${scheduleRoutePath} should use provider-aware staff payment routing for its preview currency`
   )
 }
+
+const staffClassPaymentRoutingSource = fs.readFileSync(
+  "src/lib/staff-class-payment-routing.ts",
+  "utf8"
+)
+assert.match(
+  staffClassPaymentRoutingSource,
+  /resolveStripeCurrencyFromStudio\(studio, \{[\s\S]*locationId: input\.locationId,[\s\S]*currency: studio\.stripeCurrency/,
+  "provider-aware staff previews should retain Stripe's restricted-location currency behavior"
+)
+assert.doesNotMatch(
+  staffClassPaymentRoutingSource,
+  /resolveStripeAccountFromStudio\(/,
+  "staff previews should not discard restricted Stripe location currencies"
+)
 
 console.log("Multi-Stripe routing logic passed")

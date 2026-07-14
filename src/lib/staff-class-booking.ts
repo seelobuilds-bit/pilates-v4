@@ -16,7 +16,10 @@ import {
   type StripeProcessor,
 } from "@/lib/stripe-payment-processor"
 import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
-import { resolveRyftPaymentRoute, type RyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import {
+  resolveRyftPaymentAccountRoute,
+  type RyftPaymentAccountRoute,
+} from "@/lib/ryft-payment-routing"
 import {
   buildRyftStoredPaymentOperationReservation,
   chargeRyftStoredPaymentMethod,
@@ -205,15 +208,14 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
 
   let cardProvider: "STRIPE" | "RYFT" = "STRIPE"
   let stripePaymentRoute: ReturnType<typeof resolveStripePaymentRoute> | null = null
-  let ryftPaymentRoute: RyftPaymentRoute | null = null
+  let ryftPaymentRoute: RyftPaymentAccountRoute | null = null
   if (mode === "existing_card") {
     try {
       cardProvider = resolvePaymentProviderForStudio(studio)
       if (cardProvider === "RYFT") {
-        ryftPaymentRoute = await resolveRyftPaymentRoute({
+        ryftPaymentRoute = await resolveRyftPaymentAccountRoute({
           studioId: studio.id,
           locationId: classSession.locationId,
-          currency: studio.stripeCurrency,
         })
       } else {
         stripePaymentRoute = resolveStripePaymentRoute(studio, {
@@ -232,9 +234,22 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
   const amountMajor = normalizeAmount(input.body.amount, (classSession.classType.price || 0) * seatQuantity)
   const requestedCurrency = typeof input.body.currency === "string" ? input.body.currency : null
   const routedCurrency = stripePaymentRoute?.currency || ryftPaymentRoute?.currency
+  if (mode === "existing_card" && !routedCurrency) {
+    return { kind: "PAYMENT_FAILED", message: "Payment account is not ready" }
+  }
+  if (
+    mode === "existing_card" &&
+    requestedCurrency &&
+    normalizeCurrencyCode(requestedCurrency) !== normalizeCurrencyCode(routedCurrency)
+  ) {
+    return {
+      kind: "PAYMENT_FAILED",
+      message: "The class payment currency changed. Reload the class before approving the charge.",
+    }
+  }
   const currency = normalizeCurrencyCode(
     mode === "existing_card"
-      ? routedCurrency || studio.stripeCurrency || requestedCurrency || "usd"
+      ? routedCurrency!
       : requestedCurrency || studio.stripeCurrency || "usd"
   )
   const amountMinor = toMinorCurrencyAmount(amountMajor, currency)
@@ -410,6 +425,15 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             initiatedByUserId: input.actorUserId,
             amount: amountMinor,
             currency,
+            // EXTERNAL collections predate provider-neutral records. Preserve
+            // their legacy sentinel explicitly; no processor account is used.
+            provider: mode === "existing_card" ? cardProvider : "STRIPE",
+            providerAccountScopeId:
+              mode === "existing_card"
+                ? cardProvider === "RYFT"
+                  ? ryftPaymentRoute!.accountScopeId
+                  : stripePaymentRoute!.accountScopeId
+                : null,
             status:
               mode === "existing_card"
                 ? cardProvider === "RYFT"
@@ -426,8 +450,6 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
             ...(mode === "existing_card"
               ? cardProvider === "RYFT"
                 ? {
-                    provider: "RYFT" as const,
-                    providerAccountScopeId: ryftPaymentRoute!.accountScopeId,
                     providerCustomerId: ryftStoredMethod!.providerCustomerId,
                     providerPaymentMethodId: ryftStoredMethod!.providerPaymentMethodId,
                     checkoutContext: {
@@ -440,7 +462,6 @@ export async function addStaffClassBooking(input: AddStaffClassBookingInput): Pr
                     },
                   }
                 : {
-                    provider: "STRIPE" as const,
                     stripeConnectedAccountId: stripePaymentRoute!.accountScopeId,
                     stripeProcessor: stripePaymentRoute!.processor,
                   }

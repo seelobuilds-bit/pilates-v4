@@ -6,6 +6,63 @@ import {
   canReactivateVaultEnrollment,
   parseCommercePaymentCheckoutContext,
 } from "../../src/lib/commerce-payment-context"
+import {
+  parseStorePaymentRouteExpectation,
+  storePaymentRouteMatchesExpectation,
+  type StorePaymentRouteSummary,
+} from "../../src/lib/store-payment-routing"
+
+const staffStoreRoute: StorePaymentRouteSummary = {
+  provider: "RYFT",
+  accountScopeId: "ac_ie_store",
+  accountLabel: "Dublin account",
+  currency: "eur",
+  chargesEnabled: true,
+  requestedLocationId: "location_dublin",
+  routedLocationId: "location_dublin",
+}
+const matchingStaffStoreExpectation = parseStorePaymentRouteExpectation({
+  provider: "ryft",
+  accountScopeId: "ac_ie_store",
+  currency: "EUR",
+  chargesEnabled: true,
+  requestedLocationId: "location_dublin",
+  routedLocationId: "location_dublin",
+})
+assert.ok(matchingStaffStoreExpectation)
+assert.equal(
+  storePaymentRouteMatchesExpectation(staffStoreRoute, matchingStaffStoreExpectation),
+  true,
+  "staff store submissions must bind to the account, currency and location shown in the UI"
+)
+assert.equal(
+  storePaymentRouteMatchesExpectation(staffStoreRoute, {
+    ...matchingStaffStoreExpectation,
+    accountScopeId: "ac_gb_store",
+  }),
+  false,
+  "a changed provider account must force staff to review the route again"
+)
+assert.equal(
+  storePaymentRouteMatchesExpectation(staffStoreRoute, {
+    ...matchingStaffStoreExpectation,
+    currency: "gbp",
+  }),
+  false,
+  "a changed route currency must never be charged under a stale UI amount"
+)
+assert.throws(
+  () =>
+    parseStorePaymentRouteExpectation({
+      provider: "RYFT",
+      currency: "eur",
+      chargesEnabled: true,
+      requestedLocationId: null,
+      routedLocationId: null,
+    }),
+  /accountScopeId is invalid/,
+  "partial route fingerprints must fail closed"
+)
 
 const storeContext = parseCommercePaymentCheckoutContext({
   kind: "store_order",
@@ -94,6 +151,27 @@ const storeConfirm = readFileSync(
   join(root, "src/app/api/booking/[subdomain]/store/confirm-payment/route.ts"),
   "utf8"
 )
+const clientStorePurchase = readFileSync(
+  join(root, "src/app/api/studio/clients/[clientId]/store-purchases/route.ts"),
+  "utf8"
+)
+const publicStoreCatalog = readFileSync(
+  join(root, "src/app/api/booking/[subdomain]/store/route.ts"),
+  "utf8"
+)
+const ownerStoreApi = readFileSync(join(root, "src/app/api/store/route.ts"), "utf8")
+const clientStorePanel = readFileSync(
+  join(root, "src/components/clients/client-store-purchase-panel.tsx"),
+  "utf8"
+)
+const ownerClientPage = readFileSync(
+  join(root, "src/app/(dashboard)/studio/clients/[clientId]/page.tsx"),
+  "utf8"
+)
+const teacherClientPage = readFileSync(
+  join(root, "src/app/(dashboard)/teacher/clients/[clientId]/page.tsx"),
+  "utf8"
+)
 const vaultSession = readFileSync(
   join(root, "src/app/api/booking/[subdomain]/vault/courses/[courseId]/payment-session/route.ts"),
   "utf8"
@@ -145,6 +223,66 @@ for (const marker of [
 ]) {
   assert.ok(storeConfirm.includes(marker), `store confirmation must include ${marker}`)
 }
+for (const marker of [
+  'type CollectionMethod = "CARD_ON_FILE" | "TAP_TO_PAY" | "EXTERNAL"',
+  'paymentProvider === "RYFT" && collectionMethod === "CARD_ON_FILE"',
+  "isRyftCardOnFile && ryftAccountScopeId",
+  "if (!isRyftCardOnFile || !ryftAccountScopeId || !ryftStoredAuthority)",
+  "buildRyftStoreCheckoutContext(createdOrder.id)",
+  "externalCollection: true",
+  "provider: paymentProvider",
+  "providerCustomerId: null",
+  "providerPaymentMethodId: null",
+  "existingPayment.collectionMethod !== collectionMethod",
+  "buildStaffStorePaymentRouting(access.studio)",
+  "Select the studio location for this sale",
+  "parseStorePaymentRouteExpectation(body?.paymentRoute)",
+  "Refresh the store purchase form before selecting a payment route",
+  "storePaymentRouteMatchesExpectation",
+  "Payment routing changed after this store form loaded",
+  "preexistingLocationId !== locationId",
+  "checkoutContext: buildStoreCheckoutContext(createdOrder.id)",
+]) {
+  assert.ok(
+    clientStorePurchase.includes(marker),
+    `client store Ryft collection safety must include ${marker}`
+  )
+}
+for (const [source, label] of [
+  [publicStoreCatalog, "public store catalog"],
+  [ownerStoreApi, "owner store API"],
+] as const) {
+  assert.ok(
+    source.includes("tryResolveStorePaymentRoute(studio)"),
+    `${label} must derive its display currency from the selected provider route`
+  )
+  assert.ok(
+    source.includes("paymentRouting.route?.summary.currency"),
+    `${label} must prefer the exact route currency before a configuration fallback`
+  )
+}
+for (const marker of [
+  "requireLocationSelection",
+  "selectedLocationId",
+  "activePaymentRoute",
+  "locationId: activePaymentRoute?.requestedLocationId || null",
+  "paymentRoute: {",
+  "order.currency || displayCurrency",
+]) {
+  assert.ok(clientStorePanel.includes(marker), `staff store UI must include ${marker}`)
+}
+assert.ok(ownerClientPage.includes("requireLocationSelection"))
+assert.ok(teacherClientPage.includes("requireLocationSelection"))
+assert.doesNotMatch(
+  clientStorePurchase,
+  /ryftStoredMethod!|ryftConsent!|ryftStoredAuthority!/,
+  "external Ryft collection must not rely on a non-null stored-card assertion"
+)
+assert.doesNotMatch(
+  clientStorePurchase,
+  /paymentProvider === "RYFT" && collectionMethod === "TAP_TO_PAY"/,
+  "a pending external collection record must not be rejected as a Ryft card charge"
+)
 for (const marker of [
   "verifyClientTokenFromRequest",
   "existingEnrollment",

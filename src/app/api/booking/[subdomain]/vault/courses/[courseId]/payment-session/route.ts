@@ -154,7 +154,17 @@ export async function POST(
       return NextResponse.json({ error: "Course price is not configured" }, { status: 400 })
     }
 
-    const currency = normalizeCurrencyCode(course.currency || studio.stripeCurrency)
+    const provider = resolvePaymentProviderForStudio(studio)
+    const ryftRoute =
+      provider === PAYMENT_PROVIDER_RYFT
+        ? await resolveRyftPaymentRoute({
+            studioId: studio.id,
+            ...(course.currency ? { currency: course.currency } : {}),
+          })
+        : null
+    const currency = normalizeCurrencyCode(
+      course.currency || ryftRoute?.currency || studio.stripeCurrency
+    )
     const amountMinor = toMinorCurrencyAmount(price, currency)
     const now = new Date()
     const nextBillingDate =
@@ -183,7 +193,6 @@ export async function POST(
           ? "vault_course_subscription_checkout"
           : undefined,
     }
-    const provider = resolvePaymentProviderForStudio(studio)
     const origin = request.nextUrl.origin
     if (course.pricingType === "SUBSCRIPTION" && provider !== PAYMENT_PROVIDER_RYFT) {
       return NextResponse.json(
@@ -202,7 +211,8 @@ export async function POST(
           { status: 400 }
         )
       }
-      const route = await resolveRyftPaymentRoute({ studioId: studio.id, currency })
+      if (!ryftRoute) throw new Error("Ryft payment routing is unavailable")
+      const route = ryftRoute
       const reservation = await db.$transaction(async (tx) => {
         await tx.$queryRaw(
           Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${vaultCoursePurchaseLockKey({

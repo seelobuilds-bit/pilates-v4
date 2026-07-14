@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getZonedDateFilterRangeUtc } from "@/lib/timezone"
 import type { BookingStatus, StudioCountry } from "@prisma/client"
+import { resolveProviderDefaultCurrency } from "./provider-default-currency"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 const CANCELLED_CLASS_AUDIT_MARKER = "Class cancelled by studio"
@@ -12,6 +13,17 @@ export type StudioBrandingSummary = {
   subdomain: string
   primaryColor: string | null
   stripeCurrency: string | null
+  paymentProvider?: string | null
+  paymentAccounts?: Array<{
+    currency: string
+    locationId: string | null
+    isDefault: boolean
+    status: string
+    chargesEnabled: boolean
+    payoutsEnabled: boolean
+    onboardingComplete: boolean
+    disabledAt: Date | null
+  }>
   timezone?: string | null
   country?: StudioCountry | null
   locationScopedCreditsEnabled?: boolean | null
@@ -187,6 +199,21 @@ export function fetchStudioBrandingSummary(studioId: string) {
       subdomain: true,
       primaryColor: true,
       stripeCurrency: true,
+      paymentProvider: true,
+      paymentAccounts: {
+        where: { provider: "RYFT", disabledAt: null },
+        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+        select: {
+          currency: true,
+          locationId: true,
+          isDefault: true,
+          status: true,
+          chargesEnabled: true,
+          payoutsEnabled: true,
+          onboardingComplete: true,
+          disabledAt: true,
+        },
+      },
       timezone: true,
       country: true,
       locationScopedCreditsEnabled: true,
@@ -205,7 +232,7 @@ export function toMobileStudioSummary(studio: StudioBrandingSummary) {
     name: studio.name,
     subdomain: studio.subdomain,
     primaryColor: studio.primaryColor,
-    currency: studio.stripeCurrency,
+    currency: resolveProviderDefaultCurrency(studio),
     timezone: studio.timezone,
   }
 }

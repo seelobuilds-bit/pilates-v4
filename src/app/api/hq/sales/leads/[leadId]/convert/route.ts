@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { sendStudioWelcomeEmail } from "@/lib/email"
 import { createDefaultTemplatesForStudio } from "@/lib/studio-setup"
+import { resolveDefaultPaymentProviderForNewStudio } from "@/lib/payments/config"
 import crypto from "crypto"
 
 /**
@@ -76,6 +77,7 @@ export async function POST(
       data: {
         name: lead.studioName,
         subdomain: subdomain.toLowerCase(),
+        paymentProvider: resolveDefaultPaymentProviderForNewStudio(),
         owner: {
           create: {
             email: lead.contactEmail.toLowerCase(),
@@ -140,4 +142,3 @@ export async function POST(
     return NextResponse.json({ error: "Failed to convert lead" }, { status: 500 })
   }
 }
-

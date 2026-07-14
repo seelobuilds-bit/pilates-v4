@@ -243,6 +243,12 @@ export type RyftKnownEventType =
   | "Account.created"
   | "Account.updated"
   | "Account.verification_status_updated"
+  | "Person.created"
+  | "Person.updated"
+  | "Person.deleted"
+  | "PayoutMethod.created"
+  | "PayoutMethod.updated"
+  | "PayoutMethod.deleted"
   | "Payout.created"
   | "Payout.status_updated"
   | "Customer.created"
@@ -292,6 +298,10 @@ export interface RyftAccount {
   status?: string | null
   email?: string | null
   onboardingFlow?: RyftAccountOnboardingFlow
+  actionsRequired?: Array<{
+    action?: string | null
+    description?: string | null
+  }> | null
   entityType?: RyftAccountEntityType | null
   business?: RyftJsonObject | null
   individual?: RyftJsonObject | null

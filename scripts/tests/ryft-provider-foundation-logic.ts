@@ -12,6 +12,7 @@ import {
   paymentProviderScopeKey,
 } from "../../src/lib/payments/provider"
 import { getRyftWebhookSecrets } from "../../src/lib/ryft/config"
+import { resolveProviderDefaultCurrency } from "../../src/lib/provider-default-currency"
 
 assert.equal(parsePaymentProvider("STRIPE"), "STRIPE")
 assert.equal(parsePaymentProvider("RYFT"), "RYFT")
@@ -46,6 +47,37 @@ assert.throws(
       }
     ),
   /RYFT_ENABLED is false/
+)
+
+const readyRyftAccount = {
+  currency: "eur",
+  locationId: null,
+  isDefault: true,
+  status: "ACTIVE",
+  chargesEnabled: true,
+  payoutsEnabled: true,
+  onboardingComplete: true,
+  disabledAt: null,
+}
+assert.equal(
+  resolveProviderDefaultCurrency({
+    stripeCurrency: "usd",
+    paymentProvider: "RYFT",
+    paymentAccounts: [readyRyftAccount],
+    country: "IE",
+  }),
+  "eur",
+  "mobile summaries must use the ready Ryft default instead of legacy stripeCurrency"
+)
+assert.equal(
+  resolveProviderDefaultCurrency({
+    country: "UK",
+    stripeCurrency: "usd",
+    paymentProvider: "RYFT",
+    paymentAccounts: [{ ...readyRyftAccount, currency: "eur", locationId: "dublin" }],
+  }),
+  "gbp",
+  "a location-specific Ryft account must not become the studio-wide default"
 )
 assert.throws(
   () =>
@@ -109,6 +141,8 @@ for (const model of [
   assert.match(migration, new RegExp(`CREATE TABLE IF NOT EXISTS "${model}"`))
 }
 assert.match(schema, /paymentProvider\s+PaymentProvider\s+@default\(STRIPE\)/)
+const studioModel = schema.match(/model Studio \{[\s\S]*?\n\}/)?.[0] || ""
+assert.match(studioModel, /paymentProvider\s+PaymentProvider\s+@default\(RYFT\)/)
 assert.match(schema, /@@unique\(\[provider, accountScopeId, operationKey\]\)/)
 assert.match(schema, /@@unique\(\[provider, accountScopeId, providerEventId\]\)/)
 

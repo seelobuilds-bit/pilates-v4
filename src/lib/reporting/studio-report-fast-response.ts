@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 import { formatCurrency } from "@/lib/utils"
 import { convertReportCurrency, roundReportCurrency } from "./currency-conversion"
 import { buildClientSummary } from "./retention"
@@ -195,10 +196,41 @@ export async function buildFastStudioReportResponse(args: {
         END
       `
 
-  const [studio, locations, paymentCurrencyRows, stripeAccountCurrencyRows] = await Promise.all([
+  const [studio, locations, paymentCurrencyRows] = await Promise.all([
     db.studio.findUnique({
       where: { id: studioId },
-      select: { stripeCurrency: true },
+      select: {
+        stripeCurrency: true,
+        country: true,
+        paymentProvider: true,
+        paymentAccounts: {
+          where: {
+            provider: "RYFT",
+            providerAccountId: { startsWith: "ac_" },
+            status: "ACTIVE",
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: null,
+          },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
+        stripeAccounts: {
+          where: { disabledAt: null, status: { not: "DISABLED" } },
+          distinct: ["currency"],
+          select: { currency: true },
+        },
+      },
     }),
     db.location.findMany({
       where: { studioId, isActive: true },
@@ -210,18 +242,19 @@ export async function buildFastStudioReportResponse(args: {
       distinct: ["currency"],
       select: { currency: true },
     }),
-    db.studioStripeAccount.findMany({
-      where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
-      distinct: ["currency"],
-      select: { currency: true },
-    }),
   ])
-  const reportDisplayCurrency = (displayCurrency || studio?.stripeCurrency || "usd").toLowerCase()
+  const studioCurrency = studio?.paymentProvider === "RYFT"
+    ? resolveProviderDefaultCurrency(studio)
+    : (studio?.stripeCurrency || "usd").toLowerCase()
+  const configuredAccountCurrencies = studio?.paymentProvider === "RYFT"
+    ? studio.paymentAccounts.map((account) => account.currency.toLowerCase())
+    : (studio?.stripeAccounts || []).map((account) => account.currency.toLowerCase())
+  const reportDisplayCurrency = (displayCurrency || studioCurrency).toLowerCase()
   const paymentCurrencies = Array.from(
     new Set([
-      studio?.stripeCurrency?.toLowerCase() || "usd",
+      studioCurrency,
       ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
-      ...stripeAccountCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+      ...configuredAccountCurrencies,
     ])
   ).sort()
   const selectedLocationName = locationId

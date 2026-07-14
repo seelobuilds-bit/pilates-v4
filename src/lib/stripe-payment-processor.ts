@@ -1,4 +1,5 @@
 import type Stripe from "stripe"
+import { isStripeEmergencyFallbackEnabled } from "./payments/config"
 import { getBackupStripe, getStripe } from "./stripe"
 import {
   resolveStripeAccountFromStudio,
@@ -50,8 +51,12 @@ export function isBackupStripeMasterEnabled() {
   return process.env.STRIPE_BACKUP_ENABLED === "true"
 }
 
-function isBackupRequestedForStudio(studio: { backupStripeEnabled: boolean }) {
-  return isBackupStripeMasterEnabled() && studio.backupStripeEnabled === true
+function isBackupSelectedForStudio(studio: { backupStripeEnabled: boolean }) {
+  return studio.backupStripeEnabled === true
+}
+
+function isBackupChargeGateOpen() {
+  return isBackupStripeMasterEnabled() && isStripeEmergencyFallbackEnabled()
 }
 
 export function getBackupStripeConfiguration() {
@@ -104,7 +109,11 @@ export function getBackupStripeConfiguration() {
 export function isBackupStripeEnabledForStudio(studio: {
   backupStripeEnabled: boolean
 }) {
-  return isBackupRequestedForStudio(studio) && getBackupStripeConfiguration().chargeReady
+  return (
+    isBackupSelectedForStudio(studio) &&
+    isBackupChargeGateOpen() &&
+    getBackupStripeConfiguration().chargeReady
+  )
 }
 
 export function isStripeProcessorChargeEnabledForStudio(
@@ -118,7 +127,7 @@ export function isStripeProcessorChargeEnabledForStudio(
 
   // Do not let an existing primary membership or pack rebill while HQ has
   // deliberately moved new attempts for this studio to the backup processor.
-  if (isBackupRequestedForStudio(studio)) return false
+  if (isBackupSelectedForStudio(studio)) return false
   return studio.stripeChargesEnabled === true
 }
 
@@ -129,7 +138,10 @@ export function resolveStripePaymentRoute(
   const primaryAccount = resolveStripeAccountFromStudio(studio, options)
   const intendedCurrency = resolveStripeCurrencyFromStudio(studio, options)
 
-  if (isBackupRequestedForStudio(studio)) {
+  // A persisted studio selection is the routing decision. If either global
+  // gate is later disabled, keep returning the selected backup route in a
+  // blocked state instead of silently falling through to primary Stripe.
+  if (isBackupSelectedForStudio(studio)) {
     const backup = getBackupStripeConfiguration()
     return {
       processor: STRIPE_PROCESSOR_BACKUP,
@@ -138,7 +150,7 @@ export function resolveStripePaymentRoute(
       publishableKey: backup.publishableKey,
       currency: intendedCurrency,
       label: "Temporary backup processor",
-      chargesEnabled: backup.chargeReady,
+      chargesEnabled: isBackupChargeGateOpen() && backup.chargeReady,
       source: "backup",
     }
   }
@@ -157,6 +169,16 @@ export function resolveStripePaymentRoute(
 
 export function assertStripePaymentRouteCanCharge(route: StripePaymentRoute) {
   if (route.processor === STRIPE_PROCESSOR_BACKUP) {
+    if (!isStripeEmergencyFallbackEnabled()) {
+      throw new Error(
+        "Emergency backup Stripe is selected for this studio, but STRIPE_EMERGENCY_FALLBACK_ENABLED is off"
+      )
+    }
+    if (!isBackupStripeMasterEnabled()) {
+      throw new Error(
+        "Emergency backup Stripe is selected for this studio, but STRIPE_BACKUP_ENABLED is off"
+      )
+    }
     const backup = getBackupStripeConfiguration()
     if (!backup.chargeReady) {
       throw new Error(`Backup Stripe is enabled but incomplete: ${backup.chargeErrors.join("; ")}`)

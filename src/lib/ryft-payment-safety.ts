@@ -6,6 +6,7 @@ import {
   type JsonValue,
 } from "./payments/operations"
 import { PAYMENT_PROVIDER_RYFT } from "./payments/provider"
+import { ryftPaymentSessionPaymentMethodId } from "./ryft/payment-method"
 import type {
   RyftPaymentSession,
   RyftPaymentType,
@@ -223,6 +224,39 @@ export function assertRyftConfirmationMatches(input: {
     throw new RyftPaymentOperationError(
       "The confirmed Ryft amount, currency, account or metadata does not match the local payment",
       "RYFT_CONFIRMATION_MISMATCH"
+    )
+  }
+}
+
+/**
+ * A saved-card retry may reuse only the exact Unscheduled Payment Session that
+ * was created for this local payment. In particular, a Standard card-entry
+ * session is not interchangeable with a merchant-initiated saved-card charge.
+ */
+export function assertRyftSavedMethodSessionMatches(input: {
+  session: RyftPaymentSession
+  payment: Pick<Payment, "id" | "amount" | "currency">
+  paymentSessionId: string
+  studioId: string
+  clientId: string
+  contextKind: string
+  providerCustomerId: string
+  providerPaymentMethodId: string
+  previousPaymentSessionId: string
+}) {
+  assertRyftConfirmationMatches(input)
+  if (
+    input.session.paymentType !== "Unscheduled" ||
+    input.session.previousPayment?.id !== input.previousPaymentSessionId ||
+    input.session.customerDetails?.id !== input.providerCustomerId ||
+    ryftPaymentSessionPaymentMethodId(input.session.paymentMethod) !==
+      input.providerPaymentMethodId ||
+    (input.session.captureFlow != null &&
+      input.session.captureFlow !== "Automatic")
+  ) {
+    throw new RyftPaymentOperationError(
+      "The existing Ryft Payment Session is not the exact unscheduled saved-card charge reserved for this payment",
+      "RYFT_SAVED_METHOD_SESSION_INCOMPATIBLE"
     )
   }
 }

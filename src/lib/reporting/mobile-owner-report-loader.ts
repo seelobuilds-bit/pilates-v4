@@ -199,6 +199,42 @@ export async function loadMobileOwnerReportData(args: {
             },
           },
         }),
+      () =>
+        db.payment.findMany({
+          where: {
+            studioId,
+            status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
+            createdAt: { gte: currentStart, lt: periodEnd },
+            merchOrder: null,
+          },
+          select: {
+            id: true,
+            amount: true,
+            currency: true,
+            status: true,
+            refundedAmount: true,
+            description: true,
+            createdAt: true,
+          },
+        }),
+      () =>
+        db.payment.findMany({
+          where: {
+            studioId,
+            status: { notIn: ["FAILED", "PENDING", "PROCESSING"] },
+            createdAt: { gte: previousStart, lt: currentStart },
+            merchOrder: null,
+          },
+          select: {
+            id: true,
+            amount: true,
+            currency: true,
+            status: true,
+            refundedAmount: true,
+            description: true,
+            createdAt: true,
+          },
+        }),
     ]),
     fetchStudioReportClassSessionsWindow({
       studioId,
@@ -215,6 +251,8 @@ export async function loadMobileOwnerReportData(args: {
     previousNewClients,
     storeOrders,
     previousStoreOrders,
+    payments,
+    previousPayments,
   ] = baseRows
 
   const currentBase = {
@@ -222,6 +260,8 @@ export async function loadMobileOwnerReportData(args: {
     previousBookings,
     storeOrders,
     previousStoreOrders,
+    payments,
+    previousPayments,
     classSessions,
     studioClients: currentClientRows,
     newClients: currentClientRows.length,

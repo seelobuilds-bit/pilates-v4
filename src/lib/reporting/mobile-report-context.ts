@@ -1,5 +1,6 @@
 import { resolveDefaultMobileReportRange, type ReportRangeInput } from "./date-range"
 import { type MobileStudioAuthContext } from "../mobile-auth-context"
+import { resolveProviderDefaultCurrency } from "../provider-default-currency"
 
 type MobileStudioAuthSuccess = Extract<MobileStudioAuthContext, { ok: true }>
 
@@ -10,7 +11,9 @@ export function buildMobileReportContext(auth: MobileStudioAuthSuccess, input: R
     name: studio.name,
     subdomain: studio.subdomain,
     primaryColor: studio.primaryColor,
-    currency: studio.stripeCurrency,
+    currency: studio.paymentProvider === "RYFT"
+      ? resolveProviderDefaultCurrency(studio)
+      : studio.stripeCurrency,
   }
 
   const {

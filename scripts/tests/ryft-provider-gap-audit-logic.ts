@@ -80,12 +80,44 @@ assert.deepEqual(
 )
 
 for (const route of providerRoutedRoutes) {
+  if (route === "src/app/api/studio/clients/[clientId]/store-purchases/route.ts") {
+    assert.match(
+      read(route),
+      /resolveStorePaymentRoute\(access\.studio, \{ locationId \}\)/,
+      `${route} must delegate provider selection to the shared store payment router`
+    )
+    continue
+  }
   assert.match(
     read(route),
     /resolvePaymentProviderForStudio/,
     `${route} must resolve the configured provider before its Stripe branch`
   )
 }
+
+const storePaymentRouting = read("src/lib/store-payment-routing.ts")
+const storeRouteResolverStart = storePaymentRouting.indexOf(
+  "export async function resolveStorePaymentRoute"
+)
+const storeProviderResolution = storePaymentRouting.indexOf(
+  "resolvePaymentProviderForStudio(studio)",
+  storeRouteResolverStart
+)
+const storeStripeResolution = storePaymentRouting.indexOf(
+  "resolveStripePaymentRoute(studio, options)",
+  storeRouteResolverStart
+)
+assert.ok(storeRouteResolverStart >= 0, "the shared store payment router must remain available")
+assert.ok(
+  storeProviderResolution > storeRouteResolverStart &&
+    storeStripeResolution > storeProviderResolution,
+  "the shared store payment router must select the configured provider before entering Stripe routing"
+)
+assert.match(
+  storePaymentRouting,
+  /resolveRyftPaymentAccountRoute\(\{[\s\S]*?studioId: studio\.id,[\s\S]*?locationId: requestedLocationId/,
+  "store previews and staff charges must resolve a Ryft account without requiring browser checkout configuration"
+)
 
 for (const route of recordPinnedRoutes) {
   assert.match(
@@ -119,7 +151,8 @@ assert.ok(
 )
 assert.match(
   dashboardLoader,
-  /provider === "RYFT" && !legacyStripeRequested[\s\S]*?router\.replace\("\/studio\/payments\/ryft"\)[\s\S]*?return/
+  /if \(!legacyStripeRequested\)[\s\S]*?router\.replace\("\/studio\/payments\/ryft"\)[\s\S]*?return/,
+  "the ordinary studio payments entry point must remain Ryft-first"
 )
 assert.doesNotMatch(
   dashboardLoader,
@@ -130,23 +163,60 @@ assert.match(
   read("src/components/payments/ryft-account-manager.tsx"),
   /href="\/studio\/payments\?provider=stripe"/
 )
+assert.match(
+  read("src/components/payments/ryft-account-manager.tsx"),
+  /const ryftIsActive = ryftProviderSelected && Boolean\(activeDefault\)/,
+  "a new Ryft-selected studio must remain visibly blocked until its global default is ready"
+)
+
+const ownerProviderRoute = read("src/app/api/studio/ryft/provider/route.ts")
+const ownerStripeRejection = ownerProviderRoute.indexOf('if (provider === "STRIPE")')
+const ownerStudioLookup = ownerProviderRoute.indexOf("const studio = await db.studio.findUnique", ownerStripeRejection)
+assert.ok(ownerStripeRejection >= 0 && ownerStudioLookup > ownerStripeRejection)
+assert.match(
+  ownerProviderRoute.slice(ownerStripeRejection, ownerStudioLookup),
+  /Only a platform administrator can activate emergency Stripe routing for new payments\.[\s\S]*status: 403/,
+  "studio owners must be rejected before any provider-routing state is loaded or changed"
+)
+assert.doesNotMatch(
+  ownerProviderRoute,
+  /isStripeEmergencyFallbackEnabled|db\.studio\.update/,
+  "the owner route must not expose a hidden environment-gated path back to Stripe"
+)
 
 const settings = read("src/app/(dashboard)/studio/settings/page.tsx")
-assert.match(
-  settings,
-  /fetchStudioData\(\)[\s\S]*?fetchConfiguredProviderPaymentStatus\(\)[\s\S]*?fetchMultiStripeAccounts\(\)/
+const initialSettingsEffectStart = settings.indexOf("useEffect(() => {")
+const initialSettingsEffectEnd = settings.indexOf("}, [])", initialSettingsEffectStart)
+assert.ok(initialSettingsEffectStart >= 0 && initialSettingsEffectEnd > initialSettingsEffectStart)
+const initialSettingsEffect = settings.slice(initialSettingsEffectStart, initialSettingsEffectEnd)
+assert.doesNotMatch(
+  initialSettingsEffect,
+  /fetchStripeStatus|fetchMultiStripeAccounts/,
+  "ordinary settings loads must not initialize legacy Stripe administration"
 )
-const statusGateStart = settings.indexOf("const fetchConfiguredProviderPaymentStatus")
-const statusGateEnd = settings.indexOf("const fetchActiveTemplates", statusGateStart)
-assert.ok(statusGateStart >= 0 && statusGateEnd > statusGateStart)
-const statusGate = settings.slice(statusGateStart, statusGateEnd)
-assert.match(statusGate, /fetch\("\/api\/studio\/ryft\/provider"/)
-assert.match(statusGate, /paymentProvider === "RYFT"\) return[\s\S]*?await fetchStripeStatus\(\)/)
+assert.match(settings, /const showLegacyStripeSettings: boolean = false/)
+assert.match(settings, /href="\/studio\/payments\/ryft"/)
+assert.match(
+  read("src/components/layout/nav-config.ts"),
+  /href: "\/studio\/payments\/ryft", label: "Payments & payouts"/,
+  "the normal studio navigation must open Ryft administration directly"
+)
 
 const providerAccounts = read("src/app/api/studio/payments/accounts/route.ts")
 assert.match(providerAccounts, /resolvePaymentProviderForStudio\(studio\)/)
 assert.match(providerAccounts, /provider === "RYFT"[\s\S]*?db\.paymentAccount\.findMany/)
 assert.match(providerAccounts, /db\.studioStripeAccount\.findMany/)
+const publicBookingData = read("src/app/api/booking/[subdomain]/data/route.ts")
+assert.match(
+  publicBookingData,
+  /account\.isDefault && account\.locationId === null/,
+  "public Ryft readiness must require a global default rather than promoting a location account"
+)
+assert.match(
+  publicBookingData,
+  /paymentProvider === "RYFT"[\s\S]*?studio\.country === "IE" \? "eur"/,
+  "an unready Ryft studio must not expose legacy Stripe currency as its default"
+)
 for (const surface of [
   "src/app/(dashboard)/studio/booking-flow/page.tsx",
   "src/app/(dashboard)/studio/classes/new/page.tsx",
@@ -155,6 +225,20 @@ for (const surface of [
   assert.match(read(surface), /\/api\/studio\/payments\/accounts/)
   assert.doesNotMatch(read(surface), /\/api\/studio\/stripe\/accounts/)
 }
+assert.match(
+  read("src/app/(dashboard)/studio/classes/new/page.tsx"),
+  /paymentAccountsData\?\.defaultCurrency[\s\S]*?data\?\.stripeCurrency/,
+  "new class pricing must prefer the configured provider's default currency"
+)
+assert.match(
+  read("src/app/(dashboard)/studio/booking-flow/page.tsx"),
+  /paymentAccountsData\?\.defaultCurrency \|\| data\.stripeCurrency/,
+  "booking-flow pricing must prefer the configured provider's default currency"
+)
+const reportFilters = read("src/app/api/studio/reports/filters/route.ts")
+assert.match(reportFilters, /resolvePaymentProviderForStudio\(studio\)/)
+assert.match(reportFilters, /provider === "RYFT"[\s\S]*?defaultRyftAccount\?\.currency/)
+assert.match(reportFilters, /studio\.paymentAccounts\.map\(\(account\) => account\.currency/)
 
 for (const staffSurface of [
   "src/app/(dashboard)/studio/clients/[clientId]/page.tsx",

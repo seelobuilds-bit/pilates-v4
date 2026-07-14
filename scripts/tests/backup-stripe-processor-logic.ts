@@ -6,12 +6,17 @@ import {
   assertStripePaymentRouteCanCharge,
   getBackupStripeConfiguration,
   getStripeRequestOptions,
+  getStripeRuntime,
   isBackupStripeEnabledForStudio,
   isStripeProcessorChargeEnabledForStudio,
   resolveStripePaymentRoute,
   STRIPE_PROCESSOR_BACKUP,
   STRIPE_PROCESSOR_PRIMARY,
 } from "../../src/lib/stripe-payment-processor"
+import {
+  resolveStorePaymentRoute,
+  type StorePaymentRoutingStudio,
+} from "../../src/lib/store-payment-routing"
 
 const root = process.cwd()
 const ENV_KEYS = [
@@ -20,6 +25,7 @@ const ENV_KEYS = [
   "STRIPE_WEBHOOK_SECRET",
   "VERCEL_ENV",
   "STRIPE_BACKUP_ENABLED",
+  "STRIPE_EMERGENCY_FALLBACK_ENABLED",
   "STRIPE_BACKUP_ACCOUNT_ID",
   "STRIPE_BACKUP_SECRET_KEY",
   "STRIPE_BACKUP_PUBLISHABLE_KEY",
@@ -47,6 +53,7 @@ function validBackupEnv() {
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_primary",
     STRIPE_WEBHOOK_SECRET: "whsec_primary",
     STRIPE_BACKUP_ENABLED: "true",
+    STRIPE_EMERGENCY_FALLBACK_ENABLED: "true",
     STRIPE_BACKUP_ACCOUNT_ID: "acct_backup123",
     STRIPE_BACKUP_SECRET_KEY: "sk_test_backup",
     STRIPE_BACKUP_PUBLISHABLE_KEY: "pk_test_backup",
@@ -140,6 +147,7 @@ function modelBlock(schema: string, modelName: string) {
   return match[1]
 }
 
+async function main() {
 try {
   assert.doesNotThrow(() =>
     assertBackupStripeAccountOwnership(
@@ -172,19 +180,67 @@ try {
     { ...activePrimaryStudio, backupStripeEnabled: true },
     { locationId: "loc_ni" }
   )
-  assert.equal(disabledRoute.processor, STRIPE_PROCESSOR_PRIMARY)
-  assert.equal(disabledRoute.accountScopeId, "acct_primary_gbp")
-  assert.equal(disabledRoute.connectedAccountId, "acct_primary_gbp")
-  assert.equal(disabledRoute.publishableKey, "pk_test_primary")
+  assert.equal(disabledRoute.processor, STRIPE_PROCESSOR_BACKUP)
+  assert.equal(disabledRoute.accountScopeId, "acct_backup123")
+  assert.equal(disabledRoute.connectedAccountId, null)
+  assert.equal(disabledRoute.publishableKey, "pk_test_backup")
   assert.equal(disabledRoute.currency, "gbp")
-  assert.equal(disabledRoute.chargesEnabled, true)
-  assert.deepEqual(
-    getStripeRequestOptions(
-      { connectedAccountId: disabledRoute.connectedAccountId },
-      { idempotencyKey: "primary-attempt" }
+  assert.equal(disabledRoute.chargesEnabled, false)
+  assert.throws(
+    () => assertStripePaymentRouteCanCharge(disabledRoute),
+    /STRIPE_BACKUP_ENABLED is off/,
+    "a selected emergency studio must not fall through to primary when the master gate closes"
+  )
+  assert.equal(
+    isStripeProcessorChargeEnabledForStudio(
+      STRIPE_PROCESSOR_PRIMARY,
+      { ...activePrimaryStudio, backupStripeEnabled: true }
     ),
-    { idempotencyKey: "primary-attempt", stripeAccount: "acct_primary_gbp" },
-    "primary Connect calls should retain the connected-account header"
+    false,
+    "a selected emergency studio must keep primary rebilling paused when the master gate closes"
+  )
+
+  const historicalBackupRuntime = getStripeRuntime(
+    STRIPE_PROCESSOR_BACKUP,
+    "acct_backup123"
+  )
+  assert.equal(historicalBackupRuntime.processor, STRIPE_PROCESSOR_BACKUP)
+  assert.equal(historicalBackupRuntime.accountScopeId, "acct_backup123")
+  assert.equal(
+    historicalBackupRuntime.connectedAccountId,
+    null,
+    "provider-pinned historical backup objects must remain operable after the new-charge gate closes"
+  )
+
+  setTestEnv({
+    ...validBackupEnv(),
+    STRIPE_EMERGENCY_FALLBACK_ENABLED: "false",
+  })
+  const disarmedEmergencyRoute = resolveStripePaymentRoute(
+    { ...activePrimaryStudio, backupStripeEnabled: true },
+    { locationId: "loc_ni" }
+  )
+  assert.equal(disarmedEmergencyRoute.processor, STRIPE_PROCESSOR_BACKUP)
+  assert.equal(disarmedEmergencyRoute.chargesEnabled, false)
+  assert.throws(
+    () => assertStripePaymentRouteCanCharge(disarmedEmergencyRoute),
+    /STRIPE_EMERGENCY_FALLBACK_ENABLED is off/
+  )
+  assert.equal(
+    isStripeProcessorChargeEnabledForStudio(
+      STRIPE_PROCESSOR_PRIMARY,
+      { ...activePrimaryStudio, backupStripeEnabled: true }
+    ),
+    false,
+    "a selected emergency studio must keep primary rebilling paused when the emergency gate closes"
+  )
+  assert.equal(
+    isStripeProcessorChargeEnabledForStudio(
+      STRIPE_PROCESSOR_BACKUP,
+      { ...activePrimaryStudio, backupStripeEnabled: true }
+    ),
+    false,
+    "backup rebilling must also pause when the emergency gate closes"
   )
 
   setTestEnv(validBackupEnv())
@@ -247,6 +303,22 @@ try {
   }
   assert.equal(gbpBackupRoute.currency, "gbp")
   assert.equal(eurBackupRoute.currency, "eur")
+  const storeBackupRoute = await resolveStorePaymentRoute({
+    ...restrictedMultiCurrencyStudio,
+    paymentProvider: "STRIPE",
+    country: "IE",
+    paymentAccounts: [],
+  } as StorePaymentRoutingStudio, { locationId: "loc_ni" })
+  assert.equal(storeBackupRoute.provider, "STRIPE")
+  assert.equal(storeBackupRoute.stripeRoute?.processor, STRIPE_PROCESSOR_BACKUP)
+  assert.equal(storeBackupRoute.summary.accountScopeId, "acct_backup123")
+  assert.equal(storeBackupRoute.summary.currency, "gbp")
+  assert.equal(storeBackupRoute.summary.requestedLocationId, "loc_ni")
+  assert.equal(
+    storeBackupRoute.summary.routedLocationId,
+    null,
+    "the standalone backup account is global even when the sale retains its requested location"
+  )
   assert.equal(
     getStripeRequestOptions({ connectedAccountId: gbpBackupRoute.connectedAccountId }),
     undefined,
@@ -280,6 +352,7 @@ try {
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_primary",
     STRIPE_WEBHOOK_SECRET: "whsec_primary",
     STRIPE_BACKUP_ENABLED: "true",
+    STRIPE_EMERGENCY_FALLBACK_ENABLED: "true",
     STRIPE_BACKUP_ACCOUNT_ID: "acct_backup123",
     STRIPE_BACKUP_SECRET_KEY: "sk_test_backup",
   })
@@ -406,7 +479,18 @@ try {
 
   const processorSource = readFileSync(join(root, "src/lib/stripe-payment-processor.ts"), "utf8")
   assert.match(processorSource, /process\.env\.STRIPE_BACKUP_ENABLED === "true"/)
+  assert.match(processorSource, /isStripeEmergencyFallbackEnabled\(\)/)
   assert.match(processorSource, /studio\.backupStripeEnabled === true/)
+  assert.match(
+    processorSource,
+    /if \(isBackupSelectedForStudio\(studio\)\)[\s\S]*processor: STRIPE_PROCESSOR_BACKUP/,
+    "the persisted studio selection must choose backup independently of both global gates"
+  )
+  assert.match(
+    processorSource,
+    /if \(isBackupSelectedForStudio\(studio\)\) return false/,
+    "primary rebilling must stay paused for a selected emergency studio"
+  )
   assert.doesNotMatch(processorSource, /STRIPE_BACKUP_STUDIOS|STRIPE_BACKUP_EXPIRES_AT/)
   assert.match(processorSource, /accountScopeId: backup\.accountId \|\| null/)
   assert.match(processorSource, /connectedAccountId: null/)
@@ -461,10 +545,21 @@ try {
     "src/app/api/studio/clients/[clientId]/store-purchases/route.ts",
     "src/lib/staff-class-booking.ts",
   ]
+  const storePaymentRoutingSource = readFileSync(
+    join(root, "src/lib/store-payment-routing.ts"),
+    "utf8"
+  )
   for (const sourcePath of staffPaymentCreationPaths) {
     const source = readFileSync(join(root, sourcePath), "utf8")
-    assert.match(source, /resolveStripePaymentRoute\(/, `${sourcePath} should select primary or backup`)
-    assert.match(source, /backupStripeEnabled: true/)
+    const routingSource = sourcePath.includes("/store-purchases/")
+      ? `${source}\n${storePaymentRoutingSource}`
+      : source
+    assert.match(
+      routingSource,
+      /resolveStripePaymentRoute\(/,
+      `${sourcePath} should select primary or backup directly or through its shared router`
+    )
+    assert.match(routingSource, /backupStripeEnabled: true/)
     assert.match(
       source,
       /await verifyStripePaymentRouteCanCharge\((?:paymentRoute|stripePaymentRoute)\)/
@@ -668,6 +763,7 @@ try {
     "STRIPE_BACKUP_SECRET_KEY",
     "STRIPE_BACKUP_PUBLISHABLE_KEY",
     "STRIPE_BACKUP_WEBHOOK_SECRET",
+    "STRIPE_EMERGENCY_FALLBACK_ENABLED",
   ]) {
     assert.match(envExample, new RegExp(`^${envName}=`, "m"), `.env.example should document ${envName}`)
   }
@@ -676,6 +772,7 @@ try {
     /STRIPE_BACKUP_APPROVAL_REFERENCE|STRIPE_BACKUP_STUDIOS|STRIPE_BACKUP_EXPIRES_AT/
   )
   assert.match(envExample, /^STRIPE_BACKUP_ENABLED="false"$/m)
+  assert.match(envExample, /^STRIPE_EMERGENCY_FALLBACK_ENABLED="false"$/m)
 
   const verifier = readFileSync(join(root, "scripts/verify-sql-rls-readiness.ts"), "utf8")
   assert.match(verifier, /prisma\/sql\/add_backup_stripe_processor\.sql/)
@@ -727,8 +824,49 @@ try {
   assert.match(hqToggleRoute, /verifyStripeProcessorCanCharge\(STRIPE_PROCESSOR_BACKUP, configuration\.accountId\)/)
   assert.match(hqToggleRoute, /async function verifyConfiguredBackupAccount/)
   assert.match(hqToggleRoute, /const verification = await verifyConfiguredBackupAccount\(\)/)
-  assert.match(hqToggleRoute, /data: \{ backupStripeEnabled: enabled \}/)
-  assert.match(hqToggleRoute, /if \(enabled\)[\s\S]*isBackupStripeMasterEnabled/)
+  assert.match(
+    hqToggleRoute,
+    /if \(reason\.length < 8 \|\| reason\.length > 500\)[\s\S]*8-500 characters/,
+    "every HQ emergency-routing change should require a bounded audit reason"
+  )
+
+  const enableStart = hqToggleRoute.indexOf("if (enabled) {")
+  const disableStart = hqToggleRoute.indexOf("} else if (studio.backupStripeEnabled)", enableStart)
+  const studioUpdateStart = hqToggleRoute.indexOf("const updatedStudio = await db.studio.update", disableStart)
+  assert.ok(enableStart >= 0 && disableStart > enableStart && studioUpdateStart > disableStart)
+  const enableBranch = hqToggleRoute.slice(enableStart, disableStart)
+  const disableBranch = hqToggleRoute.slice(disableStart, studioUpdateStart)
+  for (const requiredEnableGate of [
+    "isStripeEmergencyFallbackEnabled()",
+    "isBackupStripeMasterEnabled()",
+    "configuration.chargeReady",
+    "verifyStripeProcessorCanCharge(STRIPE_PROCESSOR_BACKUP, configuration.accountId)",
+  ]) {
+    assert.ok(
+      enableBranch.includes(requiredEnableGate),
+      `HQ Stripe activation should enforce ${requiredEnableGate}`
+    )
+  }
+  assert.match(
+    hqToggleRoute.slice(studioUpdateStart),
+    /backupStripeEnabled: enabled,[\s\S]*enabled[\s\S]*\? \{ paymentProvider: "STRIPE" as const, paymentProviderUpdatedAt: new Date\(\) \}/,
+    "enabling the emergency backup must explicitly route future studio payments to Stripe"
+  )
+  assert.match(
+    disableBranch,
+    /provider: "RYFT"[\s\S]*isDefault: true[\s\S]*activateStudioRyftProvider\(defaultRyftAccount\)/,
+    "disabling emergency Stripe must pass through the full Ryft activation-readiness gate"
+  )
+  assert.doesNotMatch(
+    hqToggleRoute,
+    /db\.(?:payment|paymentRefund|clientBookingPlan|vaultSubscriber|vaultEnrollment)\.(?:update|updateMany|delete|deleteMany)/,
+    "an emergency provider switch must not rewrite historical provider-pinned financial records"
+  )
+  assert.match(
+    hqToggleRoute,
+    /previousProvider: studio\.paymentProvider,[\s\S]*nextProvider: updatedStudio\.paymentProvider,[\s\S]*reason,[\s\S]*actorUserId: session\.user\.id/,
+    "HQ emergency routing changes should retain operator audit context"
+  )
 
   const hqStudioPage = readFileSync(
     join(root, "src/app/(dashboard)/hq/studios/[studioId]/page.tsx"),
@@ -747,3 +885,9 @@ try {
     else process.env[key] = original
   }
 }
+}
+
+void main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

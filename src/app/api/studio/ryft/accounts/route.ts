@@ -11,6 +11,7 @@ import {
   ryftAccountRouteError,
 } from "@/lib/ryft-account-route"
 import { isRyftEnabled } from "@/lib/ryft/config"
+import { isStripeEmergencyFallbackEnabled } from "@/lib/payments/config"
 
 export const dynamic = "force-dynamic"
 
@@ -26,7 +27,6 @@ export async function GET() {
         id: true,
         name: true,
         paymentProvider: true,
-        stripeCurrency: true,
         country: true,
         locations: {
           select: { id: true, name: true },
@@ -39,11 +39,15 @@ export async function GET() {
   return NextResponse.json(
     {
       configured: isRyftEnabled(),
+      stripeEmergencyFallbackEnabled: isStripeEmergencyFallbackEnabled(),
       studio: {
         id: studio.id,
         name: studio.name,
         paymentProvider: studio.paymentProvider,
-        currency: studio.stripeCurrency || "gbp",
+        currency:
+          accounts.find((account) => account.isDefault && account.disabledAt === null)?.currency ||
+          accounts.find((account) => account.disabledAt === null)?.currency ||
+          (studio.country === "IE" ? "eur" : studio.country === "US" ? "usd" : "gbp"),
         country: studio.country,
       },
       locations: studio.locations,
@@ -63,7 +67,7 @@ export async function POST(request: NextRequest) {
     const result = await provisionRyftAccountAndPortalLink({
       studioId: auth.studioId,
       body,
-      returnPath: "/studio/settings?ryft=return",
+      returnPath: "/studio/payments/ryft?onboarding=return",
     })
     return NextResponse.json(result, { status: 201 })
   } catch (error) {

@@ -396,8 +396,7 @@ export default function ReportsPage() {
         const requestedDisplayCurrency = displayCurrencyRef.current || undefined
         const query = buildReportsQuery(
           requestedPeriod,
-          requestedLocationId,
-          requestedDisplayCurrency
+          requestedLocationId
         )
         const fetchOnce = async (attempt: number): Promise<Response> => {
           const response = await fetch(`/api/studio/reports?${query}${query ? "&" : ""}attempt=${attempt}`, {

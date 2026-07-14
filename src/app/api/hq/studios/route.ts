@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import { randomBytes } from "crypto"
 import { sendStudioWelcomeEmail } from "@/lib/email"
 import { createDefaultTemplatesForStudio } from "@/lib/studio-setup"
+import { resolveDefaultPaymentProviderForNewStudio } from "@/lib/payments/config"
 
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
 const ALLOWED_MIGRATION_SOURCES = Object.values(StudioMigrationSource)
@@ -101,6 +102,7 @@ export async function POST(request: NextRequest) {
         name,
         subdomain,
         country: normalizedCountry as StudioCountry,
+        paymentProvider: resolveDefaultPaymentProviderForNewStudio(),
         onboardingConfig: {
           create: {
             sourceSystem: normalizedMigrationSource as StudioMigrationSource | null,

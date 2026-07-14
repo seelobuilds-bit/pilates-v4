@@ -1,3 +1,5 @@
+import type { RyftPayoutMethodReadinessEvidence } from "@/lib/ryft-account-state"
+
 export type RyftEventFamily =
   | "account"
   | "customer"
@@ -7,6 +9,10 @@ export type RyftEventFamily =
   | "refund"
   | "subscription"
   | "other"
+
+function normalizeEventCurrency(value: string) {
+  return value.trim().toLowerCase()
+}
 
 export type RyftWebhookEvent = {
   id: string
@@ -81,6 +87,50 @@ export const RYFT_PLATFORM_ACCOUNT_SCOPE = "platform"
 
 export function getRyftEventAccountScope(event: Pick<RyftWebhookEvent, "accountId">) {
   return event.accountId || RYFT_PLATFORM_ACCOUNT_SCOPE
+}
+
+export function getRyftPayoutMethodReadinessEvidence(
+  event: RyftWebhookEvent,
+  accountCurrency: string,
+  knownEvidence: RyftPayoutMethodReadinessEvidence | null = null,
+): RyftPayoutMethodReadinessEvidence | null {
+  if (
+    event.eventType !== "PayoutMethod.created" &&
+    event.eventType !== "PayoutMethod.updated" &&
+    event.eventType !== "PayoutMethod.deleted"
+  ) {
+    return null
+  }
+  const providerPayoutMethodId = getRyftEventResourceId(event)
+  const deleted = event.eventType === "PayoutMethod.deleted"
+  const currency =
+    typeof event.data.currency === "string"
+      ? normalizeEventCurrency(event.data.currency)
+      : providerPayoutMethodId &&
+          knownEvidence?.providerPayoutMethodId === providerPayoutMethodId
+        ? normalizeEventCurrency(knownEvidence.currency)
+        : deleted
+          ? normalizeEventCurrency(accountCurrency)
+          : null
+  if (
+    !providerPayoutMethodId?.startsWith("pm_") ||
+    !currency ||
+    currency !== normalizeEventCurrency(accountCurrency)
+  ) {
+    return null
+  }
+
+  const status = typeof event.data.status === "string" ? event.data.status : null
+  if (!deleted && !status) return null
+
+  return {
+    providerPayoutMethodId,
+    currency,
+    hasValidPayoutMethod: !deleted && status === "Valid",
+    providerEventId: event.id,
+    providerEventType: event.eventType,
+    providerCreatedTimestamp: event.createdTimestamp,
+  }
 }
 
 export function mapRyftPaymentEventStatus(eventType: string) {

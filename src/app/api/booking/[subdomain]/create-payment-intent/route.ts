@@ -116,7 +116,15 @@ export async function POST(
       autoRenew: rawAutoRenew,
       useCredit: rawUseCredit,
       waitlistClaimId,
+      currency: rawExpectedCurrency,
     } = body
+    const expectedCurrency =
+      typeof rawExpectedCurrency === "string" && /^[a-z]{3}$/i.test(rawExpectedCurrency.trim())
+        ? normalizeCurrencyCode(rawExpectedCurrency)
+        : null
+    if (rawExpectedCurrency !== undefined && !expectedCurrency) {
+      return NextResponse.json({ error: "Payment currency is invalid" }, { status: 400 })
+    }
     const seatQuantity = normalizeSeatQuantity(body?.quantity)
     const classSessionQuantities = normalizeClassSessionQuantities(
       classSessionId,
@@ -248,14 +256,26 @@ export async function POST(
             locationId: classSession.location.id,
             currency: studio.stripeCurrency,
           })
-    const ryftPaymentRoute =
-      provider === PAYMENT_PROVIDER_RYFT
-        ? await resolveRyftPaymentRoute({
-            studioId: studio.id,
-            locationId: classSession.location.id,
-            currency: studio.stripeCurrency,
-          })
-        : null
+    let ryftPaymentRoute: Awaited<ReturnType<typeof resolveRyftPaymentRoute>> | null = null
+    if (provider === PAYMENT_PROVIDER_RYFT) {
+      try {
+        ryftPaymentRoute = await resolveRyftPaymentRoute({
+          studioId: studio.id,
+          locationId: classSession.location.id,
+          ...(expectedCurrency ? { currency: expectedCurrency } : {}),
+        })
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : "Payment routing changed. Reload before continuing.",
+          },
+          { status: 409 }
+        )
+      }
+    }
     if (stripePaymentRoute) {
       try {
         await verifyStripePaymentRouteCanCharge(stripePaymentRoute)
@@ -654,6 +674,8 @@ export async function POST(
           amount: recurringAmountMinor,
           currency,
           status: "PENDING",
+          provider: "STRIPE",
+          providerAccountScopeId: stripePaymentRoute.accountScopeId,
           stripePaymentIntentId: paymentIntent.id,
           stripeConnectedAccountId: stripePaymentRoute.accountScopeId,
           stripeProcessor: stripePaymentRoute.processor,
@@ -852,6 +874,8 @@ export async function POST(
         amount: amountMinor,
         currency,
         status: "PENDING",
+        provider: "STRIPE",
+        providerAccountScopeId: stripePaymentRoute.accountScopeId,
         stripePaymentIntentId: paymentIntent.id,
         stripeConnectedAccountId: stripePaymentRoute.accountScopeId,
         stripeProcessor: stripePaymentRoute.processor,

@@ -4,7 +4,6 @@ import {
   isReportableNonRefundableCancellation,
   nonRefundableCancellationRevenueKept,
 } from "./non-refundable-cancellations"
-import { resolveBookingRevenue } from "./revenue"
 import { buildStudioReportSeries, type StudioReportSeriesPoint } from "./studio-report-series"
 import {
   type RevenueRefundMode,
@@ -16,6 +15,7 @@ import {
 } from "./store-revenue"
 import {
   standalonePaymentDate,
+  standalonePaymentDisplayAttribution,
   standalonePaymentLabel,
   standalonePaymentRevenue,
   type StandaloneReportPayment,
@@ -169,10 +169,9 @@ function liveBookings(data: StudioReportMetricDrilldownData) {
 }
 
 function resolveReportedBookingRevenue(booking: DrilldownBooking, refundMode: RevenueRefundMode) {
-  if (booking.payment) return 0
-  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
-  if (refundMode === "gross") return gross
-  return gross
+  void booking
+  void refundMode
+  return 0
 }
 
 function resolveDisplayRevenue(amount: number, fromCurrency: string | null | undefined, displayCurrency?: string) {
@@ -195,7 +194,7 @@ function buildRows(args: {
   const { metricId, data, startDate, reportEndDate, refundMode = "net", displayCurrency } = args
 
   if (metricId === "revenue" || metricId === "bookings") {
-    const bookingRows = liveBookings(data).map((booking, index) => {
+    const bookingRows = liveBookings(data).flatMap((booking, index) => {
       const value =
         metricId === "revenue"
           ? resolveDisplayRevenue(
@@ -204,7 +203,8 @@ function buildRows(args: {
               displayCurrency
             )
           : 1
-      return {
+      if (metricId === "revenue" && value <= 0) return []
+      return [{
         id: `${metricId}-${booking.clientId}-${booking.classSession.startTime.toISOString()}-${index}`,
         label: booking.classSession.classType.name || "Class booking",
         secondaryLabel: booking.classSession.location?.name || null,
@@ -215,7 +215,7 @@ function buildRows(args: {
           clientId: booking.clientId,
           teacherId: booking.classSession.teacherId || null,
         },
-      }
+      }]
     })
     if (metricId === "bookings") return sortRows(bookingRows)
 
@@ -244,10 +244,17 @@ function buildRows(args: {
     for (const payment of data.standalonePayments || []) {
       const value = standalonePaymentRevenue(payment, refundMode)
       if (value <= 0) continue
+      const attribution = standalonePaymentDisplayAttribution(payment)
       standaloneRows.push({
         id: `revenue-payment-${payment.id}`,
-        label: standalonePaymentLabel(payment),
-        secondaryLabel: "Imported payment",
+        label:
+          attribution.linkedBookingCount > 0
+            ? attribution.classLabel
+            : standalonePaymentLabel(payment),
+        secondaryLabel:
+          attribution.linkedBookingCount > 0
+            ? attribution.locationLabel
+            : "Imported payment",
         date: dateKey(standalonePaymentDate(payment)),
         value: resolveDisplayRevenue(value, payment.currency, displayCurrency),
         status: payment.status,
@@ -255,6 +262,7 @@ function buildRows(args: {
           paymentId: payment.id,
           source: "PAYMENT",
           currency: payment.currency,
+          linkedBookingCount: attribution.linkedBookingCount,
         },
       })
     }

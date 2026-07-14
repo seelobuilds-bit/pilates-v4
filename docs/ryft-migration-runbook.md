@@ -1,6 +1,6 @@
 # Ryft migration runbook
 
-This runbook exercises and, after external certification, activates the provider-neutral payment infrastructure implemented on `codex/ryft-migration`. New Ryft payments are opt-in per studio. Stripe remains installed for historical refunds, disputes, reconciliation, and recurring agreements that have not been re-authorized in Ryft. The branch is test-ready, not evidence that live Ryft end-to-end processing has already passed.
+This runbook exercises and, after external certification, activates the Ryft-first payment infrastructure implemented on `codex/ryft-migration`. New studios start on Ryft. Existing studios keep their persisted provider until their Ryft account and complete route matrix pass activation checks. Stripe remains installed only for historical refunds, disputes, reconciliation, recurring agreements that have not been re-authorized in Ryft, and an HQ-controlled emergency fallback. The branch is test-ready, not evidence that live Ryft end-to-end processing has already passed.
 
 ## What is implemented
 
@@ -39,7 +39,8 @@ RYFT_WEBHOOK_SECRET_PREVIOUS=
 RYFT_REQUEST_TIMEOUT_MS=10000
 RYFT_MAX_READ_RETRIES=3
 RYFT_PRODUCTION_WRITES_ENABLED=false
-PAYMENT_PROVIDER_DEFAULT=STRIPE
+PAYMENT_PROVIDER_DEFAULT=RYFT
+STRIPE_EMERGENCY_FALLBACK_ENABLED=false
 RYFT_STUDIO_IDS=<comma-separated sandbox pilot studio ids>
 RYFT_STUDIO_SUBDOMAINS=<optional comma-separated pilot subdomains>
 INTERNAL_REBILLING_ENABLED=false
@@ -47,7 +48,7 @@ INTERNAL_REBILLING_DISABLED_STUDIOS=reformed
 MOBILE_JWT_SECRET=<dedicated mobile token signing secret>
 ```
 
-Also configure `DATABASE_URL`, `DIRECT_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `JWT_SECRET`, `CRON_SECRET`, and `AUTOMATION_WORKER_SECRET`. `NEXTAUTH_URL` must be the deployment's reachable HTTPS origin because captured native-payment recovery calls the existing idempotent mobile confirmation endpoint with a five-minute token signed by `MOBILE_JWT_SECRET` (or its configured fallback). Keep all Stripe variables and webhooks configured.
+Also configure `DATABASE_URL`, `DIRECT_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `JWT_SECRET`, `CRON_SECRET`, and `AUTOMATION_WORKER_SECRET`. `NEXTAUTH_URL` must be the deployment's reachable HTTPS origin because captured native-payment recovery calls the existing idempotent mobile confirmation endpoint with a five-minute token signed by `MOBILE_JWT_SECRET` (or its configured fallback). Keep the existing Stripe webhook and secrets required to service historical Stripe objects. Keep both emergency Stripe master switches off during normal Ryft operation.
 
 For native Apple Pay, set `RYFT_APPLE_PAY_MERCHANT_IDENTIFIER` only after the merchant identifier, payment-processing certificate, app entitlement, provisioning profile, Ryft account setup, and physical-device testing are complete. Card payments remain available when it is blank. These Apple assets and entitlements are external to this branch.
 
@@ -97,13 +98,13 @@ Ryft expects a webhook acknowledgement within 1.5 seconds, so provider calls and
 
 ## 4. Onboard a pilot studio
 
-1. Open `/studio/payments/ryft` as the studio owner, or use the equivalent HQ studio controls.
-2. Create a hosted Sub-Account for the studio/default currency. Create location-specific accounts where different legal/currency routing is required.
+1. Open `/studio/payments` as the studio owner, or use the equivalent HQ studio controls.
+2. Create a hosted Sub-Account for the studio/default currency. Create at most one location-specific account per location where different legal/currency routing is required.
 3. Follow the temporary Ryft Portal link and complete business/person verification.
 4. Add a payout method whose status is `Valid` and whose currency matches the local routing currency.
-5. Return to Current and select **Sync**. The account must show active charges, payouts, and onboarding.
-6. Confirm exactly one active default account. A location with an explicit account assignment fails closed if that account is restricted or uses the wrong currency.
-7. Select **Activate Ryft** only after the readiness command below has no blockers.
+5. Return to Current. The page automatically checks the account again; use **Check status** if Ryft is still reviewing it. The account must show payments ready, payouts ready, and business details submitted.
+6. Confirm exactly one ready **Any location** default account. Add at most one route per location for each different currency or payout destination. A location with an explicit assignment fails closed if that account is restricted or uses the wrong currency.
+7. Select **Turn on Ryft for new payments** only after the page has no blockers. Activation rechecks configuration, all assigned routes, webhooks, ambiguous operations, and stale payments before changing the studio.
 
 Changing a routing currency disables payout/onboarding readiness until the account is synchronized against a valid payout method again.
 
@@ -203,11 +204,12 @@ Do not remove Stripe keys, webhook handlers, database columns, or code while any
 
 ## Rollback
 
-1. Stop creating new Ryft sessions by switching the studio back to Stripe or removing it from the Ryft allow-list.
+1. An HQ administrator records a reason and enables the emergency Stripe control for the studio. Both emergency master switches and the standalone Stripe account must already be verified. Studio owners cannot switch new traffic to Stripe themselves.
 2. Do not send an in-flight, processing, or ambiguous Ryft operation to Stripe. Reconcile it first.
 3. Keep Ryft webhooks, workers, captured browser/native fulfillment, recovery, refunds, and reconciliation online for already-created Ryft payments. Their immutable `Payment.provider` remains `RYFT` after the studio switch.
 4. Keep provider-pinned recurring agreements and refunds on their original provider.
-5. A new provider attempt is allowed only as a new customer-authorized operation after the earlier operation has a definitive terminal state.
+5. To return, HQ disables emergency Stripe. The application must pass the complete Ryft activation gate before it moves new traffic back to Ryft.
+6. A new provider attempt is allowed only as a new customer-authorized operation after the earlier operation has a definitive terminal state.
 
 ## External gates before production writes
 

@@ -36,9 +36,33 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- Preserve the live provider for studios that predate the provider-neutral
+-- column. The public ADD below reflects the new-schema default for parity, but
+-- this guarded bootstrap ensures populated databases do not silently reroute
+-- existing studios during rollout.
+DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'Studio'
+      AND column_name = 'paymentProvider'
+  ) THEN
+    EXECUTE 'ALTER TABLE ' || quote_ident('Studio') ||
+      ' ADD COLUMN "paymentProvider" "PaymentProvider"';
+    UPDATE "Studio" SET "paymentProvider" = 'STRIPE'::"PaymentProvider";
+    EXECUTE 'ALTER TABLE ' || quote_ident('Studio') ||
+      ' ALTER COLUMN "paymentProvider" SET NOT NULL';
+  END IF;
+END $$;
+
 ALTER TABLE "Studio"
-  ADD COLUMN IF NOT EXISTS "paymentProvider" "PaymentProvider" NOT NULL DEFAULT 'STRIPE',
+  ADD COLUMN IF NOT EXISTS "paymentProvider" "PaymentProvider" NOT NULL DEFAULT 'RYFT',
   ADD COLUMN IF NOT EXISTS "paymentProviderUpdatedAt" TIMESTAMP(3);
+
+-- New studios start on Ryft. Existing values populated above remain unchanged.
+ALTER TABLE "Studio"
+  ALTER COLUMN "paymentProvider" SET DEFAULT 'RYFT';
 
 ALTER TABLE "ClientBookingPlan"
   ADD COLUMN IF NOT EXISTS "paymentProvider" "PaymentProvider" NOT NULL DEFAULT 'STRIPE',

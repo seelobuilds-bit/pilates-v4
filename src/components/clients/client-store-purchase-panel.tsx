@@ -47,11 +47,36 @@ type RecentOrder = {
   paymentId: string | null
   status: string
   total: number
+  currency: string | null
+  locationId: string | null
+  locationName: string | null
   createdAt: string
   initiatedByUser: {
     firstName: string
     lastName: string
   } | null
+}
+
+type StorePaymentRouteSummary = {
+  provider: "STRIPE" | "RYFT"
+  accountScopeId: string | null
+  accountLabel: string
+  currency: string
+  chargesEnabled: boolean
+  requestedLocationId: string | null
+  routedLocationId: string | null
+}
+
+type StorePaymentRouting = {
+  provider: "STRIPE" | "RYFT" | null
+  defaultRoute: StorePaymentRouteSummary | null
+  defaultRouteError: string | null
+  locations: Array<{
+    id: string
+    name: string
+    route: StorePaymentRouteSummary | null
+    error: string | null
+  }>
 }
 
 type StorePurchaseResponse = {
@@ -65,13 +90,15 @@ type StorePurchaseResponse = {
   }
   products: StoreProduct[]
   recentOrders: RecentOrder[]
+  paymentRouting?: StorePaymentRouting
 }
 
 export function ClientStorePurchasePanel({
   endpointBase,
   clientName,
   mode,
-  currency = "usd",
+  currency: fallbackCurrency = "usd",
+  requireLocationSelection = false,
   className,
   onPurchaseCreated,
 }: {
@@ -79,6 +106,7 @@ export function ClientStorePurchasePanel({
   clientName: string
   mode: "owner" | "teacher"
   currency?: string
+  requireLocationSelection?: boolean
   className?: string
   onPurchaseCreated?: () => void | Promise<void>
 }) {
@@ -94,6 +122,8 @@ export function ClientStorePurchasePanel({
   const [success, setSuccess] = useState<string | null>(null)
   const [products, setProducts] = useState<StoreProduct[]>([])
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([])
+  const [paymentRouting, setPaymentRouting] = useState<StorePaymentRouting | null>(null)
+  const [selectedLocationId, setSelectedLocationId] = useState("")
   const [selectedProductId, setSelectedProductId] = useState<string>("")
   const [selectedVariantId, setSelectedVariantId] = useState<string>("__none__")
   const [quantity, setQuantity] = useState("1")
@@ -113,6 +143,27 @@ export function ClientStorePurchasePanel({
       const data = (await response.json()) as StorePurchaseResponse
       setProducts(data.products || [])
       setRecentOrders(data.recentOrders || [])
+      const nextPaymentRouting = data.paymentRouting || null
+      setPaymentRouting(nextPaymentRouting)
+      setSelectedLocationId((current) => {
+        if (!nextPaymentRouting || nextPaymentRouting.locations.length === 0) return ""
+        if (
+          current &&
+          nextPaymentRouting.locations.some(
+            (location) => location.id === current && location.route !== null
+          )
+        ) {
+          return current
+        }
+        if (
+          requireLocationSelection &&
+          nextPaymentRouting.locations.length === 1 &&
+          nextPaymentRouting.locations[0].route
+        ) {
+          return nextPaymentRouting.locations[0].id
+        }
+        return ""
+      })
       setSelectedProductId((current) => current || data.products?.[0]?.id || "")
     } catch (fetchError) {
       console.error("Failed to load client store purchases:", fetchError)
@@ -120,7 +171,7 @@ export function ClientStorePurchasePanel({
     } finally {
       setLoading(false)
     }
-  }, [endpointBase])
+  }, [endpointBase, requireLocationSelection])
 
   useEffect(() => {
     void load()
@@ -141,10 +192,34 @@ export function ClientStorePurchasePanel({
   const maxQuantity = selectedVariant?.variant.stockQuantity ?? 25
   const quantityValue = maxQuantity <= 0 ? 0 : Math.min(maxQuantity, Math.max(1, parseInt(quantity, 10) || 1))
   const estimatedTotal = unitPrice * quantityValue
+  const selectedPaymentLocation = paymentRouting?.locations.find(
+    (location) => location.id === selectedLocationId
+  ) || null
+  const locationSelectionIsRequired = Boolean(
+    requireLocationSelection && paymentRouting && paymentRouting.locations.length > 0
+  )
+  const activePaymentRoute =
+    selectedPaymentLocation?.route ||
+    (!locationSelectionIsRequired ? paymentRouting?.defaultRoute || null : null)
+  const displayCurrency = activePaymentRoute?.currency || fallbackCurrency
+  const paymentRouteIsReady = paymentRouting
+    ? Boolean(
+        activePaymentRoute &&
+          (collectionMethod !== "CARD_ON_FILE" || activePaymentRoute.chargesEnabled)
+      )
+    : !requireLocationSelection
 
   async function handleCreatePurchase() {
     if (!selectedProduct) {
       setError("Select a product first.")
+      return
+    }
+    if (!paymentRouteIsReady) {
+      setError(
+        locationSelectionIsRequired
+          ? "Select a location with an active payment account before creating the purchase."
+          : paymentRouting?.defaultRouteError || "The studio payment account is not ready."
+      )
       return
     }
 
@@ -167,12 +242,28 @@ export function ClientStorePurchasePanel({
           quantity: quantityValue,
           collectionMethod,
           note,
+          locationId: activePaymentRoute?.requestedLocationId || null,
+          ...(activePaymentRoute
+            ? {
+                paymentRoute: {
+                  provider: activePaymentRoute.provider,
+                  accountScopeId: activePaymentRoute.accountScopeId,
+                  currency: activePaymentRoute.currency,
+                  chargesEnabled: activePaymentRoute.chargesEnabled,
+                  requestedLocationId: activePaymentRoute.requestedLocationId,
+                  routedLocationId: activePaymentRoute.routedLocationId,
+                },
+              }
+            : {}),
         }),
       })
 
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
         if (payload?.retryableWithNewRequest === true) setPurchaseRequestId(null)
+        if (payload?.paymentRouting && payload?.retryableWithNewRequest === true) {
+          await load()
+        }
         if (payload?.pending === true || payload?.order?.orderNumber) {
           setError(
             payload?.error ||
@@ -257,6 +348,67 @@ export function ClientStorePurchasePanel({
                 </Select>
               </div>
 
+              {paymentRouting && paymentRouting.locations.length > 0 ? (
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Sale location</Label>
+                  <Select
+                    value={selectedLocationId || undefined}
+                    disabled={purchaseRequestId !== null}
+                    onValueChange={(value) => {
+                      setSelectedLocationId(value)
+                      setPurchaseRequestId(null)
+                      setError(null)
+                      setSuccess(null)
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select the studio location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {paymentRouting.locations.map((location) => (
+                        <SelectItem
+                          key={location.id}
+                          value={location.id}
+                          disabled={!location.route}
+                        >
+                          {location.name}
+                          {location.route
+                            ? ` • ${location.route.currency.toUpperCase()} • ${location.route.accountLabel}`
+                            : " • Payments unavailable"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-slate-500">
+                    The location selects the exact {paymentRouting.provider || "payment"} account and currency used for this sale.
+                  </p>
+                  {!activePaymentRoute && locationSelectionIsRequired ? (
+                    <p className="text-xs font-medium text-amber-700">
+                      Select a location before reviewing or submitting the amount.
+                    </p>
+                  ) : null}
+                  {activePaymentRoute &&
+                  collectionMethod === "CARD_ON_FILE" &&
+                  !activePaymentRoute.chargesEnabled ? (
+                    <p className="text-xs font-medium text-amber-700">
+                      This account cannot take a saved-card charge. Choose in-store collection or finish payment onboarding.
+                    </p>
+                  ) : null}
+                </div>
+              ) : paymentRouting ? (
+                <div className="rounded-xl border border-slate-200 bg-white px-3 py-3 md:col-span-2">
+                  {activePaymentRoute ? (
+                    <p className="text-sm text-slate-700">
+                      {activePaymentRoute.provider} account: {activePaymentRoute.accountLabel} • {activePaymentRoute.currency.toUpperCase()}
+                    </p>
+                  ) : (
+                    <p className="text-sm font-medium text-amber-700">
+                      {paymentRouting.defaultRouteError || "The studio payment account is not ready."}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
               {selectedProduct?.variants.length ? (
                 <div className="space-y-2">
                   <Label>Variant</Label>
@@ -333,7 +485,16 @@ export function ClientStorePurchasePanel({
                   </div>
                   <div className="text-left sm:text-right">
                     <p className="text-xs uppercase tracking-wide text-slate-400">Estimated total</p>
-                    <p className="text-lg font-semibold text-slate-900">{formatCurrency(estimatedTotal, currency)}</p>
+                    <p className="text-lg font-semibold text-slate-900">
+                      {paymentRouting && !activePaymentRoute
+                        ? "Select a location"
+                        : formatCurrency(estimatedTotal, displayCurrency)}
+                    </p>
+                    {activePaymentRoute ? (
+                      <p className="mt-1 text-xs text-slate-500">
+                        {activePaymentRoute.provider} • {activePaymentRoute.accountLabel}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -356,7 +517,7 @@ export function ClientStorePurchasePanel({
               <Button
                 className="hover:opacity-95"
                 style={brandSolidStyle}
-                disabled={saving || purchaseRequestId !== null || !selectedProduct || (productRequiresVariant && !selectedVariant) || maxQuantity <= 0 || !selectedProduct.product.inStock}
+                disabled={saving || purchaseRequestId !== null || !selectedProduct || (productRequiresVariant && !selectedVariant) || maxQuantity <= 0 || !selectedProduct.product.inStock || !paymentRouteIsReady}
                 onClick={() => void handleCreatePurchase()}
               >
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShoppingBag className="mr-2 h-4 w-4" />}
@@ -383,6 +544,9 @@ export function ClientStorePurchasePanel({
                           <p className="text-xs text-slate-500">
                             {new Date(order.createdAt).toLocaleString()} • {order.paymentMethod || "Store"}
                           </p>
+                          {order.locationName ? (
+                            <p className="mt-1 text-xs text-slate-500">{order.locationName}</p>
+                          ) : null}
                           <div className="mt-2 flex flex-wrap gap-2">
                             <Badge variant="outline" className="bg-slate-50 text-slate-600">
                               {order.paymentMethod === "CARD_ON_FILE"
@@ -404,7 +568,9 @@ export function ClientStorePurchasePanel({
                           </div>
                         </div>
                         <div className="text-left sm:text-right">
-                          <p className="text-sm font-semibold text-slate-900">{formatCurrency(order.total, currency)}</p>
+                          <p className="text-sm font-semibold text-slate-900">
+                            {formatCurrency(order.total, order.currency || displayCurrency)}
+                          </p>
                           <p className="text-xs text-slate-500">{order.paymentStatus} • {order.status}</p>
                         </div>
                       </div>

@@ -2,7 +2,7 @@
 
 ## Outcome
 
-The migration branch implements a testable Ryft path for selected studios/locations while retaining Stripe for historical obligations and rollback. Every provider object is permanently scoped by provider and merchant account. A timeout, retry, webhook replay, or provider switch must never create a second charge or route a refund to the wrong account. The implementation is not production-certified until the external gates at the end of this document have been completed with real Ryft credentials.
+The migration branch implements a testable Ryft-first path for studios and locations while retaining Stripe for historical obligations and HQ-controlled emergency failover. New studios default to Ryft; existing studios activate only after their verified route matrix and operational health pass the cutover gate. Every provider object is permanently scoped by provider and merchant account. A timeout, retry, webhook replay, or provider switch must never create a second charge or route a refund to the wrong account. The implementation is not production-certified until the external gates at the end of this document have been completed with real Ryft credentials.
 
 ## Delivery principles
 
@@ -31,7 +31,7 @@ Acceptance criteria:
 
 - Create hosted Ryft Sub-Accounts and temporary onboarding/Portal links.
 - Persist verification, charge, payout, country, currency, and location routing state.
-- Map Current's location/currency selection onto an explicit PaymentAccount.
+- Map each Current location onto at most one explicit PaymentAccount and keep currency on that route.
 - Process account, person, payout-method, and payout events.
 
 Acceptance criteria:
@@ -107,11 +107,12 @@ Acceptance criteria:
 
 Rollback:
 
-- Disable new Ryft sessions for the affected scope.
+- Have HQ record an incident reason and enable the verified standalone emergency Stripe route for the affected studio. Studio owners cannot perform this provider switch.
 - Do not move an in-flight/ambiguous operation to Stripe.
 - Continue confirming, fulfilling, recovering, and refunding an already-created payment using its immutable `Payment.provider` and account scope, regardless of the studio's newly selected provider.
 - Reconcile the original operation first; only a distinct, new user-authorised attempt may use another provider after the original is terminal.
 - Existing provider-pinned refunds and renewals continue on their original provider.
+- Returning new traffic to Ryft must pass the same full activation gate again.
 
 ## Verification matrix
 

@@ -631,7 +631,11 @@ interface StudioData {
   stripeCurrency?: string | null
   defaultCurrency?: string | null
   paymentCurrencies?: string[]
-  locationCurrencies?: Array<{ locationId: string; currency: string }>
+  locationCurrencies?: Array<{
+    locationId: string
+    currency: string | null
+    paymentsEnabled?: boolean
+  }>
   bookingFlowConfig?: StudioBookingFlowConfig
   locations: Location[]
   classTypes: ClassType[]
@@ -842,6 +846,13 @@ export default function BookingPage() {
   const activeTrackingCode = trackingCodeFromUrl || storedTrackingCode
   const selectedPaymentLocationId = selectedSlot?.location.id || selectedLocation?.id || null
   const selectedDisplayCurrency = resolveDisplayCurrency(studioData, selectedPaymentLocationId)
+  const selectedLocationPaymentRoute = selectedPaymentLocationId
+    ? studioData?.locationCurrencies?.find(
+        (entry) => entry.locationId === selectedPaymentLocationId
+      )
+    : null
+  const selectedPaymentsEnabled =
+    paymentsEnabled && selectedLocationPaymentRoute?.paymentsEnabled !== false
   const selectedCreditLocationId = selectedPaymentLocationId
   const selectedLocationCredits =
     client?.locationScopedCreditsEnabled && selectedCreditLocationId
@@ -1536,7 +1547,7 @@ export default function BookingPage() {
   // Create the provider payment session only after the customer confirms the summary.
   useEffect(() => {
     async function createPaymentIntent() {
-      if (step !== "checkout" || !client || !paymentsEnabled || paymentSession) return
+      if (step !== "checkout" || !client || !selectedPaymentsEnabled || paymentSession) return
       if (!paymentIntentRequested) return
       const selectedClassSessionIds = selectedScheduleSlots.length > 0
         ? selectedScheduleSlots.map((slot) => slot.id)
@@ -1584,6 +1595,7 @@ export default function BookingPage() {
                   offerId: selectedBookingOffer?.id,
                   packSize: bookingType === "pack" || bookingType === "intro" ? packSize : undefined,
                   autoRenew: bookingType === "pack" ? autoRenew : undefined,
+                  currency: selectedDisplayCurrency,
                 }
               : {
                   classSessionId: selectedSlot!.id,
@@ -1600,6 +1612,7 @@ export default function BookingPage() {
                   useCredit: bookingType === "single" ? useCredit : undefined,
                   waitlistClaimId: waitlistClaim?.id,
                   quantity: selectedScheduleSlots.length > 0 ? 1 : seatQuantity,
+                  currency: selectedDisplayCurrency,
                 }
           )
           }
@@ -1629,7 +1642,7 @@ export default function BookingPage() {
     selectedLocation,
     selectedClass,
     selectedScheduleSlots,
-    paymentsEnabled,
+    selectedPaymentsEnabled,
     subdomain,
     paymentSession,
     paymentIntentRequested,
@@ -2995,7 +3008,7 @@ export default function BookingPage() {
                       <CreditCard className="w-5 h-5" style={accentTextStyle} />
                       <p className="font-medium text-gray-900">Payment Details</p>
                     </div>
-                    {paymentsEnabled && (isCreditCheckout || !(bookingType === "single" && useCredit && totalPrice <= 0)) ? (
+                    {selectedPaymentsEnabled && (isCreditCheckout || !(bookingType === "single" && useCredit && totalPrice <= 0)) ? (
                       !paymentIntentRequested ? (
                         <div className="space-y-4">
                           <div className="rounded-lg border border-gray-200 bg-white p-4">
@@ -3056,7 +3069,7 @@ export default function BookingPage() {
                           <p className="text-sm text-gray-400">Card form will appear here</p>
                         </div>
                       )
-                    ) : !isCreditCheckout && bookingType === "single" && useCredit ? (
+                    ) : !isCreditCheckout && bookingType === "single" && useCredit && totalPrice <= 0 ? (
                       <div className="text-center py-4">
                         <p className="text-emerald-700 font-medium mb-1">Credit booking selected</p>
                         <p className="text-sm text-gray-500">No card payment required for this booking.</p>
@@ -3075,7 +3088,7 @@ export default function BookingPage() {
                 </Card>
 
                 {/* Confirm button for free/credit booking paths */}
-                {!isCreditCheckout && (!paymentsEnabled || (bookingType === "single" && useCredit && totalPrice <= 0)) && (
+                {!isCreditCheckout && totalPrice <= 0 && (
                   <Button
                     onClick={handleConfirmBooking}
                     disabled={bookingLoading}

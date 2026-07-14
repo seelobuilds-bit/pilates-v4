@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       role: auth.decoded.role,
-      studio: toMobileStudioSummary(studio),
+      studio: toMobileStudioSummary({ ...auth.studio, primaryColor: studio.primaryColor }),
       brandingFoundation: buildStudioBrandingFoundation(studio),
     })
   } catch (error) {
@@ -185,7 +185,10 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      studio: toMobileStudioSummary(updatedStudio),
+      studio: toMobileStudioSummary({
+        ...auth.studio,
+        primaryColor: updatedStudio.primaryColor,
+      }),
       brandingFoundation: buildStudioBrandingFoundation(
         refreshedStudio || {
           id: updatedStudio.id,

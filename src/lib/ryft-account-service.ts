@@ -3,15 +3,24 @@ import { Prisma, type PaymentAccount } from "@prisma/client"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { db } from "@/lib/db"
 import {
+  canListRyftAccountPayoutMethods,
+  clearRyftPayoutMethodReadinessMetadata,
   deriveRyftAccountState,
   getRyftAccountCountry,
   getRyftBusinessName,
   isValidRyftAccountId,
+  readRyftPayoutMethodReadinessEvidence,
+  resolveRyftHostedPayoutReadiness,
+  resolveRyftAccountOnboardingFlow,
   type RyftAccountSnapshot,
+  type RyftPayoutMethodReadinessEvidence,
 } from "@/lib/ryft-account-state"
 import { createRyftClient, type RyftClient } from "@/lib/ryft/client"
 import { getRyftServerConfig } from "@/lib/ryft/config"
-import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import {
+  assertRyftMigrationReady,
+  loadStudioRyftMigrationSnapshot,
+} from "@/lib/ryft-migration-readiness"
 
 const PAYMENT_PROVIDER = "RYFT" as const
 
@@ -41,6 +50,34 @@ function toJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+function localOnboardingFlow(account: PaymentAccount) {
+  return isRecord(account.metadata) ? account.metadata.onboardingFlow : null
+}
+
+function selectPayoutMethodReadinessEvidence(
+  account: PaymentAccount,
+  incoming?: RyftPayoutMethodReadinessEvidence,
+) {
+  const stored = readRyftPayoutMethodReadinessEvidence(account.metadata, account.currency)
+  if (!incoming) return stored
+  if (normalizeCurrencyCode(incoming.currency) !== normalizeCurrencyCode(account.currency)) {
+    return stored
+  }
+  if (
+    stored &&
+    (stored.providerCreatedTimestamp > incoming.providerCreatedTimestamp ||
+      (stored.providerCreatedTimestamp === incoming.providerCreatedTimestamp &&
+        !stored.hasValidPayoutMethod && incoming.hasValidPayoutMethod))
+  ) {
+    return stored
+  }
+  return incoming
+}
+
 function normalizeLabel(value: string) {
   const label = value.trim()
   if (!label) throw new Error("Account label is required")
@@ -65,14 +102,24 @@ function provisioningMetadata(input: {
   state: string
   verificationStatus?: string | null
   remoteMetadata?: Record<string, unknown> | null
+  existingMetadata?: unknown
+  onboardingFlow?: "Hosted" | "NonHosted" | null
+  payoutMethodReadiness?: RyftPayoutMethodReadinessEvidence | null
   error?: unknown
 }) {
   const errorMessage = input.error instanceof Error ? input.error.message : null
+  const existingMetadata = isRecord(input.existingMetadata) ? input.existingMetadata : {}
   return toJson({
-    onboardingFlow: "Hosted",
+    ...existingMetadata,
+    onboardingFlow:
+      input.onboardingFlow ||
+      (existingMetadata.onboardingFlow === "NonHosted" ? "NonHosted" : "Hosted"),
     provisioningState: input.state,
     verificationStatus: input.verificationStatus || null,
     providerMetadata: input.remoteMetadata || null,
+    ...(input.payoutMethodReadiness
+      ? { payoutMethodReadiness: input.payoutMethodReadiness }
+      : {}),
     ...(errorMessage ? { lastProvisioningError: errorMessage.slice(0, 500) } : {}),
   })
 }
@@ -116,31 +163,63 @@ export async function getOwnedRyftAccount(studioId: string, paymentAccountId: st
 
 export async function syncRyftAccount(
   account: PaymentAccount,
-  options: { client?: RyftClient } = {},
+  options: {
+    client?: RyftClient
+    payoutMethodReadiness?: RyftPayoutMethodReadinessEvidence
+  } = {},
 ) {
   if (account.provider !== PAYMENT_PROVIDER || !isValidRyftAccountId(account.providerAccountId)) {
     throw new Error("Ryft account has not been provisioned")
   }
 
   const client = options.client || createRyftClient()
-  const [remoteAccount, payoutMethods] = await Promise.all([
-    client.accounts.get(account.providerAccountId),
-    client.accountPayoutMethods.list(account.providerAccountId),
-  ])
-  return persistRyftAccountSnapshot(account, remoteAccount as RyftAccountSnapshot, {
-    hasValidPayoutMethod: payoutMethods.items.some(
+  // The Main Account is not permitted to list payout methods belonging to a
+  // Hosted Sub-Account. Always fetch the Account first so its onboarding flow
+  // determines whether that second API call is legal.
+  const remoteAccount = await client.accounts.get(account.providerAccountId) as RyftAccountSnapshot
+  const onboardingFlow = resolveRyftAccountOnboardingFlow(
+    remoteAccount,
+    localOnboardingFlow(account),
+  )
+  const payoutMethodReadiness = selectPayoutMethodReadinessEvidence(
+    account,
+    options.payoutMethodReadiness,
+  )
+
+  let hasValidPayoutMethod: boolean
+  if (canListRyftAccountPayoutMethods(remoteAccount, localOnboardingFlow(account))) {
+    const payoutMethods = await client.accountPayoutMethods.list(account.providerAccountId)
+    hasValidPayoutMethod = payoutMethods.items.some(
       (method) =>
         method.status === "Valid" &&
         typeof method.currency === "string" &&
-        normalizeCurrencyCode(method.currency) === normalizeCurrencyCode(account.currency)
-    ),
+        normalizeCurrencyCode(method.currency) === normalizeCurrencyCode(account.currency),
+    )
+  } else {
+    // Account/Person events do not carry the Hosted bank-account resource.
+    // Preserve positive or negative webhook evidence, falling back only to the
+    // already-known local state. An empty actionsRequired array is not proof.
+    hasValidPayoutMethod = resolveRyftHostedPayoutReadiness(remoteAccount, {
+      evidence: payoutMethodReadiness?.hasValidPayoutMethod,
+      current: account.payoutsEnabled,
+    })
+  }
+
+  return persistRyftAccountSnapshot(account, remoteAccount, {
+    hasValidPayoutMethod,
+    onboardingFlow,
+    payoutMethodReadiness,
   })
 }
 
 export async function persistRyftAccountSnapshot(
   account: PaymentAccount,
   remoteAccount: RyftAccountSnapshot,
-  options: { hasValidPayoutMethod?: boolean } = {},
+  options: {
+    hasValidPayoutMethod?: boolean
+    onboardingFlow?: "Hosted" | "NonHosted" | null
+    payoutMethodReadiness?: RyftPayoutMethodReadinessEvidence | null
+  } = {},
 ) {
   if (remoteAccount.id !== account.providerAccountId) {
     throw new Error("Ryft account response did not match the requested account")
@@ -166,6 +245,9 @@ export async function persistRyftAccountSnapshot(
         state: "PROVISIONED",
         verificationStatus: state.verificationStatus,
         remoteMetadata: remoteAccount.metadata,
+        existingMetadata: account.metadata,
+        onboardingFlow: options.onboardingFlow,
+        payoutMethodReadiness: options.payoutMethodReadiness,
       }),
     },
   })
@@ -175,6 +257,11 @@ export async function createHostedRyftStudioAccount(input: CreateStudioAccountIn
   const label = normalizeLabel(input.label)
   const currency = normalizeAccountCurrency(input.currency)
   const country = normalizeCountry(input.country)
+  if (input.locationId && input.isDefault) {
+    throw new Error(
+      "The default Ryft account must be global; a location-assigned account cannot be the default"
+    )
+  }
   // Resolve configuration before reserving a local record. Once the provider
   // write begins, however, every failure is treated as potentially ambiguous.
   const client = input.client || createRyftClient()
@@ -194,7 +281,7 @@ export async function createHostedRyftStudioAccount(input: CreateStudioAccountIn
   const draft = await db.$transaction(async (tx) => {
     // Payment-account routing is a financial boundary. Serialize all normal
     // writers for a studio so concurrent onboarding requests cannot create two
-    // defaults or duplicate a location/currency assignment.
+    // defaults or more than one enabled route for a location.
     await tx.$queryRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ryft-routing:${studio.id}`}))::text AS "lock"`
     )
@@ -204,7 +291,6 @@ export async function createHostedRyftStudioAccount(input: CreateStudioAccountIn
         provider: PAYMENT_PROVIDER,
         providerAccountId: { startsWith: "pending_" },
         locationId: input.locationId,
-        currency,
         disabledAt: null,
       },
       orderBy: { createdAt: "desc" },
@@ -216,8 +302,14 @@ export async function createHostedRyftStudioAccount(input: CreateStudioAccountIn
         null,
       )
     }
-    const existingCount = await tx.paymentAccount.count({
-      where: { studioId: studio.id, provider: PAYMENT_PROVIDER, disabledAt: null },
+    const existingDefault = await tx.paymentAccount.findFirst({
+      where: {
+        studioId: studio.id,
+        provider: PAYMENT_PROVIDER,
+        isDefault: true,
+        disabledAt: null,
+      },
+      select: { id: true },
     })
     if (input.locationId) {
       const conflictingAssignment = await tx.paymentAccount.findFirst({
@@ -225,16 +317,19 @@ export async function createHostedRyftStudioAccount(input: CreateStudioAccountIn
           studioId: studio.id,
           provider: PAYMENT_PROVIDER,
           locationId: input.locationId,
-          currency,
           disabledAt: null,
         },
         select: { id: true },
       })
       if (conflictingAssignment) {
-        throw new Error("This location and currency already have a Ryft account")
+        throw new Error("This location already has a Ryft payment account")
       }
     }
-    const makeDefault = input.isDefault || existingCount === 0
+    // Location accounts are deliberately isolated from the global fallback.
+    // The first global account becomes the default, while a location account
+    // can never be auto-promoted merely because it was provisioned first.
+    const makeDefault =
+      input.locationId === null && (input.isDefault || existingDefault === null)
     if (makeDefault) {
       await tx.paymentAccount.updateMany({
         where: { studioId: studio.id, provider: PAYMENT_PROVIDER },
@@ -322,6 +417,8 @@ export async function createHostedRyftStudioAccount(input: CreateStudioAccountIn
         state: "PROVISIONED",
         verificationStatus: state.verificationStatus,
         remoteMetadata: remoteAccount.metadata,
+        existingMetadata: draft.metadata,
+        onboardingFlow: resolveRyftAccountOnboardingFlow(remoteAccount, "Hosted"),
       }),
     },
   })
@@ -334,54 +431,95 @@ export async function updateRyftAccountRouting(input: {
   currency?: string
   isDefault?: boolean
 }) {
-  const label = input.label === undefined ? input.account.label : normalizeLabel(input.label)
-  const currency = input.currency === undefined
-    ? input.account.currency
+  const requestedLabel = input.label === undefined ? undefined : normalizeLabel(input.label)
+  const requestedCurrency = input.currency === undefined
+    ? undefined
     : normalizeAccountCurrency(input.currency)
-  const locationId = input.locationId === undefined ? input.account.locationId : input.locationId
-  const isDefault = input.isDefault ?? input.account.isDefault
-  const currencyChanged = currency !== normalizeCurrencyCode(input.account.currency)
-
-  if (locationId) {
-    const location = await db.location.findFirst({
-      where: { id: locationId, studioId: input.account.studioId },
-      select: { id: true },
-    })
-    if (!location) throw new Error("Location not found")
-  }
 
   return db.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ryft-routing:${input.account.studioId}`}))::text AS "lock"`
     )
+    const current = await tx.paymentAccount.findFirst({
+      where: {
+        id: input.account.id,
+        studioId: input.account.studioId,
+        provider: PAYMENT_PROVIDER,
+      },
+    })
+    if (!current) throw new Error("Ryft account not found")
+
+    const label = requestedLabel ?? current.label
+    const currency = requestedCurrency ?? current.currency
+    const locationId = input.locationId === undefined ? current.locationId : input.locationId
+    const isDefault = input.isDefault ?? current.isDefault
+    const currencyChanged = currency !== normalizeCurrencyCode(current.currency)
+
+    if (locationId && isDefault) {
+      throw new Error(
+        "The default Ryft account must be global; remove the location assignment or choose another global default"
+      )
+    }
+
+    if (locationId) {
+      const location = await tx.location.findFirst({
+        where: { id: locationId, studioId: current.studioId },
+        select: { id: true },
+      })
+      if (!location) throw new Error("Location not found")
+    }
+
+    const removesCurrentGlobalDefault =
+      current.isDefault &&
+      current.locationId === null &&
+      current.disabledAt === null &&
+      (!isDefault || locationId !== null)
+    if (removesCurrentGlobalDefault) {
+      const replacementDefault = await tx.paymentAccount.findFirst({
+        where: {
+          id: { not: current.id },
+          studioId: current.studioId,
+          provider: PAYMENT_PROVIDER,
+          isDefault: true,
+          locationId: null,
+          disabledAt: null,
+        },
+        select: { id: true },
+      })
+      if (!replacementDefault) {
+        throw new Error(
+          "Another global Ryft default must be selected before demoting or reassigning this account"
+        )
+      }
+    }
+
     if (locationId) {
       const conflictingAssignment = await tx.paymentAccount.findFirst({
         where: {
-          id: { not: input.account.id },
-          studioId: input.account.studioId,
+          id: { not: current.id },
+          studioId: current.studioId,
           provider: PAYMENT_PROVIDER,
           locationId,
-          currency,
           disabledAt: null,
         },
         select: { id: true },
       })
       if (conflictingAssignment) {
-        throw new Error("This location and currency already have a Ryft account")
+        throw new Error("This location already has a Ryft payment account")
       }
     }
     if (isDefault) {
       await tx.paymentAccount.updateMany({
         where: {
-          studioId: input.account.studioId,
+          studioId: current.studioId,
           provider: PAYMENT_PROVIDER,
-          id: { not: input.account.id },
+          id: { not: current.id },
         },
         data: { isDefault: false },
       })
     }
     return tx.paymentAccount.update({
-      where: { id: input.account.id },
+      where: { id: current.id },
       data: {
         label,
         locationId,
@@ -391,7 +529,13 @@ export async function updateRyftAccountRouting(input: {
         // be re-synchronised against a valid payout method before it can take
         // another charge.
         ...(currencyChanged
-          ? { payoutsEnabled: false, onboardingComplete: false }
+          ? {
+              payoutsEnabled: false,
+              onboardingComplete: false,
+              metadata: toJson(
+                clearRyftPayoutMethodReadinessMetadata(current.metadata),
+              ),
+            }
           : {}),
       },
     })
@@ -420,36 +564,66 @@ export async function createRyftPortalLink(input: {
 
 export async function activateStudioRyftProvider(account: PaymentAccount) {
   const serverConfig = getRyftServerConfig()
+  if (!serverConfig.enabled) {
+    throw new Error("RYFT_ENABLED must be true before activation")
+  }
   if (serverConfig.environment === "production" && !serverConfig.allowProductionWrites) {
     throw new Error(
       "Ryft production writes are disabled; approve RYFT_PRODUCTION_WRITES_ENABLED before activation"
     )
   }
-  const current = await syncRyftAccount(account)
-  if (
-    current.provider !== PAYMENT_PROVIDER ||
-    !current.isDefault ||
-    !current.chargesEnabled ||
-    !current.payoutsEnabled ||
-    !current.onboardingComplete
-  ) {
-    throw new Error(
-      "A default Ryft account with verified charges and a valid payout method is required before activation"
-    )
+  if (account.provider !== PAYMENT_PROVIDER || !isValidRyftAccountId(account.providerAccountId)) {
+    throw new Error("Ryft account has not been provisioned")
   }
 
   const studio = await db.studio.findUnique({
-    where: { id: current.studioId },
-    select: { id: true, subdomain: true },
+    where: { id: account.studioId },
+    select: {
+      id: true,
+      locations: {
+        where: { isActive: true },
+        select: { id: true },
+      },
+      paymentAccounts: {
+        where: { provider: PAYMENT_PROVIDER, disabledAt: null },
+        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+      },
+    },
   })
   if (!studio) throw new Error("Studio not found")
-  // Evaluate the prospective selection before persisting it so an environment
-  // allow-list cannot leave the studio activated but unable to take payments.
-  resolvePaymentProviderForStudio({ ...studio, paymentProvider: PAYMENT_PROVIDER })
+  const requestedAccount = studio.paymentAccounts.find((candidate) => candidate.id === account.id)
+  if (!requestedAccount) throw new Error("Ryft account not found")
+  if (!requestedAccount.isDefault || requestedAccount.locationId !== null) {
+    throw new Error("Activate Ryft using the global default payment account")
+  }
 
-  await db.studio.update({
-    where: { id: current.studioId },
-    data: { paymentProvider: PAYMENT_PROVIDER, paymentProviderUpdatedAt: new Date() },
+  // Account capabilities can change remotely. Refresh every enabled,
+  // provisioned Ryft route before assessing the studio so activation cannot
+  // rely on a stale local status for a default, currency or location route.
+  const client = createRyftClient()
+  const activeLocationIds = new Set(studio.locations.map((location) => location.id))
+  await Promise.all(
+    studio.paymentAccounts
+      .filter(
+        (candidate) =>
+          isValidRyftAccountId(candidate.providerAccountId) &&
+          (candidate.locationId === null || activeLocationIds.has(candidate.locationId))
+      )
+      .map((candidate) => syncRyftAccount(candidate, { client }))
+  )
+
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ryft-routing:${studio.id}`}))::text AS "lock"`
+    )
+    const snapshot = await loadStudioRyftMigrationSnapshot(studio.id, { database: tx })
+    const assessment = assertRyftMigrationReady(snapshot)
+
+    await tx.studio.update({
+      where: { id: studio.id },
+      data: { paymentProvider: PAYMENT_PROVIDER, paymentProviderUpdatedAt: new Date() },
+    })
+    return assessment
   })
 }
 

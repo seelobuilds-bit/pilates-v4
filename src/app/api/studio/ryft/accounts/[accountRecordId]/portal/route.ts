@@ -17,8 +17,8 @@ export async function POST(_request: NextRequest, context: RouteContext) {
   if (!account) return NextResponse.json({ error: "Ryft account not found" }, { status: 404 })
 
   try {
-    const returnUrl = new URL("/studio/settings", getApplicationBaseUrl())
-    returnUrl.searchParams.set("ryft", "return")
+    const returnUrl = new URL("/studio/payments/ryft", getApplicationBaseUrl())
+    returnUrl.searchParams.set("onboarding", "return")
     returnUrl.searchParams.set("account", account.id)
     const link = await createRyftPortalLink({ account, redirectUrl: returnUrl.toString() })
     return NextResponse.json({

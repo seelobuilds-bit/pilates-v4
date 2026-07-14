@@ -3,8 +3,7 @@ import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
-import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
-import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
+import { resolveStaffClassPaymentRoute } from "@/lib/staff-class-payment-routing"
 
 export async function GET(
   request: Request,
@@ -78,6 +77,8 @@ export async function GET(
         where: { id: classSession.studioId },
         select: {
           id: true,
+          subdomain: true,
+          paymentProvider: true,
           requiresClassSwapApproval: true,
           stripeAccountId: true,
           stripeChargesEnabled: true,
@@ -137,17 +138,25 @@ export async function GET(
     ])
 
     const alertCounts = buildScheduleClientAlertCounts(classSession.bookings)
-    const resolvedPaymentCurrency = studio
-      ? resolveStripeCurrencyFromStudio(studio, {
-          locationId: classSession.location.id,
-          currency: studio.stripeCurrency,
-        })
-      : null
-    const paymentCurrency = normalizeCurrencyCode(resolvedPaymentCurrency || studio?.stripeCurrency || "usd")
+    let paymentCurrency: string | null = null
+    let paymentRouteError: string | null = null
+    if (studio) {
+      try {
+        paymentCurrency = (
+          await resolveStaffClassPaymentRoute(studio, {
+            locationId: classSession.location.id,
+          })
+        ).currency
+      } catch (error) {
+        paymentRouteError =
+          error instanceof Error ? error.message : "The class payment account is not ready"
+      }
+    }
 
     return NextResponse.json({
       ...classSession,
       paymentCurrency,
+      paymentRouteError,
       bookings: classSession.bookings.map((booking) => ({
         ...booking,
         client: {
@@ -169,5 +178,4 @@ export async function GET(
     return NextResponse.json({ error: "Failed to fetch class" }, { status: 500 })
   }
 }
-
 

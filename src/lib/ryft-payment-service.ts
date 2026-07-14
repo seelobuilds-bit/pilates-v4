@@ -28,6 +28,7 @@ import type {
 import { recordRyftStoredPaymentConsent } from "@/lib/ryft-consent-service"
 import {
   assertRyftRebillingDetail,
+  assertRyftSavedMethodSessionMatches,
   assertRyftStoredCredentialContext,
   assertRyftConfirmationMatches,
   assertRyftPaymentAmount,
@@ -1433,6 +1434,100 @@ export async function confirmRyftCheckoutPayment(input: {
   }
 }
 
+function savedMethodPaymentStatus(session: RyftPaymentSession) {
+  if (session.status === "Captured") return "SUCCEEDED" as const
+  if (session.status === "Processing" || session.status === "Approved") {
+    return "PROCESSING" as const
+  }
+  if (session.status === "Voided") return "FAILED" as const
+  return "PENDING" as const
+}
+
+function savedMethodOperationStatus(session: RyftPaymentSession) {
+  if (session.status === "Captured") return "SUCCEEDED" as const
+  if (session.status === "Voided") return "TERMINAL_FAILED" as const
+  return "REQUIRES_ACTION" as const
+}
+
+async function projectRyftSavedMethodSession(input: {
+  payment: Payment
+  operationId: string
+  session: RyftPaymentSession
+  contextKind: string
+  studioId: string
+  clientId: string
+  providerCustomerId: string
+  providerPaymentMethodId: string
+  previousPaymentSessionId: string
+}) {
+  assertRyftSavedMethodSessionMatches({
+    session: input.session,
+    payment: input.payment,
+    paymentSessionId: input.session.id,
+    studioId: input.studioId,
+    clientId: input.clientId,
+    contextKind: input.contextKind,
+    providerCustomerId: input.providerCustomerId,
+    providerPaymentMethodId: input.providerPaymentMethodId,
+    previousPaymentSessionId: input.previousPaymentSessionId,
+  })
+
+  await db.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Payment" WHERE id = ${input.payment.id} FOR UPDATE
+    `
+    if (locked.length !== 1) {
+      throw new RyftPaymentOperationError(
+        "Payment record not found while recording the saved-card charge",
+        "RYFT_PAYMENT_NOT_FOUND"
+      )
+    }
+    const current = await tx.payment.findUniqueOrThrow({
+      where: { id: input.payment.id },
+    })
+    if (
+      current.provider !== PAYMENT_PROVIDER_RYFT ||
+      current.providerAccountScopeId !== input.payment.providerAccountScopeId ||
+      Math.trunc(current.amount) !== Math.trunc(input.payment.amount) ||
+      normalizeCurrencyCode(current.currency) !==
+        normalizeCurrencyCode(input.payment.currency) ||
+      (current.providerPaymentSessionId != null &&
+        current.providerPaymentSessionId !== input.session.id) ||
+      (current.status === "SUCCEEDED" && input.session.status !== "Captured") ||
+      current.status === "REFUNDED" ||
+      current.status === "PARTIALLY_REFUNDED"
+    ) {
+      throw new RyftPaymentOperationError(
+        "The local payment changed while recording the saved-card charge",
+        "RYFT_SAVED_METHOD_PAYMENT_CHANGED",
+        true
+      )
+    }
+
+    await tx.payment.update({
+      where: { id: current.id },
+      data: {
+        providerPaymentSessionId: input.session.id,
+        providerCustomerId: input.providerCustomerId,
+        providerPaymentMethodId: input.providerPaymentMethodId,
+        status: savedMethodPaymentStatus(input.session),
+        failureMessage: input.session.lastError?.message || null,
+      },
+    })
+    await tx.paymentOperation.update({
+      where: { id: input.operationId },
+      data: {
+        status: savedMethodOperationStatus(input.session),
+        providerResourceId: input.session.id,
+        responseMetadata: { status: input.session.status },
+        completedAt: new Date(),
+        leaseOwner: null,
+        leaseExpiresAt: null,
+      },
+    })
+  })
+}
+
 export async function chargeRyftSavedPaymentMethod(input: {
   studioId: string
   clientId: string
@@ -1557,12 +1652,86 @@ export async function chargeRyftSavedPaymentMethod(input: {
   })
   if (
     operation.providerResourceId &&
-    (operation.status === "SUCCEEDED" ||
-      operation.status === "REQUIRES_ACTION" ||
-      operation.status === "TERMINAL_FAILED")
+    payment.providerPaymentSessionId &&
+    operation.providerResourceId !== payment.providerPaymentSessionId
   ) {
-    const session = await createRyftClient().paymentSessions.get(operation.providerResourceId, {
+    await db.paymentOperation.updateMany({
+      where: {
+        id: operation.id,
+        status: { in: ["RESERVED", "IN_PROGRESS", "REQUIRES_ACTION"] },
+      },
+      data: {
+        status: "RETRYABLE_FAILED",
+        lastErrorCode: "RYFT_MULTIPLE_PAYMENT_SESSIONS",
+        lastErrorMessage:
+          "The saved-card operation and local payment point at different Ryft Payment Sessions",
+        responseMetadata: {
+          operationPaymentSessionId: operation.providerResourceId,
+          localPaymentSessionId: payment.providerPaymentSessionId,
+        },
+        leaseOwner: null,
+        leaseExpiresAt: null,
+      },
+    })
+    throw new RyftPaymentOperationError(
+      "More than one Ryft Payment Session is already associated with this payment. Reconcile it before charging again.",
+      "RYFT_MULTIPLE_PAYMENT_SESSIONS",
+      true
+    )
+  }
+
+  // A Standard card-entry session remains chargeable and cannot be converted
+  // into an Unscheduled MIT. Reuse only an already-compatible saved-card
+  // session; otherwise stop before issuing a second provider write.
+  const existingPaymentSessionId =
+    operation.providerResourceId || payment.providerPaymentSessionId
+  if (existingPaymentSessionId) {
+    const session = await createRyftClient().paymentSessions.get(existingPaymentSessionId, {
       accountId: payment.providerAccountScopeId,
+    })
+    try {
+      assertRyftSavedMethodSessionMatches({
+        session,
+        payment,
+        paymentSessionId: existingPaymentSessionId,
+        studioId: input.studioId,
+        clientId: input.clientId,
+        contextKind: context.kind,
+        providerCustomerId: method.providerCustomerId,
+        providerPaymentMethodId: method.providerPaymentMethodId,
+        previousPaymentSessionId: consent.initialProviderPaymentId,
+      })
+    } catch (error) {
+      if (error instanceof RyftPaymentOperationError) {
+        await db.paymentOperation.updateMany({
+          where: { id: operation.id, status: { not: "SUCCEEDED" } },
+          data: {
+            status: operation.providerResourceId ? "TERMINAL_FAILED" : "CANCELED",
+            lastErrorCode: error.code,
+            lastErrorMessage: error.message,
+            responseMetadata: {
+              blockingPaymentSessionId: existingPaymentSessionId,
+              blockingPaymentSessionStatus: session.status,
+              source: operation.providerResourceId ? "operation" : "payment",
+            },
+            completedAt: new Date(),
+            leaseOwner: null,
+            leaseExpiresAt: null,
+          },
+        })
+      }
+      throw error
+    }
+    await projectRyftSavedMethodSession({
+      payment,
+      operationId: operation.id,
+      session,
+      contextKind: context.kind,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      providerCustomerId: method.providerCustomerId,
+      providerPaymentMethodId: method.providerPaymentMethodId,
+      previousPaymentSessionId: consent.initialProviderPaymentId,
     })
     if (session.status !== "Captured") {
       throw new RyftPaymentNotCompleteError(session.status)
@@ -1575,6 +1744,7 @@ export async function chargeRyftSavedPaymentMethod(input: {
       status: session.status,
     }
   }
+
   const claimed = await claimUnattemptedOperation(operation)
   try {
     await db.payment.update({
@@ -1605,39 +1775,26 @@ export async function chargeRyftSavedPaymentMethod(input: {
       },
       { accountId: payment.providerAccountScopeId }
     )
-    await db.$transaction([
-      db.payment.update({
-        where: { id: payment.id },
-        data: {
-          providerPaymentSessionId: session.id,
-          providerPaymentMethodId: method.providerPaymentMethodId,
-          status:
-            session.status === "Captured"
-              ? "SUCCEEDED"
-              : session.status === "Processing" || session.status === "Approved"
-                ? "PROCESSING"
-                : "PENDING",
-        },
-      }),
-      db.paymentOperation.update({
-        where: { id: claimed.id },
-        data: {
-          status:
-            session.status === "Captured"
-              ? "SUCCEEDED"
-              : session.status === "PendingAction" ||
-                  session.status === "Processing" ||
-                  session.status === "Approved"
-                ? "REQUIRES_ACTION"
-                : "TERMINAL_FAILED",
-          providerResourceId: session.id,
-          responseMetadata: { status: session.status },
-          completedAt: new Date(),
-          leaseOwner: null,
-          leaseExpiresAt: null,
-        },
-      }),
-    ])
+    // Pin the provider resource immediately so any retry reconciles this exact
+    // response instead of issuing another charge after a local projection error.
+    await db.paymentOperation.update({
+      where: { id: claimed.id },
+      data: {
+        providerResourceId: session.id,
+        responseMetadata: { status: session.status },
+      },
+    })
+    await projectRyftSavedMethodSession({
+      payment,
+      operationId: claimed.id,
+      session,
+      contextKind: context.kind,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      providerCustomerId: method.providerCustomerId,
+      providerPaymentMethodId: method.providerPaymentMethodId,
+      previousPaymentSessionId: consent.initialProviderPaymentId,
+    })
     if (session.status !== "Captured") throw new RyftPaymentNotCompleteError(session.status)
     return {
       provider: "RYFT" as const,

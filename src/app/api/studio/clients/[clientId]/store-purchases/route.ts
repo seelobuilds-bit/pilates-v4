@@ -11,10 +11,7 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntimeForRoute,
-  resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
-import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
-import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
 import {
   buildRyftStoredPaymentOperationReservation,
   chargeRyftStoredPaymentMethod,
@@ -24,8 +21,16 @@ import {
   buildProviderManualChargePaymentId,
   validateManualChargeRequestId,
 } from "@/lib/payments/manual-charge"
+import {
+  parseStorePaymentRouteExpectation,
+  resolveStorePaymentRoute,
+  storePaymentRouteMatchesExpectation,
+  storePaymentRoutingStudioSelect,
+  tryResolveStorePaymentRoute,
+  type StorePaymentRoutingStudio,
+} from "@/lib/store-payment-routing"
 
-type CollectionMethod = "CARD_ON_FILE" | "TAP_TO_PAY"
+type CollectionMethod = "CARD_ON_FILE" | "TAP_TO_PAY" | "EXTERNAL"
 
 function buildOrderNumber() {
   const now = new Date()
@@ -38,7 +43,9 @@ function buildOrderNumber() {
 
 function normalizeCollectionMethod(value: unknown): CollectionMethod | null {
   const next = String(value || "").toUpperCase()
-  return next === "CARD_ON_FILE" || next === "TAP_TO_PAY" ? (next as CollectionMethod) : null
+  return next === "CARD_ON_FILE" || next === "TAP_TO_PAY" || next === "EXTERNAL"
+    ? (next as CollectionMethod)
+    : null
 }
 
 function describeCollectionMethod(method: CollectionMethod) {
@@ -109,33 +116,14 @@ async function resolveAccess(clientId: string) {
     db.studio.findUnique({
       where: { id: studioId },
       select: {
-        id: true,
+        ...storePaymentRoutingStudioSelect,
         name: true,
-        subdomain: true,
-        paymentProvider: true,
-        country: true,
-        stripeAccountId: true,
-        stripeChargesEnabled: true,
-        backupStripeEnabled: true,
-        stripePayoutsEnabled: true,
-        stripeOnboardingComplete: true,
-        stripeCurrency: true,
-        multiStripeAccountsAllowed: true,
-        multiStripeAccountsEnabled: true,
-        stripeAccounts: {
-          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+        locations: {
+          where: { isActive: true },
+          orderBy: { name: "asc" },
           select: {
             id: true,
-            label: true,
-            stripeAccountId: true,
-            currency: true,
-            locationId: true,
-            isDefault: true,
-            chargesEnabled: true,
-            payoutsEnabled: true,
-            onboardingComplete: true,
-            disabledAt: true,
-            status: true,
+            name: true,
           },
         },
       },
@@ -176,6 +164,41 @@ async function ensureStore(studioId: string, studioName: string) {
   }
 
   return store
+}
+
+type StaffStoreRoutingStudio = StorePaymentRoutingStudio & {
+  locations: Array<{ id: string; name: string }>
+}
+
+async function buildStaffStorePaymentRouting(studio: StaffStoreRoutingStudio) {
+  const [defaultResult, locationResults] = await Promise.all([
+    tryResolveStorePaymentRoute(studio),
+    Promise.all(
+      studio.locations.map(async (location) => ({
+        location,
+        result: await tryResolveStorePaymentRoute(studio, { locationId: location.id }),
+      }))
+    ),
+  ])
+
+  const provider =
+    defaultResult.route?.provider ||
+    locationResults.find(({ result }) => result.route)?.result.route?.provider ||
+    (studio.paymentProvider === "RYFT" || studio.paymentProvider === "STRIPE"
+      ? studio.paymentProvider
+      : null)
+
+  return {
+    provider,
+    defaultRoute: defaultResult.route?.summary || null,
+    defaultRouteError: defaultResult.error,
+    locations: locationResults.map(({ location, result }) => ({
+      id: location.id,
+      name: location.name,
+      route: result.route?.summary || null,
+      error: result.error,
+    })),
+  }
 }
 
 export async function GET(
@@ -276,6 +299,14 @@ export async function GET(
         status: true,
         total: true,
         createdAt: true,
+        payment: {
+          select: {
+            currency: true,
+            provider: true,
+            providerAccountScopeId: true,
+            checkoutContext: true,
+          },
+        },
         initiatedByUser: {
           select: {
             firstName: true,
@@ -286,6 +317,10 @@ export async function GET(
       orderBy: { createdAt: "desc" },
       take: 8,
     })
+    const paymentRouting = await buildStaffStorePaymentRouting(access.studio)
+    const locationNameById = new Map(
+      access.studio.locations.map((location) => [location.id, location.name])
+    )
 
     return NextResponse.json({
       store: {
@@ -337,7 +372,33 @@ export async function GET(
           },
         })),
       })),
-      recentOrders,
+      recentOrders: recentOrders.map(({ payment, ...order }) => {
+        const checkoutContext =
+          payment?.checkoutContext &&
+          typeof payment.checkoutContext === "object" &&
+          !Array.isArray(payment.checkoutContext)
+            ? payment.checkoutContext
+            : null
+        const locationId =
+          checkoutContext && typeof checkoutContext.locationId === "string"
+            ? checkoutContext.locationId
+            : null
+        const locationName =
+          checkoutContext && typeof checkoutContext.locationName === "string"
+            ? checkoutContext.locationName
+            : null
+        return {
+          ...order,
+          currency: payment?.currency || null,
+          paymentProvider: payment?.provider || null,
+          providerAccountScopeId: payment?.providerAccountScopeId || null,
+          locationId,
+          locationName: locationId
+            ? locationNameById.get(locationId) || locationName
+            : locationName,
+        }
+      }),
+      paymentRouting,
     })
   } catch (error) {
     console.error("Failed to load client store purchases:", error)
@@ -364,6 +425,18 @@ export async function POST(
     const requestId = String(
       body?.requestId || request.headers.get("idempotency-key") || ""
     ).trim()
+    const selectedLocation = locationId
+      ? access.studio.locations.find((location) => location.id === locationId) || null
+      : null
+    let expectedPaymentRoute
+    try {
+      expectedPaymentRoute = parseStorePaymentRouteExpectation(body?.paymentRoute)
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "paymentRoute is invalid" },
+        { status: 400 }
+      )
+    }
 
     if (!studioProductId) {
       return NextResponse.json({ error: "Select a product" }, { status: 400 })
@@ -373,6 +446,18 @@ export async function POST(
     }
     if (!collectionMethod) {
       return NextResponse.json({ error: "Select how to collect payment" }, { status: 400 })
+    }
+    if (!expectedPaymentRoute) {
+      return NextResponse.json(
+        { error: "Refresh the store purchase form before selecting a payment route" },
+        { status: 400 }
+      )
+    }
+    if (access.studio.locations.length > 0 && !locationId) {
+      return NextResponse.json({ error: "Select the studio location for this sale" }, { status: 400 })
+    }
+    if (locationId && !selectedLocation) {
+      return NextResponse.json({ error: "Payment location not found" }, { status: 400 })
     }
 
     const store = await ensureStore(access.client.studioId, access.studio.name)
@@ -431,24 +516,36 @@ export async function POST(
       return NextResponse.json({ error: "Select a product option before checkout" }, { status: 400 })
     }
 
-    let paymentProvider: "STRIPE" | "RYFT"
+    let resolvedPaymentRoute: Awaited<ReturnType<typeof resolveStorePaymentRoute>>
     try {
-      paymentProvider = resolvePaymentProviderForStudio(access.studio)
+      resolvedPaymentRoute = await resolveStorePaymentRoute(access.studio, { locationId })
     } catch (error) {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Payment provider is not ready" },
+        { error: error instanceof Error ? error.message : "Payment account is not ready" },
         { status: 400 }
       )
     }
-    if (paymentProvider === "RYFT" && collectionMethod === "TAP_TO_PAY") {
+    if (
+      !storePaymentRouteMatchesExpectation(
+        resolvedPaymentRoute.summary,
+        expectedPaymentRoute
+      )
+    ) {
       return NextResponse.json(
         {
           error:
-            "Ryft Tap to Pay is not configured in this build. Use an authorized saved card or record an external collection outside this flow.",
+            "Payment routing changed after this store form loaded. Review the updated location, account and currency before trying again.",
+          paymentRouting: resolvedPaymentRoute.summary,
+          retryableWithNewRequest: true,
         },
-        { status: 400 }
+        { status: 409 }
       )
     }
+    const paymentProvider = resolvedPaymentRoute.provider
+    const stripePaymentRoute = resolvedPaymentRoute.stripeRoute
+    const ryftPaymentRoute = resolvedPaymentRoute.ryftRoute
+    const isRyftCardOnFile =
+      paymentProvider === "RYFT" && collectionMethod === "CARD_ON_FILE"
     if (paymentProvider === "RYFT") {
       try {
         validateManualChargeRequestId(requestId)
@@ -466,35 +563,21 @@ export async function POST(
     const taxAmount = 0
     const discount = 0
     const total = subtotal + shippingCost + taxAmount - discount
-    let stripePaymentRoute: ReturnType<typeof resolveStripePaymentRoute> | null = null
-    let ryftPaymentRoute: Awaited<ReturnType<typeof resolveRyftPaymentRoute>> | null = null
-    try {
-      if (paymentProvider === "RYFT") {
-        ryftPaymentRoute = await resolveRyftPaymentRoute({
-          studioId: access.studio.id,
-          locationId,
-          currency: access.studio.stripeCurrency,
-        })
-      } else {
-        stripePaymentRoute = resolveStripePaymentRoute(access.studio, {
-          locationId,
-          currency: access.studio.stripeCurrency,
-        })
-      }
-    } catch (error) {
+    const ryftAccountScopeId =
+      paymentProvider === "RYFT" ? ryftPaymentRoute?.accountScopeId || null : null
+    if (paymentProvider === "RYFT" && !ryftAccountScopeId) {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Payment account is not ready" },
+        { error: "Ryft payment account routing is unavailable" },
         { status: 400 }
       )
     }
-    const currency = normalizeCurrencyCode(
-      ryftPaymentRoute?.currency ||
-        stripePaymentRoute?.currency ||
-        access.studio.stripeCurrency ||
-        "usd"
-    )
+    const currency = normalizeCurrencyCode(resolvedPaymentRoute.summary.currency)
+    const responsePaymentRouting = {
+      ...resolvedPaymentRoute.summary,
+      locationName: selectedLocation?.name || null,
+    }
     const totalInCents = toMinorCurrencyAmount(total, currency)
-    if (paymentProvider === "RYFT" && totalInCents < 30) {
+    if (isRyftCardOnFile && totalInCents < 30) {
       return NextResponse.json(
         { error: "Ryft store charges must be at least 30 minor currency units" },
         { status: 400 }
@@ -522,6 +605,10 @@ export async function POST(
       preexistingContext &&
       typeof preexistingContext.initialProviderPaymentId === "string"
         ? preexistingContext.initialProviderPaymentId
+        : null
+    const preexistingLocationId =
+      preexistingContext && typeof preexistingContext.locationId === "string"
+        ? preexistingContext.locationId
         : null
     const orderNumber = reservedRyftPaymentId
       ? `ORD-RYFT-${reservedRyftPaymentId.slice(-12).toUpperCase()}`
@@ -556,13 +643,13 @@ export async function POST(
     }
 
     const ryftStoredMethod =
-      collectionMethod === "CARD_ON_FILE" && paymentProvider === "RYFT"
+      isRyftCardOnFile && ryftAccountScopeId
         ? await db.paymentMethodReference.findFirst({
             where: {
               studioId: access.studio.id,
               clientId: access.client.id,
               provider: "RYFT",
-              accountScopeId: ryftPaymentRoute!.accountScopeId,
+              accountScopeId: ryftAccountScopeId,
               ...(preexistingRyftPayment?.providerPaymentMethodId
                 ? {
                     providerPaymentMethodId:
@@ -600,10 +687,13 @@ export async function POST(
           })
         : null
     const ryftConsent = ryftStoredMethod?.consents[0]
+    const ryftStoredAuthority =
+      ryftStoredMethod && ryftConsent
+        ? { method: ryftStoredMethod, consent: ryftConsent }
+        : null
     if (
-      collectionMethod === "CARD_ON_FILE" &&
-      paymentProvider === "RYFT" &&
-      (!ryftStoredMethod || !ryftConsent) &&
+      isRyftCardOnFile &&
+      !ryftStoredAuthority &&
       !preexistingRyftPayment
     ) {
       return NextResponse.json(
@@ -615,30 +705,56 @@ export async function POST(
       )
     }
 
-    const buildRyftStoreChargeInput = (paymentId: string, orderId: string) => ({
-      paymentId,
-      operationKey: `client-store-purchase:${requestId}`,
+    const buildStoreCheckoutContext = (orderId: string) => ({
+      kind: "store_order" as const,
+      orderId,
       studioId: access.studio.id,
       clientId: access.client.id,
-      accountScopeId: ryftPaymentRoute!.accountScopeId,
-      providerCustomerId: ryftStoredMethod!.providerCustomerId,
-      providerPaymentMethodId: ryftStoredMethod!.providerPaymentMethodId,
-      initialProviderPaymentId: ryftConsent!.initialProviderPaymentId,
-      usage: "UNSCHEDULED" as const,
-      amountMinor: totalInCents,
+      inventoryReservationMode: "CAPTURE" as const,
+      requestId,
+      collectionMethod,
+      locationId,
+      locationName: selectedLocation?.name || null,
+      routedLocationId: resolvedPaymentRoute.summary.routedLocationId,
+      provider: paymentProvider,
+      providerAccountScopeId: resolvedPaymentRoute.summary.accountScopeId,
       currency,
-      description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
-      checkoutContext: {
-        kind: "store_order",
-        orderId,
+    })
+
+    const buildRyftStoreCheckoutContext = (orderId: string) => ({
+      ...buildStoreCheckoutContext(orderId),
+      ...(ryftStoredAuthority
+        ? {
+            initialProviderPaymentId:
+              ryftStoredAuthority.consent.initialProviderPaymentId,
+            storedCredentialUsage: "UNSCHEDULED" as const,
+            consentSource: "client_profile_store_purchase",
+          }
+        : { externalCollection: true }),
+    })
+
+    const buildRyftStoreChargeInput = (paymentId: string, orderId: string) => {
+      if (!isRyftCardOnFile || !ryftAccountScopeId || !ryftStoredAuthority) {
+        throw new Error("A reusable Ryft payment method is required for card-on-file")
+      }
+      return {
+        paymentId,
+        operationKey: `client-store-purchase:${requestId}`,
         studioId: access.studio.id,
         clientId: access.client.id,
-        requestId,
-        initialProviderPaymentId: ryftConsent!.initialProviderPaymentId,
-        storedCredentialUsage: "UNSCHEDULED",
-        consentSource: "client_profile_store_purchase",
-      },
-    })
+        accountScopeId: ryftAccountScopeId,
+        providerCustomerId: ryftStoredAuthority.method.providerCustomerId,
+        providerPaymentMethodId:
+          ryftStoredAuthority.method.providerPaymentMethodId,
+        initialProviderPaymentId:
+          ryftStoredAuthority.consent.initialProviderPaymentId,
+        usage: "UNSCHEDULED" as const,
+        amountMinor: totalInCents,
+        currency,
+        description: `${describeCollectionMethod(collectionMethod)} for ${storeProduct.customTitle || storeProduct.product.name}`.trim(),
+        checkoutContext: buildRyftStoreCheckoutContext(orderId),
+      }
+    }
 
     const orderResult = await db.$transaction(async (tx) => {
       if (reservedRyftPaymentId) {
@@ -653,7 +769,9 @@ export async function POST(
             existingPayment.provider !== "RYFT" ||
             existingPayment.studioId !== access.studio.id ||
             existingPayment.clientId !== access.client.id ||
-            existingPayment.providerAccountScopeId !== ryftPaymentRoute!.accountScopeId ||
+            existingPayment.providerAccountScopeId !== ryftAccountScopeId ||
+            existingPayment.collectionMethod !== collectionMethod ||
+            preexistingLocationId !== locationId ||
             (ryftStoredMethod &&
               existingPayment.providerPaymentMethodId !==
                 ryftStoredMethod.providerPaymentMethodId) ||
@@ -724,6 +842,34 @@ export async function POST(
         },
       })
 
+      const providerDetails =
+        paymentProvider === "RYFT"
+          ? isRyftCardOnFile
+            ? (() => {
+                if (!ryftStoredAuthority) {
+                  throw new Error(
+                    "A reusable Ryft payment method is required for card-on-file"
+                  )
+                }
+                return {
+                  providerCustomerId:
+                    ryftStoredAuthority.method.providerCustomerId,
+                  providerPaymentMethodId:
+                    ryftStoredAuthority.method.providerPaymentMethodId,
+                  checkoutContext: buildRyftStoreCheckoutContext(createdOrder.id),
+                }
+              })()
+            : {
+                providerCustomerId: null,
+                providerPaymentMethodId: null,
+                checkoutContext: buildRyftStoreCheckoutContext(createdOrder.id),
+              }
+          : {
+              stripeConnectedAccountId: stripePaymentRoute!.accountScopeId,
+              stripeProcessor: stripePaymentRoute!.processor,
+              checkoutContext: buildStoreCheckoutContext(createdOrder.id),
+            }
+
       const payment = await tx.payment.create({
         data: {
           ...(reservedRyftPaymentId ? { id: reservedRyftPaymentId } : {}),
@@ -732,6 +878,11 @@ export async function POST(
           initiatedByUserId: access.session.user.id,
           amount: totalInCents,
           currency,
+          provider: paymentProvider,
+          providerAccountScopeId:
+            paymentProvider === "RYFT"
+              ? ryftAccountScopeId
+              : stripePaymentRoute!.accountScopeId,
           status:
             collectionMethod === "CARD_ON_FILE"
               ? paymentProvider === "RYFT"
@@ -742,22 +893,7 @@ export async function POST(
           origin: "STORE",
           collectionMethod,
           cardPresent: false,
-          ...(paymentProvider === "RYFT"
-            ? {
-                provider: "RYFT" as const,
-                providerAccountScopeId: ryftPaymentRoute!.accountScopeId,
-                providerCustomerId: ryftStoredMethod!.providerCustomerId,
-                providerPaymentMethodId: ryftStoredMethod!.providerPaymentMethodId,
-                checkoutContext: buildRyftStoreChargeInput(
-                  reservedRyftPaymentId!,
-                  createdOrder.id
-                ).checkoutContext,
-              }
-            : {
-                provider: "STRIPE" as const,
-                stripeConnectedAccountId: stripePaymentRoute!.accountScopeId,
-                stripeProcessor: stripePaymentRoute!.processor,
-              }),
+          ...providerDetails,
         },
       })
 
@@ -795,7 +931,13 @@ export async function POST(
         try {
           if (orderResult.payment.status === "SUCCEEDED") {
             const fulfilled = await fulfilStorePayment(orderResult.payment.id)
-            return NextResponse.json({ ok: true, replayed: true, order: fulfilled })
+            return NextResponse.json({
+              ok: true,
+              replayed: true,
+              order: fulfilled,
+              currency,
+              paymentRouting: responsePaymentRouting,
+            })
           }
           if (!ryftStoredMethod || !ryftConsent) {
             return NextResponse.json(
@@ -833,7 +975,13 @@ export async function POST(
             )
           }
           const fulfilled = await fulfilStorePayment(orderResult.payment.id)
-          return NextResponse.json({ ok: true, replayed: orderResult.replayed, order: fulfilled })
+          return NextResponse.json({
+            ok: true,
+            replayed: orderResult.replayed,
+            order: fulfilled,
+            currency,
+            paymentRouting: responsePaymentRouting,
+          })
         } catch (error) {
           const currentPayment = await db.payment.findUnique({
             where: { id: orderResult.payment.id },
@@ -959,6 +1107,8 @@ export async function POST(
 
         return NextResponse.json({
           ok: true,
+          currency,
+          paymentRouting: responsePaymentRouting,
           order: {
             id: updatedOrder.id,
             orderNumber: updatedOrder.orderNumber,
@@ -1001,6 +1151,8 @@ export async function POST(
 
     return NextResponse.json({
       ok: true,
+      currency,
+      paymentRouting: responsePaymentRouting,
       order: {
         id: currentOrder.id,
         orderNumber: currentOrder.orderNumber,

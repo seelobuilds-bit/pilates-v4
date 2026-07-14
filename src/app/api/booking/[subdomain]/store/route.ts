@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import {
+  resolveConfiguredStoreCurrency,
+  storePaymentRoutingStudioSelect,
+  tryResolveStorePaymentRoute,
+} from "@/lib/store-payment-routing"
 
 // GET - Fetch public store data for customers
 export async function GET(
@@ -14,7 +19,10 @@ export async function GET(
     // Find studio by subdomain
     const studio = await db.studio.findFirst({
       where: { subdomain },
-      select: { id: true, name: true, stripeCurrency: true }
+      select: {
+        ...storePaymentRoutingStudioSelect,
+        name: true,
+      },
     })
 
     if (!studio) {
@@ -121,6 +129,12 @@ export async function GET(
 
     // Group products by category
     const categories = [...new Set(products.map(p => p.category))]
+    // The public store has no location selector, so checkout always uses the
+    // studio's default provider route. Resolve that same route here so the
+    // price customers see is denominated in the currency they will be charged.
+    const paymentRouting = await tryResolveStorePaymentRoute(studio)
+    const currency =
+      paymentRouting.route?.summary.currency || resolveConfiguredStoreCurrency(studio)
 
     return NextResponse.json({
       store: {
@@ -129,7 +143,10 @@ export async function GET(
         logoUrl: store.logoUrl,
         bannerUrl: store.bannerUrl,
         accentColor: store.accentColor || "#e3120b",
-        currency: studio.stripeCurrency || "usd",
+        currency,
+        paymentProvider: paymentRouting.route?.provider || studio.paymentProvider,
+        paymentsReady: paymentRouting.route?.summary.chargesEnabled === true,
+        paymentRoutingError: paymentRouting.error,
         showOnBookingEmbed: store.showOnBookingEmbed,
         freeShippingThreshold: store.freeShippingThreshold,
         flatShippingRate: store.flatShippingRate,
@@ -145,8 +162,6 @@ export async function GET(
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
-
-
 
 
 

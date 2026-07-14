@@ -9,6 +9,7 @@ import { unstable_cache } from "next/cache"
 import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
 import { standalonePaymentRevenue } from "@/lib/reporting/standalone-payments"
 import { resolveStudioReportTimeZone } from "@/lib/reporting/studio-report-timezone"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 import { getDatePartsInTimeZone, normalizeTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import type { BookingStatus } from "@prisma/client"
 
@@ -200,9 +201,33 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       where: { id: studioId },
       select: {
         stripeCurrency: true,
+        country: true,
+        paymentProvider: true,
         timezone: true,
         multiStripeAccountsAllowed: true,
         multiStripeAccountsEnabled: true,
+        paymentAccounts: {
+          where: {
+            provider: "RYFT",
+            providerAccountId: { startsWith: "ac_" },
+            status: "ACTIVE",
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: null,
+          },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
         stripeAccounts: {
           where: {
             disabledAt: null,
@@ -217,7 +242,9 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
       },
     })
 
-    const studioCurrency = (studio?.stripeCurrency || "usd").toLowerCase()
+    const studioCurrency = studio?.paymentProvider === "RYFT"
+      ? resolveProviderDefaultCurrency(studio)
+      : (studio?.stripeCurrency || "usd").toLowerCase()
     const studioTimezone = dashboardTimeZone || studio?.timezone || null
     const [paymentCurrencyRows, locationOptions, selectedLocation] = await runDbQueries([
       () => db.payment.findMany({
@@ -242,7 +269,9 @@ const getCachedStudioDashboardSnapshot = unstable_cache(
         studioCurrency,
         ...paymentCurrencyRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
         ...(
-          studio?.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
+          studio?.paymentProvider === "RYFT"
+            ? studio.paymentAccounts.map((account) => account.currency.toLowerCase())
+            : studio?.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
             ? studio.stripeAccounts
                 .filter((account) => account.chargesEnabled && account.onboardingComplete)
                 .map((account) => account.currency?.toLowerCase())

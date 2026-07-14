@@ -95,12 +95,15 @@ const content = `# ${manifest?.appRelease?.appDisplayName || manifest?.studio?.n
 
 ## Payment Readiness
 
-- Multiple Stripe access: ${manifest?.payments?.multiStripeAccountsAllowed ? "allowed" : "restricted"}
-- Multiple Stripe accounts: ${manifest?.payments?.multiStripeAccountsEnabled ? "enabled" : "disabled"}
+- Provider: ${manifest?.payments?.provider || manifest?.studio?.paymentProvider || "STRIPE"}
+- Multi-account routing: ${(manifest?.payments?.multiAccountRoutingEnabled ?? manifest?.payments?.multiStripeAccountsEnabled) ? "configured" : "single account"}
+${(manifest?.payments?.provider || manifest?.studio?.paymentProvider || "STRIPE") === "STRIPE"
+  ? `- Legacy Stripe multi-account access: ${manifest?.payments?.multiStripeAccountsAllowed ? "allowed" : "restricted"}`
+  : "- Ryft routes: configured directly by location and currency"}
 - Default currency: ${manifest?.payments?.defaultCurrency || manifest?.studio?.currency || "<unset>"}
-- Charge-ready: ${manifest?.payments?.ready ? "yes" : "no"}
+- Provider routing ready: ${manifest?.payments?.ready ? "yes" : "no"}
 ${Array.isArray(manifest?.payments?.accounts) && manifest.payments.accounts.length
-  ? manifest.payments.accounts.map((account) => `- ${account.label || "Payment account"}: ${account.currency || "<currency unset>"}${account.locationName ? ` / ${account.locationName}` : ""} / ${account.status || "unknown"} / ${account.chargesEnabled ? "charges enabled" : "charges disabled"} / ${account.onboardingComplete ? "onboarding complete" : "onboarding incomplete"} / acct ****${account.accountIdLast4 || "????"}`).join("\n")
+  ? manifest.payments.accounts.map((account) => `- ${account.label || "Payment account"}: ${account.provider || manifest?.payments?.provider || "payment provider"} / ${account.currency || "<currency unset>"}${account.locationName ? ` / ${account.locationName}` : ""} / ${account.status || "unknown"} / ${(account.ready ?? account.chargesEnabled) ? "ready" : "not ready"} / account ****${account.providerAccountIdLast4 || account.accountIdLast4 || "????"}`).join("\n")
   : "- Accounts: <none configured>"}
 
 ## Generated Outputs

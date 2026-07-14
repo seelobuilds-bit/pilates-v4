@@ -1681,6 +1681,8 @@ async function handleClassBookingSubscriptionInvoicePayment(
           amount: invoice.amount_paid || invoice.amount_due || 0,
           currency,
           status: "SUCCEEDED",
+          provider: "STRIPE",
+          providerAccountScopeId: context.accountScopeId,
           stripePaymentIntentId: paymentIntentId,
           stripeConnectedAccountId: context.accountScopeId || undefined,
           stripeProcessor: context.processor,

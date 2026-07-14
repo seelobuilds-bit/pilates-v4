@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Plus, Clock, Users } from "lucide-react"
 import { formatCurrency, getCurrencySymbol } from "@/lib/utils"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 
 export default async function ClassesPage() {
   const session = await getSession()
@@ -29,11 +30,29 @@ export default async function ClassesPage() {
     }),
     db.studio.findUnique({
       where: { id: session.user.studioId },
-      select: { stripeCurrency: true },
+      select: {
+        paymentProvider: true,
+        stripeCurrency: true,
+        country: true,
+        paymentAccounts: {
+          where: { provider: "RYFT", disabledAt: null },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
+      },
     }),
   ])
 
-  const studioCurrency = studio?.stripeCurrency || "usd"
+  const studioCurrency = studio ? resolveProviderDefaultCurrency(studio) : "usd"
   const currencySymbol = getCurrencySymbol(studioCurrency)
 
   return (

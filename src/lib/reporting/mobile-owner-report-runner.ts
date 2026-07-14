@@ -3,6 +3,7 @@ import { buildMobileOwnerSeries } from "./mobile-owner-report-series"
 import { type MobileReportsPayload } from "./mobile-report-payload"
 import { buildStudioOwnerWindowMetrics } from "./studio-owner-window-metrics"
 import type { StoreRevenueOrderLike } from "./store-revenue"
+import type { StandaloneReportPayment } from "./standalone-payments"
 
 type StudioSummary = MobileReportsPayload["studio"]
 
@@ -32,6 +33,8 @@ type OwnerBaseData = {
   previousBookings: Parameters<typeof buildStudioOwnerWindowMetrics>[0]["previousBookings"]
   storeOrders?: StoreRevenueOrderLike[]
   previousStoreOrders?: StoreRevenueOrderLike[]
+  payments?: StandaloneReportPayment[]
+  previousPayments?: StandaloneReportPayment[]
   classSessions: OwnerSession[]
   studioClients: Array<{ createdAt: Date }>
   newClients: number
@@ -53,6 +56,8 @@ export function runMobileOwnerReport(args: {
     previousBookings: args.currentBase.previousBookings,
     currentStoreOrders: args.currentBase.storeOrders,
     previousStoreOrders: args.currentBase.previousStoreOrders,
+    currentPayments: args.currentBase.payments,
+    previousPayments: args.currentBase.previousPayments,
     currentSessions: args.currentBase.classSessions,
     previousSessions: args.previousSessions,
     currentNewClients: args.currentBase.newClients,
@@ -65,6 +70,7 @@ export function runMobileOwnerReport(args: {
     endDate: args.periodEnd,
     bookings: args.currentBase.bookings,
     storeOrders: args.currentBase.storeOrders,
+    payments: args.currentBase.payments,
     sessions: args.currentBase.classSessions,
     newClients: args.currentBase.studioClients,
   })

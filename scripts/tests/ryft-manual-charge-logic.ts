@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import {
   buildProviderManualChargePaymentId,
   validateManualChargeRequestId,
@@ -24,5 +26,15 @@ assert.notEqual(
   "different payment flows must not share a reservation even if a request id is reused"
 )
 assert.throws(() => validateManualChargeRequestId("short"), /stable requestId/)
+
+const dashboardChargeRoute = readFileSync(
+  join(process.cwd(), "src/app/api/studio/stripe/charge/route.ts"),
+  "utf8"
+)
+assert.match(
+  dashboardChargeRoute,
+  /resolveRyftPaymentAccountRoute\([\s\S]*locationId: input\.locationId/,
+  "dashboard off-session charges should resolve Ryft accounts without browser SDK configuration"
+)
 
 console.log("Ryft manual charge idempotency logic passed")

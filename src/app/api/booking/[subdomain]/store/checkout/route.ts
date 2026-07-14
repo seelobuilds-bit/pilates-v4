@@ -63,6 +63,14 @@ export async function POST(
     const body = await request.json()
     const items = Array.isArray(body?.items) ? (body.items as CheckoutItemInput[]) : []
     const customer = (body?.customer || {}) as Partial<CheckoutCustomerInput>
+    const rawExpectedCurrency = body?.currency
+    const expectedCurrency =
+      typeof rawExpectedCurrency === "string" && /^[a-z]{3}$/i.test(rawExpectedCurrency.trim())
+        ? normalizeCurrencyCode(rawExpectedCurrency)
+        : null
+    if (rawExpectedCurrency !== undefined && !expectedCurrency) {
+      return NextResponse.json({ error: "Payment currency is invalid" }, { status: 400 })
+    }
 
     if (items.length === 0) {
       return NextResponse.json({ error: "Cart is empty" }, { status: 400 })
@@ -296,7 +304,7 @@ export async function POST(
       try {
         ryftRoute = await resolveRyftPaymentRoute({
           studioId: studio.id,
-          currency: studio.stripeCurrency,
+          ...(expectedCurrency ? { currency: expectedCurrency } : {}),
         })
       } catch (error) {
         return NextResponse.json(

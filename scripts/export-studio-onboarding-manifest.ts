@@ -32,9 +32,38 @@ async function main() {
       primaryColor: true,
       logoUrl: true,
       logoScale: true,
+      paymentProvider: true,
       stripeCurrency: true,
       multiStripeAccountsAllowed: true,
       multiStripeAccountsEnabled: true,
+      locationScopedCreditsEnabled: true,
+      paymentAccounts: {
+        where: { provider: "RYFT" },
+        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          provider: true,
+          providerAccountId: true,
+          label: true,
+          currency: true,
+          country: true,
+          businessName: true,
+          isDefault: true,
+          status: true,
+          chargesEnabled: true,
+          payoutsEnabled: true,
+          detailsSubmitted: true,
+          onboardingComplete: true,
+          disabledAt: true,
+          locationId: true,
+          location: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      },
       stripeAccounts: {
         orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
         select: {

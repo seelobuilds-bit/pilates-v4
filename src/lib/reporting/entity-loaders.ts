@@ -4,6 +4,7 @@ import { buildClientEntityStats, mapClientCommunications } from "@/lib/reporting
 import { buildLocationEntityStats } from "@/lib/reporting/location-entity"
 import { buildTeacherEntityReportSummary } from "@/lib/reporting/teacher-entity"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 
 function pickMostCommonCurrency(
   currencyCounts: Array<{ currency: string; _count: { currency: number } }>,
@@ -467,7 +468,34 @@ export async function loadClientEntityReport(args: {
     }),
     db.studio.findUnique({
       where: { id: args.studioId },
-      select: { stripeCurrency: true, locationScopedCreditsEnabled: true },
+      select: {
+        stripeCurrency: true,
+        country: true,
+        paymentProvider: true,
+        locationScopedCreditsEnabled: true,
+        paymentAccounts: {
+          where: {
+            provider: "RYFT",
+            providerAccountId: { startsWith: "ac_" },
+            status: "ACTIVE",
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: null,
+          },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
+      },
     }),
   ])
 
@@ -482,12 +510,15 @@ export async function loadClientEntityReport(args: {
     : client.credits
   const visibleClient = visibleCredits === client.credits ? client : { ...client, credits: visibleCredits }
   const communications = mapClientCommunications(messages)
+  const displayCurrency = studio?.paymentProvider === "RYFT"
+    ? resolveProviderDefaultCurrency(studio)
+    : studio?.stripeCurrency || "usd"
   const stats = buildClientEntityStats({
     reportBookings,
     reportPayments,
     endDate: args.endDate,
     credits: visibleCredits,
-    displayCurrency: studio?.stripeCurrency || "usd",
+    displayCurrency,
   })
 
   return {
@@ -706,7 +737,33 @@ export async function loadLocationEntityReport(args: {
     }),
     db.studio.findUnique({
       where: { id: args.studioId },
-      select: { stripeCurrency: true },
+      select: {
+        stripeCurrency: true,
+        country: true,
+        paymentProvider: true,
+        paymentAccounts: {
+          where: {
+            provider: "RYFT",
+            providerAccountId: { startsWith: "ac_" },
+            status: "ACTIVE",
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: null,
+          },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
+      },
     }),
     db.studioStripeAccount.findFirst({
       where: {
@@ -734,9 +791,14 @@ export async function loadLocationEntityReport(args: {
     }),
   ])
 
-  const displayCurrency =
-    locationStripeAccount?.currency ||
-    pickMostCommonCurrency(locationCurrencyCounts, studio?.stripeCurrency)
+  const studioDefaultCurrency = studio?.paymentProvider === "RYFT"
+    ? resolveProviderDefaultCurrency(studio)
+    : studio?.stripeCurrency || "usd"
+  const locationAccountCurrency = studio?.paymentProvider === "RYFT"
+    ? studio.paymentAccounts.find((account) => account.locationId === args.locationId)?.currency
+    : locationStripeAccount?.currency
+  const displayCurrency = locationAccountCurrency ||
+    pickMostCommonCurrency(locationCurrencyCounts, studioDefaultCurrency)
 
   const stats = buildLocationEntityStats({
     classSessions,

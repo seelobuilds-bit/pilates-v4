@@ -151,7 +151,7 @@ export default function EditClassTypePage({
           fetch(`/api/demo/class-types/${resolvedParams.classTypeId}?${params.toString()}`),
           fetch("/api/demo/locations"),
           fetch("/api/demo/settings"),
-          fetch("/api/demo/stripe/accounts"),
+          fetch("/api/demo/payments/accounts"),
         ])
         
         if (!classTypeRes.ok) {
@@ -185,12 +185,26 @@ export default function EditClassTypePage({
             currencyByLocationId.set(String(account.locationId), String(account.currency).toLowerCase())
           }
         }
+        const routeCurrencyByLocationId = new Map<string, string>()
+        if (Array.isArray(stripeAccountsData?.locationRoutes)) {
+          for (const route of stripeAccountsData.locationRoutes) {
+            if (!route?.ready || !route?.locationId || !route?.currency) continue
+            routeCurrencyByLocationId.set(
+              String(route.locationId),
+              String(route.currency).toLowerCase()
+            )
+          }
+        }
+        const usesRyftRoutes = stripeAccountsData?.provider === "RYFT"
 
         if (locationsRes.ok) {
           const locData = await locationsRes.json()
           const locationsWithCurrency = locData.map((location: Location) => ({
             ...location,
-            currency: currencyByLocationId.get(location.id) || inferLocationCurrency(location, classCurrency),
+            currency: usesRyftRoutes
+              ? routeCurrencyByLocationId.get(location.id) || classCurrency
+              : currencyByLocationId.get(location.id) ||
+                inferLocationCurrency(location, classCurrency),
           }))
           setLocations(locationsWithCurrency)
           // If no locations selected yet and we have locations, select all by default

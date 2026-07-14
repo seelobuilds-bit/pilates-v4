@@ -190,6 +190,7 @@ export default function StoreCartPage({ params }: { params: Promise<{ subdomain:
             variantId: item.variantId || null,
             quantity: item.quantity,
           })),
+          currency: store?.currency,
           customer: {
             email: form.email,
             name: form.name,

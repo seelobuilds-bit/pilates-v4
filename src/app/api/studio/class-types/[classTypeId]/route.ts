@@ -6,6 +6,7 @@ import { buildClassTypeEntityResponse } from "@/lib/reporting/entity-response"
 import { loadClassTypeEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
 import { sanitizeClassBookingFlowOverrideInput } from "@/lib/booking-flow-config"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 
 const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] as const
 
@@ -33,7 +34,25 @@ export async function GET(
     }),
     db.studio.findUnique({
       where: { id: context.studioId },
-      select: { stripeCurrency: true },
+      select: {
+        paymentProvider: true,
+        stripeCurrency: true,
+        country: true,
+        paymentAccounts: {
+          where: { provider: "RYFT", disabledAt: null },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
+      },
     }),
     Promise.all([
       db.classSession.count({
@@ -69,7 +88,7 @@ export async function GET(
         upcomingSessions: lifecycleCounts[1],
         activeBookings: lifecycleCounts[2],
       },
-      currency: (studio?.stripeCurrency || "usd").toLowerCase(),
+      currency: studio ? resolveProviderDefaultCurrency(studio) : "usd",
     }
   )
 }

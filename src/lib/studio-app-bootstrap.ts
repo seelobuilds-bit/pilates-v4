@@ -1,5 +1,6 @@
 import { buildStudioBrandingFoundation, type StudioBrandingFoundation } from "./studio-branding-foundation"
 import { applyGlobalFeatureVisibility } from "./studio-feature-visibility"
+import { resolveProviderDefaultCurrency } from "./provider-default-currency"
 
 export type StudioAppBootstrapStudio = {
   id: string
@@ -51,6 +52,17 @@ type StudioAppBootstrapSource = {
   logoUrl: string | null
   logoScale: number | null
   stripeCurrency: string | null
+  paymentProvider?: string | null
+  paymentAccounts?: Array<{
+    currency: string
+    locationId: string | null
+    isDefault: boolean
+    status: string
+    chargesEnabled: boolean
+    payoutsEnabled: boolean
+    onboardingComplete: boolean
+    disabledAt: Date | null
+  }>
   invoicesEnabled?: boolean | null
   employeesEnabled?: boolean | null
   timeOffEnabled?: boolean | null
@@ -114,6 +126,7 @@ export function buildStudioAppBootstrap(args: {
   )
   const normalizedBaseUrl = appBaseUrl.trim().replace(/\/+$/, "")
   const bookingBase = `${normalizedBaseUrl}/${studio.subdomain}`
+  const currency = resolveProviderDefaultCurrency(studio)
 
   return {
     studio: {
@@ -121,7 +134,7 @@ export function buildStudioAppBootstrap(args: {
       name: studio.name,
       subdomain: studio.subdomain,
       country: studio.country || null,
-      currency: studio.stripeCurrency || null,
+      currency: currency || null,
       primaryColor: studio.primaryColor,
     },
     brandingFoundation: buildStudioBrandingFoundation(studio),

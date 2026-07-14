@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
 import { getMobileTokenTtlSeconds, isMobileAuthConfigured, signMobileToken } from "@/lib/mobile-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
+import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import {
   isTemporaryClientPasswordHash,
   unwrapTemporaryClientPasswordHash,
@@ -42,6 +43,23 @@ export async function POST(request: NextRequest) {
         subdomain: true,
         primaryColor: true,
         stripeCurrency: true,
+        paymentProvider: true,
+        country: true,
+        timezone: true,
+        paymentAccounts: {
+          where: { provider: "RYFT", disabledAt: null },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
         locationScopedCreditsEnabled: true,
       },
     })
@@ -49,6 +67,7 @@ export async function POST(request: NextRequest) {
     if (!studio) {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
+    const studioSummary = toMobileStudioSummary(studio)
 
     const user = await db.user.findUnique({
       where: { email },
@@ -90,13 +109,7 @@ export async function POST(request: NextRequest) {
             email: user.email,
             firstName: user.firstName,
             lastName: user.lastName,
-            studio: {
-              id: studio.id,
-              name: studio.name,
-              subdomain: studio.subdomain,
-              primaryColor: studio.primaryColor,
-              currency: studio.stripeCurrency,
-            },
+            studio: studioSummary,
           },
         })
       }
@@ -185,13 +198,7 @@ export async function POST(request: NextRequest) {
         credits: creditSummary.total,
         locationScopedCreditsEnabled: creditSummary.locationScoped,
         creditBalances: creditSummary.balances,
-        studio: {
-          id: studio.id,
-          name: studio.name,
-          subdomain: studio.subdomain,
-          primaryColor: studio.primaryColor,
-          currency: studio.stripeCurrency,
-        },
+        studio: studioSummary,
       },
     })
   } catch (error) {

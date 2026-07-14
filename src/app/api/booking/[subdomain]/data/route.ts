@@ -10,6 +10,10 @@ import {
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { isBackupStripeEnabledForStudio } from "@/lib/stripe-payment-processor"
 import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import {
+  isRyftPaymentAccountReady,
+  selectRyftPaymentAccount,
+} from "@/lib/ryft-payment-routing"
 
 export const dynamic = "force-dynamic"
 
@@ -32,6 +36,7 @@ export async function GET(
         timezone: true,
         logoUrl: true,
         logoScale: true,
+        country: true,
         stripeCurrency: true,
         paymentProvider: true,
         stripeChargesEnabled: true,
@@ -49,21 +54,27 @@ export async function GET(
             locationId: true,
             isDefault: true,
             chargesEnabled: true,
+            payoutsEnabled: true,
             onboardingComplete: true,
           },
         },
         paymentAccounts: {
           where: {
             provider: "RYFT",
-            disabledAt: null,
-            status: "ACTIVE",
           },
           select: {
+            id: true,
+            provider: true,
+            providerAccountId: true,
             currency: true,
             locationId: true,
             isDefault: true,
+            status: true,
             chargesEnabled: true,
+            payoutsEnabled: true,
+            detailsSubmitted: true,
             onboardingComplete: true,
+            disabledAt: true,
           },
         },
         typographyConfig: {
@@ -131,30 +142,58 @@ export async function GET(
         error,
       })
     }
-    const activeRyftAccounts = studio.paymentAccounts.filter(
-      (account) => account.chargesEnabled && account.onboardingComplete,
+    const activeRyftAccounts = studio.paymentAccounts.filter(isRyftPaymentAccountReady)
+    const defaultRyftAccount = selectRyftPaymentAccount(studio.paymentAccounts, {})
+    const configuredDefaultRyftAccount = studio.paymentAccounts.find(
+      (account) => account.isDefault && account.locationId === null && account.disabledAt === null,
     )
     const defaultRyftCurrency =
-      activeRyftAccounts.find((account) => account.isDefault)?.currency ||
-      activeRyftAccounts[0]?.currency
+      defaultRyftAccount?.currency || configuredDefaultRyftAccount?.currency
     const defaultCurrency = (
-      paymentProvider === "RYFT" ? defaultRyftCurrency || studio.stripeCurrency || "gbp" : studio.stripeCurrency || "usd"
+      paymentProvider === "RYFT"
+        ? defaultRyftCurrency || (studio.country === "IE" ? "eur" : studio.country === "US" ? "usd" : "gbp")
+        : studio.stripeCurrency || "usd"
     ).toLowerCase()
-    const configuredAccounts = paymentProvider === "RYFT" ? activeRyftAccounts : studio.stripeAccounts
+    const configuredAccounts = studio.stripeAccounts
     const configuredCurrencyByLocationId = new Map(
       configuredAccounts
         .filter((account) => account.locationId && account.currency)
         .map((account) => [account.locationId!, account.currency.toLowerCase()])
     )
-    const activePaymentAccounts = configuredAccounts.filter((account) => account.chargesEnabled && account.onboardingComplete)
-    const locationCurrencies = studio.locations.map((location) => ({
-      locationId: location.id,
-      currency: configuredCurrencyByLocationId.get(location.id) || inferLocationCurrency(location, defaultCurrency),
-    }))
+    const activePaymentAccounts =
+      paymentProvider === "RYFT"
+        ? activeRyftAccounts
+        : configuredAccounts.filter(
+            (account) => account.chargesEnabled && account.onboardingComplete
+          )
+    const locationCurrencies = studio.locations.map((location) => {
+      if (paymentProvider === "RYFT") {
+        const account = selectRyftPaymentAccount(studio.paymentAccounts, {
+          locationId: location.id,
+        })
+        return {
+          locationId: location.id,
+          currency: account?.currency.toLowerCase() || null,
+          paymentsEnabled: Boolean(account),
+          routedLocationId: account?.locationId || null,
+        }
+      }
+
+      return {
+        locationId: location.id,
+        currency:
+          configuredCurrencyByLocationId.get(location.id) ||
+          inferLocationCurrency(location, defaultCurrency),
+        paymentsEnabled: true,
+        routedLocationId: location.id,
+      }
+    })
     const paymentCurrencies = Array.from(
       new Set([
         defaultCurrency,
-        ...locationCurrencies.map((entry) => entry.currency),
+        ...locationCurrencies
+          .map((entry) => entry.currency)
+          .filter((currency): currency is string => Boolean(currency)),
         ...activePaymentAccounts.map((account) => account.currency?.toLowerCase()).filter(Boolean),
       ])
     ).sort()
@@ -200,7 +239,7 @@ export async function GET(
       paymentsEnabled:
         providerSelectionValid &&
         (paymentProvider === "RYFT"
-          ? activeRyftAccounts.length > 0
+          ? Boolean(defaultRyftAccount)
           : isBackupStripeEnabledForStudio(studio) ||
             (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
             activePaymentAccounts.length > 0),
@@ -209,7 +248,7 @@ export async function GET(
       stripeEnabled:
         providerSelectionValid &&
         (paymentProvider === "RYFT"
-          ? activeRyftAccounts.length > 0
+          ? Boolean(defaultRyftAccount)
           : isBackupStripeEnabledForStudio(studio) ||
             (studio.stripeChargesEnabled && studio.stripeOnboardingComplete) ||
             activePaymentAccounts.length > 0),

@@ -64,6 +64,26 @@ const summary = buildStudioOwnerWindowMetrics({
       payment: { status: "SUCCEEDED", refundedAmount: 0 },
     },
   ],
+  currentPayments: [
+    {
+      id: "payment-1",
+      amount: 2_000,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Reformer booking",
+      createdAt: new Date("2026-03-10T10:00:00.000Z"),
+    },
+    {
+      id: "payment-2",
+      amount: 3_000,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Tower booking",
+      createdAt: new Date("2026-03-11T10:00:00.000Z"),
+    },
+  ],
   currentSessions: [
     {
       capacity: 10,

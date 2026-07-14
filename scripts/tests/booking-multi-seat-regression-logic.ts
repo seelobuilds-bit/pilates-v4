@@ -283,8 +283,8 @@ assert.match(
 )
 assert.match(
   staffBookingHelper,
-  /mode === "existing_card"[\s\S]*paymentRoute\.currency \|\| studio\.stripeCurrency/,
-  "card-on-file staff bookings should not fall back to USD before location currency",
+  /const routedCurrency = stripePaymentRoute\?\.currency \|\| ryftPaymentRoute\?\.currency[\s\S]*mode === "existing_card"[\s\S]*routedCurrency!/,
+  "card-on-file staff bookings should use only the resolved location payment route currency",
 )
 assert.match(
   teacherClassDetailRoute,

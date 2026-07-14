@@ -51,30 +51,46 @@ export default function NewClassTypePage() {
   useEffect(() => {
     async function fetchSetupData() {
       try {
-        const [settingsRes, locationsRes, stripeAccountsRes] = await Promise.all([
+        const [settingsRes, locationsRes, paymentAccountsRes] = await Promise.all([
           fetch("/api/studio/settings"),
           fetch("/api/studio/locations"),
           fetch("/api/studio/payments/accounts"),
         ])
         if (!settingsRes.ok) return
         const data = await settingsRes.json()
-        const defaultCurrency = typeof data?.stripeCurrency === "string" ? data.stripeCurrency.toLowerCase() : "usd"
-        if (typeof data?.stripeCurrency === "string") {
-          setCurrency(defaultCurrency)
-        }
+        const paymentAccountsData = paymentAccountsRes.ok
+          ? await paymentAccountsRes.json().catch(() => null)
+          : null
+        const defaultCurrency =
+          typeof paymentAccountsData?.defaultCurrency === "string"
+            ? paymentAccountsData.defaultCurrency.toLowerCase()
+            : typeof data?.stripeCurrency === "string"
+              ? data.stripeCurrency.toLowerCase()
+              : "usd"
+        setCurrency(defaultCurrency)
         setStudioBookingFlow(
           parseStudioBookingFlowConfig(
             data?.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
           )
         )
-        const stripeAccountsData = stripeAccountsRes.ok ? await stripeAccountsRes.json() : null
         const currencyByLocationId = new Map<string, string>()
-        if (Array.isArray(stripeAccountsData?.accounts)) {
-          for (const account of stripeAccountsData.accounts) {
+        if (Array.isArray(paymentAccountsData?.accounts)) {
+          for (const account of paymentAccountsData.accounts) {
             if (!account?.locationId || !account?.currency || account.disabledAt) continue
             currencyByLocationId.set(String(account.locationId), String(account.currency).toLowerCase())
           }
         }
+        const routeCurrencyByLocationId = new Map<string, string>()
+        if (Array.isArray(paymentAccountsData?.locationRoutes)) {
+          for (const route of paymentAccountsData.locationRoutes) {
+            if (!route?.ready || !route?.locationId || !route?.currency) continue
+            routeCurrencyByLocationId.set(
+              String(route.locationId),
+              String(route.currency).toLowerCase()
+            )
+          }
+        }
+        const usesRyftRoutes = paymentAccountsData?.provider === "RYFT"
         const locationsData = locationsRes.ok ? await locationsRes.json() : null
         if (Array.isArray(locationsData)) {
           setLocations(
@@ -82,7 +98,10 @@ export default function NewClassTypePage() {
               .filter((location: LocationOption) => location?.id && location?.name && location.isActive !== false)
               .map((location: LocationOption) => ({
                 ...location,
-                currency: currencyByLocationId.get(location.id) || inferLocationCurrency(location, defaultCurrency),
+                currency: usesRyftRoutes
+                  ? routeCurrencyByLocationId.get(location.id) || defaultCurrency
+                  : currencyByLocationId.get(location.id) ||
+                    inferLocationCurrency(location, defaultCurrency),
               }))
           )
         }

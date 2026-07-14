@@ -89,10 +89,10 @@ export default function StudioInvoicesPage() {
 
     const fetchCurrency = async () => {
       try {
-        const res = await fetch("/api/studio/settings")
+        const res = await fetch("/api/studio/payments/accounts", { cache: "no-store" })
         if (!res.ok) return
         const data = await res.json()
-        setCurrency((data.stripeCurrency || "usd").toLowerCase())
+        setCurrency((data.defaultCurrency || "usd").toLowerCase())
       } catch (error) {
         console.error("Failed to fetch studio currency:", error)
       }
@@ -768,7 +768,6 @@ function InvoiceList({
     </div>
   )
 }
-
 
 
 

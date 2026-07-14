@@ -50,6 +50,7 @@ interface Studio {
   name: string
   subdomain: string
   primaryColor: string
+  paymentProvider: "STRIPE" | "RYFT"
   backupStripeEnabled: boolean
   multiStripeAccountsAllowed: boolean
   multiStripeAccountsEnabled: boolean
@@ -111,6 +112,8 @@ interface StudioOnboardingManifestPreview {
     appBaseUrl: string
   }
   payments?: {
+    provider: "STRIPE" | "RYFT"
+    multiAccountRoutingEnabled: boolean
     multiStripeAccountsAllowed: boolean
     multiStripeAccountsEnabled: boolean
     locationScopedCreditsEnabled: boolean
@@ -118,13 +121,19 @@ interface StudioOnboardingManifestPreview {
     defaultCurrency: string | null
     accounts: Array<{
       id: string
+      provider: "STRIPE" | "RYFT"
       label: string
+      locationId: string | null
       locationName: string | null
       currency: string
       isDefault: boolean
       status: string
+      ready: boolean
       chargesEnabled: boolean
+      payoutsEnabled: boolean
+      detailsSubmitted: boolean
       onboardingComplete: boolean
+      providerAccountIdLast4: string
       accountIdLast4: string
     }>
   }
@@ -194,6 +203,8 @@ interface BackupStripeControlStatus {
   subdomain: string
   enabled: boolean
   masterEnabled: boolean
+  emergencyArmed: boolean
+  paymentProvider: "STRIPE" | "RYFT"
   configurationReady: boolean
   accountVerified: boolean
   accountVerificationError: string | null
@@ -669,7 +680,9 @@ export default function StudioDetailPage({
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed,
+          ...(studio.paymentProvider === "STRIPE" && !studio.backupStripeEnabled
+            ? { multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed }
+            : {}),
           locationScopedCreditsEnabled: studio.locationScopedCreditsEnabled,
         }),
       })
@@ -699,6 +712,12 @@ export default function StudioDetailPage({
         : `Disable emergency backup Stripe for ${studio.name}? New attempts will return to primary routing, but payment attempts already created on backup Stripe may still complete.`
     )
     if (!confirmed) return
+    const reason = window.prompt(
+      enabled
+        ? "Briefly record why Ryft is being moved to emergency Stripe routing:"
+        : "Briefly record why this studio is returning from emergency Stripe to Ryft:"
+    )?.trim()
+    if (!reason) return
 
     setTogglingBackupStripe(true)
     try {
@@ -706,7 +725,7 @@ export default function StudioDetailPage({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify({ enabled, reason }),
       })
       const data = await res.json().catch(() => ({ error: "Failed to update backup Stripe" }))
       if (!res.ok) {
@@ -718,7 +737,13 @@ export default function StudioDetailPage({
 
       setBackupStripeControl(data)
       setStudio((current) =>
-        current ? { ...current, backupStripeEnabled: data.enabled === true } : current
+        current
+          ? {
+              ...current,
+              backupStripeEnabled: data.enabled === true,
+              paymentProvider: data.paymentProvider === "STRIPE" ? "STRIPE" : "RYFT",
+            }
+          : current
       )
     } catch (error) {
       console.error("Error updating backup Stripe:", error)
@@ -958,17 +983,25 @@ export default function StudioDetailPage({
                         ? "BACKUP ACTIVE"
                         : backupStripeControl?.effectiveRouting === "BLOCKED"
                           ? "BACKUP BLOCKED"
-                          : "PRIMARY ACTIVE"}
+                          : backupStripeControl?.paymentProvider === "RYFT"
+                            ? "RYFT ACTIVE"
+                            : "STRIPE PRIMARY"}
                     </Badge>
                   </div>
                   <CardDescription className="mt-2">
-                    Routes new payment attempts for this studio through the standalone backup account. Existing payments, refunds, and webhooks stay with the account that created them.
+                    HQ-only failover for new attempts. Enabling this moves the studio from Ryft to the standalone backup account; disabling it first re-runs the full Ryft readiness gate. Existing payments, refunds, and webhooks stay with the provider that created them.
                   </CardDescription>
                 </div>
                 <Switch
                   checked={backupStripeControl?.enabled ?? studio.backupStripeEnabled}
                   onCheckedChange={handleBackupStripeToggle}
-                  disabled={backupStripeControlLoading || togglingBackupStripe}
+                  disabled={
+                    backupStripeControlLoading ||
+                    togglingBackupStripe ||
+                    (backupStripeControl?.enabled !== true &&
+                      (backupStripeControl?.masterEnabled !== true ||
+                        backupStripeControl?.emergencyArmed !== true))
+                  }
                   aria-label={`Toggle emergency backup Stripe for ${studio.name}`}
                 />
               </div>
@@ -985,7 +1018,9 @@ export default function StudioDetailPage({
                     <div className="rounded-lg border border-amber-100 bg-white p-3">
                       <p className="font-medium text-gray-900">Global switch</p>
                       <p className="mt-1 text-gray-600">
-                        {backupStripeControl.masterEnabled ? "Armed in Vercel" : "Off in Vercel"}
+                        {backupStripeControl.masterEnabled && backupStripeControl.emergencyArmed
+                          ? "Armed in Vercel"
+                          : "Off in Vercel"}
                       </p>
                     </div>
                     <div className="rounded-lg border border-amber-100 bg-white p-3">
@@ -1544,7 +1579,9 @@ export default function StudioDetailPage({
                     Payment Access
                   </CardTitle>
                   <CardDescription>
-                    Control whether this studio can use multiple Stripe accounts and multiple currencies.
+                    {studio.paymentProvider === "RYFT"
+                      ? "Ryft is the primary payment system. Studios can route each location and currency through its own verified Ryft account."
+                      : "This studio is currently using legacy Stripe routing. Keep this only for historical processing or an authorised emergency fallback."}
                   </CardDescription>
                 </div>
                 <Button onClick={handleSavePaymentAccess} disabled={savingPaymentAccess}>
@@ -1556,25 +1593,49 @@ export default function StudioDetailPage({
                   ) : (
                     <>
                       <Save className="mr-2 h-4 w-4" />
-                      Save Access
+                      Save Routing Settings
                     </>
                   )}
                 </Button>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4">
-                <div>
-                  <p className="font-medium text-gray-900">Allow multiple Stripe accounts and currencies</p>
-                  <p className="mt-1 text-sm text-gray-500">
-                    When off, this studio routes all payments through its single primary Stripe account and studio currency.
+              {studio.paymentProvider === "RYFT" ? (
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-medium text-gray-900">Ryft location and currency routing</p>
+                      <p className="mt-1 text-sm text-gray-600">
+                        Configure the default and location-specific accounts in the studio&apos;s Payments &amp; payouts area. HQ does not need to unlock multi-account Ryft routing.
+                      </p>
+                    </div>
+                    <Badge className={manifestPreview?.payments?.ready ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
+                      {manifestPreview?.payments?.ready ? "Ready" : "Setup needed"}
+                    </Badge>
+                  </div>
+                </div>
+              ) : studio.backupStripeEnabled ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                  <p className="font-medium text-gray-900">Emergency Stripe fallback is active</p>
+                  <p className="mt-1 text-sm text-gray-600">
+                    New attempts use the standalone emergency account shown above. Legacy multi-account Stripe settings do not control this route.
                   </p>
                 </div>
-                <Switch
-                  checked={studio.multiStripeAccountsAllowed}
-                  onCheckedChange={handlePaymentAccessChange}
-                />
-              </div>
+              ) : (
+                <div className="flex items-start justify-between gap-4 rounded-xl border border-amber-100 bg-amber-50/50 p-4">
+                  <div>
+                    <p className="font-medium text-gray-900">Legacy Stripe multi-account access</p>
+                    <p className="mt-1 text-sm text-gray-600">
+                      Allow multiple connected Stripe accounts only while this studio is deliberately routed through Stripe.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={studio.multiStripeAccountsAllowed}
+                    onCheckedChange={handlePaymentAccessChange}
+                    aria-label="Allow legacy Stripe multi-account routing"
+                  />
+                </div>
+              )}
               <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4">
                 <div>
                   <p className="font-medium text-gray-900">Keep class credits separate by location</p>
@@ -1587,19 +1648,25 @@ export default function StudioDetailPage({
                   onCheckedChange={handleLocationScopedCreditsChange}
                 />
               </div>
-              <div className="grid gap-3 text-sm md:grid-cols-2">
+              <div className="grid gap-3 text-sm md:grid-cols-3">
                 <div className="rounded-lg border border-gray-100 bg-white p-4">
-                  <p className="font-medium text-gray-900">HQ permission</p>
+                  <p className="font-medium text-gray-900">Active provider</p>
                   <p className="mt-1 text-gray-500">
-                    {studio.multiStripeAccountsAllowed ? "Enabled for this studio" : "Restricted to one account"}
+                    {studio.paymentProvider === "RYFT" ? "Ryft" : "Stripe (legacy or emergency)"}
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-100 bg-white p-4">
                   <p className="font-medium text-gray-900">Routing mode</p>
                   <p className="mt-1 text-gray-500">
-                    {studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
-                      ? "Location and currency routing active"
-                      : "Single account and studio currency"}
+                    {studio.paymentProvider === "RYFT"
+                      ? manifestPreview?.payments?.multiAccountRoutingEnabled
+                        ? "Multiple Ryft account routes configured"
+                        : "Default Ryft route"
+                      : studio.backupStripeEnabled
+                        ? "Standalone emergency Stripe account"
+                        : studio.multiStripeAccountsAllowed && studio.multiStripeAccountsEnabled
+                          ? "Legacy location and currency routing active"
+                          : "Single legacy Stripe account"}
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-100 bg-white p-4">
@@ -1923,18 +1990,22 @@ export default function StudioDetailPage({
                             : "bg-amber-100 text-amber-700"
                         }
                       >
-                        {manifestPreview.payments?.ready ? "Default account charge-ready" : "Payment setup needed"}
+                        {manifestPreview.payments?.ready
+                          ? `${manifestPreview.payments.provider === "RYFT" ? "Ryft" : "Stripe"} routing ready`
+                          : "Payment setup needed"}
                       </Badge>
                     </div>
                     <div className="rounded-xl border border-gray-100 bg-white p-4">
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <p className="text-sm font-medium text-gray-900">
-                            Multiple Stripe accounts {manifestPreview.payments?.multiStripeAccountsEnabled ? "enabled" : "disabled"}
+                            Active provider: {manifestPreview.payments?.provider === "RYFT" ? "Ryft" : "Stripe (legacy or emergency)"}
                           </p>
-                          <p className="text-xs text-gray-500">
-                            HQ access: {manifestPreview.payments?.multiStripeAccountsAllowed ? "allowed" : "restricted"}
-                          </p>
+                          {manifestPreview.payments?.provider === "STRIPE" ? (
+                            <p className="text-xs text-gray-500">
+                              Legacy multi-account access: {manifestPreview.payments.multiStripeAccountsEnabled ? "enabled" : "disabled"}
+                            </p>
+                          ) : null}
                           <p className="text-xs text-gray-500">
                             Default currency: {(manifestPreview.payments?.defaultCurrency || "not set").toUpperCase()}
                           </p>
@@ -1951,11 +2022,11 @@ export default function StudioDetailPage({
                                 <div>
                                   <p className="font-medium text-gray-900">{account.label}</p>
                                   <p className="text-xs text-gray-500">
-                                    {account.locationName || "Default studio account"} · {account.currency.toUpperCase()} · acct_...{account.accountIdLast4}
+                                    {account.locationName || "Any location"} · {account.currency.toUpperCase()} · {account.provider === "RYFT" ? "Ryft" : "Stripe"} account ending {account.providerAccountIdLast4 || account.accountIdLast4}
                                   </p>
                                 </div>
-                                <Badge className={account.chargesEnabled ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
-                                  {account.chargesEnabled ? "charge-ready" : account.status.toLowerCase()}
+                                <Badge className={account.ready ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
+                                  {account.ready ? "ready" : account.status.toLowerCase()}
                                 </Badge>
                               </div>
                               {account.isDefault ? <p className="mt-2 text-xs text-gray-500">Default fallback account</p> : null}
@@ -1964,7 +2035,9 @@ export default function StudioDetailPage({
                         </div>
                       ) : (
                         <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-                          No Stripe account records are configured yet. Connect the default account, then add location-specific accounts for multi-currency studios.
+                          {manifestPreview.payments?.provider === "RYFT"
+                            ? "No Ryft account records are configured yet. Add an Any location default, then add one verified route for each additional location or currency."
+                            : "No legacy Stripe account records are configured for this studio."}
                         </p>
                       )}
                     </div>

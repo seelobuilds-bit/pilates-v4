@@ -103,6 +103,44 @@ const data = {
       payment: { status: "REFUNDED", refundedAmount: 99 },
     },
   ],
+  standalonePayments: [
+    {
+      id: "payment-reformer",
+      amount: 3_000,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Reformer booking",
+      createdAt: new Date("2026-03-01T09:00:00.000Z"),
+      bookings: [
+        {
+          cashPaidAmountMinor: 3_000,
+          classSession: {
+            classType: { name: "Reformer" },
+            location: { id: "loc-1", name: "Dublin" },
+          },
+        },
+      ],
+    },
+    {
+      id: "payment-reformer-second-seat",
+      amount: 2_500,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Reformer booking",
+      createdAt: new Date("2026-03-01T09:05:00.000Z"),
+      bookings: [
+        {
+          cashPaidAmountMinor: 2_500,
+          classSession: {
+            classType: { name: "Reformer" },
+            location: { id: "loc-1", name: "Dublin" },
+          },
+        },
+      ],
+    },
+  ],
   classSessions,
   studioClients: [
     { id: "client-1", createdAt: new Date("2026-02-20T00:00:00.000Z"), credits: 3, isActive: true },
@@ -144,12 +182,14 @@ const revenue = buildStudioReportMetricDrilldown({
 
 assert.equal(revenue.metric.format, "currency")
 assert.equal(revenue.summary.value, 90)
-assert.equal(revenue.summary.rowCount, 4)
+assert.equal(revenue.summary.rowCount, 3)
 assert.equal(revenue.selectedLocationId, "loc-1")
 assert.equal(revenue.locations.length, 2)
 assert.equal(revenue.series.find((point) => point.date === "2026-03-01")?.value, 55)
 assert.equal(revenue.series.find((point) => point.date === "2026-03-02")?.value, 35)
 assert.equal(revenue.rows.find((row) => row.metadata?.source === "STORE")?.label, "Store order SO-1001")
+assert.equal(revenue.rows.find((row) => row.id === "revenue-payment-payment-reformer")?.label, "Reformer")
+assert.equal(revenue.rows.find((row) => row.id === "revenue-payment-payment-reformer")?.secondaryLabel, "Dublin")
 
 const grossRevenue = buildStudioReportMetricDrilldown({
   metricId: "revenue",
@@ -161,7 +201,7 @@ const grossRevenue = buildStudioReportMetricDrilldown({
 })
 
 assert.equal(grossRevenue.summary.value, 194)
-assert.equal(grossRevenue.summary.rowCount, 5)
+assert.equal(grossRevenue.summary.rowCount, 4)
 assert.equal(grossRevenue.series.find((point) => point.date === "2026-03-02")?.value, 40)
 assert.equal(grossRevenue.series.find((point) => point.date === "2026-03-03")?.value, 99)
 assert.equal(grossRevenue.rows.find((row) => row.id.includes("order-refunded"))?.value, 99)

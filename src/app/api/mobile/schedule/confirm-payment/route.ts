@@ -20,7 +20,6 @@ import {
   executeReservedPaymentRefund,
   reservePaymentRefundAttempt,
 } from "@/lib/payment-refund-service"
-import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
 import {
   confirmRyftCheckoutPayment,
   readRyftCheckoutContext,
@@ -293,23 +292,24 @@ export async function POST(request: NextRequest) {
       }
       const localContext = readRyftCheckoutContext(payment.checkoutContext)
       const locationId = contextText(localContext.locationId)
-      if (!locationId) {
+      if (
+        !locationId ||
+        contextText(localContext.studioId) !== studio.id ||
+        contextText(localContext.clientId) !== clientId
+      ) {
         return NextResponse.json(
-          { error: "Ryft payment location is missing" },
+          { error: "Ryft payment context is invalid" },
           { status: 400 }
         )
       }
-      const route = await resolveRyftPaymentRoute({
-        studioId: studio.id,
-        locationId,
-        currency: payment.currency,
-      })
-      if (route.accountScopeId !== payment.providerAccountScopeId) {
-        return NextResponse.json(
-          { error: "Ryft payment account does not match this location" },
-          { status: 409 }
-        )
-      }
+      // An in-flight payment is owned by the provider account selected when its
+      // Payment Session was created. Re-resolving today's location route here
+      // would strand a captured payment after an owner changes account routing.
+      // confirmRyftCheckoutPayment retrieves the exact session through this
+      // pinned account and verifies its amount, currency, studio, client and
+      // local Payment metadata before any booking is fulfilled.
+      const pinnedAccountScopeId = payment.providerAccountScopeId
+      const pinnedCurrency = normalizeCurrencyCode(payment.currency)
       try {
         const confirmed = await confirmRyftCheckoutPayment({
           studioId: studio.id,
@@ -318,7 +318,17 @@ export async function POST(request: NextRequest) {
           paymentSessionId,
           expectedContextKind: "mobile_booking",
         })
-        accountScopeId = route.accountScopeId
+        if (
+          confirmed.payment.providerAccountScopeId !== pinnedAccountScopeId ||
+          normalizeCurrencyCode(confirmed.payment.currency) !== pinnedCurrency ||
+          contextText(confirmed.context.locationId) !== locationId
+        ) {
+          return NextResponse.json(
+            { error: "Confirmed Ryft payment does not match its pinned checkout" },
+            { status: 409 }
+          )
+        }
+        accountScopeId = pinnedAccountScopeId
         providerPaymentId = confirmed.session.id
         providerTransactionId = confirmed.transactionId
         providerPaymentMethodId = confirmed.paymentMethodId

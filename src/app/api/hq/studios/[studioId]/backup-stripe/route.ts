@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
+import { isStripeEmergencyFallbackEnabled } from "@/lib/payments/config"
+import { activateStudioRyftProvider } from "@/lib/ryft-account-service"
 import {
   getBackupStripeConfiguration,
   isBackupStripeMasterEnabled,
@@ -13,6 +15,7 @@ type BackupStripeStudio = {
   name: string
   subdomain: string
   backupStripeEnabled: boolean
+  paymentProvider: "STRIPE" | "RYFT"
 }
 
 type AccountVerification = {
@@ -41,7 +44,11 @@ async function verifyConfiguredBackupAccount(): Promise<AccountVerification> {
 function buildControlStatus(studio: BackupStripeStudio, verification: AccountVerification) {
   const configuration = getBackupStripeConfiguration()
   const masterEnabled = isBackupStripeMasterEnabled()
+  const emergencyArmed = isStripeEmergencyFallbackEnabled()
   const blockingReasons = [
+    ...(!emergencyArmed
+      ? ["The HQ emergency provider switch is off in Vercel."]
+      : []),
     ...(!masterEnabled ? ["The global backup Stripe switch is off in Vercel."] : []),
     ...(studio.backupStripeEnabled && !masterEnabled
       ? ["This studio is still selected and would return to backup immediately if the global switch were re-armed. Turn the studio switch off first."]
@@ -58,12 +65,18 @@ function buildControlStatus(studio: BackupStripeStudio, verification: AccountVer
     subdomain: studio.subdomain,
     enabled: studio.backupStripeEnabled,
     masterEnabled,
+    emergencyArmed,
+    paymentProvider: studio.paymentProvider,
     configurationReady: configuration.chargeReady,
     accountVerified: verification.accountVerified,
     accountVerificationError: verification.accountVerificationError,
     effectiveRouting:
-      studio.backupStripeEnabled && masterEnabled
-        ? configuration.chargeReady && verification.accountVerified
+      studio.backupStripeEnabled
+        ? studio.paymentProvider === "STRIPE" &&
+          masterEnabled &&
+          emergencyArmed &&
+          configuration.chargeReady &&
+          verification.accountVerified
           ? "BACKUP"
           : "BLOCKED"
         : "PRIMARY",
@@ -82,6 +95,7 @@ async function findStudio(studioId: string) {
       name: true,
       subdomain: true,
       backupStripeEnabled: true,
+      paymentProvider: true,
     },
   })
 }
@@ -137,6 +151,16 @@ export async function PATCH(
   }
 
   const enabled = (body as { enabled: boolean }).enabled
+  const reason =
+    typeof (body as { reason?: unknown }).reason === "string"
+      ? (body as { reason: string }).reason.trim()
+      : ""
+  if (reason.length < 8 || reason.length > 500) {
+    return noStoreJson(
+      { error: "A brief emergency-routing reason (8-500 characters) is required." },
+      { status: 400 }
+    )
+  }
   const { studioId } = await params
   const studio = await findStudio(studioId)
   if (!studio) {
@@ -144,6 +168,12 @@ export async function PATCH(
   }
 
   if (enabled) {
+    if (!isStripeEmergencyFallbackEnabled()) {
+      return noStoreJson(
+        { error: "The HQ emergency provider switch is off in Vercel." },
+        { status: 409 }
+      )
+    }
     if (!isBackupStripeMasterEnabled()) {
       return noStoreJson(
         { error: "The global backup Stripe switch is off in Vercel." },
@@ -175,16 +205,53 @@ export async function PATCH(
         { status: 409 }
       )
     }
+  } else if (studio.backupStripeEnabled) {
+    const defaultRyftAccount = await db.paymentAccount.findFirst({
+      where: {
+        studioId: studio.id,
+        provider: "RYFT",
+        isDefault: true,
+        disabledAt: null,
+      },
+    })
+    if (!defaultRyftAccount) {
+      return noStoreJson(
+        {
+          error:
+            "Ryft cannot be restored because this studio has no global default Ryft account.",
+        },
+        { status: 409 }
+      )
+    }
+    try {
+      await activateStudioRyftProvider(defaultRyftAccount)
+    } catch (error) {
+      return noStoreJson(
+        {
+          error:
+            error instanceof Error
+              ? `Ryft cannot be restored: ${error.message}`
+              : "Ryft readiness checks failed.",
+        },
+        { status: 409 }
+      )
+    }
   }
 
   const updatedStudio = await db.studio.update({
     where: { id: studio.id },
-    data: { backupStripeEnabled: enabled },
+    data: {
+      backupStripeEnabled: enabled,
+      ...(enabled
+        ? { paymentProvider: "STRIPE" as const, paymentProviderUpdatedAt: new Date() }
+        : {}),
+    },
     select: {
       id: true,
       name: true,
       subdomain: true,
       backupStripeEnabled: true,
+      paymentProvider: true,
     },
   })
 
@@ -192,6 +259,9 @@ export async function PATCH(
     studioId: updatedStudio.id,
     subdomain: updatedStudio.subdomain,
     enabled,
+    previousProvider: studio.paymentProvider,
+    nextProvider: updatedStudio.paymentProvider,
+    reason,
     actorUserId: session.user.id,
   })
 

@@ -87,7 +87,14 @@ export async function POST(
     }
 
     const body = await request.json()
-    const { planId, interval } = body
+    const { planId, interval, currency: rawExpectedCurrency } = body
+    const expectedCurrency =
+      typeof rawExpectedCurrency === "string" && /^[a-z]{3}$/i.test(rawExpectedCurrency.trim())
+        ? normalizeCurrencyCode(rawExpectedCurrency)
+        : null
+    if (rawExpectedCurrency !== undefined && !expectedCurrency) {
+      return NextResponse.json({ error: "Payment currency is invalid" }, { status: 400 })
+    }
 
     if (interval !== "monthly" && interval !== "yearly") {
       return NextResponse.json({ error: "Invalid billing interval" }, { status: 400 })
@@ -97,9 +104,25 @@ export async function POST(
     const stripePaymentRoute = provider === PAYMENT_PROVIDER_RYFT
       ? null
       : resolveStripePaymentRoute(studio)
-    const ryftPaymentRoute = provider === PAYMENT_PROVIDER_RYFT
-      ? await resolveRyftPaymentRoute({ studioId: studio.id, currency: studio.stripeCurrency })
-      : null
+    let ryftPaymentRoute: Awaited<ReturnType<typeof resolveRyftPaymentRoute>> | null = null
+    if (provider === PAYMENT_PROVIDER_RYFT) {
+      try {
+        ryftPaymentRoute = await resolveRyftPaymentRoute({
+          studioId: studio.id,
+          ...(expectedCurrency ? { currency: expectedCurrency } : {}),
+        })
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : "Payment routing changed. Reload before continuing.",
+          },
+          { status: 409 }
+        )
+      }
+    }
     if (stripePaymentRoute) {
       try {
         await verifyStripePaymentRouteCanCharge(stripePaymentRoute)
@@ -244,6 +267,8 @@ export async function POST(
         amount: amountMinor,
         currency,
         status: "PENDING",
+        provider: "STRIPE",
+        providerAccountScopeId: stripePaymentRoute.accountScopeId,
         stripePaymentIntentId: paymentIntent.id,
         stripeConnectedAccountId: stripePaymentRoute.accountScopeId,
         stripeProcessor: stripePaymentRoute.processor,

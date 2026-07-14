@@ -622,7 +622,14 @@ struct ClientBookingsLiveScreen: View {
                             case .book:
                                 _ = await store.book(classSessionId: card.id)
                                 if let pendingPaymentSheet = store.pendingPaymentSheet {
-                                    paymentSheetPayload = pendingPaymentSheet
+                                    if pendingPaymentSheet.normalizedProvider != nil {
+                                        paymentSheetPayload = pendingPaymentSheet
+                                    } else {
+                                        store.clearPendingPaymentSheet()
+                                        store.setPaymentError(
+                                            "Payment setup did not identify a supported provider. No charge was attempted."
+                                        )
+                                    }
                                 }
                                 await store.load(availableDate: selectedDate)
                             case .cancel:
@@ -650,7 +657,7 @@ struct ClientBookingsLiveScreen: View {
                             case .completed:
                                 if let providerPaymentId = payload.effectiveProviderPaymentId {
                                     _ = await store.reconcileProviderPayment(
-                                        provider: payload.normalizedProvider,
+                                        provider: "RYFT",
                                         providerPaymentId: providerPaymentId,
                                         paymentId: payload.paymentId,
                                         availableDate: selectedDate
@@ -665,7 +672,7 @@ struct ClientBookingsLiveScreen: View {
                                 )
                                 if let providerPaymentId = payload.effectiveProviderPaymentId {
                                     _ = await store.reconcileProviderPayment(
-                                        provider: payload.normalizedProvider,
+                                        provider: "RYFT",
                                         providerPaymentId: providerPaymentId,
                                         paymentId: payload.paymentId,
                                         availableDate: selectedDate
@@ -683,7 +690,7 @@ struct ClientBookingsLiveScreen: View {
 #else
                     Text("Ryft checkout is unavailable in this build.")
 #endif
-                } else {
+                } else if payload.normalizedProvider == "STRIPE" {
 #if canImport(StripePaymentSheet)
                     NativeStripePaymentSheetView(payload: payload) { result in
                         Task { @MainActor in
@@ -691,7 +698,7 @@ struct ClientBookingsLiveScreen: View {
                             case .completed:
                                 if let providerPaymentId = payload.effectiveProviderPaymentId {
                                     _ = await store.confirmProviderPayment(
-                                        provider: payload.normalizedProvider,
+                                        provider: "STRIPE",
                                         providerPaymentId: providerPaymentId,
                                         paymentId: payload.paymentId,
                                         availableDate: selectedDate
@@ -711,6 +718,8 @@ struct ClientBookingsLiveScreen: View {
 #else
                     Text("Stripe checkout is unavailable in this build.")
 #endif
+                } else {
+                    Text("Payment checkout is unavailable because the provider is missing or unsupported.")
                 }
             }
             .ignoresSafeArea()

@@ -5,6 +5,7 @@ import {
   assertRyftConfirmationMatches,
   assertRyftPaymentAmount,
   assertRyftRebillingDetail,
+  assertRyftSavedMethodSessionMatches,
   assertRyftStoredCredentialContext,
   buildRyftInitialRecurringDetail,
   buildRyftCreatePaymentOperationReservation,
@@ -172,6 +173,76 @@ assert.throws(
   /does not match/
 )
 
+const matchingSavedMethodSession = {
+  session: {
+    ...matching.session,
+    status: "Captured" as const,
+    paymentType: "Unscheduled" as const,
+    captureFlow: "Automatic" as const,
+    customerDetails: { id: "cus_saved_1" },
+    previousPayment: { id: "ps_initial_1" },
+    paymentMethod: {
+      type: "Card",
+      tokenizedDetails: { id: "pmt_saved_1", stored: true },
+    },
+  },
+  payment: matching.payment,
+  paymentSessionId: "ps_1",
+  studioId: "studio_1",
+  clientId: "client_1",
+  contextKind: "booking",
+  providerCustomerId: "cus_saved_1",
+  providerPaymentMethodId: "pmt_saved_1",
+  previousPaymentSessionId: "ps_initial_1",
+}
+assert.doesNotThrow(() =>
+  assertRyftSavedMethodSessionMatches(matchingSavedMethodSession)
+)
+assert.throws(
+  () =>
+    assertRyftSavedMethodSessionMatches({
+      ...matchingSavedMethodSession,
+      session: { ...matchingSavedMethodSession.session, paymentType: "Standard" },
+    }),
+  /exact unscheduled saved-card charge/
+)
+assert.throws(
+  () =>
+    assertRyftSavedMethodSessionMatches({
+      ...matchingSavedMethodSession,
+      session: {
+        ...matchingSavedMethodSession.session,
+        previousPayment: { id: "ps_other_origin" },
+      },
+    }),
+  /exact unscheduled saved-card charge/
+)
+assert.throws(
+  () =>
+    assertRyftSavedMethodSessionMatches({
+      ...matchingSavedMethodSession,
+      session: {
+        ...matchingSavedMethodSession.session,
+        customerDetails: { id: "cus_other" },
+      },
+    }),
+  /exact unscheduled saved-card charge/
+)
+assert.throws(
+  () =>
+    assertRyftSavedMethodSessionMatches({
+      ...matchingSavedMethodSession,
+      session: {
+        ...matchingSavedMethodSession.session,
+        paymentMethod: {
+          type: "Card",
+          tokenizedDetails: { id: "pmt_other", stored: true },
+        },
+      },
+    }),
+  /exact unscheduled saved-card charge/
+)
+
 assert.deepEqual(readRyftCheckoutContext({ kind: "booking" }), { kind: "booking" })
 assert.throws(() => readRyftCheckoutContext(null), /context is missing or invalid/)
 assert.deepEqual(
@@ -209,6 +280,28 @@ assert.match(service, /if \(!usage \|\| input\.context\.requiresStoredCredential
 assert.match(service, /input\.session\.paymentType !== expectedPaymentType/)
 assert.match(service, /RYFT_INITIAL_CIT_REQUIRED/)
 assert.match(service, /consents:[\s\S]*usage: input\.usage[\s\S]*status: "ACTIVE"/)
+const savedMethodCharge = service.slice(
+  service.indexOf("export async function chargeRyftSavedPaymentMethod")
+)
+assert.ok(
+  savedMethodCharge.indexOf("const existingPaymentSessionId") <
+    savedMethodCharge.indexOf("paymentSessions.create("),
+  "a pinned Ryft session must be reconciled before any saved-card provider write"
+)
+assert.match(
+  savedMethodCharge,
+  /operation\.providerResourceId \|\| payment\.providerPaymentSessionId/
+)
+assert.match(
+  savedMethodCharge,
+  /paymentSessions\.get\(existingPaymentSessionId,[\s\S]{0,120}accountId: payment\.providerAccountScopeId/
+)
+assert.match(savedMethodCharge, /assertRyftSavedMethodSessionMatches/)
+assert.match(savedMethodCharge, /status: operation\.providerResourceId \? "TERMINAL_FAILED" : "CANCELED"/)
+assert.match(
+  savedMethodCharge,
+  /providerResourceId: session\.id,[\s\S]{0,220}projectRyftSavedMethodSession/
+)
 assert.match(consentService, /FOR UPDATE/)
 assert.match(consentService, /\(latest\?\.consentVersion \|\| 0\) \+ 1/)
 assert.doesNotMatch(

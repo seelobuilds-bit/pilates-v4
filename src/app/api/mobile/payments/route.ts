@@ -14,7 +14,7 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
-import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import { resolveRyftPaymentAccountRoute } from "@/lib/ryft-payment-routing"
 import {
   buildRyftStoredPaymentOperationReservation,
   chargeRyftStoredPaymentMethod,
@@ -36,7 +36,6 @@ const ALLOWED_STATUSES = new Set<PaymentStatus>([
 async function chargeRyftMobileClientAccount(input: {
   studioId: string
   initiatedByUserId: string | null
-  studio: { id: string; stripeCurrency: string | null }
   client: { id: string; firstName: string; lastName: string }
   amountMajor: number
   description: string | null
@@ -51,10 +50,9 @@ async function chargeRyftMobileClientAccount(input: {
       { status: 400 }
     )
   }
-  const route = await resolveRyftPaymentRoute({
+  const route = await resolveRyftPaymentAccountRoute({
     studioId: input.studioId,
     locationId: input.locationId,
-    currency: input.studio.stripeCurrency,
   })
   const currency = normalizeCurrencyCode(route.currency)
   const amount = toMinorCurrencyAmount(input.amountMajor, currency)
@@ -556,7 +554,6 @@ export async function POST(request: NextRequest) {
       return chargeRyftMobileClientAccount({
         studioId: studio.id,
         initiatedByUserId: decoded.actorType === "USER" ? decoded.sub : null,
-        studio: studioRecord,
         client,
         amountMajor,
         description,

@@ -44,6 +44,17 @@ const series = buildMobileOwnerSeries({
       payment: { status: "SUCCEEDED", refundedAmount: 3 },
     },
   ],
+  payments: [
+    {
+      id: "payment-1",
+      amount: 2_000,
+      currency: "usd",
+      status: "SUCCEEDED",
+      refundedAmount: 0,
+      description: "Class booking",
+      createdAt: new Date("2026-03-01T12:00:00.000Z"),
+    },
+  ],
   sessions: [
     {
       startTime: new Date("2026-03-01T08:00:00.000Z"),

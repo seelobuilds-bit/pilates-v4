@@ -67,24 +67,33 @@ export default function StudioBookingFlowPage() {
   async function fetchData() {
     setLoading(true)
     try {
-      const res = await fetch("/api/studio/settings", { cache: "no-store" })
+      const [res, paymentAccountsRes] = await Promise.all([
+        fetch("/api/studio/settings", { cache: "no-store" }),
+        fetch("/api/studio/payments/accounts", { cache: "no-store" }),
+      ])
       if (!res.ok) {
         setMessage({ type: "error", text: "Failed to load booking flow settings." })
         return
       }
       const data = await res.json()
+      const paymentAccountsData = paymentAccountsRes.ok
+        ? await paymentAccountsRes.json().catch(() => null)
+        : null
+      const defaultCurrency = String(
+        paymentAccountsData?.defaultCurrency || data.stripeCurrency || "usd"
+      ).toLowerCase()
       setStudio({
         name: data.name,
         subdomain: data.subdomain,
         primaryColor: typeof data.primaryColor === "string" ? data.primaryColor : "#e3120b",
-        currency: String(data.stripeCurrency || "usd").toLowerCase(),
+        currency: defaultCurrency,
         bookingFlow: parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG),
         bodyFontKey: isEmbedFontKey(data.brandingFoundation?.typography?.bodyFontKey)
           ? data.brandingFoundation.typography.bodyFontKey
           : "inter",
       })
       await Promise.all([
-        fetchLocationPricingOptions(String(data.stripeCurrency || "usd").toLowerCase()),
+        fetchLocationPricingOptions(defaultCurrency, paymentAccountsData),
         fetchCustomerVisibilityOptions(),
       ])
     } catch (error) {
@@ -95,16 +104,27 @@ export default function StudioBookingFlowPage() {
     }
   }
 
-  async function fetchLocationPricingOptions(defaultCurrency: string) {
+  async function fetchLocationPricingOptions(
+    defaultCurrency: string,
+    prefetchedAccountsData?: {
+      provider?: string
+      accounts?: unknown[]
+      locationRoutes?: unknown[]
+    } | null
+  ) {
     try {
       const [locationsRes, accountsRes] = await Promise.all([
         fetch("/api/studio/locations", { cache: "no-store" }),
-        fetch("/api/studio/payments/accounts", { cache: "no-store" }),
+        prefetchedAccountsData
+          ? Promise.resolve(null)
+          : fetch("/api/studio/payments/accounts", { cache: "no-store" }),
       ])
 
       if (!locationsRes.ok) return
       const locationsData = await locationsRes.json()
-      const accountsData = accountsRes.ok ? await accountsRes.json().catch(() => null) : null
+      const accountsData =
+        prefetchedAccountsData ||
+        (accountsRes?.ok ? await accountsRes.json().catch(() => null) : null)
       const currencyByLocation = new Map<string, string>()
       if (Array.isArray(accountsData?.accounts)) {
         for (const account of accountsData.accounts) {
@@ -113,6 +133,27 @@ export default function StudioBookingFlowPage() {
           }
         }
       }
+      const routeCurrencyByLocation = new Map<string, string>()
+      if (Array.isArray(accountsData?.locationRoutes)) {
+        for (const route of accountsData.locationRoutes) {
+          if (
+            route &&
+            typeof route === "object" &&
+            "ready" in route &&
+            route.ready === true &&
+            "locationId" in route &&
+            route.locationId &&
+            "currency" in route &&
+            route.currency
+          ) {
+            routeCurrencyByLocation.set(
+              String(route.locationId),
+              String(route.currency).toLowerCase()
+            )
+          }
+        }
+      }
+      const usesRyftRoutes = accountsData?.provider === "RYFT"
 
       if (Array.isArray(locationsData)) {
         setLocations(
@@ -121,7 +162,9 @@ export default function StudioBookingFlowPage() {
             return {
               id,
               name: String(location.name || "Location"),
-              currency: currencyByLocation.get(id) || defaultCurrency,
+              currency: usesRyftRoutes
+                ? routeCurrencyByLocation.get(id) || defaultCurrency
+                : currencyByLocation.get(id) || defaultCurrency,
               isActive: location.isActive !== false,
             }
           })

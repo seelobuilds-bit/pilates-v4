@@ -97,10 +97,29 @@ assert.match(
 assert.match(book, /currentPayment\?\.status === "PROCESSING"[\s\S]*doNotRetry: true/)
 
 assert.match(confirm, /const provider = payment\.provider/)
+assert.doesNotMatch(
+  confirm,
+  /resolveRyftPayment(?:Account)?Route\(/,
+  "confirmation must not re-resolve current routing for an in-flight payment"
+)
 assert.match(confirm, /requestedProvider && requestedProvider !== provider/)
 assert.doesNotMatch(confirm, /const currentProvider = resolvePaymentProviderForStudio/)
 assert.match(confirm, /confirmRyftCheckoutPayment\([\s\S]*expectedContextKind: "mobile_booking"/)
-assert.match(confirm, /route\.accountScopeId !== payment\.providerAccountScopeId/)
+assert.match(
+  confirm,
+  /const pinnedAccountScopeId = payment\.providerAccountScopeId[\s\S]*accountScopeId = pinnedAccountScopeId/,
+  "an in-flight mobile confirmation must keep the account selected when its Payment Session was created"
+)
+assert.match(
+  confirm,
+  /contextText\(localContext\.studioId\) !== studio\.id[\s\S]*contextText\(localContext\.clientId\) !== clientId/,
+  "the pinned local checkout context must still belong to the authenticated studio and client"
+)
+assert.match(
+  confirm,
+  /confirmed\.payment\.providerAccountScopeId !== pinnedAccountScopeId[\s\S]*normalizeCurrencyCode\(confirmed\.payment\.currency\) !== pinnedCurrency[\s\S]*contextText\(confirmed\.context\.locationId\) !== locationId/,
+  "provider confirmation must preserve the account, currency and location pinned on the Payment"
+)
 assert.match(confirm, /receivedAmountMinor !== Math\.trunc\(payment\.amount\)/)
 assert.match(confirm, /providerPaymentSessionId: providerPaymentId/)
 assert.match(confirm, /providerAccountScopeId: accountScopeId/)
@@ -110,6 +129,11 @@ assert.match(confirm, /executeReservedPaymentRefund\(decision\.refundAttemptId\)
 
 assert.match(payments, /resolvePaymentProviderForStudio\(studioRecord\)/)
 assert.match(payments, /if \(paymentProvider === "RYFT"\)/)
+assert.match(
+  payments,
+  /resolveRyftPaymentAccountRoute\([\s\S]*locationId: input\.locationId/,
+  "mobile off-session manual charges should not require Ryft browser SDK configuration"
+)
 assert.match(payments, /Ryft Tap to Pay is not configured/)
 assert.match(payments, /validateManualChargeRequestId\(input\.requestId\)/)
 assert.match(payments, /buildProviderManualChargePaymentId\([\s\S]*purpose: "mobile-manual-charge"/)

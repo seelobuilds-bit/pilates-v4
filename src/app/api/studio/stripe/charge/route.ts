@@ -12,7 +12,7 @@ import {
   resolveStripePaymentRoute,
 } from "@/lib/stripe-payment-processor"
 import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
-import { resolveRyftPaymentRoute } from "@/lib/ryft-payment-routing"
+import { resolveRyftPaymentAccountRoute } from "@/lib/ryft-payment-routing"
 import {
   buildRyftStoredPaymentOperationReservation,
   chargeRyftStoredPaymentMethod,
@@ -27,7 +27,6 @@ class ManualChargeReplayMismatchError extends Error {}
 async function chargeRyftClientAccount(input: {
   studioId: string
   initiatedByUserId: string
-  studio: { id: string; stripeCurrency: string | null }
   client: { id: string; firstName: string; lastName: string }
   amountMajor: number
   description: string | null
@@ -42,10 +41,9 @@ async function chargeRyftClientAccount(input: {
       { status: 400 }
     )
   }
-  const route = await resolveRyftPaymentRoute({
+  const route = await resolveRyftPaymentAccountRoute({
     studioId: input.studioId,
     locationId: input.locationId,
-    currency: input.studio.stripeCurrency,
   })
   const currency = normalizeCurrencyCode(route.currency)
   const amount = toMinorCurrencyAmount(input.amountMajor, currency)
@@ -461,7 +459,6 @@ export async function POST(request: NextRequest) {
       return chargeRyftClientAccount({
         studioId: auth.studioId,
         initiatedByUserId: auth.userId,
-        studio,
         client,
         amountMajor,
         description,
@@ -486,6 +483,8 @@ export async function POST(request: NextRequest) {
           amount,
           currency,
           status: "PENDING",
+          provider: "STRIPE",
+          providerAccountScopeId: paymentRoute.accountScopeId,
           description: description || "In-person collection",
           origin: "TAP_TO_PAY",
           collectionMethod: "TAP_TO_PAY",
@@ -526,6 +525,8 @@ export async function POST(request: NextRequest) {
         amount,
         currency,
         status: "PROCESSING",
+        provider: "STRIPE",
+        providerAccountScopeId: paymentRoute.accountScopeId,
         description: description || "Charge client account",
         origin: "INSTRUCTOR_CHARGE",
         collectionMethod: "CARD_ON_FILE",

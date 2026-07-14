@@ -1092,7 +1092,10 @@ enum NativeLiveMapper {
             NativeMetricPanel(
                 id: metric.id,
                 title: metric.label,
-                value: formatMetricValue(metric),
+                value: formatMetricValue(
+                    metric,
+                    currency: response.studio.currency ?? "GBP"
+                ),
                 detail: metric.changePct == 0 ? "No change yet" : formattedChange(metric.changePct),
                 tone: metricTones[metric.id] ?? .calm
             )
@@ -1609,10 +1612,11 @@ enum NativeLiveMapper {
 
     static func storeProductDetail(from response: MobileStoreProductDetailResponse) -> NativeEntityDetailSnapshot {
         let product = response.product
+        let currency = response.studio.currency ?? "GBP"
         let metrics: [NativeMetricPanel] = [
-            .init(id: "price", title: "Price", value: invoiceAmountLabel(amount: product.price, currency: "USD"), detail: product.compareAtPrice.map { "Compare \(invoiceAmountLabel(amount: $0, currency: "USD"))" } ?? "Live price", tone: .active),
+            .init(id: "price", title: "Price", value: invoiceAmountLabel(amount: product.price, currency: currency), detail: product.compareAtPrice.map { "Compare \(invoiceAmountLabel(amount: $0, currency: currency))" } ?? "Live price", tone: .active),
             .init(id: "sold", title: "Units sold", value: "\(response.stats.unitsSold)", detail: "\(response.stats.pendingFulfillmentUnits) pending", tone: .calm),
-            .init(id: "gross", title: "Gross sales", value: invoiceAmountLabel(amount: response.stats.grossSales, currency: "USD"), detail: "\(product.variants.count) variants", tone: .active),
+            .init(id: "gross", title: "Gross sales", value: invoiceAmountLabel(amount: response.stats.grossSales, currency: currency), detail: "\(product.variants.count) variants", tone: .active),
         ]
         let items: [NativeProfileItem] = [
             .init(id: "category", label: "Category", value: product.catalog.category.capitalized),
@@ -1626,7 +1630,7 @@ enum NativeLiveMapper {
                 id: item.id,
                 title: item.order.orderNumber,
                 subtitle: "\(item.order.customerName) • \(relativeTime(item.order.createdAt))",
-                detail: "\(item.quantity)x • \(invoiceAmountLabel(amount: item.totalPrice, currency: "USD"))",
+                detail: "\(item.quantity)x • \(invoiceAmountLabel(amount: item.totalPrice, currency: currency))",
                 badge: item.order.status.capitalized
             )
         }
@@ -1826,12 +1830,15 @@ enum NativeLiveMapper {
         return nil
     }
 
-    private static func formatMetricValue(_ metric: MobileReportMetric) -> String {
+    private static func formatMetricValue(
+        _ metric: MobileReportMetric,
+        currency: String
+    ) -> String {
         switch metric.format {
         case "currency":
             let formatter = NumberFormatter()
             formatter.numberStyle = .currency
-            formatter.currencyCode = "GBP"
+            formatter.currencyCode = currency
             formatter.maximumFractionDigits = metric.value.rounded() == metric.value ? 0 : 2
             return formatter.string(from: NSNumber(value: metric.value)) ?? "\(metric.value)"
         case "percent":
@@ -2029,12 +2036,13 @@ private extension NativeLiveMapper {
     }
 
     static func workspaceStore(from response: MobileStoreOverviewResponse) -> NativeEntityListSnapshot {
+        let currency = response.studio.currency ?? "GBP"
         let productRows = response.store.products.prefix(16).map { product in
             NativeEntityListRow(
                 id: product.id,
                 title: product.customTitle ?? product.product.name,
                 subtitle: product.product.category.capitalized,
-                detail: invoiceAmountLabel(amount: product.price, currency: "USD"),
+                detail: invoiceAmountLabel(amount: product.price, currency: currency),
                 badge: product.isActive ? "Active" : "Inactive"
             )
         }

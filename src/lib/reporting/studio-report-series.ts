@@ -3,7 +3,6 @@ import {
   isReportableNonRefundableCancellation,
   nonRefundableCancellationRevenueKept,
 } from "./non-refundable-cancellations"
-import { resolveBookingRevenue } from "./revenue"
 import { ratioPercentage, roundCurrency, roundTo } from "./metrics"
 import {
   type RevenueRefundMode,
@@ -102,10 +101,9 @@ function createSeriesPoint(date: string): StudioReportSeriesPoint {
 }
 
 function resolveReportedBookingRevenue(booking: SeriesBookingLike, refundMode: RevenueRefundMode) {
-  if (booking.payment) return 0
-  const gross = resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
-  if (refundMode === "gross") return gross
-  return gross
+  void booking
+  void refundMode
+  return 0
 }
 
 export function buildStudioReportSeries(args: {

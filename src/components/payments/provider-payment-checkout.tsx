@@ -44,6 +44,13 @@ export type ProviderPaymentCheckoutProps = {
   chargeSavedPaymentMethod?: () => Promise<ProviderPaymentReference>
 }
 
+type RyftCheckoutProps = Omit<
+  ProviderPaymentCheckoutProps,
+  "session" | "savedPaymentMethod" | "chargeSavedPaymentMethod"
+> & {
+  session: RyftPaymentSession
+}
+
 const REQUIRED_STORAGE_CONSENT_ERROR =
   "You must authorise card storage and future recurring or auto-renew charges before paying."
 
@@ -243,8 +250,7 @@ function RyftCheckoutForm({
   requirePaymentMethodStorage,
   storageConsentAccepted,
   onStorageConsentChange,
-}: Omit<ProviderPaymentCheckoutProps, "session"> & {
-  session: RyftPaymentSession
+}: RyftCheckoutProps & {
   requirePaymentMethodStorage: boolean
   storageConsentAccepted: boolean
   onStorageConsentChange: (accepted: boolean) => void
@@ -476,7 +482,7 @@ function RyftCheckoutForm({
   )
 }
 
-function RyftCheckout(props: Omit<ProviderPaymentCheckoutProps, "session"> & { session: RyftPaymentSession }) {
+function RyftCheckout(props: RyftCheckoutProps) {
   const { session, primaryColor = "#7c3aed", onConfirm } = props
   const paymentType = session.paymentType
   const storageConsentRequired = paymentType !== "Standard"
@@ -586,7 +592,23 @@ function RyftCheckout(props: Omit<ProviderPaymentCheckoutProps, "session"> & { s
 }
 
 export function ProviderPaymentCheckout(props: ProviderPaymentCheckoutProps) {
-  return props.session.provider === "RYFT"
-    ? <RyftCheckout {...props} session={props.session} />
-    : <StripeCheckout {...props} session={props.session} />
+  if (props.session.provider === "RYFT") {
+    // A normal Ryft checkout already owns a live Standard Payment Session.
+    // Saved-card MIT charging requires a separate Unscheduled session, so do
+    // not expose an action that could race the still-chargeable card form.
+    return (
+      <RyftCheckout
+        session={props.session}
+        amountLabel={props.amountLabel}
+        primaryColor={props.primaryColor}
+        merchantName={props.merchantName}
+        merchantCountryCode={props.merchantCountryCode}
+        summary={props.summary}
+        cancelLabel={props.cancelLabel}
+        onCancel={props.onCancel}
+        onConfirm={props.onConfirm}
+      />
+    )
+  }
+  return <StripeCheckout {...props} session={props.session} />
 }

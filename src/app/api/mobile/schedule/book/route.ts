@@ -1361,6 +1361,11 @@ async function tryBookPaidClassWithSavedCard({
         stripeConnectedAccountId: selection.paymentAccountId,
         stripeCustomerId,
         stripeProcessor: selection.stripeProcessor,
+        paymentProvider: "STRIPE",
+        providerAccountScopeId: selection.paymentAccountId,
+        providerCustomerId: stripeCustomerId,
+        providerPaymentMethodId: paymentMethodId,
+        initialProviderPaymentId: intent.id,
         expiresAfterDays: selection.packExpiresAfterDays || undefined,
       }).catch((planError) => {
         console.error("Failed to sync mobile pack auto-renew plan:", planError)
@@ -2160,7 +2165,6 @@ export async function POST(request: NextRequest) {
         ryftPaymentRoute = await resolveRyftPaymentRoute({
           studioId: studio.id,
           locationId: classSession.locationId,
-          currency: studio.stripeCurrency,
         })
         bookingSelection = resolveMobileBookingSelection({
           studio,

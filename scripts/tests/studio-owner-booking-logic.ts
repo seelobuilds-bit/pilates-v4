@@ -17,6 +17,10 @@ const studioClassPage = readSource("src/app/(dashboard)/studio/schedule/[classId
 const clientProfilePage = readSource("src/app/(dashboard)/studio/clients/[clientId]/page.tsx")
 const teacherClassPage = readSource("src/app/(dashboard)/teacher/schedule/[classId]/page.tsx")
 const teacherClientProfilePage = readSource("src/app/(dashboard)/teacher/clients/[clientId]/page.tsx")
+const studioClassDetailRoute = readSource("src/app/api/studio/schedule/[classId]/route.ts")
+const teacherClassDetailRoute = readSource("src/app/api/teacher/schedule/[classId]/route.ts")
+const ryftPaymentRouting = readSource("src/lib/ryft-payment-routing.ts")
+const staffClassPaymentRouting = readSource("src/lib/staff-class-payment-routing.ts")
 
 assert.match(
   staffBookingHelper,
@@ -65,8 +69,18 @@ assert.match(
 )
 assert.match(
   staffBookingHelper,
-  /resolvePaymentProviderForStudio\(studio\)[\s\S]*resolveRyftPaymentRoute/,
-  "saved-card staff bookings should route through the studio's selected provider",
+  /resolvePaymentProviderForStudio\(studio\)[\s\S]*resolveRyftPaymentAccountRoute/,
+  "saved-card staff bookings should use the selected provider's server-side account route",
+)
+assert.match(
+  staffBookingHelper,
+  /mode === "existing_card" && !routedCurrency[\s\S]*PAYMENT_FAILED[\s\S]*mode === "existing_card"[\s\S]*routedCurrency!\s*:/,
+  "saved-card staff bookings should fail closed instead of accepting a caller or legacy currency fallback",
+)
+assert.match(
+  staffBookingHelper,
+  /requestedCurrency[\s\S]*normalizeCurrencyCode\(requestedCurrency\) !== normalizeCurrencyCode\(routedCurrency\)[\s\S]*payment currency changed/,
+  "staff approval should be rejected if routing changed after the displayed currency was loaded",
 )
 assert.match(
   staffBookingHelper,
@@ -170,5 +184,66 @@ assert.match(
   /\/api\/teacher\/clients\/\$\{clientId\}\/bookings/,
   "teacher client profile should post bookings to the fixed-client teacher route",
 )
+
+const accountRouteResolver = ryftPaymentRouting.slice(
+  ryftPaymentRouting.indexOf("export async function resolveRyftPaymentAccountRoute"),
+  ryftPaymentRouting.indexOf(" * Browser checkout route")
+)
+assert.match(
+  accountRouteResolver,
+  /selectRyftPaymentAccount\(studio\.paymentAccounts, input\)/,
+  "server-side Ryft route resolution should use the canonical ready account selector",
+)
+assert.doesNotMatch(
+  accountRouteResolver,
+  /getRyftPublicConfig/,
+  "display and off-session Ryft routing must not require browser SDK configuration",
+)
+assert.match(
+  ryftPaymentRouting,
+  /resolveRyftPaymentRoute[\s\S]*resolveRyftPaymentAccountRoute\(input\)[\s\S]*getRyftPublicConfig/,
+  "browser checkout routing should add public configuration after resolving the account route",
+)
+assert.match(
+  staffClassPaymentRouting,
+  /provider === PAYMENT_PROVIDER_RYFT[\s\S]*resolveRyftPaymentAccountRoute\([\s\S]*locationId: input\.locationId/,
+  "staff previews should use the exact location/global Ryft account route",
+)
+
+for (const detailRoute of [studioClassDetailRoute, teacherClassDetailRoute]) {
+  assert.match(
+    detailRoute,
+    /resolveStaffClassPaymentRoute\(studio, \{[\s\S]*locationId: classSession\.location(?:Id|\.id)/,
+    "staff class detail APIs should expose the exact charge-route currency",
+  )
+  assert.match(
+    detailRoute,
+    /paymentCurrency,[\s\S]*paymentRouteError/,
+    "staff class detail APIs should fail closed when no ready payment account route exists",
+  )
+}
+
+assert.match(
+  clientProfilePage,
+  /fetch\(`\/api\/studio\/schedule\/\$\{classSessionId\}`, \{ cache: "no-store" \}\)[\s\S]*setProfileBookingCardCurrency\(routedCurrency\)/,
+  "the owner client modal should preview the selected class's server-resolved currency",
+)
+assert.match(
+  teacherClientProfilePage,
+  /fetch\(`\/api\/teacher\/schedule\/\$\{classSessionId\}`, \{ cache: "no-store" \}\)[\s\S]*setProfileBookingCardCurrency\(routedCurrency\)/,
+  "the teacher client modal should preview the selected class's server-resolved currency",
+)
+for (const profilePage of [clientProfilePage, teacherClientProfilePage]) {
+  assert.match(
+    profilePage,
+    /profileBookingMode === "existing_card"[\s\S]*\? profileBookingCardCurrency[\s\S]*: profileBookingCurrency/,
+    "client-profile saved-card callers should send the displayed routed currency",
+  )
+  assert.match(
+    profilePage,
+    /loadingProfileBookingRoute \|\| !profileBookingCardCurrency/,
+    "client-profile saved-card approval should stay disabled until the exact route is ready",
+  )
+}
 
 console.log("Studio owner booking logic passed")

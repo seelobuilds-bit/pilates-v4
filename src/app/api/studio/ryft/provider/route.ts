@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { isRyftEnabled } from "@/lib/ryft/config"
-import { resolvePaymentProviderForStudio } from "@/lib/payments/config"
+import {
+  getPaymentProviderRolloutConfig,
+  resolveDefaultPaymentProviderForNewStudio,
+  resolvePaymentProviderForStudio,
+} from "@/lib/payments/config"
 import { activateStudioRyftProvider } from "@/lib/ryft-account-service"
 
 export const dynamic = "force-dynamic"
@@ -13,10 +17,37 @@ export async function GET() {
 
   const studio = await db.studio.findUnique({
     where: { id: auth.studioId },
-    select: { paymentProvider: true, paymentProviderUpdatedAt: true },
+    select: {
+      id: true,
+      subdomain: true,
+      paymentProvider: true,
+      paymentProviderUpdatedAt: true,
+    },
   })
   if (!studio) return NextResponse.json({ error: "Studio not found" }, { status: 404 })
-  return NextResponse.json(studio, { headers: { "Cache-Control": "no-store" } })
+  const rollout = getPaymentProviderRolloutConfig()
+  let effectiveProvider: "RYFT" | "STRIPE" | null = null
+  let configurationError: string | null = null
+  try {
+    effectiveProvider = resolvePaymentProviderForStudio(studio, rollout)
+  } catch (error) {
+    configurationError =
+      error instanceof Error ? error.message : "Payment provider is not configured"
+  }
+  return NextResponse.json(
+    {
+      paymentProvider: studio.paymentProvider,
+      paymentProviderUpdatedAt: studio.paymentProviderUpdatedAt,
+      effectiveProvider,
+      configurationError,
+      ryftEnabled: rollout.ryftEnabled,
+      defaultProvider: resolveDefaultPaymentProviderForNewStudio(rollout),
+      // New-payment failover is deliberately HQ-only. Studio owners retain
+      // read-only access to historical Stripe administration below the Ryft UI.
+      stripeEmergencyFallbackEnabled: false,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  )
 }
 
 export async function POST(request: NextRequest) {
@@ -29,19 +60,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "provider must be RYFT or STRIPE" }, { status: 400 })
   }
 
+  if (provider === "STRIPE") {
+    return NextResponse.json(
+      {
+        error:
+          "Only a platform administrator can activate emergency Stripe routing for new payments.",
+      },
+      { status: 403 }
+    )
+  }
+
   const studio = await db.studio.findUnique({
     where: { id: auth.studioId },
     select: {
       id: true,
       subdomain: true,
       paymentProvider: true,
-      stripeAccountId: true,
-      stripeChargesEnabled: true,
-      stripeAccounts: {
-        where: { status: "ACTIVE", disabledAt: null, chargesEnabled: true },
-        select: { id: true },
-        take: 1,
-      },
       paymentAccounts: {
         where: {
           provider: "RYFT",
@@ -86,23 +120,7 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       )
     }
-  } else {
-    const legacyStripeReady = Boolean(studio.stripeAccountId && studio.stripeChargesEnabled)
-    if (!legacyStripeReady && studio.stripeAccounts.length === 0) {
-      return NextResponse.json(
-        { error: "A charge-enabled Stripe account is required before rolling back" },
-        { status: 409 },
-      )
-    }
   }
 
-  const updated = await db.studio.update({
-    where: { id: auth.studioId },
-    data: {
-      paymentProvider: provider,
-      paymentProviderUpdatedAt: new Date(),
-    },
-    select: { paymentProvider: true, paymentProviderUpdatedAt: true },
-  })
-  return NextResponse.json(updated)
+  return NextResponse.json({ error: "Unsupported provider change" }, { status: 400 })
 }

@@ -46,6 +46,8 @@ assert.equal(ryftEventOccurredAt(event).toISOString(), "2024-07-03T09:46:40.000Z
 assert.equal(classifyRyftEvent("PaymentSession.captured"), "payment")
 assert.equal(classifyRyftEvent("PaymentSession.refunded"), "refund")
 assert.equal(classifyRyftEvent("Account.verification_status_updated"), "account")
+assert.equal(classifyRyftEvent("Person.updated"), "account")
+assert.equal(classifyRyftEvent("PayoutMethod.created"), "account")
 assert.equal(classifyRyftEvent("Customer.updated"), "customer")
 assert.equal(classifyRyftEvent("Subscription.past_due"), "subscription")
 assert.equal(classifyRyftEvent("Payout.status_updated"), "payout")

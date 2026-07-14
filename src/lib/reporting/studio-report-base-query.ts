@@ -1,10 +1,113 @@
 import { db } from "@/lib/db"
 import { runDbQueries } from "@/lib/db-query-mode"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 import { mapClientSummaryCountResults } from "./client-summary-counts"
 import { buildClientSummaryCountQueries } from "./client-summary-query"
+import { storeOrderPaymentMatchesReportLocation } from "./store-order-location"
+import { standalonePaymentLocationShare } from "./standalone-payments"
 
 const LOCATION_CURRENCY_CONTEXT_TTL_MS = 10 * 60_000
 const locationCurrencyContextCache = new Map<string, { expiresAt: number; data: Map<string, string> }>()
+
+type StudioReportProviderContext = {
+  paymentProvider: "STRIPE" | "RYFT"
+  studioCurrency: string
+  paymentCurrencies: string[]
+  locationAccountScopesById: Map<string, string[]>
+  locationAccountCurrenciesById: Map<string, string[]>
+}
+
+function addLocationAccountValue(target: Map<string, string[]>, locationId: string | null, value: string) {
+  if (!locationId) return
+  const values = target.get(locationId) || []
+  if (!values.includes(value)) values.push(value)
+  target.set(locationId, values)
+}
+
+async function fetchStudioReportProviderContext(studioId: string): Promise<StudioReportProviderContext> {
+  const [studio, paymentCurrencyRows] = await Promise.all([
+    db.studio.findUnique({
+      where: { id: studioId },
+      select: {
+        stripeCurrency: true,
+        country: true,
+        paymentProvider: true,
+        paymentAccounts: {
+          where: {
+            provider: "RYFT",
+            providerAccountId: { startsWith: "ac_" },
+            status: "ACTIVE",
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: null,
+          },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            providerAccountId: true,
+            locationId: true,
+            currency: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
+        stripeAccounts: {
+          where: { disabledAt: null, status: { not: "DISABLED" } },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            stripeAccountId: true,
+            locationId: true,
+            currency: true,
+          },
+        },
+      },
+    }),
+    db.payment.findMany({
+      where: { studioId },
+      distinct: ["currency"],
+      select: { currency: true },
+    }),
+  ])
+
+  const paymentProvider = studio?.paymentProvider === "RYFT" ? "RYFT" : "STRIPE"
+  const studioCurrency = paymentProvider === "RYFT" && studio
+    ? resolveProviderDefaultCurrency(studio)
+    : (studio?.stripeCurrency || "usd").toLowerCase()
+  const locationAccountScopesById = new Map<string, string[]>()
+  const locationAccountCurrenciesById = new Map<string, string[]>()
+
+  if (paymentProvider === "RYFT") {
+    for (const account of studio?.paymentAccounts || []) {
+      addLocationAccountValue(locationAccountScopesById, account.locationId, account.providerAccountId)
+      addLocationAccountValue(locationAccountCurrenciesById, account.locationId, account.currency.toLowerCase())
+    }
+  } else {
+    for (const account of studio?.stripeAccounts || []) {
+      addLocationAccountValue(locationAccountScopesById, account.locationId, account.stripeAccountId)
+      addLocationAccountValue(locationAccountCurrenciesById, account.locationId, account.currency.toLowerCase())
+    }
+  }
+
+  const configuredCurrencies = paymentProvider === "RYFT"
+    ? (studio?.paymentAccounts || []).map((account) => account.currency.toLowerCase())
+    : (studio?.stripeAccounts || []).map((account) => account.currency.toLowerCase())
+
+  return {
+    paymentProvider,
+    studioCurrency,
+    paymentCurrencies: Array.from(new Set([
+      studioCurrency,
+      ...paymentCurrencyRows.map((row) => row.currency.toLowerCase()),
+      ...configuredCurrencies,
+    ])).sort(),
+    locationAccountScopesById,
+    locationAccountCurrenciesById,
+  }
+}
 
 export async function fetchStudioReportClassSessionsWindow(args: {
   studioId: string
@@ -122,30 +225,33 @@ function resolveClassSessionLocationFilter(args: { locationId?: string; currency
   return {}
 }
 
-async function fetchLocationCurrencyContext(studioId: string) {
-  const cached = locationCurrencyContextCache.get(studioId)
+async function fetchLocationCurrencyContext(
+  studioId: string,
+  providerContext: StudioReportProviderContext
+) {
+  const accountCurrencySignature = Array.from(providerContext.locationAccountCurrenciesById.entries())
+    .flatMap(([locationId, currencies]) => currencies.map((currency) => `${locationId}:${currency}`))
+    .sort()
+    .join(",")
+  const cacheKey = `${studioId}:${providerContext.paymentProvider}:${accountCurrencySignature}`
+  const cached = locationCurrencyContextCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) return cached.data
 
-  const [locations, accounts] = await Promise.all([
-    db.location.findMany({
-      where: { studioId },
-      select: { id: true, name: true },
-    }),
-    db.studioStripeAccount.findMany({
-      where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
-      select: { locationId: true, currency: true },
-    }),
-  ])
+  const locations = await db.location.findMany({
+    where: { studioId },
+    select: { id: true, name: true },
+  })
 
   const countsByLocation = new Map<string, Map<string, number>>()
   for (const location of locations) {
     countsByLocation.set(location.id, new Map())
   }
 
-  for (const account of accounts) {
-    if (!account.locationId || !account.currency) continue
-    const counts = countsByLocation.get(account.locationId)
-    counts?.set(account.currency.toLowerCase(), (counts.get(account.currency.toLowerCase()) || 0) + 100000)
+  for (const [locationId, currencies] of providerContext.locationAccountCurrenciesById.entries()) {
+    const counts = countsByLocation.get(locationId)
+    for (const currency of currencies) {
+      counts?.set(currency, (counts.get(currency) || 0) + 100000)
+    }
   }
 
   const paymentCurrencyCountsByLocation = await Promise.all(
@@ -182,7 +288,7 @@ async function fetchLocationCurrencyContext(studioId: string) {
     }
   }
 
-  locationCurrencyContextCache.set(studioId, {
+  locationCurrencyContextCache.set(cacheKey, {
     expiresAt: Date.now() + LOCATION_CURRENCY_CONTEXT_TTL_MS,
     data: locationCurrencyById,
   })
@@ -195,25 +301,44 @@ async function fetchPaidStoreOrdersWindow(args: {
   endDate: Date
   locationId?: string
   currency?: string
+  providerContext: StudioReportProviderContext
 }) {
-  const { studioId, startDate, endDate, locationId, currency } = args
-  const connectedAccountIds = locationId
-    ? (
-        await db.studioStripeAccount.findMany({
-          where: {
-            studioId,
-            locationId,
-            disabledAt: null,
-            status: { not: "DISABLED" },
-          },
-          select: { stripeAccountId: true },
-        })
-      ).map((account) => account.stripeAccountId)
+  const { studioId, startDate, endDate, locationId, currency, providerContext } = args
+  const locationAccountScopeIds = locationId
+    ? providerContext.locationAccountScopesById.get(locationId) || []
     : []
 
-  if (locationId && connectedAccountIds.length === 0) return []
+  if (
+    locationId &&
+    providerContext.paymentProvider === "STRIPE" &&
+    locationAccountScopeIds.length === 0
+  ) {
+    return []
+  }
 
-  return db.merchOrder.findMany({
+  const locationPaymentFilter = locationId
+    ? providerContext.paymentProvider === "RYFT"
+      ? {
+          provider: "RYFT" as const,
+          OR: [
+            {
+              checkoutContext: {
+                path: ["locationId"],
+                equals: locationId,
+              },
+            },
+            ...(locationAccountScopeIds.length > 0
+              ? [{ providerAccountScopeId: { in: locationAccountScopeIds } }]
+              : []),
+          ],
+        }
+      : {
+          provider: "STRIPE" as const,
+          stripeConnectedAccountId: { in: locationAccountScopeIds },
+        }
+    : {}
+
+  const orders = await db.merchOrder.findMany({
     where: {
       store: { studioId },
       paymentStatus: "paid",
@@ -236,7 +361,7 @@ async function fetchPaidStoreOrdersWindow(args: {
         ? {
             payment: {
               ...(currency ? { currency } : {}),
-              ...(locationId ? { stripeConnectedAccountId: { in: connectedAccountIds } } : {}),
+              ...locationPaymentFilter,
             },
           }
         : {}),
@@ -259,11 +384,25 @@ async function fetchPaidStoreOrdersWindow(args: {
           status: true,
           refundedAmount: true,
           currency: true,
+          provider: true,
+          providerAccountScopeId: true,
           stripeConnectedAccountId: true,
+          checkoutContext: true,
         },
       },
     },
   })
+
+  if (!locationId) return orders
+
+  return orders.filter((order) =>
+    storeOrderPaymentMatchesReportLocation({
+      paymentProvider: providerContext.paymentProvider,
+      locationId,
+      locationAccountScopeIds,
+      payment: order.payment,
+    })
+  )
 }
 
 async function fetchStandalonePaymentsWindow(args: {
@@ -281,7 +420,7 @@ async function fetchStandalonePaymentsWindow(args: {
       })
     : null
 
-  return db.payment.findMany({
+  const payments = await db.payment.findMany({
     where: {
       studioId,
       ...(currency ? { currency } : {}),
@@ -326,33 +465,54 @@ async function fetchStandalonePaymentsWindow(args: {
       refundedAmount: true,
       description: true,
       createdAt: true,
+      bookings: {
+        select: {
+          cashPaidAmountMinor: true,
+          classSession: {
+            select: {
+              classType: {
+                select: {
+                  name: true,
+                },
+              },
+              location: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      },
     },
+  })
+
+  if (!locationId) return payments
+
+  return payments.flatMap((payment) => {
+    const allocationShare = standalonePaymentLocationShare(payment, locationId)
+    // A payment-only import matched by its legacy location description belongs
+    // wholly to that location. Linked multi-location payments need exact seat
+    // allocations and are omitted when the split is unknowable.
+    const reportingAllocationShare = allocationShare === null ? 1 : allocationShare
+    if (reportingAllocationShare <= 0) return []
+    return [{
+      ...payment,
+      reportingAllocationShare,
+      reportingLocationId: locationId,
+      reportingLocationName: location?.name,
+    }]
   })
 }
 
-async function fetchStudioPaymentCurrencies(studioId: string) {
-  const [studio, paymentRows, accountRows, locationCurrencyById] = await Promise.all([
-    db.studio.findUnique({
-      where: { id: studioId },
-      select: { stripeCurrency: true },
-    }),
-    db.payment.findMany({
-      where: { studioId },
-      distinct: ["currency"],
-      select: { currency: true },
-    }),
-    db.studioStripeAccount.findMany({
-      where: { studioId, disabledAt: null, status: { not: "DISABLED" } },
-      distinct: ["currency"],
-      select: { currency: true },
-    }),
-    fetchLocationCurrencyContext(studioId),
-  ])
+function fetchStudioPaymentCurrencies(
+  providerContext: StudioReportProviderContext,
+  locationCurrencyById: Map<string, string>
+) {
   return Array.from(
     new Set([
-      studio?.stripeCurrency?.toLowerCase() || "usd",
-      ...paymentRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
-      ...accountRows.map((row) => row.currency?.toLowerCase()).filter(Boolean),
+      ...providerContext.paymentCurrencies,
       ...Array.from(locationCurrencyById.values()).map((currency) => currency.toLowerCase()),
     ])
   ).sort()
@@ -385,7 +545,8 @@ export async function fetchStudioReportBaseData(args: {
       }
     : {}
 
-  const locationCurrencyById = await fetchLocationCurrencyContext(studioId)
+  const providerContext = await fetchStudioReportProviderContext(studioId)
+  const locationCurrencyById = await fetchLocationCurrencyContext(studioId, providerContext)
   const currencyLocationIds = currency
     ? Array.from(locationCurrencyById.entries())
         .filter(([, locationCurrency]) => locationCurrency === currency)
@@ -396,12 +557,7 @@ export async function fetchStudioReportBaseData(args: {
     ? { payment: { currency } }
     : {}
 
-  const [studio, locations, previousBookings, monthlyBookings, classSessions] = await runDbQueries([
-    () =>
-      db.studio.findUnique({
-        where: { id: studioId },
-        select: { stripeCurrency: true },
-      }),
+  const [locations, previousBookings, monthlyBookings, classSessions] = await runDbQueries([
     () =>
       db.location.findMany({
         where: {
@@ -514,7 +670,6 @@ export async function fetchStudioReportBaseData(args: {
     standalonePayments,
     previousStandalonePayments,
     monthlyStandalonePayments,
-    paymentCurrencies,
   ] = await Promise.all([
     fetchPaidStoreOrdersWindow({
       studioId,
@@ -522,6 +677,7 @@ export async function fetchStudioReportBaseData(args: {
       endDate: reportEndDate,
       locationId,
       currency,
+      providerContext,
     }),
     fetchPaidStoreOrdersWindow({
       studioId,
@@ -529,6 +685,7 @@ export async function fetchStudioReportBaseData(args: {
       endDate: startDate,
       locationId,
       currency,
+      providerContext,
     }),
     fetchPaidStoreOrdersWindow({
       studioId,
@@ -536,6 +693,7 @@ export async function fetchStudioReportBaseData(args: {
       endDate: reportEndDate,
       locationId,
       currency,
+      providerContext,
     }),
     fetchStandalonePaymentsWindow({
       studioId,
@@ -558,8 +716,8 @@ export async function fetchStudioReportBaseData(args: {
       locationId,
       currency,
     }),
-    fetchStudioPaymentCurrencies(studioId),
   ])
+  const paymentCurrencies = fetchStudioPaymentCurrencies(providerContext, locationCurrencyById)
 
   const clientCountQueries = buildClientSummaryCountQueries({
     studioId,
@@ -668,7 +826,7 @@ export async function fetchStudioReportBaseData(args: {
   })
 
   return {
-    studioCurrency: studio?.stripeCurrency || "usd",
+    studioCurrency: providerContext.studioCurrency,
     locations,
     bookings,
     storeOrders,

@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
+import {
+  resolveConfiguredStoreCurrency,
+  storePaymentRoutingStudioSelect,
+  tryResolveStorePaymentRoute,
+} from "@/lib/store-payment-routing"
 
 const storeInclude = {
   products: {
@@ -117,8 +122,17 @@ export async function GET() {
     // Get studio subdomain for preview link
     const studio = await db.studio.findUnique({
       where: { id: session.user.studioId },
-      select: { subdomain: true, primaryColor: true, stripeCurrency: true }
+      select: {
+        ...storePaymentRoutingStudioSelect,
+        primaryColor: true,
+      },
     })
+    if (!studio) {
+      return NextResponse.json({ error: "Studio not found" }, { status: 404 })
+    }
+    const paymentRouting = await tryResolveStorePaymentRoute(studio)
+    const currency =
+      paymentRouting.route?.summary.currency || resolveConfiguredStoreCurrency(studio)
 
     // Get stats
     const paidOrderRevenue = await db.merchOrder.aggregate({
@@ -135,9 +149,15 @@ export async function GET() {
     return NextResponse.json({
       store,
       stats,
-      subdomain: studio?.subdomain,
-      studioPrimaryColor: studio?.primaryColor || null,
-      currency: studio?.stripeCurrency || "usd",
+      subdomain: studio.subdomain,
+      studioPrimaryColor: studio.primaryColor || null,
+      currency,
+      paymentRouting: {
+        provider: paymentRouting.route?.provider || studio.paymentProvider,
+        ready: paymentRouting.route?.summary.chargesEnabled === true,
+        route: paymentRouting.route?.summary || null,
+        error: paymentRouting.error,
+      },
     })
   } catch (error) {
     console.error("Failed to fetch store:", error)
@@ -208,8 +228,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to update store" }, { status: 500 })
   }
 }
-
-
 
 
 

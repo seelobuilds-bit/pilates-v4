@@ -12,6 +12,7 @@ import { formatTeacherReview } from "@/lib/teacher-reviews"
 import { getDatePartsInTimeZone, getZonedDayRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import type { BookingStatus } from "@prisma/client"
+import { resolveProviderDefaultCurrency } from "@/lib/provider-default-currency"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
 
@@ -30,9 +31,24 @@ export async function GET() {
     const studio = await db.studio.findUnique({
       where: { id: studioId },
       select: {
+        paymentProvider: true,
         stripeCurrency: true,
         timezone: true,
         country: true,
+        paymentAccounts: {
+          where: { provider: "RYFT", disabledAt: null },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+          select: {
+            currency: true,
+            locationId: true,
+            isDefault: true,
+            status: true,
+            chargesEnabled: true,
+            payoutsEnabled: true,
+            onboardingComplete: true,
+            disabledAt: true,
+          },
+        },
       },
     })
     const studioTimeZone = resolveStudioTimeZone({
@@ -201,7 +217,7 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      currency: (studio?.stripeCurrency || "usd").toLowerCase(),
+      currency: studio ? resolveProviderDefaultCurrency(studio) : "usd",
       totalClasses: performance.totalClasses,
       totalStudents: performance.totalStudents,
       avgRating,
@@ -231,7 +247,6 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to fetch stats" }, { status: 500 })
   }
 }
-
 
 
 

@@ -11,10 +11,12 @@ import { RyftPaymentOperationError } from "@/lib/ryft-payment-service"
 import { ryftPaymentSessionPaymentMethodId } from "@/lib/ryft/payment-method"
 import { createRyftClient } from "@/lib/ryft/client"
 import { assertRyftPaymentIdentity } from "@/lib/ryft/state"
+import { readRyftPayoutMethodReadinessEvidence } from "@/lib/ryft-account-state"
 import { recoverCapturedMobileRyftBooking } from "@/lib/ryft-mobile-booking-recovery"
 import {
   classifyRyftEvent,
   getRyftEventResourceId,
+  getRyftPayoutMethodReadinessEvidence,
   mapRyftPaymentEventStatus,
   resolveRyftPaymentProjectionStatus,
   type RyftWebhookEvent,
@@ -300,13 +302,24 @@ async function projectAccountEvent(event: RyftWebhookEvent): Promise<RyftProject
     return { status: "IGNORED", family: "account", detail: "No Current account matched the Ryft event" }
   }
 
-  // Account, person and payout-method events can arrive duplicated or out of
-  // order. Treat them as invalidation signals and project a fresh authoritative
-  // Account + payout-method snapshot. syncRyftAccount also enforces a valid
-  // payout method in this route's currency, so an EUR method cannot activate a
-  // GBP route (or vice versa).
-  await syncRyftAccount(account)
-  return { status: "PROCESSED", family: "account", detail: "Account and payout status synchronized" }
+  const payoutMethodReadiness = getRyftPayoutMethodReadinessEvidence(
+    event,
+    account.currency,
+    readRyftPayoutMethodReadinessEvidence(account.metadata, account.currency),
+  )
+  // Account and Person events are invalidation signals only: their payloads do
+  // not prove that a Hosted bank account exists. PayoutMethod events, however,
+  // contain the method status and currency and can safely update that evidence.
+  await syncRyftAccount(account, {
+    ...(payoutMethodReadiness ? { payoutMethodReadiness } : {}),
+  })
+  return {
+    status: "PROCESSED",
+    family: "account",
+    detail: payoutMethodReadiness
+      ? `Account synchronized; ${account.currency.toUpperCase()} payout readiness updated from ${event.eventType}`
+      : "Account synchronized; known payout readiness preserved",
+  }
 }
 
 function jsonMetadata(value: unknown): Prisma.InputJsonValue {

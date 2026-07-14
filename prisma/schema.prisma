@@ -112,10 +112,10 @@ model Studio {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  // Provider-neutral payment routing. Stripe remains the safe default for
-  // existing studios; selecting RYFT is explicit and is additionally guarded
-  // by runtime configuration and account-readiness checks.
-  paymentProvider          PaymentProvider @default(STRIPE)
+  // Provider-neutral routing for future payments. New studios start on Ryft;
+  // existing rows keep their persisted provider and historical/in-flight
+  // objects remain pinned to the provider recorded on those objects.
+  paymentProvider          PaymentProvider @default(RYFT)
   paymentProviderUpdatedAt DateTime?
 
   ownerId String @unique

@@ -1,7 +1,11 @@
 import { BookingStatus } from "@prisma/client"
 import { countAttendedBookings } from "./attendance"
 import { ratioPercentage, roundCurrency } from "./metrics"
-import { resolveBookingRevenue } from "./revenue"
+import {
+  standalonePaymentDate,
+  standalonePaymentRevenue,
+  type StandaloneReportPayment,
+} from "./standalone-payments"
 import {
   resolveStoreOrderRevenue,
   storeRevenueDate,
@@ -40,10 +44,11 @@ export function buildMobileOwnerSeries(args: {
   endDate: Date
   bookings: OwnerBooking[]
   storeOrders?: StoreRevenueOrderLike[]
+  payments?: StandaloneReportPayment[]
   sessions: OwnerSession[]
   newClients: OwnerClient[]
 }) {
-  const { startDate, endDate, bookings, storeOrders = [], sessions, newClients } = args
+  const { startDate, endDate, bookings, storeOrders = [], payments = [], sessions, newClients } = args
   const buckets = buildTrendBuckets(startDate, endDate)
   const series = buckets.map((bucket) => ({
     label: bucket.label,
@@ -65,9 +70,6 @@ export function buildMobileOwnerSeries(args: {
     const index = bucketIndexForDate(booking.classSession.startTime, buckets)
     if (index < 0) continue
     series[index].metrics.bookings += 1
-    series[index].metrics.revenue = roundCurrency(
-      series[index].metrics.revenue + resolveBookingRevenue(booking.paidAmount, booking.classSession.classType.price, booking.payment)
-    )
   }
 
   for (const order of storeOrders) {
@@ -75,6 +77,14 @@ export function buildMobileOwnerSeries(args: {
     if (index < 0) continue
     series[index].metrics.revenue = roundCurrency(
       series[index].metrics.revenue + resolveStoreOrderRevenue(order)
+    )
+  }
+
+  for (const payment of payments) {
+    const index = bucketIndexForDate(standalonePaymentDate(payment), buckets)
+    if (index < 0) continue
+    series[index].metrics.revenue = roundCurrency(
+      series[index].metrics.revenue + standalonePaymentRevenue(payment, "net")
     )
   }
 

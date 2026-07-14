@@ -58,6 +58,7 @@ interface ClassSession {
   endTime: string
   timezone?: string | null
   paymentCurrency?: string | null
+  paymentRouteError?: string | null
   capacity: number
   classType: { id: string; name: string; price: number }
   location: { id: string; name: string; timezone?: string | null }
@@ -252,6 +253,12 @@ export default function TeacherClassDetailPage({
     setAddBookingError(null)
 
     try {
+      if (addBookingMode === "existing_card" && !classSession.paymentCurrency) {
+        throw new Error(
+          classSession.paymentRouteError ||
+            "This class does not have a ready payment account for saved-card charges"
+        )
+      }
       const body: Record<string, unknown> = {
         mode: addBookingMode,
         amount: Number(paymentAmount || classSession.classType.price || 0),
@@ -868,10 +875,13 @@ export default function TeacherClassDetailPage({
                   <div>
                     <Label>Currency</Label>
                     <div className="mt-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold uppercase text-gray-600">
-                      {classSession.paymentCurrency || "usd"}
+                      {classSession.paymentCurrency || "Unavailable"}
                     </div>
                     <p className="mt-1 text-xs text-gray-500">
-                      Saved-card charges use the class location account.
+                      {classSession.paymentCurrency
+                        ? "Saved-card charges use the class location account."
+                        : classSession.paymentRouteError ||
+                          "No ready payment account is assigned to this class location."}
                     </p>
                   </div>
                 )}
@@ -882,7 +892,7 @@ export default function TeacherClassDetailPage({
                   <Label>{addBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
                   <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
                     <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
-                      {addBookingMode === "existing_card" ? classSession.paymentCurrency || "usd" : manualPaymentCurrency}
+                      {addBookingMode === "existing_card" ? classSession.paymentCurrency || "—" : manualPaymentCurrency}
                     </div>
                     <Input
                       type="number"
@@ -912,7 +922,10 @@ export default function TeacherClassDetailPage({
                 <Button
                   className="w-full flex-1 bg-violet-600 hover:bg-violet-700"
                   onClick={handleAddBooking}
-                  disabled={addBookingSubmitting}
+                  disabled={
+                    addBookingSubmitting ||
+                    (addBookingMode === "existing_card" && !classSession.paymentCurrency)
+                  }
                 >
                   {addBookingSubmitting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  getRyftPayoutMethodReadinessEvidence,
   mapRyftPaymentEventStatus,
   resolveRyftPaymentProjectionStatus,
 } from "../../src/lib/ryft-webhook-event"
@@ -24,6 +25,87 @@ assert.equal(
 assert.equal(resolveRyftPaymentProjectionStatus("FAILED", "PROCESSING"), "FAILED")
 assert.equal(resolveRyftPaymentProjectionStatus("FAILED", "SUCCEEDED"), "SUCCEEDED")
 
+const validPayoutEvent = {
+  id: "ev_payout_valid",
+  eventType: "PayoutMethod.created",
+  data: { id: "pm_gbp", status: "Valid", currency: "GBP" },
+  accountId: "ac_hosted",
+  createdTimestamp: 1_720_000_000,
+}
+const validPayoutEvidence = getRyftPayoutMethodReadinessEvidence(
+  validPayoutEvent,
+  "gbp",
+)
+assert.deepEqual(validPayoutEvidence, {
+  providerPayoutMethodId: "pm_gbp",
+  currency: "gbp",
+  hasValidPayoutMethod: true,
+  providerEventId: "ev_payout_valid",
+  providerEventType: "PayoutMethod.created",
+  providerCreatedTimestamp: 1_720_000_000,
+})
+assert.equal(
+  getRyftPayoutMethodReadinessEvidence(validPayoutEvent, "eur"),
+  null,
+  "a GBP payout method must not activate an EUR route",
+)
+assert.equal(
+  getRyftPayoutMethodReadinessEvidence(
+    { ...validPayoutEvent, eventType: "Account.updated" },
+    "gbp",
+  ),
+  null,
+  "Account events cannot prove payout-method readiness",
+)
+assert.equal(
+  getRyftPayoutMethodReadinessEvidence(
+    { ...validPayoutEvent, eventType: "PayoutMethod.future_event" },
+    "gbp",
+  ),
+  null,
+  "unknown future events cannot mutate financial readiness",
+)
+assert.equal(
+  getRyftPayoutMethodReadinessEvidence(
+    {
+      ...validPayoutEvent,
+      id: "ev_payout_invalid",
+      eventType: "PayoutMethod.updated",
+      data: { id: "pm_gbp", status: "Invalid", currency: "GBP" },
+    },
+    "gbp",
+  )?.hasValidPayoutMethod,
+  false,
+)
+assert.equal(
+  getRyftPayoutMethodReadinessEvidence(
+    {
+      ...validPayoutEvent,
+      id: "ev_payout_deleted",
+      eventType: "PayoutMethod.deleted",
+      data: { id: "pm_gbp" },
+    },
+    "gbp",
+    validPayoutEvidence,
+  )?.hasValidPayoutMethod,
+  false,
+  "deleting the known method must revoke readiness even when currency is omitted",
+)
+assert.equal(
+  getRyftPayoutMethodReadinessEvidence(
+    {
+      ...validPayoutEvent,
+      id: "ev_other_deleted",
+      eventType: "PayoutMethod.deleted",
+      data: { id: "pm_other" },
+    },
+    "gbp",
+    validPayoutEvidence,
+  )?.hasValidPayoutMethod,
+  false,
+  "a currency-less deletion must fail the account route closed when no method inventory is queryable",
+)
+
 const projection = readFileSync(
   join(process.cwd(), "src/lib/ryft-webhook-projection.ts"),
   "utf8"
@@ -32,6 +114,16 @@ assert.match(
   projection,
   /metadataString\(event\.data, "localPaymentId"\)[\s\S]{0,120}metadataString\(event\.data, "paymentId"\)/,
   "webhooks must recover checkout sessions whose POST result was not persisted locally"
+)
+assert.match(
+  projection,
+  /getRyftPayoutMethodReadinessEvidence\([\s\S]*readRyftPayoutMethodReadinessEvidence/,
+  "PayoutMethod webhook payloads must update durable readiness evidence",
+)
+assert.match(
+  projection,
+  /detail: payoutMethodReadiness[\s\S]*Account synchronized;[\s\S]*known payout readiness preserved/,
+  "Account and Person events must not erase Hosted payout readiness",
 )
 assert.match(
   projection,

@@ -27,6 +27,17 @@ const response = runMobileOwnerReport({
       },
     ],
     previousBookings: [],
+    payments: [
+      {
+        id: "payment-1",
+        amount: 2_000,
+        currency: "eur",
+        status: "SUCCEEDED",
+        refundedAmount: 0,
+        description: "Class booking",
+        createdAt: new Date("2026-03-01T12:00:00.000Z"),
+      },
+    ],
     classSessions: [
       {
         startTime: new Date("2026-03-01T08:00:00.000Z"),

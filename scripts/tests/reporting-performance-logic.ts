@@ -85,8 +85,8 @@ async function main() {
   )
   assert.equal(
     (byLocationQuery.match(/JOIN "ClassType" ct/g) || []).length,
-    1,
-    "Fast custom report by-location revenue query should join ClassType only once"
+    0,
+    "Fast custom report by-location payment revenue should not join the unused ClassType table"
   )
 
   console.log("Reporting performance logic passed")

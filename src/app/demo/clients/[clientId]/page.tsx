@@ -42,7 +42,12 @@ import {
   Send,
   Ban,
   Trash2,
-  ExternalLink
+  ExternalLink,
+  UserPlus,
+  Banknote,
+  X,
+  KeyRound,
+  Copy,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
@@ -228,6 +233,7 @@ interface ClientCommerce {
   vaultBundleSubscriptions: VaultBundleSubscriptionSummary[]
   merchOrders: MerchOrderSummary[]
   payments: PaymentSummary[]
+  locationScopedCreditsEnabled?: boolean
   locationCreditBalances?: Array<{
     id: string
     credits: number
@@ -238,8 +244,28 @@ interface ClientCommerce {
   }>
 }
 
+interface StudioLocationOption {
+  id: string
+  name: string
+  isActive?: boolean
+}
+
+type ClientProfileBookingMode = "existing_external" | "existing_card" | "existing_credit" | "existing_comp"
+
+interface UpcomingClassOption {
+  id: string
+  startTime: string
+  endTime: string
+  capacity: number
+  classType: { id: string; name: string; price: number }
+  teacher: { user: { firstName: string; lastName: string } }
+  location: { id: string; name: string }
+  _count: { bookings: number }
+}
+
 const DEFAULT_REPORT_PERIOD = "all"
 const CUSTOM_PERIOD_VALUE = "custom"
+const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 
 function formatStoreCollectionMethodLabel(value: string | null | undefined) {
   if (value === "CARD_ON_FILE") return "Charge payment method on file"
@@ -293,6 +319,7 @@ export default function ClientDetailPage({
   const [notes, setNotes] = useState<ClientNoteRecord[]>([])
   const [legacyStaffNotes, setLegacyStaffNotes] = useState<string | null>(null)
   const [commerce, setCommerce] = useState<ClientCommerce | null>(null)
+  const [studioLocations, setStudioLocations] = useState<StudioLocationOption[]>([])
   const [currency, setCurrency] = useState("usd")
   const [studioColor, setStudioColor] = useState("#e3120b")
   const [formsEnabled, setFormsEnabled] = useState(true)
@@ -300,8 +327,12 @@ export default function ClientDetailPage({
   const [showAllBookings, setShowAllBookings] = useState(false)
   const [showAllSubscriptions, setShowAllSubscriptions] = useState(false)
   const [showAllPayments, setShowAllPayments] = useState(false)
+  const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
+  const [updatingLocationCredits, setUpdatingLocationCredits] = useState(false)
+  const [locationCreditAdjustAmount, setLocationCreditAdjustAmount] = useState("1")
+  const [locationCreditAdjustLocationId, setLocationCreditAdjustLocationId] = useState("")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   const [savingMarketingConsent, setSavingMarketingConsent] = useState(false)
   const [activeTab, setActiveTab] = useState("reports")
@@ -312,7 +343,24 @@ export default function ClientDetailPage({
   const [reportPeriod, setReportPeriod] = useState(DEFAULT_REPORT_PERIOD)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
+  const [showBookClientModal, setShowBookClientModal] = useState(false)
+  const [profileBookingMode, setProfileBookingMode] = useState<ClientProfileBookingMode>("existing_credit")
+  const [upcomingClasses, setUpcomingClasses] = useState<UpcomingClassOption[]>([])
+  const [selectedClassSessionId, setSelectedClassSessionId] = useState("")
+  const [profileBookingAmount, setProfileBookingAmount] = useState("")
+  const [profileBookingSlotQuantity, setProfileBookingSlotQuantity] = useState("1")
+  const [profileBookingCurrency, setProfileBookingCurrency] = useState("gbp")
+  const [profileBookingCardCurrency, setProfileBookingCardCurrency] = useState<string | null>(null)
+  const [profileBookingRouteError, setProfileBookingRouteError] = useState<string | null>(null)
+  const [loadingProfileBookingRoute, setLoadingProfileBookingRoute] = useState(false)
+  const [loadingUpcomingClasses, setLoadingUpcomingClasses] = useState(false)
+  const [profileBookingSubmitting, setProfileBookingSubmitting] = useState(false)
+  const [profileBookingError, setProfileBookingError] = useState<string | null>(null)
+  const [settingOneTimePassword, setSettingOneTimePassword] = useState(false)
+  const [oneTimePassword, setOneTimePassword] = useState("")
+  const [oneTimePasswordMessage, setOneTimePasswordMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const profileBookingRouteRequestRef = useRef(0)
 
   const fetchClient = useCallback(async () => {
     setLoading(true)
@@ -354,6 +402,15 @@ export default function ClientDetailPage({
         setFormsEnabled(moduleData?.formsEnabled !== false)
         setStoreEnabled(moduleData?.storeEnabled !== false)
         setStudioColor(resolveStudioPrimaryColor(moduleData?.primaryColor))
+      }
+      const locationsRes = await fetch("/api/demo/locations")
+      if (locationsRes.ok) {
+        const locationsData = await locationsRes.json()
+        setStudioLocations(
+          Array.isArray(locationsData)
+            ? locationsData.filter((location: StudioLocationOption) => location.isActive !== false)
+            : []
+        )
       }
       setError(null)
     } catch (error) {
@@ -402,49 +459,263 @@ export default function ClientDetailPage({
   }, [messages, activeTab])
 
   useEffect(() => {
+    const locationOptions = studioLocations.length > 0
+      ? studioLocations
+      : (commerce?.locationCreditBalances || []).map((balance) => balance.location)
+    if (locationOptions.length === 0) {
+      setLocationCreditAdjustLocationId("")
+      return
+    }
+    if (!locationOptions.some((location) => location.id === locationCreditAdjustLocationId)) {
+      setLocationCreditAdjustLocationId(locationOptions[0].id)
+    }
+  }, [commerce?.locationCreditBalances, locationCreditAdjustLocationId, studioLocations])
+
+  useEffect(() => {
     if (activeTab !== "communications") return
     void fetchMessages()
   }, [activeTab, fetchMessages])
+
+  const selectedUpcomingClass = upcomingClasses.find((classOption) => classOption.id === selectedClassSessionId) || null
+
+  async function loadProfileBookingPaymentRoute(classSessionId: string) {
+    const requestId = ++profileBookingRouteRequestRef.current
+    setProfileBookingCardCurrency(null)
+    setProfileBookingRouteError(null)
+    if (!classSessionId) {
+      setLoadingProfileBookingRoute(false)
+      return
+    }
+
+    setLoadingProfileBookingRoute(true)
+    try {
+      const res = await fetch(`/api/demo/schedule/${classSessionId}`, { cache: "no-store" })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || "Could not resolve the class payment account")
+      }
+      const routedCurrency =
+        typeof data.paymentCurrency === "string" && data.paymentCurrency.trim()
+          ? data.paymentCurrency.trim().toLowerCase()
+          : null
+      if (!routedCurrency) {
+        throw new Error(
+          data.paymentRouteError || "No ready payment account is assigned to this class location"
+        )
+      }
+      if (profileBookingRouteRequestRef.current === requestId) {
+        setProfileBookingCardCurrency(routedCurrency)
+      }
+    } catch (error) {
+      if (profileBookingRouteRequestRef.current === requestId) {
+        setProfileBookingRouteError(
+          error instanceof Error ? error.message : "Could not resolve the class payment account"
+        )
+      }
+    } finally {
+      if (profileBookingRouteRequestRef.current === requestId) {
+        setLoadingProfileBookingRoute(false)
+      }
+    }
+  }
+
+  async function openBookClientModal() {
+    setShowBookClientModal(true)
+    setProfileBookingError(null)
+    setProfileBookingMode("existing_credit")
+    setProfileBookingSlotQuantity("1")
+    setProfileBookingCurrency(currency || "gbp")
+    setProfileBookingCardCurrency(null)
+    setProfileBookingRouteError(null)
+    setLoadingUpcomingClasses(true)
+    try {
+      const start = new Date()
+      const end = new Date()
+      end.setDate(end.getDate() + 60)
+      const res = await fetch(
+        `/api/demo/schedule?start=${start.toISOString().slice(0, 10)}&end=${end.toISOString().slice(0, 10)}`
+      )
+      const data = await res.json().catch(() => [])
+      const classes = Array.isArray(data) ? data : []
+      setUpcomingClasses(classes)
+      const firstClass = classes[0] as UpcomingClassOption | undefined
+      setSelectedClassSessionId(firstClass?.id || "")
+      setProfileBookingAmount(firstClass?.classType?.price ? String(firstClass.classType.price) : "0")
+      await loadProfileBookingPaymentRoute(firstClass?.id || "")
+    } catch (error) {
+      console.error("Failed to fetch upcoming classes:", error)
+      setUpcomingClasses([])
+      setProfileBookingError("Could not load upcoming classes")
+    } finally {
+      setLoadingUpcomingClasses(false)
+    }
+  }
+
+  function closeBookClientModal() {
+    if (profileBookingSubmitting) return
+    profileBookingRouteRequestRef.current += 1
+    setShowBookClientModal(false)
+  }
+
+  async function handleProfileBookingSubmit() {
+    if (!selectedClassSessionId) {
+      setProfileBookingError("Select a class")
+      return
+    }
+    if (profileBookingMode === "existing_card" && !profileBookingCardCurrency) {
+      setProfileBookingError(
+        profileBookingRouteError || "This class does not have a ready payment account"
+      )
+      return
+    }
+
+    setProfileBookingSubmitting(true)
+    setProfileBookingError(null)
+
+    try {
+      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}/bookings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          classSessionId: selectedClassSessionId,
+          mode: profileBookingMode,
+          amount: Number(profileBookingAmount || selectedUpcomingClass?.classType.price || 0),
+          currency:
+            profileBookingMode === "existing_card"
+              ? profileBookingCardCurrency
+              : profileBookingCurrency,
+          quantity: Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to book client")
+      }
+
+      setShowBookClientModal(false)
+      await fetchClient()
+    } catch (error) {
+      setProfileBookingError(error instanceof Error ? error.message : "Failed to book client")
+    } finally {
+      setProfileBookingSubmitting(false)
+    }
+  }
 
   async function adjustCredits(delta: number) {
     if (!client) return
 
     setUpdatingCredits(true)
     try {
-      const nextCredits = Math.max(0, client.credits + delta)
-      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}`, {
+      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}/credits`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          firstName: client.firstName,
-          lastName: client.lastName,
-          phone: client.phone,
-          credits: nextCredits,
-          isActive: client.isActive,
-        }),
+        body: JSON.stringify({ delta }),
       })
 
+      const data = await res.json().catch(() => null)
       if (!res.ok) {
-        throw new Error("Failed to update credits")
+        throw new Error(data?.error || "Failed to update credits")
       }
 
-      const updatedClient = await res.json()
-      setClient((prev) => (prev ? { ...prev, credits: updatedClient.credits } : prev))
+      setClient((prev) => (prev ? { ...prev, credits: data.totalCredits } : prev))
       setStats((prev) =>
         prev
           ? {
               ...prev,
               membershipType:
-                updatedClient.credits > 0
-                  ? `${updatedClient.credits} active credit${updatedClient.credits === 1 ? "" : "s"}`
+                data.totalCredits > 0
+                  ? `${data.totalCredits} active credit${data.totalCredits === 1 ? "" : "s"}`
                   : "No active credits",
             }
           : prev
       )
     } catch (creditError) {
       console.error("Failed to update credits:", creditError)
+      window.alert(creditError instanceof Error ? creditError.message : "Failed to update credits")
     } finally {
       setUpdatingCredits(false)
+    }
+  }
+
+  async function handleSetOneTimePassword() {
+    if (!client) return
+    if (!confirm(`Set a new one-time password for ${client.firstName} ${client.lastName}? Their current password will be replaced until they create a new one.`)) {
+      return
+    }
+
+    setSettingOneTimePassword(true)
+    setOneTimePassword("")
+    setOneTimePasswordMessage(null)
+
+    try {
+      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}/one-time-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      })
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok) {
+        setOneTimePasswordMessage({ type: "error", text: data?.error || "Failed to set one-time password" })
+        return
+      }
+
+      setOneTimePassword(data.oneTimePassword || "")
+      setOneTimePasswordMessage({
+        type: "success",
+        text: `One-time password set. It expires in ${data.expiresInHours || 24} hours and the client must create a new password after using it.`,
+      })
+    } catch (error) {
+      console.error("Failed to set one-time password:", error)
+      setOneTimePasswordMessage({ type: "error", text: "Failed to set one-time password" })
+    } finally {
+      setSettingOneTimePassword(false)
+    }
+  }
+
+  async function adjustLocationCredits(delta: number) {
+    if (!client || !locationCreditAdjustLocationId) return
+
+    setUpdatingLocationCredits(true)
+    try {
+      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}/credits`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          locationId: locationCreditAdjustLocationId,
+          delta,
+        }),
+      })
+
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to adjust location credits")
+      }
+
+      setCommerce((prev) =>
+        prev
+          ? {
+              ...prev,
+              locationCreditBalances: data.balances || [],
+            }
+          : prev
+      )
+      setStats((prev) =>
+        prev
+          ? {
+              ...prev,
+              membershipType:
+                data.totalCredits > 0
+                  ? `${data.totalCredits} active credit${data.totalCredits === 1 ? "" : "s"}`
+                  : "No active credits",
+            }
+          : prev
+      )
+    } catch (creditError) {
+      console.error("Failed to update location credits:", creditError)
+      window.alert(creditError instanceof Error ? creditError.message : "Failed to update location credits")
+    } finally {
+      setUpdatingLocationCredits(false)
     }
   }
 
@@ -460,7 +731,6 @@ export default function ClientDetailPage({
           firstName: client.firstName,
           lastName: client.lastName,
           phone: client.phone,
-          credits: client.credits,
           isActive: client.isActive,
           healthIssues: nextHealthNotes,
         }),
@@ -498,7 +768,6 @@ export default function ClientDetailPage({
           firstName: client.firstName,
           lastName: client.lastName,
           phone: client.phone,
-          credits: client.credits,
           isActive: client.isActive,
           ...nextValues,
         }),
@@ -557,6 +826,33 @@ export default function ClientDetailPage({
       console.error("Failed to send message:", messageError)
     } finally {
       setSendingMessage(false)
+    }
+  }
+
+  async function cancelBookingPlan(plan: BookingPlanSummary) {
+    if (!client) return
+    if (!plan.autoRenew || plan.status === "cancelled") return
+
+    const label = plan.kind === "MEMBERSHIP" ? "membership rebilling" : "class pack auto-renew"
+    if (!confirm(`Cancel ${label} for ${client.firstName} ${client.lastName}? Current usable credits stay on the profile.`)) {
+      return
+    }
+
+    setCancellingPlanId(plan.id)
+    try {
+      const res = await fetch(`/api/demo/clients/${resolvedParams.clientId}/booking-plans/${plan.id}/cancel`, {
+        method: "POST",
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to cancel plan")
+      }
+      await fetchClient()
+    } catch (error) {
+      console.error("Failed to cancel booking plan:", error)
+      alert(error instanceof Error ? error.message : "Failed to cancel plan")
+    } finally {
+      setCancellingPlanId(null)
     }
   }
 
@@ -676,8 +972,19 @@ export default function ClientDetailPage({
   ].sort((first, second) => new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime())
   const visiblePaymentItems = showAllPayments ? paymentItems : paymentItems.slice(0, 4)
   const locationCreditBalances = commerce?.locationCreditBalances || []
-  const hasLocationCreditBalances = locationCreditBalances.length > 0
-  const totalLocationCredits = locationCreditBalances.reduce((sum, balance) => sum + balance.credits, 0)
+  const locationCreditBalanceByLocationId = new Map(
+    locationCreditBalances.map((balance) => [balance.location.id, balance])
+  )
+  const locationCreditRows = studioLocations.length > 0
+    ? studioLocations.map((location) => ({
+        id: locationCreditBalanceByLocationId.get(location.id)?.id || `location-${location.id}`,
+        credits: locationCreditBalanceByLocationId.get(location.id)?.credits || 0,
+        location,
+      }))
+    : locationCreditBalances
+  const locationScopedCreditsEnabled = commerce?.locationScopedCreditsEnabled === true || locationCreditBalances.length > 0
+  const hasLocationCreditBalances = locationScopedCreditsEnabled
+  const totalLocationCredits = locationCreditRows.reduce((sum, balance) => sum + balance.credits, 0)
   const studioShades = buildShades(studioColor)
   const studioAccentStyles = {
     "--client-accent": studioShades[600],
@@ -687,6 +994,232 @@ export default function ClientDetailPage({
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
+      {showBookClientModal && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4">
+          <Card className="mx-auto my-4 w-full max-w-[680px] shadow-xl sm:my-8">
+            <CardContent className="p-4 sm:p-6">
+              <div className="mb-5 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className="flex h-10 w-10 items-center justify-center rounded-lg"
+                    style={{ backgroundColor: studioShades[100], color: studioShades[700] }}
+                  >
+                    <UserPlus className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-semibold text-gray-900">Book Client Into Class</h2>
+                    <p className="text-sm text-gray-500">
+                      {client.firstName} {client.lastName}
+                    </p>
+                  </div>
+                </div>
+                <Button variant="ghost" size="sm" onClick={closeBookClientModal} disabled={profileBookingSubmitting}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <div className="mb-4">
+                <Label>Class</Label>
+                {loadingUpcomingClasses ? (
+                  <div className="mt-1 flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading upcoming classes...
+                  </div>
+                ) : (
+                  <Select
+                    value={selectedClassSessionId}
+                    onValueChange={(value) => {
+                      setSelectedClassSessionId(value)
+                      const nextClass = upcomingClasses.find((classOption) => classOption.id === value)
+                      const nextQuantity = Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1)
+                      setProfileBookingAmount(nextClass?.classType.price ? String(nextClass.classType.price * nextQuantity) : "0")
+                      void loadProfileBookingPaymentRoute(value)
+                    }}
+                  >
+                    <SelectTrigger className="mt-1">
+                      <SelectValue placeholder="Select an upcoming class" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {upcomingClasses.map((classOption) => (
+                        <SelectItem key={classOption.id} value={classOption.id}>
+                          {new Date(classOption.startTime).toLocaleDateString()}{" "}
+                          {new Date(classOption.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          {" - "}
+                          {classOption.classType.name} at {classOption.location.name}
+                          {" ("}
+                          {classOption._count.bookings}/{classOption.capacity}
+                          {")"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>Slots to book</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max={selectedUpcomingClass ? Math.max(1, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings) : 20}
+                    value={profileBookingSlotQuantity}
+                    onChange={(event) => {
+                      const nextQuantity = Math.max(1, parseInt(event.target.value, 10) || 1)
+                      setProfileBookingSlotQuantity(String(nextQuantity))
+                      setProfileBookingAmount(String((selectedUpcomingClass?.classType.price || 0) * nextQuantity))
+                    }}
+                    className="mt-1"
+                  />
+                  {selectedUpcomingClass ? (
+                    <p className="mt-1 text-xs text-gray-500">
+                      {Math.max(0, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings)} spot{Math.max(0, selectedUpcomingClass.capacity - selectedUpcomingClass._count.bookings) === 1 ? "" : "s"} available
+                    </p>
+                  ) : null}
+                </div>
+                {profileBookingMode !== "existing_card" ? (
+                  <div>
+                    <Label>Currency</Label>
+                    <Select value={profileBookingCurrency} onValueChange={setProfileBookingCurrency}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Currency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from(new Set([currency || "gbp", ...MANUAL_PAYMENT_CURRENCIES])).map((currencyOption) => (
+                          <SelectItem key={currencyOption} value={currencyOption}>
+                            {currencyOption.toUpperCase()}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="mt-1 text-xs text-gray-500">Used for paid outside app records.</p>
+                  </div>
+                ) : (
+                  <div>
+                    <Label>Currency</Label>
+                    <div className="mt-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold uppercase text-gray-600">
+                      {loadingProfileBookingRoute
+                        ? "Checking…"
+                        : profileBookingCardCurrency || "Unavailable"}
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500">
+                      {profileBookingRouteError ||
+                        "Saved-card charges use the selected class location/payment account."}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="mb-4 grid gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    mode: "existing_credit" as const,
+                    title: "Use credit",
+                    text: "Debit one class credit",
+                    icon: Gift,
+                  },
+                  {
+                    mode: "existing_card" as const,
+                    title: "Charge saved card",
+                    text: "Use the authorized card on file",
+                    icon: CreditCard,
+                  },
+                  {
+                    mode: "existing_comp" as const,
+                    title: "No charge",
+                    text: "Book without payment or credit",
+                    icon: UserPlus,
+                  },
+                  {
+                    mode: "existing_external" as const,
+                    title: "Paid outside app",
+                    text: "Record external payment",
+                    icon: Banknote,
+                  },
+                ].map((option) => {
+                  const Icon = option.icon
+                  const isSelected = profileBookingMode === option.mode
+                  return (
+                    <button
+                      key={option.mode}
+                      type="button"
+                      className={`rounded-lg border p-3 text-left transition ${
+                        isSelected
+                          ? "border-violet-300 bg-violet-50 text-violet-900"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                      }`}
+                      onClick={() => {
+                        setProfileBookingMode(option.mode)
+                        setProfileBookingError(null)
+                      }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Icon className="h-4 w-4" />
+                        <span className="font-medium">{option.title}</span>
+                      </div>
+                      <p className="mt-1 text-xs opacity-80">{option.text}</p>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {(profileBookingMode === "existing_external" || profileBookingMode === "existing_card") && (
+                <div className="mb-4">
+                  <Label>{profileBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
+                  <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+                    <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
+                      {profileBookingMode === "existing_card"
+                        ? profileBookingCardCurrency || "—"
+                        : profileBookingCurrency}
+                    </div>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={profileBookingAmount}
+                      onChange={(event) => setProfileBookingAmount(event.target.value)}
+                      className="mt-0 border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {profileBookingError ? (
+                <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {profileBookingError}
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button variant="outline" className="w-full flex-1" onClick={closeBookClientModal} disabled={profileBookingSubmitting}>
+                  Cancel
+                </Button>
+                <Button
+                  className="w-full flex-1 bg-violet-600 hover:bg-violet-700"
+                  onClick={handleProfileBookingSubmit}
+                  disabled={
+                    profileBookingSubmitting ||
+                    loadingUpcomingClasses ||
+                    !selectedClassSessionId ||
+                    (profileBookingMode === "existing_card" &&
+                      (loadingProfileBookingRoute || !profileBookingCardCurrency))
+                  }
+                >
+                  {profileBookingSubmitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <>
+                      <UserPlus className="mr-2 h-4 w-4" />
+                      Book client
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Header */}
       <div className="mb-8">
         <Link href="/demo/clients" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
@@ -720,6 +1253,14 @@ export default function ClientDetailPage({
             >
               <Mail className="h-4 w-4 mr-2" />
               Send Message
+            </Button>
+            <Button
+              size="sm"
+              className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+              onClick={() => void openBookClientModal()}
+            >
+              <UserPlus className="h-4 w-4 mr-2" />
+              Book Into Class
             </Button>
             <Button
               variant="outline"
@@ -844,7 +1385,7 @@ export default function ClientDetailPage({
               <h2 className="font-semibold text-gray-900">Location Credit Balances</h2>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {locationCreditBalances.map((balance) => (
+              {locationCreditRows.map((balance) => (
                 <div key={balance.id} className="rounded-lg border border-amber-100 bg-amber-50/50 p-3">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-medium text-gray-700">{balance.location.name}</p>
@@ -857,6 +1398,57 @@ export default function ClientDetailPage({
                   </p>
                 </div>
               ))}
+            </div>
+            <div className="mt-4 border-t border-amber-100 pt-4">
+              <h3 className="text-sm font-semibold text-gray-900">Adjust location credits</h3>
+              <p className="mt-1 text-xs text-gray-500">
+                Choose the location first so credits stay locked to the correct studio.
+              </p>
+              <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_140px_auto_auto] lg:items-end">
+                <div className="space-y-2">
+                  <Label htmlFor="locationCreditAdjustLocation">Location</Label>
+                  <Select value={locationCreditAdjustLocationId} onValueChange={setLocationCreditAdjustLocationId}>
+                    <SelectTrigger id="locationCreditAdjustLocation">
+                      <SelectValue placeholder="Choose location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locationCreditRows.map((balance) => (
+                        <SelectItem key={balance.location.id} value={balance.location.id}>
+                          {balance.location.name} ({balance.credits} credit{balance.credits === 1 ? "" : "s"})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="locationCreditAdjustAmount">Credits</Label>
+                  <Input
+                    id="locationCreditAdjustAmount"
+                    type="number"
+                    min="1"
+                    value={locationCreditAdjustAmount}
+                    onChange={(event) => setLocationCreditAdjustAmount(event.target.value)}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId}
+                  onClick={() =>
+                    void adjustLocationCredits(Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
+                  }
+                >
+                  Add
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId}
+                  onClick={() =>
+                    void adjustLocationCredits(-Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
+                  }
+                >
+                  Remove
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -1234,6 +1826,7 @@ export default function ClientDetailPage({
                 endpointBase={`/api/demo/clients/${resolvedParams.clientId}/store-purchases`}
                 clientName={client ? `${client.firstName} ${client.lastName}`.trim() : "this client"}
                 mode="owner"
+                requireLocationSelection
                 onPurchaseCreated={() => void fetchClient()}
               />
             ) : null}
@@ -1292,6 +1885,28 @@ export default function ClientDetailPage({
                               </p>
                             </div>
                           </div>
+                          {plan.cancelledAt ? (
+                            <p className="mt-3 text-xs text-gray-500">
+                              Cancelled {new Date(plan.cancelledAt).toLocaleString()}
+                            </p>
+                          ) : null}
+                          {plan.autoRenew && plan.status !== "cancelled" ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="mt-4 w-full border-red-200 text-red-600 hover:bg-red-50 sm:w-auto"
+                              disabled={cancellingPlanId === plan.id}
+                              onClick={() => void cancelBookingPlan(plan)}
+                            >
+                              {cancellingPlanId === plan.id ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <X className="mr-2 h-4 w-4" />
+                              )}
+                              {plan.kind === "MEMBERSHIP" ? "Cancel Membership" : "Cancel Auto-Renew"}
+                            </Button>
+                          ) : null}
                         </div>
                       )
                     }
@@ -1746,9 +2361,9 @@ export default function ClientDetailPage({
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg">
                     <div className="flex items-center gap-3">
                       <CreditCard className="h-5 w-5 text-gray-400" />
-                      <span className="text-gray-600">Credits Balance</span>
+                      <span className="text-gray-600">{hasLocationCreditBalances ? "Total Location Credits" : "Credits Balance"}</span>
                     </div>
-                    <span className="font-bold text-gray-900">{client.credits}</span>
+                    <span className="font-bold text-gray-900">{hasLocationCreditBalances ? totalLocationCredits : client.credits}</span>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg">
                     <div className="flex items-center gap-3">
@@ -1759,7 +2374,64 @@ export default function ClientDetailPage({
                       {client.isActive ? "Active" : "Inactive"}
                     </Badge>
                   </div>
+                  <div className="space-y-3 rounded-lg bg-gray-50 p-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex items-start gap-3">
+                        <KeyRound className="mt-0.5 h-5 w-5 text-gray-400" />
+                        <div>
+                          <p className="font-medium text-gray-900">One-time password</p>
+                          <p className="text-sm text-gray-500">
+                            Generate a temporary password if the client cannot find their setup email.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleSetOneTimePassword}
+                        disabled={settingOneTimePassword || !client.isActive}
+                        className="w-full bg-white sm:w-auto"
+                      >
+                        {settingOneTimePassword ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <KeyRound className="mr-2 h-4 w-4" />
+                        )}
+                        Set Password
+                      </Button>
+                    </div>
+                    {oneTimePasswordMessage ? (
+                      <div
+                        className={`rounded-md border px-3 py-2 text-sm ${
+                          oneTimePasswordMessage.type === "success"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-red-200 bg-red-50 text-red-700"
+                        }`}
+                      >
+                        {oneTimePasswordMessage.text}
+                      </div>
+                    ) : null}
+                    {oneTimePassword ? (
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input value={oneTimePassword} readOnly className="bg-white font-mono" />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="bg-white sm:min-w-28"
+                          onClick={() => void navigator.clipboard?.writeText(oneTimePassword)}
+                        >
+                          <Copy className="mr-2 h-4 w-4" />
+                          Copy
+                        </Button>
+                      </div>
+                    ) : null}
+                    <p className="text-xs text-gray-500">
+                      After using it, the client is sent to create a new password before account access opens.
+                    </p>
+                  </div>
                 </div>
+                {!hasLocationCreditBalances ? (
                 <div className="mt-4 border-t border-gray-100 pt-4">
                   <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3">
                   <div className="flex w-full flex-col gap-2 sm:max-w-[180px]">
@@ -1799,6 +2471,11 @@ export default function ClientDetailPage({
                   </div>
                   </div>
                 </div>
+                ) : (
+                  <div className="mt-4 rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm text-amber-800">
+                    Credits are location-specific for this studio. Use the Location Credit Balances adjustment above.
+                  </div>
+                )}
               </CardContent>
             </Card>
 

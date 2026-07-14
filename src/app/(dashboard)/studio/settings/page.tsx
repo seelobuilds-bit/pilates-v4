@@ -328,26 +328,11 @@ export default function SettingsPage() {
 
   useEffect(() => {
     fetchStudioData()
-    fetchConfiguredProviderPaymentStatus()
-    fetchMultiStripeAccounts()
     fetchLocations()
     fetchActiveTemplates()
     fetchClientAccountSetupClients()
   }, [])
 
-  const fetchConfiguredProviderPaymentStatus = async () => {
-    try {
-      const providerResponse = await fetch("/api/studio/ryft/provider", { cache: "no-store" })
-      if (!providerResponse.ok) return
-      const providerData = await providerResponse.json()
-      if (providerData?.paymentProvider === "RYFT") return
-      await fetchStripeStatus()
-    } catch (error) {
-      // Fail closed: a provider lookup failure must not silently query Stripe.
-      console.error("Error determining configured payment provider:", error)
-    }
-  }
-  
   const fetchActiveTemplates = async () => {
     try {
       const res = await fetch("/api/studio/email-templates")
@@ -1288,6 +1273,7 @@ export default function SettingsPage() {
     multiStripe?.multiStripeAccountsAllowed === true ||
     activeStripeAccounts.length > 0 ||
     activeLocations.length > 1
+  const showLegacyStripeSettings: boolean = false
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -1297,14 +1283,6 @@ export default function SettingsPage() {
         <p className="text-gray-500 mt-1">Manage your studio settings</p>
       </div>
 
-      {/* Success/Refresh message from Stripe */}
-      {stripeParam === "success" && (
-        <div className="max-w-2xl mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-3">
-          <CheckCircle className="h-5 w-5 text-emerald-600" />
-          <p className="text-emerald-800">Stripe account connected successfully! You can now accept payments.</p>
-        </div>
-      )}
-
       <div className="max-w-3xl space-y-6">
         {isDemoSession && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -1312,7 +1290,30 @@ export default function SettingsPage() {
             this browser and resets whenever someone enters the demo again.
           </div>
         )}
-        {/* Stripe Payments */}
+        <Card className="border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <CreditCard className="h-5 w-5 text-gray-400" />
+              Payments &amp; payouts
+              <Badge className="bg-violet-100 text-violet-700">Ryft</Badge>
+            </CardTitle>
+            <CardDescription>
+              Manage payment accounts, onboarding, location routing, currencies, and payout readiness in one place.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild className="bg-violet-600 hover:bg-violet-700">
+              <Link href="/studio/payments/ryft">
+                Open payment administration
+                <ChevronRight className="ml-2 h-4 w-4" />
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Kept temporarily for rollback code-path compatibility; intentionally not exposed in normal settings. */}
+        {showLegacyStripeSettings && <>
+        {/* Legacy Stripe Payments */}
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1852,6 +1853,7 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
         )}
+        </>}
 
         {/* Modules */}
         <Card className="border-0 shadow-sm">
@@ -2202,7 +2204,7 @@ export default function SettingsPage() {
                 }
               />
               <p className="text-xs text-gray-500">
-                This is the email used to log in and for owner-level Stripe setup.
+                This is the email used to log in and for owner-level payment administration.
               </p>
             </div>
             {ownerMessage && (

@@ -59,7 +59,7 @@ export const studioLinkGroups: NavGroup[] = [
   {
     title: "Commerce",
     links: [
-      { href: "/studio/payments", label: "Payments", icon: CreditCard },
+      { href: "/studio/payments/ryft", label: "Payments & payouts", icon: CreditCard },
       { href: "/studio/invoices", label: "Invoices", icon: FileText },
       { href: "/studio/employees", label: "Employees", icon: UserCircle },
       { href: "/studio/employees/time-off", label: "Time Off", icon: Calendar },
@@ -90,6 +90,10 @@ export const studioLinkHrefs = studioLinks.map((link) => link.href)
 export function mapStudioHrefToDemo(href: string) {
   if (href === "/studio") {
     return "/demo"
+  }
+
+  if (href === "/studio/payments/ryft") {
+    return "/demo/payments"
   }
 
   if (href.startsWith("/studio/")) {

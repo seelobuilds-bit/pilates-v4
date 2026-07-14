@@ -9,9 +9,31 @@ type StudioManifestSource = {
   logoUrl: string | null
   logoScale: number | null
   stripeCurrency: string | null
+  paymentProvider?: "STRIPE" | "RYFT" | null
   multiStripeAccountsAllowed?: boolean | null
   multiStripeAccountsEnabled?: boolean | null
   locationScopedCreditsEnabled?: boolean | null
+  paymentAccounts?: Array<{
+    id: string
+    provider: "STRIPE" | "RYFT"
+    providerAccountId: string
+    label: string
+    currency: string
+    country: string | null
+    businessName: string | null
+    isDefault: boolean
+    status: string
+    chargesEnabled: boolean
+    payoutsEnabled: boolean
+    detailsSubmitted: boolean
+    onboardingComplete: boolean
+    disabledAt: Date | string | null
+    locationId: string | null
+    location?: {
+      id: string
+      name: string
+    } | null
+  }>
   stripeAccounts?: Array<{
     id: string
     label: string
@@ -90,6 +112,7 @@ export type StudioOnboardingManifest = {
     subdomain: string
     country: string | null
     currency: string | null
+    paymentProvider: "STRIPE" | "RYFT"
     owner: {
       email: string | null
       firstName: string | null
@@ -114,6 +137,8 @@ export type StudioOnboardingManifest = {
     splashBackgroundColor: string
   }
   payments: {
+    provider: "STRIPE" | "RYFT"
+    multiAccountRoutingEnabled: boolean
     multiStripeAccountsAllowed: boolean
     multiStripeAccountsEnabled: boolean
     locationScopedCreditsEnabled: boolean
@@ -121,13 +146,19 @@ export type StudioOnboardingManifest = {
     defaultCurrency: string | null
     accounts: Array<{
       id: string
+      provider: "STRIPE" | "RYFT"
       label: string
+      locationId: string | null
       locationName: string | null
       currency: string
       isDefault: boolean
       status: string
+      ready: boolean
       chargesEnabled: boolean
+      payoutsEnabled: boolean
+      detailsSubmitted: boolean
       onboardingComplete: boolean
+      providerAccountIdLast4: string
       accountIdLast4: string
     }>
   }
@@ -183,6 +214,19 @@ export type StudioOnboardingManifest = {
     cutoverScheduled: boolean
     notes: string | null
   }
+}
+
+function isReadyRyftManifestAccount(account: NonNullable<StudioManifestSource["paymentAccounts"]>[number]) {
+  return (
+    account.provider === "RYFT" &&
+    account.disabledAt === null &&
+    account.status === "ACTIVE" &&
+    account.chargesEnabled &&
+    account.payoutsEnabled &&
+    account.detailsSubmitted &&
+    account.onboardingComplete &&
+    /^ac_/i.test(account.providerAccountId)
+  )
 }
 
 export function buildStudioOnboardingManifest(args: {
@@ -384,17 +428,86 @@ export function buildStudioOnboardingManifest(args: {
       description: "Compliance checklist for support, privacy, terms, account deletion, and review notes.",
     },
   ]
-  const paymentAccounts = (studio.stripeAccounts || []).map((account) => ({
-    id: account.id,
-    label: account.label,
-    locationName: account.location?.name || null,
-    currency: account.currency,
-    isDefault: account.isDefault,
-    status: account.status,
-    chargesEnabled: account.chargesEnabled,
-    onboardingComplete: account.onboardingComplete,
-    accountIdLast4: account.stripeAccountId.slice(-4),
-  }))
+  const paymentProvider = studio.paymentProvider === "RYFT" ? "RYFT" : "STRIPE"
+  const legacyStripeAccountsAllowed = studio.multiStripeAccountsAllowed === true
+  const legacyStripeAccountsEnabled =
+    legacyStripeAccountsAllowed && studio.multiStripeAccountsEnabled === true
+  const providerPaymentAccounts =
+    paymentProvider === "RYFT"
+      ? (studio.paymentAccounts || [])
+          .filter((account) => account.provider === "RYFT")
+          .map((account) => {
+            const accountIdLast4 = account.providerAccountId.slice(-4)
+            return {
+              id: account.id,
+              provider: "RYFT" as const,
+              label: account.label,
+              locationId: account.locationId,
+              locationName: account.location?.name || null,
+              currency: account.currency,
+              isDefault: account.isDefault,
+              status: account.status,
+              ready: isReadyRyftManifestAccount(account),
+              chargesEnabled: account.chargesEnabled,
+              payoutsEnabled: account.payoutsEnabled,
+              detailsSubmitted: account.detailsSubmitted,
+              onboardingComplete: account.onboardingComplete,
+              providerAccountIdLast4: accountIdLast4,
+              // Compatibility alias for older app-package consumers.
+              accountIdLast4,
+            }
+          })
+      : (studio.stripeAccounts || []).map((account) => {
+          const accountIdLast4 = account.stripeAccountId.slice(-4)
+          return {
+            id: account.id,
+            provider: "STRIPE" as const,
+            label: account.label,
+            locationId: account.locationId,
+            locationName: account.location?.name || null,
+            currency: account.currency,
+            isDefault: account.isDefault,
+            status: account.status,
+            ready: account.status !== "DISABLED" && account.chargesEnabled,
+            chargesEnabled: account.chargesEnabled,
+            payoutsEnabled: account.payoutsEnabled,
+            detailsSubmitted: account.detailsSubmitted,
+            onboardingComplete: account.onboardingComplete,
+            providerAccountIdLast4: accountIdLast4,
+            accountIdLast4,
+          }
+        })
+  const enabledRyftAccounts = (studio.paymentAccounts || []).filter(
+    (account) => account.provider === "RYFT" && account.disabledAt === null
+  )
+  const configuredRyftDefaults = enabledRyftAccounts.filter((account) => account.isDefault)
+  const configuredRyftDefault =
+    configuredRyftDefaults.length === 1 && configuredRyftDefaults[0].locationId === null
+      ? configuredRyftDefaults[0]
+      : null
+  const ryftLocationRouteCounts = new Map<string, number>()
+  for (const account of enabledRyftAccounts) {
+    if (!account.locationId) continue
+    ryftLocationRouteCounts.set(
+      account.locationId,
+      (ryftLocationRouteCounts.get(account.locationId) || 0) + 1
+    )
+  }
+  const defaultCurrency =
+    paymentProvider === "RYFT"
+      ? configuredRyftDefault?.currency || null
+      : studio.stripeCurrency || null
+  const paymentsReady =
+    paymentProvider === "RYFT"
+      ? Boolean(
+          configuredRyftDefault &&
+            isReadyRyftManifestAccount(configuredRyftDefault) &&
+            enabledRyftAccounts
+              .filter((account) => account.locationId !== null)
+              .every(isReadyRyftManifestAccount) &&
+            [...ryftLocationRouteCounts.values()].every((count) => count === 1)
+        )
+      : providerPaymentAccounts.some((account) => account.isDefault && account.chargesEnabled)
 
   return {
     generatedAt: new Date().toISOString(),
@@ -403,7 +516,8 @@ export function buildStudioOnboardingManifest(args: {
       name: studio.name,
       subdomain: studio.subdomain,
       country: studio.country || null,
-      currency: studio.stripeCurrency || null,
+      currency: defaultCurrency,
+      paymentProvider,
       owner: {
         email: studio.owner?.email || null,
         firstName: studio.owner?.firstName || null,
@@ -428,13 +542,19 @@ export function buildStudioOnboardingManifest(args: {
       splashBackgroundColor: brandingFoundation.app.splashBackgroundColor,
     },
     payments: {
-      multiStripeAccountsAllowed: studio.multiStripeAccountsAllowed === true,
-      multiStripeAccountsEnabled:
-        studio.multiStripeAccountsAllowed === true && studio.multiStripeAccountsEnabled === true,
+      provider: paymentProvider,
+      multiAccountRoutingEnabled:
+        paymentProvider === "RYFT"
+          ? enabledRyftAccounts.length > 1
+          : legacyStripeAccountsEnabled,
+      // Compatibility fields retained for older release tooling. They describe
+      // legacy Stripe access only and are not used to decide Ryft readiness.
+      multiStripeAccountsAllowed: legacyStripeAccountsAllowed,
+      multiStripeAccountsEnabled: legacyStripeAccountsEnabled,
       locationScopedCreditsEnabled: studio.locationScopedCreditsEnabled === true,
-      ready: paymentAccounts.some((account) => account.isDefault && account.chargesEnabled),
-      defaultCurrency: studio.stripeCurrency || null,
-      accounts: paymentAccounts,
+      ready: paymentsReady,
+      defaultCurrency,
+      accounts: providerPaymentAccounts,
     },
     appPackageRequirements: {
       ready: requiredPackageItems.every((item) => item.ready),

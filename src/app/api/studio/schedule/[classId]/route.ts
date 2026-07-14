@@ -4,7 +4,7 @@ import { getSession } from "@/lib/session"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { cancelClassSessionsForStudio } from "@/lib/class-session-cancellation"
 import { resolveLocationTimeZone } from "@/lib/timezone"
-import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
+import { resolveStaffClassPaymentRoute } from "@/lib/staff-class-payment-routing"
 import type { BookingStatus } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
@@ -70,6 +70,8 @@ export async function GET(
     where: { id: studioId },
     select: {
       id: true,
+      subdomain: true,
+      paymentProvider: true,
       stripeAccountId: true,
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
@@ -95,16 +97,25 @@ export async function GET(
       },
     },
   })
-  const paymentCurrency = studio
-    ? resolveStripeCurrencyFromStudio(studio, {
-        locationId: classSession.locationId,
-        currency: studio.stripeCurrency,
-      })
-    : null
+  let paymentCurrency: string | null = null
+  let paymentRouteError: string | null = null
+  if (studio) {
+    try {
+      paymentCurrency = (
+        await resolveStaffClassPaymentRoute(studio, {
+          locationId: classSession.locationId,
+        })
+      ).currency
+    } catch (error) {
+      paymentRouteError =
+        error instanceof Error ? error.message : "The class payment account is not ready"
+    }
+  }
 
   return NextResponse.json({
     ...classSession,
-    paymentCurrency: paymentCurrency || studio?.stripeCurrency || null,
+    paymentCurrency,
+    paymentRouteError,
     ...buildScheduleClientAlertCounts(classSession.bookings),
   })
 }

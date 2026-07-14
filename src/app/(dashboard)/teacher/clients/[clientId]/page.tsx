@@ -115,6 +115,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   const [profileBookingAmount, setProfileBookingAmount] = useState("")
   const [profileBookingSlotQuantity, setProfileBookingSlotQuantity] = useState("1")
   const [profileBookingCurrency, setProfileBookingCurrency] = useState("gbp")
+  const [profileBookingCardCurrency, setProfileBookingCardCurrency] = useState<string | null>(null)
+  const [profileBookingRouteError, setProfileBookingRouteError] = useState<string | null>(null)
+  const [loadingProfileBookingRoute, setLoadingProfileBookingRoute] = useState(false)
   const [loadingUpcomingClasses, setLoadingUpcomingClasses] = useState(false)
   const [profileBookingSubmitting, setProfileBookingSubmitting] = useState(false)
   const [profileBookingError, setProfileBookingError] = useState<string | null>(null)
@@ -126,6 +129,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
   const [messageBody, setMessageBody] = useState("")
   const [sending, setSending] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const profileBookingRouteRequestRef = useRef(0)
 
   const fetchClient = useCallback(async () => {
     try {
@@ -264,6 +268,47 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
 
   const selectedUpcomingClass = upcomingClasses.find((classOption) => classOption.id === selectedClassSessionId) || null
 
+  async function loadProfileBookingPaymentRoute(classSessionId: string) {
+    const requestId = ++profileBookingRouteRequestRef.current
+    setProfileBookingCardCurrency(null)
+    setProfileBookingRouteError(null)
+    if (!classSessionId) {
+      setLoadingProfileBookingRoute(false)
+      return
+    }
+
+    setLoadingProfileBookingRoute(true)
+    try {
+      const res = await fetch(`/api/teacher/schedule/${classSessionId}`, { cache: "no-store" })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || "Could not resolve the class payment account")
+      }
+      const routedCurrency =
+        typeof data.paymentCurrency === "string" && data.paymentCurrency.trim()
+          ? data.paymentCurrency.trim().toLowerCase()
+          : null
+      if (!routedCurrency) {
+        throw new Error(
+          data.paymentRouteError || "No ready payment account is assigned to this class location"
+        )
+      }
+      if (profileBookingRouteRequestRef.current === requestId) {
+        setProfileBookingCardCurrency(routedCurrency)
+      }
+    } catch (error) {
+      if (profileBookingRouteRequestRef.current === requestId) {
+        setProfileBookingRouteError(
+          error instanceof Error ? error.message : "Could not resolve the class payment account"
+        )
+      }
+    } finally {
+      if (profileBookingRouteRequestRef.current === requestId) {
+        setLoadingProfileBookingRoute(false)
+      }
+    }
+  }
+
   function formatPlanPrice(plan: NonNullable<ClientDetail["bookingPlans"]>[number]) {
     if (plan.pricePerCycle === null) return "Included"
     return `${(plan.currency || "usd").toUpperCase()} ${plan.pricePerCycle.toFixed(2)}`
@@ -301,6 +346,8 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
     setProfileBookingMode("existing_credit")
     setProfileBookingSlotQuantity("1")
     setProfileBookingCurrency("gbp")
+    setProfileBookingCardCurrency(null)
+    setProfileBookingRouteError(null)
     setLoadingUpcomingClasses(true)
     try {
       const start = new Date()
@@ -315,6 +362,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       const firstClass = classes[0] as UpcomingTeacherClassOption | undefined
       setSelectedClassSessionId(firstClass?.id || "")
       setProfileBookingAmount(firstClass?.classType?.price ? String(firstClass.classType.price) : "0")
+      await loadProfileBookingPaymentRoute(firstClass?.id || "")
     } catch (error) {
       console.error("Failed to fetch upcoming classes:", error)
       setUpcomingClasses([])
@@ -326,12 +374,19 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
 
   function closeBookClientModal() {
     if (profileBookingSubmitting) return
+    profileBookingRouteRequestRef.current += 1
     setShowBookClientModal(false)
   }
 
   async function handleProfileBookingSubmit() {
     if (!selectedClassSessionId) {
       setProfileBookingError("Select a class")
+      return
+    }
+    if (profileBookingMode === "existing_card" && !profileBookingCardCurrency) {
+      setProfileBookingError(
+        profileBookingRouteError || "This class does not have a ready payment account"
+      )
       return
     }
 
@@ -346,7 +401,10 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
           classSessionId: selectedClassSessionId,
           mode: profileBookingMode,
           amount: Number(profileBookingAmount || selectedUpcomingClass?.classType.price || 0),
-          currency: profileBookingCurrency,
+          currency:
+            profileBookingMode === "existing_card"
+              ? profileBookingCardCurrency
+              : profileBookingCurrency,
           quantity: Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1),
         }),
       })
@@ -421,6 +479,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                       const nextClass = upcomingClasses.find((classOption) => classOption.id === value)
                       const nextQuantity = Math.max(1, parseInt(profileBookingSlotQuantity, 10) || 1)
                       setProfileBookingAmount(nextClass?.classType.price ? String(nextClass.classType.price * nextQuantity) : "0")
+                      void loadProfileBookingPaymentRoute(value)
                     }}
                   >
                     <SelectTrigger className="mt-1">
@@ -464,24 +523,37 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                     </p>
                   ) : null}
                 </div>
-                <div>
-                  <Label>Currency</Label>
-                  <Select value={profileBookingCurrency} onValueChange={setProfileBookingCurrency}>
-                    <SelectTrigger className="mt-1">
-                      <SelectValue placeholder="Currency" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MANUAL_PAYMENT_CURRENCIES.map((currencyOption) => (
-                        <SelectItem key={currencyOption} value={currencyOption}>
-                          {currencyOption.toUpperCase()}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="mt-1 text-xs text-gray-500">
-                    Paid outside app records use this currency. Saved-card charges use the class account.
-                  </p>
-                </div>
+                {profileBookingMode !== "existing_card" ? (
+                  <div>
+                    <Label>Currency</Label>
+                    <Select value={profileBookingCurrency} onValueChange={setProfileBookingCurrency}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Currency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MANUAL_PAYMENT_CURRENCIES.map((currencyOption) => (
+                          <SelectItem key={currencyOption} value={currencyOption}>
+                            {currencyOption.toUpperCase()}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="mt-1 text-xs text-gray-500">Used for paid outside app records.</p>
+                  </div>
+                ) : (
+                  <div>
+                    <Label>Currency</Label>
+                    <div className="mt-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold uppercase text-gray-600">
+                      {loadingProfileBookingRoute
+                        ? "Checking…"
+                        : profileBookingCardCurrency || "Unavailable"}
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500">
+                      {profileBookingRouteError ||
+                        "Saved-card charges use the selected class location/payment account."}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="mb-4 grid gap-2 sm:grid-cols-2">
@@ -542,7 +614,9 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                   <Label>{profileBookingMode === "existing_card" ? "Amount to charge" : "Amount paid outside app"}</Label>
                   <div className="mt-1 flex overflow-hidden rounded-md border border-input bg-white focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
                     <div className="flex min-w-[76px] items-center justify-center border-r bg-gray-50 px-3 text-sm font-semibold uppercase text-gray-600">
-                      {profileBookingCurrency}
+                      {profileBookingMode === "existing_card"
+                        ? profileBookingCardCurrency || "—"
+                        : profileBookingCurrency}
                     </div>
                     <Input
                       type="number"
@@ -569,7 +643,13 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 <Button
                   className="w-full flex-1 bg-violet-600 hover:bg-violet-700"
                   onClick={handleProfileBookingSubmit}
-                  disabled={profileBookingSubmitting || loadingUpcomingClasses || !selectedClassSessionId}
+                  disabled={
+                    profileBookingSubmitting ||
+                    loadingUpcomingClasses ||
+                    !selectedClassSessionId ||
+                    (profileBookingMode === "existing_card" &&
+                      (loadingProfileBookingRoute || !profileBookingCardCurrency))
+                  }
                 >
                   {profileBookingSubmitting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1027,6 +1107,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 endpointBase={`/api/studio/clients/${clientId}/store-purchases`}
                 clientName={`${client.firstName} ${client.lastName}`.trim()}
                 mode="teacher"
+                requireLocationSelection
               />
             ) : null}
 
