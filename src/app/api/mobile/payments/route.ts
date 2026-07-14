@@ -139,7 +139,7 @@ async function chargeRyftMobileClientAccount(input: {
   const operationReservation = buildRyftStoredPaymentOperationReservation(chargeInput)
   const payment = await db.$transaction(async (tx) => {
     await tx.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${paymentId}))`
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${paymentId}))::text AS "lock"`
     )
     const existing = await tx.payment.findUnique({ where: { id: paymentId } })
     if (

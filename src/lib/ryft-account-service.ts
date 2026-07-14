@@ -196,7 +196,7 @@ export async function createHostedRyftStudioAccount(input: CreateStudioAccountIn
     // writers for a studio so concurrent onboarding requests cannot create two
     // defaults or duplicate a location/currency assignment.
     await tx.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ryft-routing:${studio.id}`}))`
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ryft-routing:${studio.id}`}))::text AS "lock"`
     )
     const unresolvedDraft = await tx.paymentAccount.findFirst({
       where: {
@@ -352,7 +352,7 @@ export async function updateRyftAccountRouting(input: {
 
   return db.$transaction(async (tx) => {
     await tx.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ryft-routing:${input.account.studioId}`}))`
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ryft-routing:${input.account.studioId}`}))::text AS "lock"`
     )
     if (locationId) {
       const conflictingAssignment = await tx.paymentAccount.findFirst({

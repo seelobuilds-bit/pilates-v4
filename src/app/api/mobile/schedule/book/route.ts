@@ -446,7 +446,7 @@ async function createMobileRyftPaymentSheet({
       selection.offerId,
     ].join(":")
     await tx.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${checkoutKey}))`
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${checkoutKey}))::text AS "lock"`
     )
     const existing = await tx.payment.findFirst({
       where: {

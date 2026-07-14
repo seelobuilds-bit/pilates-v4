@@ -305,7 +305,7 @@ export async function fulfilVaultCoursePayment(paymentId: string) {
         studioId: payment.studioId,
         courseId: context.courseId,
         clientId: payment.clientId,
-      })}))`
+      })}))::text AS "lock"`
     )
 
     const course = await tx.vaultCourse.findFirst({

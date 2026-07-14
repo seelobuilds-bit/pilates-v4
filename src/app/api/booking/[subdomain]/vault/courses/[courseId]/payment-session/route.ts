@@ -209,7 +209,7 @@ export async function POST(
             studioId: studio.id,
             courseId: course.id,
             clientId: client.id,
-          })}))`
+          })}))::text AS "lock"`
         )
 
         const lockedEnrollment = await tx.vaultEnrollment.findUnique({

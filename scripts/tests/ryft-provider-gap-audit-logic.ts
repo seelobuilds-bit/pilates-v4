@@ -15,6 +15,16 @@ function walkRoutes(directory: string): string[] {
   })
 }
 
+function walkTypeScript(directory: string): string[] {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const absolute = path.join(directory, entry.name)
+    if (entry.isDirectory()) return walkTypeScript(absolute)
+    return entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")
+      ? [path.relative(root, absolute).split(path.sep).join("/")]
+      : []
+  })
+}
+
 const directStripeCall =
   /(?:\bstripe|\b[A-Za-z][A-Za-z0-9]*\.stripe)\.(?:paymentIntents|checkout|subscriptions|refunds|customers|accounts|accountSessions|setupIntents|charges|balance|payouts|transfers)\./
 
@@ -161,6 +171,24 @@ assert.match(staffBooking, /cardProvider === "RYFT"/)
 const refunds = read("src/lib/payment-refund-service.ts")
 assert.match(refunds, /reservation\.payment\.provider === "RYFT"/)
 assert.match(refunds, /payment origin/)
+
+const advisoryLockFiles = walkTypeScript(path.join(root, "src")).filter((relativePath) =>
+  read(relativePath).includes("pg_advisory_xact_lock")
+)
+assert.ok(advisoryLockFiles.length > 0, "expected financial advisory-lock call sites")
+for (const relativePath of advisoryLockFiles) {
+  const source = read(relativePath)
+  const lockCount = (source.match(/SELECT pg_advisory_xact_lock/g) || []).length
+  const safelyCastCount = (
+    source.match(/SELECT pg_advisory_xact_lock[\s\S]{0,500}?::text AS "lock"/g) || []
+  ).length
+  assert.match(source, /Prisma\.sql`SELECT pg_advisory_xact_lock/)
+  assert.equal(
+    safelyCastCount,
+    lockCount,
+    `${relativePath} must cast every PostgreSQL void advisory-lock result before Prisma deserializes it`
+  )
+}
 
 assert.match(read("src/app/api/debug-stripe/route.ts"), /NODE_ENV === "production"/)
 

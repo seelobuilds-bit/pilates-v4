@@ -1099,7 +1099,7 @@ async function syncRyftPaymentMethod(input: {
       input.paymentMethodId!,
     ].join(":")
     await tx.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${methodLockKey}))`
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${methodLockKey}))::text AS "lock"`
     )
     const lockedMethods = await tx.$queryRaw<Array<{ id: string; status: string }>>(
       Prisma.sql`
