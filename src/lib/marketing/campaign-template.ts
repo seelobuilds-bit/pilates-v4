@@ -1,0 +1,182 @@
+export const CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS = [
+  { key: "firstName", token: "{firstName}", requiresLocation: false, kind: "text" },
+  { key: "lastName", token: "{lastName}", requiresLocation: false, kind: "text" },
+  { key: "studioName", token: "{studioName}", requiresLocation: false, kind: "text" },
+  { key: "bookingLink", token: "{bookingLink}", requiresLocation: false, kind: "url" },
+  { key: "locationName", token: "{locationName}", requiresLocation: true, kind: "text" },
+  { key: "locationAddress", token: "{locationAddress}", requiresLocation: true, kind: "text" },
+] as const
+
+export type CampaignTemplateVariableKey = (typeof CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS)[number]["key"]
+export type CampaignTemplateVariables = Readonly<Record<string, string | null | undefined>>
+
+export type CampaignTemplateClient = {
+  firstName: string
+  lastName: string
+}
+
+export type CampaignTemplateStudio = {
+  name: string
+  subdomain: string
+  country?: string | null
+}
+
+export type CampaignTemplateLocation = {
+  name: string
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  zipCode?: string | null
+}
+
+export const CAMPAIGN_COMPOSER_VARIABLES = CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS.map(
+  (definition) => definition.token
+)
+
+export const CAMPAIGN_COMPOSER_URL_VARIABLES = CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS
+  .filter((definition) => definition.kind === "url")
+  .map((definition) => definition.token)
+
+// Win-back and class-reminder presets require booking-specific variables that a
+// one-off campaign cannot resolve for every recipient.
+export const CAMPAIGN_COMPOSER_PRESETS = ["announcement", "promotion", "newsletter"] as const
+
+const CAMPAIGN_TEMPLATE_VARIABLE_KEYS = new Set<string>(
+  CAMPAIGN_TEMPLATE_VARIABLE_DEFINITIONS.map((definition) => definition.key)
+)
+
+const COUNTRY_LABELS: Record<string, string> = {
+  IE: "Ireland",
+  UK: "United Kingdom",
+  US: "United States",
+}
+
+function templateVariablePattern() {
+  return /\{\{([a-zA-Z][a-zA-Z0-9]*)\}\}|\{([a-zA-Z][a-zA-Z0-9]*)\}/g
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/`/g, "&#96;")
+}
+
+function renderCampaignTemplate(
+  template: string,
+  variables: CampaignTemplateVariables,
+  encodeValue: (value: string) => string
+) {
+  return template.replace(templateVariablePattern(), (token, doubleBraceKey: string | undefined, singleBraceKey: string | undefined) => {
+    const key = doubleBraceKey || singleBraceKey
+    if (!key || !Object.prototype.hasOwnProperty.call(variables, key)) return token
+
+    const value = variables[key]
+    return value == null ? token : encodeValue(value)
+  })
+}
+
+export function buildCampaignBookingLink(params: { baseUrl: string; subdomain: string }) {
+  const baseUrl = new URL(params.baseUrl)
+  if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+    throw new Error("Campaign booking links require an HTTP(S) base URL")
+  }
+  if (baseUrl.username || baseUrl.password) {
+    throw new Error("Campaign booking links cannot contain URL credentials")
+  }
+
+  const subdomain = params.subdomain.trim()
+  if (!subdomain) throw new Error("Campaign booking links require a studio subdomain")
+
+  return new URL(`/${encodeURIComponent(subdomain)}/book`, baseUrl).toString()
+}
+
+export function formatCampaignLocationAddress(params: {
+  location: CampaignTemplateLocation
+  country?: string | null
+}) {
+  const regionAndPostalCode = [params.location.state?.trim(), params.location.zipCode?.trim()]
+    .filter((value): value is string => Boolean(value))
+    .join(" ")
+  const country = params.country?.trim()
+
+  return [
+    params.location.address?.trim(),
+    params.location.city?.trim(),
+    regionAndPostalCode,
+    country ? COUNTRY_LABELS[country] || country : "",
+  ]
+    .filter((value): value is string => Boolean(value))
+    .join(", ")
+}
+
+export function buildCampaignTemplateVariables(params: {
+  client: CampaignTemplateClient
+  studio: CampaignTemplateStudio
+  location?: CampaignTemplateLocation | null
+  baseUrl: string
+}): CampaignTemplateVariables {
+  const variables: Record<string, string> = {
+    firstName: params.client.firstName,
+    lastName: params.client.lastName,
+    studioName: params.studio.name,
+    bookingLink: buildCampaignBookingLink({
+      baseUrl: params.baseUrl,
+      subdomain: params.studio.subdomain,
+    }),
+  }
+
+  if (params.location) {
+    variables.locationName = params.location.name
+    variables.locationAddress = formatCampaignLocationAddress({
+      location: params.location,
+      country: params.studio.country,
+    })
+  }
+
+  return variables
+}
+
+export function renderCampaignTextTemplate(template: string, variables: CampaignTemplateVariables) {
+  return renderCampaignTemplate(template, variables, (value) => value)
+}
+
+export function renderCampaignHtmlTemplate(template: string, variables: CampaignTemplateVariables) {
+  return renderCampaignTemplate(template, variables, escapeHtml)
+}
+
+export function extractCampaignTemplateVariableKeys(
+  ...templates: Array<string | null | undefined>
+) {
+  const keys = new Set<string>()
+
+  for (const template of templates) {
+    if (!template) continue
+    for (const match of template.matchAll(templateVariablePattern())) {
+      const key = match[1] || match[2]
+      if (key) keys.add(key)
+    }
+  }
+
+  return [...keys]
+}
+
+export function findUnsupportedCampaignTemplateVariables(
+  ...templates: Array<string | null | undefined>
+) {
+  return extractCampaignTemplateVariableKeys(...templates).filter(
+    (key) => !CAMPAIGN_TEMPLATE_VARIABLE_KEYS.has(key)
+  )
+}
+
+export function findUnresolvedCampaignTemplateVariables(
+  templates: ReadonlyArray<string | null | undefined>,
+  variables: CampaignTemplateVariables
+) {
+  return extractCampaignTemplateVariableKeys(...templates).filter(
+    (key) => !Object.prototype.hasOwnProperty.call(variables, key) || variables[key] == null
+  )
+}

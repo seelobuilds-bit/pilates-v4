@@ -42,7 +42,7 @@ import {
 
 type EmailMode = "builder" | "plain" | "html"
 
-type MarketingMessageComposerProps = {
+export type MarketingMessageComposerProps = {
   channel: "EMAIL" | "SMS"
   subject?: string
   body: string
@@ -55,9 +55,13 @@ type MarketingMessageComposerProps = {
   onHtmlBodyChange?: (value: string) => void
   onPreheaderChange?: (value: string) => void
   onEmailModeChange?: (value: EmailMode) => void
+  availableVariables?: readonly string[]
+  availableUrlVariables?: readonly string[]
+  availablePresets?: readonly MarketingEmailPresetKey[]
 }
 
 const VARIABLES = ["{firstName}", "{lastName}", "{studioName}", "{bookingLink}", "{{reviewLink}}", "{className}", "{date}", "{time}"]
+const URL_VARIABLES = ["{bookingLink}", "{{reviewLink}}"]
 const PRESETS: Array<{ key: MarketingEmailPresetKey; label: string }> = [
   { key: "announcement", label: "Announcement" },
   { key: "winBack", label: "Win-back" },
@@ -88,6 +92,9 @@ export function MarketingMessageComposer({
   onHtmlBodyChange,
   onPreheaderChange,
   onEmailModeChange,
+  availableVariables = VARIABLES,
+  availableUrlVariables = URL_VARIABLES,
+  availablePresets = PRESETS.map((preset) => preset.key),
 }: MarketingMessageComposerProps) {
   const isEmail = channel === "EMAIL"
   const lastGeneratedHtmlRef = useRef<string | null>(null)
@@ -117,6 +124,7 @@ export function MarketingMessageComposer({
       body: nextBody,
       branding,
       builder: nextBuilder,
+      renderMode: "template",
     })
     lastGeneratedHtmlRef.current = nextHtml
     onBodyChange(nextBody)
@@ -132,6 +140,7 @@ export function MarketingMessageComposer({
       body: nextBody,
       branding,
       builder,
+      renderMode: "template",
     })
     if (nextHtml === htmlBody) return
     lastGeneratedHtmlRef.current = nextHtml
@@ -146,10 +155,11 @@ export function MarketingMessageComposer({
           body: buildPlainTextFromMarketingEmailBuilder(builder),
           branding,
           builder,
+          renderMode: "preview",
         })
       : emailMode === "html" && htmlBody?.trim()
       ? renderMarketingPreviewVariables(htmlBody)
-      : buildMarketingEmailHtml({ subject, preheader, body, branding })
+      : buildMarketingEmailHtml({ subject, preheader, body, branding, renderMode: "preview" })
   const smsPreview = renderMarketingPreviewVariables(body || "Your SMS preview will appear here.")
 
   if (!isEmail) {
@@ -169,7 +179,7 @@ export function MarketingMessageComposer({
             rows={5}
             maxLength={320}
           />
-          <VariableToolbar onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
+          <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
         </div>
 
         <div className="rounded-2xl border border-gray-200 bg-gray-950 p-4">
@@ -234,7 +244,7 @@ export function MarketingMessageComposer({
               <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-gray-600">Presets</span>
-                  {PRESETS.map((preset) => (
+                  {PRESETS.filter((preset) => availablePresets.includes(preset.key)).map((preset) => (
                     <Button
                       key={preset.key}
                       type="button"
@@ -315,6 +325,8 @@ export function MarketingMessageComposer({
                     canMoveUp={index > 0}
                     canMoveDown={index < builder.blocks.length - 1}
                     branding={branding}
+                    variables={availableVariables}
+                    urlVariables={availableUrlVariables}
                     onChange={(patch) => {
                       const blocks = builder.blocks.map((item) => (item.id === block.id ? { ...item, ...patch } : item))
                       persistBuilder({ ...builder, blocks })
@@ -347,7 +359,7 @@ export function MarketingMessageComposer({
                 rows={12}
                 className="font-mono text-sm"
               />
-              <VariableToolbar onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
+              <VariableToolbar variables={availableVariables} onInsert={(variable) => onBodyChange(`${body}${variable}`)} />
             </TabsContent>
 
             <TabsContent value="html" className="mt-0 space-y-3">
@@ -413,6 +425,8 @@ function BuilderBlockEditor({
   canMoveUp,
   canMoveDown,
   branding,
+  variables,
+  urlVariables,
   onChange,
   onDuplicate,
   onRemove,
@@ -423,6 +437,8 @@ function BuilderBlockEditor({
   canMoveUp: boolean
   canMoveDown: boolean
   branding?: MarketingPreviewBranding | null
+  variables: readonly string[]
+  urlVariables: readonly string[]
   onChange: (patch: Partial<MarketingEmailBuilderBlock>) => void
   onDuplicate: () => void
   onRemove: () => void
@@ -627,10 +643,10 @@ function BuilderBlockEditor({
 
       {(block.type === "heading" || block.type === "text" || block.type === "button" || block.type === "footer") && (
         <div className="mt-3">
-          <VariableToolbar onInsert={insertIntoText} compact />
+          <VariableToolbar variables={variables} onInsert={insertIntoText} compact />
           {block.type === "button" ? (
             <div className="mt-2 flex flex-wrap gap-2">
-              {VARIABLES.map((variable) => (
+              {urlVariables.map((variable) => (
                 <Button
                   key={`url-${variable}`}
                   type="button"
@@ -700,12 +716,20 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
   )
 }
 
-function VariableToolbar({ onInsert, compact = false }: { onInsert: (value: string) => void; compact?: boolean }) {
+function VariableToolbar({
+  variables,
+  onInsert,
+  compact = false,
+}: {
+  variables: readonly string[]
+  onInsert: (value: string) => void
+  compact?: boolean
+}) {
   return (
     <div className="rounded-xl bg-gray-50 p-3">
       <p className="mb-2 text-xs font-medium text-gray-600">{compact ? "Insert variable" : "Variables"}</p>
       <div className="flex flex-wrap gap-2">
-        {VARIABLES.map((variable) => (
+        {variables.map((variable) => (
           <Button
             key={variable}
             type="button"

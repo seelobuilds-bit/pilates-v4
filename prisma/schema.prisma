@@ -154,17 +154,18 @@ model Studio {
   clientBookingPlans           ClientBookingPlan[]
 
   // Communication settings
-  emailConfig    StudioEmailConfig?
-  smsConfig      StudioSmsConfig?
-  messages       Message[]
-  campaigns      Campaign[]
-  automations    Automation[]
-  automationJobs AutomationJob[]
-  segments       Segment[]
-  templates      MessageTemplate[]
-  systemEmails   SystemEmailTemplate[]
-  systemSms      SystemSmsTemplate[]
-  hqMessages     HQMessage[]
+  emailConfig        StudioEmailConfig?
+  smsConfig          StudioSmsConfig?
+  messages           Message[]
+  campaigns          Campaign[]
+  campaignDeliveries CampaignDelivery[]
+  automations        Automation[]
+  automationJobs     AutomationJob[]
+  segments           Segment[]
+  templates          MessageTemplate[]
+  systemEmails       SystemEmailTemplate[]
+  systemSms          SystemSmsTemplate[]
+  hqMessages         HQMessage[]
 
   // Website Analytics
   websiteConfig   WebsiteAnalyticsConfig?
@@ -437,6 +438,8 @@ model Message {
   campaignId String?
   campaign   Campaign? @relation(fields: [campaignId], references: [id])
 
+  campaignDelivery CampaignDelivery?
+
   automationId String?
   automation   Automation? @relation(fields: [automationId], references: [id])
 
@@ -503,6 +506,20 @@ enum CampaignStatus {
   SENDING
   SENT
   PAUSED
+  CANCELLED
+}
+
+enum CampaignDeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  OPENED
+  CLICKED
+  SKIPPED
+  FAILED
+  BOUNCED
+  COMPLAINED
   CANCELLED
 }
 
@@ -590,8 +607,11 @@ model Campaign {
   htmlBody String? @db.Text
 
   // Scheduling
-  scheduledAt DateTime?
-  sentAt      DateTime?
+  scheduledAt               DateTime?
+  sentAt                    DateTime?
+  queuedAt                  DateTime?
+  dispatchScheduledAt       DateTime?
+  dispatchProviderMessageId String?
 
   // Targeting
   targetAll Boolean @default(false)
@@ -603,6 +623,7 @@ model Campaign {
   openedCount     Int @default(0)
   clickedCount    Int @default(0)
   failedCount     Int @default(0)
+  skippedCount    Int @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -623,9 +644,64 @@ model Campaign {
   templateId String?
   template   MessageTemplate? @relation(fields: [templateId], references: [id])
 
-  messages Message[]
+  messages   Message[]
+  deliveries CampaignDelivery[]
 
   @@index([studioId, status])
+}
+
+model CampaignDelivery {
+  id                  String                 @id @default(cuid())
+  status              CampaignDeliveryStatus @default(PENDING)
+  channel             MessageChannel
+  idempotencyKey      String                 @unique
+  runAt               DateTime
+  attempts            Int                    @default(0)
+  lastAttemptAt       DateTime?
+  providerAttemptedAt DateTime?
+  processedAt         DateTime?
+  sentAt              DateTime?
+  deliveredAt         DateTime?
+  openedAt            DateTime?
+  clickedAt           DateTime?
+  failedAt            DateTime?
+  bouncedAt           DateTime?
+  complainedAt        DateTime?
+  cancelledAt         DateTime?
+
+  providerMessageId String?  @unique
+  messageId         String?  @unique
+  message           Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  toAddress      String
+  fromAddress    String
+  replyToAddress String?
+  unsubscribeUrl String?
+  subject        String?
+  body           String  @db.Text
+  htmlBody       String? @db.Text
+  skippedReason  String?
+  error          String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaignId String
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  clientId       String
+  clientRecordId String?
+  client         Client? @relation(fields: [clientRecordId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, clientId])
+  @@index([status, runAt])
+  @@index([campaignId, status, runAt])
+  @@index([studioId, status, runAt])
+  @@index([clientId, runAt])
+  @@index([clientRecordId])
 }
 
 // Marketing Automations
@@ -1198,6 +1274,7 @@ model Client {
   creditLedger           ClientCreditLedger[]
   creditGrants           ClientCreditGrant[]
   automationJobs         AutomationJob[]
+  campaignDeliveries     CampaignDelivery[]
 
   // The Vault - Course Platform
   vaultEnrollments         VaultEnrollment[]

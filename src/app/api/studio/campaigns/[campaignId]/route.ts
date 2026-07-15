@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
-import { sendEmail, sendSMS } from "@/lib/communications"
-import { evaluateStoredSegment } from "@/lib/segments"
-import { canReachMarketingClient, marketingReachabilityWhere } from "@/lib/marketing/reachability"
-import { appendMarketingOptOut, buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
+import {
+  CampaignDeliveryError,
+  cancelCampaignDeliveries,
+  queueCampaignDeliveries,
+} from "@/lib/campaign-deliveries"
+
+export const maxDuration = 60
 
 async function resolveSegmentsForStudio(studioId: string, segmentIds: string[] = []) {
   if (segmentIds.length === 0) return []
@@ -30,7 +33,7 @@ async function resolveLocationForStudio(studioId: string, locationId: unknown) {
   return db.location.findFirst({
     where: {
       studioId,
-      id: locationId,
+      id: locationId.trim(),
     },
     select: {
       id: true,
@@ -44,7 +47,7 @@ async function resolveTemplateForStudio(studioId: string, templateId: unknown, c
   return db.messageTemplate.findFirst({
     where: {
       studioId,
-      id: templateId,
+      id: templateId.trim(),
       type: channel === "SMS" ? "SMS" : "EMAIL",
     },
     select: {
@@ -125,12 +128,38 @@ export async function PATCH(
     const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
     if (disabledResponse) return disabledResponse
     const { campaignId } = await params
-    const body = await request.json()
-    const normalizedSegmentIds = Array.isArray(body.segmentIds)
-      ? body.segmentIds.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
-      : typeof body.segmentId === "string" && body.segmentId.trim().length > 0
-        ? [body.segmentId]
-        : []
+    const requestBody = await request.json().catch(() => null)
+    if (!requestBody || typeof requestBody !== "object" || Array.isArray(requestBody)) {
+      return NextResponse.json({ error: "Invalid campaign payload" }, { status: 400 })
+    }
+    const body = requestBody as Record<string, unknown>
+    if (body.channel !== "EMAIL" && body.channel !== "SMS") {
+      return NextResponse.json({ error: "Campaign channel must be EMAIL or SMS" }, { status: 400 })
+    }
+    if (typeof body.name !== "string" || !body.name.trim()) {
+      return NextResponse.json({ error: "Campaign name is required" }, { status: 400 })
+    }
+    if (typeof body.body !== "string" || !body.body.trim()) {
+      return NextResponse.json({ error: "Campaign body is required" }, { status: 400 })
+    }
+    if (body.channel === "EMAIL" && (typeof body.subject !== "string" || !body.subject.trim())) {
+      return NextResponse.json({ error: "Email campaigns require a subject" }, { status: 400 })
+    }
+    const channel = body.channel
+    const normalizedName = body.name.trim()
+    const normalizedBody = body.body.trim()
+    const normalizedSubject = channel === "EMAIL" ? (body.subject as string).trim() : null
+    const normalizedHtmlBody = channel === "EMAIL" && typeof body.htmlBody === "string"
+      ? body.htmlBody.trim() || null
+      : null
+
+    const rawSegmentIds = Array.isArray(body.segmentIds) ? body.segmentIds : [body.segmentId]
+    const normalizedSegmentIds = [...new Set(
+      rawSegmentIds
+        .filter((value: unknown): value is string => typeof value === "string")
+        .map((value) => value.trim())
+        .filter(Boolean)
+    )]
     const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
     if (normalizedSegmentIds.length !== segments.length) {
       return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
@@ -140,7 +169,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Location was not found" }, { status: 404 })
     }
     const hasTemplateField = Object.prototype.hasOwnProperty.call(body, "templateId")
-    const template = hasTemplateField ? await resolveTemplateForStudio(studioId, body.templateId, body.channel) : null
+    const template = hasTemplateField ? await resolveTemplateForStudio(studioId, body.templateId, channel) : null
     if (hasTemplateField && body.templateId && !template) {
       return NextResponse.json({ error: "Template was not found" }, { status: 404 })
     }
@@ -153,38 +182,54 @@ export async function PATCH(
       return NextResponse.json({ error: "Campaign not found" }, { status: 404 })
     }
 
-    // Don't allow editing sent campaigns
-    if (existingCampaign.status === "SENT" || existingCampaign.status === "SENDING") {
-      return NextResponse.json({ error: "Cannot edit a campaign that has been sent" }, { status: 400 })
+    // Once delivery is queued, content and audience are immutable so retries
+    // always use the same provider payload and cannot duplicate changed mail.
+    if (existingCampaign.status !== "DRAFT") {
+      return NextResponse.json({ error: "Only draft campaigns can be edited" }, { status: 400 })
     }
 
-    await db.$transaction([
-      db.campaign.update({
-        where: { id: campaignId },
+    let parsedScheduledAt: Date | null = null
+    if (body.scheduledAt !== null && body.scheduledAt !== undefined && body.scheduledAt !== "") {
+      if (typeof body.scheduledAt !== "string") {
+        return NextResponse.json({ error: "Invalid scheduled date" }, { status: 400 })
+      }
+      parsedScheduledAt = new Date(body.scheduledAt)
+    }
+    if (parsedScheduledAt && Number.isNaN(parsedScheduledAt.getTime())) {
+      return NextResponse.json({ error: "Invalid scheduled date" }, { status: 400 })
+    }
+
+    await db.$transaction(async (tx) => {
+      const claim = await tx.campaign.updateMany({
+        where: { id: campaignId, studioId, status: "DRAFT" },
         data: {
-          name: body.name,
-          channel: body.channel,
-          subject: body.subject,
-          body: body.body,
-          htmlBody: body.htmlBody,
-          targetAll: body.targetAll,
+          name: normalizedName,
+          channel,
+          subject: normalizedSubject,
+          body: normalizedBody,
+          htmlBody: normalizedHtmlBody,
+          targetAll: body.targetAll === true,
           segmentId: segments[0]?.id || null,
           locationId: location?.id || null,
           ...(hasTemplateField ? { templateId: template?.id || null } : {}),
-          scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null,
-          status: body.scheduledAt ? "SCHEDULED" : "DRAFT",
+          scheduledAt: parsedScheduledAt,
+          status: "DRAFT",
         },
-      }),
-      db.campaignSegmentTarget.deleteMany({
+      })
+      if (claim.count === 0) {
+        throw new CampaignDeliveryError("Campaign was queued while changes were being saved", 409)
+      }
+
+      await tx.campaignSegmentTarget.deleteMany({
         where: { campaignId },
-      }),
-      db.campaignSegmentTarget.createMany({
+      })
+      await tx.campaignSegmentTarget.createMany({
         data: segments.map((segment) => ({
           campaignId,
           segmentId: segment.id,
         })),
-      }),
-    ])
+      })
+    })
 
     const campaign = await db.campaign.findUnique({
       where: { id: campaignId },
@@ -212,6 +257,9 @@ export async function PATCH(
       },
     })
   } catch (error) {
+    if (error instanceof CampaignDeliveryError) {
+      return NextResponse.json({ error: error.message }, { status: error.status })
+    }
     console.error("Error updating campaign:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
@@ -242,9 +290,22 @@ export async function DELETE(
       return NextResponse.json({ error: "Campaign not found" }, { status: 404 })
     }
 
-    await db.campaign.delete({
-      where: { id: campaignId },
+    if (campaign.status !== "DRAFT") {
+      return NextResponse.json(
+        { error: "Only draft campaigns can be deleted. Cancel a queued campaign instead." },
+        { status: 409 }
+      )
+    }
+
+    const deleted = await db.campaign.deleteMany({
+      where: { id: campaignId, studioId, status: "DRAFT" },
     })
+    if (deleted.count === 0) {
+      return NextResponse.json(
+        { error: "Campaign was queued before it could be deleted" },
+        { status: 409 }
+      )
+    }
 
     return NextResponse.json({ success: true })
   } catch (error) {
@@ -253,7 +314,7 @@ export async function DELETE(
   }
 }
 
-// POST - Send/Launch the campaign
+// POST - Materialize and dispatch the campaign's durable delivery queue.
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ campaignId: string }> }
@@ -269,176 +330,32 @@ export async function POST(
     const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
     if (disabledResponse) return disabledResponse
     const { campaignId } = await params
+    const body = await request.json().catch(() => null)
 
-    const campaign = await db.campaign.findFirst({
-      where: { id: campaignId, studioId },
-      include: {
-        targetSegments: {
-          include: {
-            segment: true,
-          },
-        },
-        segment: true,
-        location: true,
-      },
-    })
-
-    if (!campaign) {
-      return NextResponse.json({ error: "Campaign not found" }, { status: 404 })
-    }
-
-    if (campaign.status === "SENT" || campaign.status === "SENDING") {
-      return NextResponse.json({ error: "Campaign already sent" }, { status: 400 })
-    }
-
-    if (campaign.channel !== "EMAIL" && campaign.channel !== "SMS") {
-      return NextResponse.json({ error: "Campaign channel must be email or SMS to send." }, { status: 400 })
-    }
-
-    const campaignChannel = campaign.channel
-
-    // Update status to sending
-    await db.campaign.update({
-      where: { id: campaignId },
-      data: { status: "SENDING" },
-    })
-
-    const targetedSegments =
-      campaign.targetSegments.length > 0
-        ? campaign.targetSegments.map((target) => target.segment)
-        : campaign.segment
-          ? [campaign.segment]
-          : []
-
-    if (!campaign.targetAll && targetedSegments.length === 0) {
-      await db.campaign.update({
-        where: { id: campaignId },
-        data: { status: "DRAFT" },
-      })
-      return NextResponse.json({ error: "Select at least one segment or choose all clients before sending." }, { status: 400 })
-    }
-
-    let allowedClientIds: Set<string> | null = null
-    if (!campaign.targetAll && targetedSegments.length > 0) {
-      for (const segment of targetedSegments) {
-        const evaluated = await evaluateStoredSegment(segment)
-        const ids = new Set(evaluated.clients.map((client) => client.id))
-        allowedClientIds =
-          allowedClientIds == null ? ids : new Set([...allowedClientIds, ...ids])
+    if (body?.action === "cancel") {
+      const result = await cancelCampaignDeliveries(campaignId, studioId)
+      if (!result.cancelled) {
+        return NextResponse.json(
+          { error: "Campaign is not in a cancellable state" },
+          { status: 409 }
+        )
       }
+      return NextResponse.json({ success: true, ...result })
+    }
+    if (body?.action && body.action !== "launch") {
+      return NextResponse.json({ error: "Unsupported campaign action" }, { status: 400 })
     }
 
-    const clients = await db.client.findMany({
-      where: {
-        studioId,
-        isActive: true,
-        ...marketingReachabilityWhere(campaignChannel),
-        ...(campaign.locationId
-          ? {
-              bookings: {
-                some: {
-                  classSession: {
-                    locationId: campaign.locationId,
-                  },
-                },
-              },
-            }
-          : {}),
-        ...(allowedClientIds ? { id: { in: [...allowedClientIds] } } : {}),
-      },
-    })
-    const reachableClients = clients.filter((client) => canReachMarketingClient(campaignChannel, client))
-
-    if (reachableClients.length === 0) {
-      await db.campaign.update({
-        where: { id: campaignId },
-        data: { status: campaign.scheduledAt ? "SCHEDULED" : "DRAFT" },
-      })
-      return NextResponse.json({ error: "No reachable recipients for this campaign channel." }, { status: 400 })
-    }
-
-    let sentCount = 0
-    let failedCount = 0
-
-    // Send to each client
-    for (const client of reachableClients) {
-      try {
-        if (campaignChannel === "EMAIL") {
-          if (!client.email) continue
-          const optOutUrl = buildMarketingOptOutUrl({
-            studioId,
-            clientId: client.id,
-            channel: "EMAIL",
-            email: client.email,
-          })
-          const message = appendMarketingOptOut({
-            body: campaign.body,
-            htmlBody: campaign.htmlBody,
-            channel: "EMAIL",
-            optOutUrl,
-          })
-          
-          const result = await sendEmail(studioId, {
-            to: client.email,
-            toName: `${client.firstName} ${client.lastName}`.trim(),
-            subject: campaign.subject || "Message from your studio",
-            body: message.body,
-            htmlBody: message.htmlBody || undefined,
-            clientId: client.id,
-          })
-          
-          if (result.success) sentCount++
-          else failedCount++
-        } else if (campaignChannel === "SMS") {
-          if (!client.phone) continue
-          const optOutUrl = buildMarketingOptOutUrl({
-            studioId,
-            clientId: client.id,
-            channel: "SMS",
-            email: client.email,
-          })
-          const message = appendMarketingOptOut({
-            body: campaign.body,
-            channel: "SMS",
-            optOutUrl,
-          })
-          
-          const result = await sendSMS(studioId, {
-            to: client.phone,
-            toName: `${client.firstName} ${client.lastName}`,
-            body: message.body,
-            clientId: client.id,
-          })
-          
-          if (result.success) sentCount++
-          else failedCount++
-        }
-      } catch (error) {
-        console.error(`Error sending to client ${client.id}:`, error)
-        failedCount++
-      }
-    }
-
-    // Update campaign stats
-    await db.campaign.update({
-      where: { id: campaignId },
-      data: {
-        status: "SENT",
-        sentAt: new Date(),
-        totalRecipients: reachableClients.length,
-        sentCount,
-        failedCount,
-      },
-    })
-
-    return NextResponse.json({ 
+    const result = await queueCampaignDeliveries({ campaignId, studioId })
+    return NextResponse.json({
       success: true,
-      totalRecipients: reachableClients.length,
-      sentCount,
-      failedCount,
-    })
+      ...result,
+    }, { status: result.alreadyQueued ? 200 : 202 })
   } catch (error) {
-    console.error("Error sending campaign:", error)
+    if (error instanceof CampaignDeliveryError) {
+      return NextResponse.json({ error: error.message }, { status: error.status })
+    }
+    console.error("Error queueing campaign:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

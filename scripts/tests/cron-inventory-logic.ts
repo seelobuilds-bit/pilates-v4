@@ -12,6 +12,7 @@ const vercel = JSON.parse(readFileSync(path.join(repoRoot, "vercel.json"), "utf8
 
 const expectedRoutes = [
   "/api/cron/automations",
+  "/api/cron/campaigns",
   "/api/cron/leaderboards",
   "/api/cron/review-requests",
   "/api/cron/social-hooks",
@@ -33,6 +34,11 @@ assert.equal(
   scheduledRoutes.get("/api/cron/automations"),
   "*/5 * * * *",
   "automation cron should run frequently enough for exact-time membership rebilling"
+)
+assert.equal(
+  scheduledRoutes.get("/api/cron/campaigns"),
+  "*/5 * * * *",
+  "campaign cron should run frequently enough to recover due durable deliveries"
 )
 
 assert.match(inventory, /CRON_SECRET/, "cron inventory should document CRON_SECRET")

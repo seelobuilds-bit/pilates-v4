@@ -4,6 +4,7 @@ import path from "node:path"
 import {
   canReachMarketingClient,
   marketingReachabilityWhere,
+  normalizeMarketingRecipientAddress,
 } from "../../src/lib/marketing/reachability"
 import { marketingConsentCreateData, marketingConsentUpdateData } from "../../src/lib/marketing/consent"
 import { appendMarketingOptOut, buildMarketingOptOutUrl, verifyMarketingOptOutToken } from "../../src/lib/marketing/opt-out"
@@ -25,6 +26,29 @@ assert.equal(canReachMarketingClient("SMS", { phone: "   ", isActive: true, mark
 assert.equal(canReachMarketingClient("SMS", { phone: "+15551234567", isActive: false, marketingSmsOptIn: true }), false)
 assert.deepEqual(marketingReachabilityWhere("EMAIL"), { email: { not: "" }, marketingEmailOptIn: true })
 assert.deepEqual(marketingReachabilityWhere("SMS"), { phone: { not: null }, marketingSmsOptIn: true })
+assert.equal(normalizeMarketingRecipientAddress("EMAIL", " Client@Example.com "), "client@example.com")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "+44 7700 900123", "UK"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 900123", "UK"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "0044 7700 900123", "UK"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "447700900123", "UK"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "+44 (0) 7700 900123", "UK"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "087 123 4567", "IE"), "+353871234567")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "+353 87 123 4567", "IE"), "+353871234567")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "353871234567", "IE"), "+353871234567")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "(202) 555-0123", "US"), "+12025550123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "+1 202 555 0123", "UK"), "+12025550123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "+44 (0) 7700 900123", "IE"), "+447700900123")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "+353 (0) 87 123 4567", "UK"), "+353871234567")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "353871234567", "UK"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "447700900123", "IE"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 90012", "UK"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 9001234", "UK"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "087 123 456", "IE"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "087 123 45678", "IE"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "202 555 012", "US"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "202 555 01234", "US"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "call-me", "UK"), "")
+assert.equal(normalizeMarketingRecipientAddress("SMS", "07700 900123"), "")
 assert.equal(marketingConsentCreateData({ emailOptIn: true, smsOptIn: true, phone: "", source: "CLIENT_SIGNUP" }).marketingSmsOptIn, false)
 assert.equal(marketingConsentUpdateData({
   body: { marketingSmsOptIn: true },
@@ -63,13 +87,23 @@ assert.match(
 )
 
 const campaignRoute = readSource("src/app/api/studio/campaigns/[campaignId]/route.ts")
-assert.match(campaignRoute, /campaign\.channel !== "EMAIL" && campaign\.channel !== "SMS"/, "campaign send should reject unsupported channels before delivery")
-assert.match(campaignRoute, /marketingReachabilityWhere\(campaignChannel\)/, "campaign send should apply a channel reachability DB filter")
-assert.match(campaignRoute, /reachableClients = clients\.filter\(\(client\) => canReachMarketingClient\(campaignChannel, client\)\)/, "campaign send should filter final recipients by channel reachability")
-assert.match(campaignRoute, /No reachable recipients for this campaign channel/, "campaign send should block empty reachable audiences")
-assert.match(campaignRoute, /totalRecipients: reachableClients\.length/, "campaign stats should count reachable recipients only")
-assert.match(campaignRoute, /for \(const client of reachableClients\)/, "campaign send loop should only iterate reachable recipients")
-assert.match(campaignRoute, /appendMarketingOptOut/, "campaign send should append opt-out instructions")
+const campaignDelivery = readSource("src/lib/campaign-deliveries.ts")
+const campaignDeliveryRendering = readSource("src/lib/campaign-delivery-rendering.ts")
+assert.match(campaignDelivery, /campaign\.channel !== "EMAIL" && campaign\.channel !== "SMS"/, "campaign launch should reject unsupported channels before delivery")
+assert.match(campaignDelivery, /campaign\.targetAll\s*\? \[\]\s*:\s*campaign\.targetSegments/, "target-all campaigns should explicitly ignore stale segment links")
+assert.match(campaignDelivery, /marketingReachabilityWhere\(channel\)/, "campaign launch should apply a channel reachability DB filter")
+assert.match(campaignDelivery, /canReachMarketingClient\(channel, client\)/, "campaign launch and workers should enforce final channel reachability")
+assert.match(campaignDelivery, /No reachable recipients remain for this campaign channel/, "campaign launch should block empty reachable audiences")
+assert.match(campaignDelivery, /totalRecipients: deliveryRows\.length/, "campaign stats should count durable reachable delivery rows only")
+assert.match(campaignDelivery, /for \(const \{ client, address \} of recipients\)/, "campaign launch should materialize only resolved recipients")
+assert.match(campaignDelivery, /RESEND_IDEMPOTENCY_SAFETY_WINDOW_MS = 23 \* 60 \* 60 \* 1000/, "email retries should use a conservative 23-hour provider idempotency window")
+assert.match(campaignDelivery, /if \(!claimedDelivery\.providerAttemptedAt\)[\s\S]*providerAttemptedAt: new Date\(\)/, "email retries should preserve the first provider-attempt timestamp")
+assert.match(campaignDelivery, /claimedDelivery\.channel === "EMAIL" &&[\s\S]*emailProviderIdempotencyExpired\(claimedDelivery\.providerAttemptedAt\)/, "provider idempotency expiry should not change SMS handling")
+assert.match(campaignDelivery, /channel === "EMAIL" && emailProviderIdempotencyExpired\(delivery\.providerAttemptedAt\)/, "expired queued email retries should fail before provider delivery")
+assert.match(campaignDelivery, /const expiredEmail = await db\.campaignDelivery\.findMany\([\s\S]*providerAttemptedAt: \{ lte: emailIdempotencyExpiresBefore \}/, "stale recovery should fail email attempts outside the provider idempotency window")
+assert.match(campaignDelivery, /expiredEmail: expiredEmail\.length/, "worker recovery should report expired email attempts")
+assert.match(campaignDeliveryRendering, /appendMarketingOptOut/, "campaign rendering should append opt-out instructions")
+assert.match(campaignRoute, /queueCampaignDeliveries/, "campaign launch API should use the durable delivery queue")
 
 const automationJobs = readSource("src/lib/automation-jobs.ts")
 assert.match(automationJobs, /canReachMarketingClient\(job\.channel, job\.client\)/, "automation sends should enforce marketing consent reachability")

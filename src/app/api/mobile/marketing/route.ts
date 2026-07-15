@@ -325,7 +325,10 @@ export async function POST(request: NextRequest) {
           }),
           segmentId: segments[0]?.id || null,
           scheduledAt,
-          status: scheduledAt ? "SCHEDULED" : "DRAFT",
+          // A schedule is armed only by the explicit web launch action, which
+          // materializes the durable delivery ledger. Mobile draft creation must
+          // not claim to be scheduled when no deliveries exist.
+          status: "DRAFT",
           targetSegments: {
             create: segments.map((segment) => ({
               segmentId: segment.id,

@@ -51,16 +51,77 @@ export interface SendEmailParams {
   subject: string
   html: string
   text?: string
+  /**
+   * A pre-resolved sender used to keep provider retries byte-for-byte stable.
+   * It is accepted only when it exactly matches the current verified studio
+   * routing address (or the configured platform address without a studioId).
+   */
+  from?: string
   replyTo?: string
+  headers?: Record<string, string>
+  tags?: EmailTag[]
+  idempotencyKey?: string
   bypassOutboundCommunicationLock?: boolean
   // For studio emails - pass studioId to use their config
   studioId?: string
+}
+
+export interface EmailTag {
+  name: string
+  value: string
 }
 
 export interface SendEmailResult {
   success: boolean
   messageId?: string
   error?: string
+}
+
+const EMAIL_HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const EMAIL_TAG_VALUE = /^[A-Za-z0-9_-]{1,256}$/
+
+function validateProviderMetadata(params: SendEmailParams): string | null {
+  if (params.idempotencyKey !== undefined) {
+    if (
+      typeof params.idempotencyKey !== "string" ||
+      !params.idempotencyKey ||
+      params.idempotencyKey.length > 256 ||
+      params.idempotencyKey !== params.idempotencyKey.trim() ||
+      /[\u0000-\u001f\u007f]/.test(params.idempotencyKey)
+    ) {
+      return "Email idempotency key must be between 1 and 256 safe characters"
+    }
+  }
+
+  if (params.headers) {
+    for (const [name, value] of Object.entries(params.headers)) {
+      if (
+        !EMAIL_HEADER_NAME.test(name) ||
+        typeof value !== "string" ||
+        /[\u0000-\u001f\u007f]/.test(value)
+      ) {
+        return "Email contains an invalid custom header"
+      }
+    }
+  }
+
+  if (params.tags) {
+    if (!Array.isArray(params.tags)) return "Email tags must be an array"
+    if (params.tags.length > 75) return "Email cannot contain more than 75 tags"
+    for (const tag of params.tags) {
+      if (
+        !tag ||
+        typeof tag.name !== "string" ||
+        typeof tag.value !== "string" ||
+        !EMAIL_TAG_VALUE.test(tag.name) ||
+        !EMAIL_TAG_VALUE.test(tag.value)
+      ) {
+        return "Email tags may only contain letters, numbers, underscores, and hyphens"
+      }
+    }
+  }
+
+  return null
 }
 
 /**
@@ -86,7 +147,19 @@ export async function getStudioFromAddress(studioId: string): Promise<{
  * - If no studioId: sends from platform email
  */
 export async function sendEmail(params: SendEmailParams): Promise<SendEmailResult> {
-  const { to, subject, html, text, replyTo, studioId, bypassOutboundCommunicationLock } = params
+  const {
+    to,
+    subject,
+    html,
+    text,
+    from,
+    replyTo,
+    headers,
+    tags,
+    idempotencyKey,
+    studioId,
+    bypassOutboundCommunicationLock,
+  } = params
 
   if (studioId && !bypassOutboundCommunicationLock) {
     const communicationLock = await getStudioOutboundCommunicationLock(studioId)
@@ -103,13 +176,9 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
     }
   }
 
-  // If Resend not configured, simulate
-  if (!resend) {
-    if (process.env.NODE_ENV === "production") {
-      return { success: false, error: "Email provider is not configured" }
-    }
-    console.log("[EMAIL SIMULATION]", { to, subject, studioId })
-    return { success: true, messageId: `sim_${Date.now()}` }
+  const metadataError = validateProviderMetadata(params)
+  if (metadataError) {
+    return { success: false, error: metadataError }
   }
 
   try {
@@ -119,22 +188,44 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
     if (studioId) {
       // Studio email - use their config
       const studioFrom = await getStudioFromAddress(studioId)
+      if (from && from.trim() !== studioFrom.from) {
+        return { success: false, error: "Explicit From address does not match the studio's verified sender" }
+      }
       fromAddress = studioFrom.from
       finalReplyTo = replyTo || studioFrom.staticReplyTo
     } else {
       // Platform email
-      fromAddress = formatFromAddress(PLATFORM_FROM_NAME, PLATFORM_FROM_EMAIL)
+      const platformFrom = formatFromAddress(PLATFORM_FROM_NAME, PLATFORM_FROM_EMAIL)
+      if (from && from.trim() !== platformFrom) {
+        return { success: false, error: "Explicit From address does not match the platform sender" }
+      }
+      fromAddress = platformFrom
       finalReplyTo = replyTo || PLATFORM_REPLY_TO
     }
 
-    const { data, error } = await resend.emails.send({
-      from: fromAddress,
-      to: Array.isArray(to) ? to : [to],
-      subject,
-      html,
-      text: text || html.replace(/<[^>]*>/g, ""), // Strip HTML for text version
-      replyTo: finalReplyTo
-    })
+    // If Resend is not configured, simulate only after validating the complete
+    // sender/provider request so non-production behaviour mirrors production.
+    if (!resend) {
+      if (process.env.NODE_ENV === "production") {
+        return { success: false, error: "Email provider is not configured" }
+      }
+      console.log("[EMAIL SIMULATION]", { to, subject, studioId, from: fromAddress })
+      return { success: true, messageId: `sim_${Date.now()}` }
+    }
+
+    const { data, error } = await resend.emails.send(
+      {
+        from: fromAddress,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        html,
+        text: text || html.replace(/<[^>]*>/g, ""), // Strip HTML for text version
+        replyTo: finalReplyTo,
+        headers,
+        tags,
+      },
+      idempotencyKey ? { idempotencyKey } : undefined
+    )
 
     if (error) {
       console.error("Resend error:", error)

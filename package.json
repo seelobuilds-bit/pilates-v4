@@ -161,6 +161,7 @@
     "test:client-notes": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/client-notes-logic.ts",
     "test:growth-academy:registration": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/growth-academy-registration-logic.ts",
     "test:marketing:editor": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-editor-logic.ts",
+    "test:marketing:campaign-delivery-rendering": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/campaign-delivery-rendering-logic.ts",
     "test:marketing:templates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-templates-logic.ts",
     "test:marketing:test-send": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-test-send-logic.ts",
     "test:marketing:reachability": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/marketing-reachability-logic.ts",

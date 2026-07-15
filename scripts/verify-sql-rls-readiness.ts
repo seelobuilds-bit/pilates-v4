@@ -9,6 +9,7 @@ type Probe =
   | { kind: "enumValue"; name: string; value: string }
   | { kind: "index"; name: string }
   | { kind: "constraint"; name: string }
+  | { kind: "validatedConstraint"; name: string }
 
 type SqlReadinessCheck = {
   sqlFile: string
@@ -94,6 +95,58 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "table", table: "AutomationStep" },
       { kind: "column", table: "AutomationJob", column: "stopOnBooking" },
       { kind: "index", name: "AutomationJob_status_runAt_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_campaign_deliveries.sql",
+    probes: [
+      { kind: "enum", name: "CampaignDeliveryStatus" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "PENDING" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "PROCESSING" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "SENT" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "DELIVERED" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "OPENED" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "CLICKED" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "SKIPPED" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "FAILED" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "BOUNCED" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "COMPLAINED" },
+      { kind: "enumValue", name: "CampaignDeliveryStatus", value: "CANCELLED" },
+      { kind: "table", table: "CampaignDelivery" },
+      { kind: "column", table: "Campaign", column: "queuedAt" },
+      { kind: "column", table: "Campaign", column: "dispatchScheduledAt" },
+      { kind: "column", table: "Campaign", column: "dispatchProviderMessageId" },
+      { kind: "column", table: "Campaign", column: "skippedCount" },
+      { kind: "column", table: "CampaignDelivery", column: "status" },
+      { kind: "column", table: "CampaignDelivery", column: "channel" },
+      { kind: "column", table: "CampaignDelivery", column: "idempotencyKey" },
+      { kind: "column", table: "CampaignDelivery", column: "runAt" },
+      { kind: "column", table: "CampaignDelivery", column: "attempts" },
+      { kind: "column", table: "CampaignDelivery", column: "providerMessageId" },
+      { kind: "column", table: "CampaignDelivery", column: "messageId" },
+      { kind: "column", table: "CampaignDelivery", column: "providerAttemptedAt" },
+      { kind: "column", table: "CampaignDelivery", column: "clientId" },
+      { kind: "column", table: "CampaignDelivery", column: "clientRecordId" },
+      { kind: "column", table: "CampaignDelivery", column: "unsubscribeUrl" },
+      { kind: "index", name: "CampaignDelivery_idempotencyKey_key" },
+      { kind: "index", name: "CampaignDelivery_providerMessageId_key" },
+      { kind: "index", name: "CampaignDelivery_messageId_key" },
+      { kind: "index", name: "CampaignDelivery_campaignId_clientId_key" },
+      { kind: "index", name: "CampaignDelivery_status_runAt_idx" },
+      { kind: "index", name: "CampaignDelivery_campaignId_status_runAt_idx" },
+      { kind: "index", name: "CampaignDelivery_studioId_status_runAt_idx" },
+      { kind: "index", name: "CampaignDelivery_clientId_runAt_idx" },
+      { kind: "index", name: "CampaignDelivery_clientRecordId_idx" },
+      { kind: "constraint", name: "CampaignDelivery_campaignId_fkey" },
+      { kind: "constraint", name: "CampaignDelivery_studioId_fkey" },
+      { kind: "constraint", name: "CampaignDelivery_clientRecordId_fkey" },
+      { kind: "constraint", name: "CampaignDelivery_messageId_fkey" },
+      { kind: "constraint", name: "CampaignDelivery_attempts_check" },
+      { kind: "validatedConstraint", name: "CampaignDelivery_campaignId_fkey" },
+      { kind: "validatedConstraint", name: "CampaignDelivery_studioId_fkey" },
+      { kind: "validatedConstraint", name: "CampaignDelivery_clientRecordId_fkey" },
+      { kind: "validatedConstraint", name: "CampaignDelivery_messageId_fkey" },
+      { kind: "validatedConstraint", name: "CampaignDelivery_attempts_check" },
     ],
   },
   {
@@ -429,6 +482,7 @@ const flaggedGrantTables = [
   "ClientLocationCreditBalance",
   "ClientCreditLedger",
   "PaymentRefund",
+  "CampaignDelivery",
 ]
 
 function describeProbe(probe: Probe) {
@@ -437,6 +491,7 @@ function describeProbe(probe: Probe) {
   if (probe.kind === "enum") return `enum ${probe.name}`
   if (probe.kind === "enumValue") return `enum value ${probe.name}.${probe.value}`
   if (probe.kind === "index") return `index ${probe.name}`
+  if (probe.kind === "validatedConstraint") return `validated constraint ${probe.name}`
   return `constraint ${probe.name}`
 }
 
@@ -491,6 +546,18 @@ async function probeExists(probe: Probe) {
         FROM pg_indexes
         WHERE schemaname = 'public'
           AND indexname = ${probe.name}
+      ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  if (probe.kind === "validatedConstraint") {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = ${probe.name}
+          AND convalidated
       ) AS ok
     `
     return rows[0]?.ok === true

@@ -4,6 +4,10 @@ import { headers } from "next/headers"
 import { Webhook } from "svix"
 import { getSession } from "@/lib/session"
 import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
+import {
+  handleResendOutboundEmailEvent,
+  isResendOutboundEmailEvent,
+} from "@/lib/resend-outbound-events"
 
 // GET - Test endpoint to verify webhook is reachable
 export async function GET() {
@@ -217,7 +221,6 @@ export async function POST(request: NextRequest) {
     const headersList = await headers()
     
     console.log("[Inbound Email] Webhook received")
-    console.log("[Inbound Email] Raw body preview:", rawBody.substring(0, 500))
     
     const isProduction = process.env.NODE_ENV === "production"
 
@@ -253,11 +256,40 @@ export async function POST(request: NextRequest) {
       console.log("[Inbound Email] No webhook secret configured, skipping verification")
     }
     
-    const payload: ResendWebhookPayload = JSON.parse(rawBody)
+    let parsedPayload: unknown
+    try {
+      parsedPayload = JSON.parse(rawBody)
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 })
+    }
+
+    if (isResendOutboundEmailEvent(parsedPayload)) {
+      const result = await handleResendOutboundEmailEvent(parsedPayload)
+      if (result.reason === "invalid_event") {
+        return NextResponse.json({ error: "Invalid outbound email event" }, { status: 400 })
+      }
+      if (result.reason === "campaign_delivery_not_found") {
+        // The provider may beat persistence of its message id by a few milliseconds.
+        // A retry is safe because lifecycle mutations and counters are idempotent.
+        return NextResponse.json({ error: "Campaign delivery is not ready" }, { status: 503 })
+      }
+      if (!result.handled) {
+        console.warn("[Email Webhook] Ignored outbound event:", result.reason)
+      }
+      return NextResponse.json({ message: result.handled ? "Event processed" : "Event ignored" })
+    }
+
+    const payloadRecord =
+      typeof parsedPayload === "object" && parsedPayload !== null
+        ? (parsedPayload as Record<string, unknown>)
+        : null
+    if (payloadRecord?.type !== "email.received") {
+      return NextResponse.json({ message: "Event ignored" })
+    }
+
+    const payload = parsedPayload as ResendWebhookPayload
     
     console.log("[Inbound Email] Event type:", payload.type)
-    console.log("[Inbound Email] Full payload keys:", Object.keys(payload))
-    console.log("[Inbound Email] Data keys:", payload.data ? Object.keys(payload.data) : "no data")
     
     const emailData = payload.data
     

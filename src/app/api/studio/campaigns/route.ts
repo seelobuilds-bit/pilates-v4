@@ -24,7 +24,7 @@ async function resolveLocationForStudio(studioId: string, locationId: unknown) {
   return db.location.findFirst({
     where: {
       studioId,
-      id: locationId,
+      id: locationId.trim(),
     },
     select: {
       id: true,
@@ -38,7 +38,7 @@ async function resolveTemplateForStudio(studioId: string, templateId: unknown, c
   return db.messageTemplate.findFirst({
     where: {
       studioId,
-      id: templateId,
+      id: templateId.trim(),
       type: channel === "SMS" ? "SMS" : "EMAIL",
     },
     select: {
@@ -115,7 +115,11 @@ export async function POST(request: NextRequest) {
     const studioId = session.user.studioId
     const disabledResponse = await requireStudioFeatureGate(studioId, "marketingEnabled", "Marketing")
     if (disabledResponse) return disabledResponse
-    const body = await request.json()
+    const requestBody = await request.json().catch(() => null)
+    if (!requestBody || typeof requestBody !== "object" || Array.isArray(requestBody)) {
+      return NextResponse.json({ error: "Invalid campaign payload" }, { status: 400 })
+    }
+
     const { 
       name, 
       channel, 
@@ -128,17 +132,39 @@ export async function POST(request: NextRequest) {
       locationId,
       templateId,
       scheduledAt,
-    } = body
+    } = requestBody as Record<string, unknown>
 
-    if (!name || !channel || !messageBody) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    if (channel !== "EMAIL" && channel !== "SMS") {
+      return NextResponse.json({ error: "Campaign channel must be EMAIL or SMS" }, { status: 400 })
+    }
+    if (typeof name !== "string" || !name.trim()) {
+      return NextResponse.json({ error: "Campaign name is required" }, { status: 400 })
+    }
+    if (typeof messageBody !== "string" || !messageBody.trim()) {
+      return NextResponse.json({ error: "Campaign body is required" }, { status: 400 })
+    }
+    if (channel === "EMAIL" && (typeof subject !== "string" || !subject.trim())) {
+      return NextResponse.json({ error: "Email campaigns require a subject" }, { status: 400 })
     }
 
-    const normalizedSegmentIds = Array.isArray(segmentIds)
-      ? segmentIds.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
-      : typeof segmentId === "string" && segmentId.trim().length > 0
-        ? [segmentId]
-        : []
+    let parsedScheduledAt: Date | null = null
+    if (scheduledAt !== null && scheduledAt !== undefined && scheduledAt !== "") {
+      if (typeof scheduledAt !== "string") {
+        return NextResponse.json({ error: "Invalid scheduled date" }, { status: 400 })
+      }
+      parsedScheduledAt = new Date(scheduledAt)
+    }
+    if (parsedScheduledAt && Number.isNaN(parsedScheduledAt.getTime())) {
+      return NextResponse.json({ error: "Invalid scheduled date" }, { status: 400 })
+    }
+
+    const rawSegmentIds = Array.isArray(segmentIds) ? segmentIds : [segmentId]
+    const normalizedSegmentIds = [...new Set(
+      rawSegmentIds
+        .filter((value: unknown): value is string => typeof value === "string")
+        .map((value) => value.trim())
+        .filter(Boolean)
+    )]
     const segments = await resolveSegmentsForStudio(studioId, normalizedSegmentIds)
     if (normalizedSegmentIds.length !== segments.length) {
       return NextResponse.json({ error: "One or more segments were not found" }, { status: 404 })
@@ -155,17 +181,22 @@ export async function POST(request: NextRequest) {
     const campaign = await db.campaign.create({
       data: {
         studioId,
-        name,
+        name: name.trim(),
         channel,
-        subject,
-        body: messageBody,
-        htmlBody,
-        targetAll: targetAll || false,
+        subject: channel === "EMAIL" ? (subject as string).trim() : null,
+        body: messageBody.trim(),
+        htmlBody: channel === "EMAIL" && typeof htmlBody === "string"
+          ? htmlBody.trim() || null
+          : null,
+        targetAll: targetAll === true,
         segmentId: segments[0]?.id || null,
         locationId: location?.id || null,
         templateId: template?.id || null,
-        scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
-        status: scheduledAt ? "SCHEDULED" : "DRAFT",
+        scheduledAt: parsedScheduledAt,
+        // Delivery is only armed by the explicit, idempotent launch endpoint.
+        // Keeping creation as DRAFT prevents old or partially-created campaigns
+        // from being picked up by a background worker unexpectedly.
+        status: "DRAFT",
         targetSegments: {
           create: segments.map((segment) => ({
             segmentId: segment.id,

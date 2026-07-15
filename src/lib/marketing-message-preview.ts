@@ -43,7 +43,15 @@ export type MarketingEmailBuilderDocument = {
 
 export type MarketingEmailPresetKey = "announcement" | "winBack" | "classReminder" | "promotion" | "newsletter"
 
-const PREVIEW_VARIABLES: Record<string, string> = {
+export type MarketingEmailGeneratedMetadata = {
+  version: 1
+  generated: true
+  preheader: string
+}
+
+export type MarketingEmailHtmlRenderMode = "template" | "preview"
+
+export const MARKETING_PREVIEW_VARIABLES: Readonly<Record<string, string>> = {
   firstName: "Ava",
   lastName: "Murphy",
   studioName: "Current Studio",
@@ -54,9 +62,11 @@ const PREVIEW_VARIABLES: Record<string, string> = {
   time: "9:30 AM",
   location: "Main Studio",
   locationName: "Main Studio",
+  locationAddress: "1 Studio Street, Dublin, Ireland",
 }
 
 const BUILDER_METADATA_PREFIX = "current-email-builder:"
+const GENERATED_METADATA_PREFIX = "current-email-generated:"
 const DEFAULT_BUILDER_SETTINGS: MarketingEmailBuilderDocument["settings"] = {
   showHeader: true,
   showLogo: true,
@@ -103,15 +113,19 @@ function makeBlockId(type: MarketingEmailBlockType) {
 }
 
 function safeUrl(value: string | null | undefined, fallback = "#") {
-  const rendered = renderMarketingPreviewVariables(value || "").trim()
-  if (!rendered) return fallback
+  const template = (value || "").trim()
+  if (!template) return fallback
 
-  if (/^(https?:|mailto:|tel:)/i.test(rendered)) {
-    return escapeAttribute(rendered)
+  if (/^(?:\{\{[a-zA-Z][a-zA-Z0-9]*\}\}|\{[a-zA-Z][a-zA-Z0-9]*\})$/.test(template)) {
+    return escapeAttribute(template)
   }
 
-  if (rendered.startsWith("/") || rendered.startsWith("#")) {
-    return escapeAttribute(rendered)
+  if (/^(https?:|mailto:|tel:)/i.test(template)) {
+    return escapeAttribute(template)
+  }
+
+  if (template.startsWith("/") || template.startsWith("#")) {
+    return escapeAttribute(template)
   }
 
   return fallback
@@ -119,6 +133,10 @@ function safeUrl(value: string | null | undefined, fallback = "#") {
 
 function serializeBuilderDocument(builder: MarketingEmailBuilderDocument) {
   return `<!-- ${BUILDER_METADATA_PREFIX}${encodeURIComponent(JSON.stringify(builder))} -->`
+}
+
+function serializeGeneratedMetadata(metadata: MarketingEmailGeneratedMetadata) {
+  return `<!-- ${GENERATED_METADATA_PREFIX}${encodeURIComponent(JSON.stringify(metadata))} -->`
 }
 
 function sanitizeBuilderBlock(input: unknown, fallbackIndex: number): MarketingEmailBuilderBlock | null {
@@ -165,7 +183,31 @@ function sanitizeBuilderBlock(input: unknown, fallbackIndex: number): MarketingE
 }
 
 export function renderMarketingPreviewVariables(value: string) {
-  return value.replace(/\{\{?([a-zA-Z][a-zA-Z0-9]*)\}?\}/g, (match, key: string) => PREVIEW_VARIABLES[key] || match)
+  return value.replace(
+    /\{\{([a-zA-Z][a-zA-Z0-9]*)\}\}|\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
+    (match, doubleBraceKey: string | undefined, singleBraceKey: string | undefined) =>
+      MARKETING_PREVIEW_VARIABLES[doubleBraceKey || singleBraceKey || ""] || match
+  )
+}
+
+export function parseMarketingEmailGeneratedMetadata(
+  htmlBody: string | null | undefined
+): MarketingEmailGeneratedMetadata | null {
+  if (!htmlBody) return null
+  const match = htmlBody.match(/<!--\s*current-email-generated:([^>]*)-->/)
+  if (!match?.[1]) return null
+
+  try {
+    const parsed = JSON.parse(decodeURIComponent(match[1].trim())) as Partial<MarketingEmailGeneratedMetadata>
+    if (parsed.version !== 1 || parsed.generated !== true || typeof parsed.preheader !== "string") return null
+    return {
+      version: 1,
+      generated: true,
+      preheader: parsed.preheader,
+    }
+  } catch {
+    return null
+  }
 }
 
 export function parseMarketingEmailBuilderDocument(htmlBody: string | null | undefined): MarketingEmailBuilderDocument | null {
@@ -341,12 +383,12 @@ function renderBuilderBlock(block: MarketingEmailBuilderBlock, colors: { textCol
   const tdStyle = `padding:${spacingY}px 0;background:${backgroundColor};text-align:${align};`
 
   if (block.type === "heading") {
-    const content = escapeHtml(renderMarketingPreviewVariables(block.content || ""))
+    const content = escapeHtml(block.content || "")
     return `<tr><td style="${tdStyle}"><h2 style="margin:0;color:${colors.textColor};font-size:24px;line-height:1.2;font-weight:700;">${content}</h2></td></tr>`
   }
 
   if (block.type === "text") {
-    const paragraphs = renderMarketingPreviewVariables(block.content || "")
+    const paragraphs = (block.content || "")
       .split(/\n{2,}/)
       .map((item) => item.trim())
       .filter(Boolean)
@@ -356,7 +398,7 @@ function renderBuilderBlock(block: MarketingEmailBuilderBlock, colors: { textCol
   }
 
   if (block.type === "button") {
-    const label = escapeHtml(renderMarketingPreviewVariables(block.label || "Book now"))
+    const label = escapeHtml(block.label || "Book now")
     const href = safeUrl(block.url, "#")
     const buttonColor = normalizeHexColor(block.buttonColor, colors.primaryColor)
     return `<tr><td style="${tdStyle}"><a href="${href}" style="display:inline-block;background:${buttonColor};color:#ffffff;text-decoration:none;border-radius:999px;padding:13px 22px;font-size:15px;font-weight:700;line-height:1.2;">${label}</a></td></tr>`
@@ -376,11 +418,11 @@ function renderBuilderBlock(block: MarketingEmailBuilderBlock, colors: { textCol
     const src = safeUrl(block.imageUrl, "")
     if (!src) return `<tr><td style="${tdStyle}"><p style="margin:0;color:${colors.mutedColor};font-size:14px;">Add an image URL or use your studio logo.</p></td></tr>`
     const width = normalizeNumber(block.width, 520, 96, 640)
-    const alt = escapeAttribute(renderMarketingPreviewVariables(block.altText || "Studio image"))
+    const alt = escapeAttribute(block.altText || "Studio image")
     return `<tr><td style="${tdStyle}"><img src="${src}" alt="${alt}" width="${width}" style="display:inline-block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:12px;" /></td></tr>`
   }
 
-  const content = escapeHtml(renderMarketingPreviewVariables(block.content || ""))
+  const content = escapeHtml(block.content || "")
   return `<tr><td style="${tdStyle}"><p style="margin:0;color:${colors.mutedColor};font-size:13px;line-height:1.6;">${content}</p></td></tr>`
 }
 
@@ -390,6 +432,7 @@ export function buildMarketingEmailHtml(params: {
   body: string
   branding?: MarketingPreviewBranding | null
   builder?: MarketingEmailBuilderDocument | null
+  renderMode?: MarketingEmailHtmlRenderMode
 }) {
   const branding = params.branding || {}
   const primaryColor = normalizeHexColor(branding.primaryColor, "#7c3aed")
@@ -399,9 +442,9 @@ export function buildMarketingEmailHtml(params: {
   const surfaceColor = normalizeHexColor(branding.surfaceColor, "#ffffff")
   const bodyFont = fontStack(branding.bodyFontFamily, "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif")
   const displayFont = fontStack(branding.displayFontFamily, bodyFont)
-  const studioName = escapeHtml(branding.studioName || PREVIEW_VARIABLES.studioName)
-  const subject = escapeHtml(renderMarketingPreviewVariables(params.subject || "A note from your studio"))
-  const preheader = renderMarketingPreviewVariables(params.preheader || "")
+  const studioName = escapeHtml(branding.studioName || "{studioName}")
+  const subject = escapeHtml(params.subject || "A note from your studio")
+  const preheader = params.preheader || ""
   const builder = params.builder
   const headerAlign = builder ? normalizeAlign(builder.settings.headerAlign) : "left"
   const logo = branding.logoUrl && (!builder || builder.settings.showLogo)
@@ -412,14 +455,14 @@ export function buildMarketingEmailHtml(params: {
     ? builder.blocks.map((block) => renderBuilderBlock(block, { textColor, mutedColor, primaryColor })).join("")
     : ""
 
-  const paragraphs = renderMarketingPreviewVariables(params.body || "")
+  const paragraphs = (params.body || "")
     .split(/\n{2,}/)
     .map((block) => block.trim())
     .filter(Boolean)
     .map((block) => `<p style="margin:0 0 16px;line-height:1.6;color:${textColor};">${escapeHtml(block).replace(/\n/g, "<br />")}</p>`)
     .join("")
 
-  return `<!doctype html>
+  const templateHtml = `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
@@ -449,5 +492,13 @@ export function buildMarketingEmailHtml(params: {
       </tr>
     </table>
   </body>
-</html>${builder ? serializeBuilderDocument(builder) : ""}`
+</html>${serializeGeneratedMetadata({
+    version: 1,
+    generated: true,
+    preheader,
+  })}${builder ? serializeBuilderDocument(builder) : ""}`
+
+  return params.renderMode === "preview"
+    ? renderMarketingPreviewVariables(templateHtml)
+    : templateHtml
 }

@@ -28,8 +28,14 @@ import { MarketingMessageComposer } from "@/components/studio/marketing-message-
 import {
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
+  renderMarketingPreviewVariables,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
+import {
+  CAMPAIGN_COMPOSER_PRESETS,
+  CAMPAIGN_COMPOSER_URL_VARIABLES,
+  CAMPAIGN_COMPOSER_VARIABLES,
+} from "@/lib/marketing/campaign-template"
 
 type CampaignDetail = {
   id: string
@@ -38,9 +44,11 @@ type CampaignDetail = {
   status: "DRAFT" | "SCHEDULED" | "SENDING" | "SENT" | "PAUSED" | "CANCELLED"
   totalRecipients: number
   sentCount: number
+  deliveredCount: number
   openedCount: number
   clickedCount: number
   failedCount: number
+  skippedCount: number
   subject: string | null
   body: string
   htmlBody: string | null
@@ -89,6 +97,37 @@ type StudioSettingsResponse = {
   }
 }
 
+type CancelFeedback = {
+  stopped: number
+  inFlight: number
+}
+
+const CAMPAIGN_STATUS_LABELS: Record<CampaignDetail["status"], string> = {
+  DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
+  SENDING: "Sending",
+  SENT: "Sent",
+  PAUSED: "Paused",
+  CANCELLED: "Stopped",
+}
+
+function campaignTimingLabel(campaign: CampaignDetail) {
+  if (campaign.status === "SCHEDULED") {
+    return campaign.scheduledAt
+      ? `Scheduled for ${new Date(campaign.scheduledAt).toLocaleString()}`
+      : "Scheduled"
+  }
+  if (campaign.status === "SENDING") return "Sending to recipients now"
+  if (campaign.status === "SENT") {
+    return campaign.sentAt
+      ? `Completed ${new Date(campaign.sentAt).toLocaleString()}`
+      : "Delivery complete"
+  }
+  if (campaign.status === "CANCELLED") return "Remaining sends stopped"
+  if (campaign.status === "PAUSED") return "Campaign paused"
+  return "Draft campaign"
+}
+
 function toDateTimeLocalValue(value: string | null) {
   if (!value) return ""
 
@@ -134,8 +173,18 @@ export default function CampaignDetailPage({
   const [testRecipient, setTestRecipient] = useState("")
   const [testSending, setTestSending] = useState(false)
   const [testSendStatus, setTestSendStatus] = useState<string | null>(null)
+  const [launching, setLaunching] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelFeedback, setCancelFeedback] = useState<CancelFeedback | null>(null)
 
-  const canEdit = campaign != null && campaign.status !== "SENT" && campaign.status !== "SENDING"
+  const canEdit = campaign?.status === "DRAFT"
+  const canStopRemaining = campaign?.status === "SCHEDULED" || campaign?.status === "SENDING"
+  const campaignComposerVariables =
+    form?.locationId === "all"
+      ? CAMPAIGN_COMPOSER_VARIABLES.filter(
+          (variable) => variable !== "{locationName}" && variable !== "{locationAddress}"
+        )
+      : CAMPAIGN_COMPOSER_VARIABLES
 
   useEffect(() => {
     async function loadCampaign() {
@@ -194,7 +243,7 @@ export default function CampaignDetailPage({
 
   const stats = useMemo(() => {
     if (!campaign) return { openRate: 0, clickRate: 0 }
-    const divisor = Math.max(campaign.sentCount, 1)
+    const divisor = Math.max(campaign.deliveredCount, 1)
     return {
       openRate: Math.round((campaign.openedCount / divisor) * 100),
       clickRate: Math.round((campaign.clickedCount / divisor) * 100),
@@ -233,10 +282,13 @@ export default function CampaignDetailPage({
             campaign.channel === "EMAIL"
               ? form.emailMode === "html"
                 ? form.htmlBody
-                : form.htmlBody || buildMarketingEmailHtml({
+                : form.emailMode === "builder" && form.htmlBody
+                  ? form.htmlBody
+                  : buildMarketingEmailHtml({
                     subject: form.subject,
                     body: form.body,
                     branding: studioBranding,
+                    renderMode: "template",
                   })
               : null,
           targetAll: form.segmentIds.length === 0,
@@ -263,6 +315,92 @@ export default function CampaignDetailPage({
       setError("Failed to save campaign")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleLaunch = async () => {
+    if (!campaign || campaign.status !== "DRAFT") return
+
+    const actionLabel = campaign.scheduledAt
+      ? `schedule this campaign for ${new Date(campaign.scheduledAt).toLocaleString()}`
+      : "send this campaign to the opted-in audience now"
+    if (!window.confirm(`Are you sure you want to ${actionLabel}? Content and audience cannot be changed once delivery is queued.`)) {
+      return
+    }
+
+    setLaunching(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/studio/campaigns/${campaignId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      })
+      const payload = await response.json().catch(() => null)
+      if (!response.ok) {
+        setError(payload?.error || "Failed to queue campaign delivery")
+        return
+      }
+
+      const refreshed = await fetch(`/api/studio/campaigns/${campaignId}`, { cache: "no-store" })
+      const refreshedPayload = await refreshed.json().catch(() => null)
+      if (refreshed.ok && refreshedPayload?.campaign) {
+        setCampaign(refreshedPayload.campaign)
+        setForm(buildFormState(refreshedPayload.campaign))
+        setEditing(false)
+      }
+    } catch (launchError) {
+      console.error("Failed to queue campaign", launchError)
+      setError("Failed to queue campaign delivery")
+    } finally {
+      setLaunching(false)
+    }
+  }
+
+  const handleCancelRemaining = async () => {
+    if (!campaign || !canStopRemaining) return
+
+    const confirmed = window.confirm(
+      `Stop all remaining sends for “${campaign.name}”?\n\nMessages already sent or currently in flight cannot be recalled. This action cannot be undone.`
+    )
+    if (!confirmed) return
+
+    setCancelling(true)
+    setCancelFeedback(null)
+    setError(null)
+
+    try {
+      const response = await fetch(`/api/studio/campaigns/${campaignId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel" }),
+      })
+      const payload = await response.json().catch(() => null)
+
+      if (!response.ok) {
+        setError(payload?.error || "Failed to stop the remaining campaign sends")
+      } else {
+        const stopped = typeof payload?.deliveries === "number" ? payload.deliveries : 0
+        const inFlight = typeof payload?.inFlight === "number" ? payload.inFlight : 0
+        setCancelFeedback({ stopped, inFlight })
+        setCampaign((current) => current ? { ...current, status: "CANCELLED" } : current)
+        setEditing(false)
+      }
+
+      // Refresh after both success and a state-conflict response so the page
+      // reflects any worker transition that happened during the request.
+      const refreshed = await fetch(`/api/studio/campaigns/${campaignId}`, { cache: "no-store" })
+      const refreshedPayload = await refreshed.json().catch(() => null)
+      if (refreshed.ok && refreshedPayload?.campaign) {
+        setCampaign(refreshedPayload.campaign)
+        setForm(buildFormState(refreshedPayload.campaign))
+      } else if (response.ok) {
+        setError("Remaining sends were stopped, but the latest delivery totals could not be refreshed.")
+      }
+    } catch (cancelError) {
+      console.error("Failed to stop campaign delivery", cancelError)
+      setError("Failed to stop the remaining campaign sends")
+    } finally {
+      setCancelling(false)
     }
   }
 
@@ -352,7 +490,7 @@ export default function CampaignDetailPage({
             <div>
               <h1 className="text-2xl font-bold text-gray-900">{campaign.name}</h1>
               <div className="mt-1 flex flex-wrap items-center gap-3">
-                <Badge variant="secondary">{campaign.status.toLowerCase()}</Badge>
+                <Badge variant="secondary">{CAMPAIGN_STATUS_LABELS[campaign.status]}</Badge>
                 {campaign.location ? <Badge variant="secondary">{campaign.location.name}</Badge> : null}
                 <Badge variant="secondary">
                   {campaign.segments?.length
@@ -362,22 +500,14 @@ export default function CampaignDetailPage({
                     : "All subscribers"}
                 </Badge>
                 <span className="text-sm text-gray-500 flex items-center gap-1">
-                  {campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
-                    <>
-                      <Clock className="h-4 w-4" />
-                      Scheduled for {new Date(campaign.scheduledAt).toLocaleString()}
-                    </>
-                  ) : campaign.sentAt ? (
-                    <>
-                      <Calendar className="h-4 w-4" />
-                      Sent {new Date(campaign.sentAt).toLocaleString()}
-                    </>
+                  {campaign.status === "CANCELLED" ? (
+                    <X className="h-4 w-4" />
+                  ) : campaign.status === "SENT" ? (
+                    <Calendar className="h-4 w-4" />
                   ) : (
-                    <>
-                      <Clock className="h-4 w-4" />
-                      Draft campaign
-                    </>
+                    <Clock className="h-4 w-4" />
                   )}
+                  {campaignTimingLabel(campaign)}
                 </span>
               </div>
             </div>
@@ -405,22 +535,70 @@ export default function CampaignDetailPage({
                   </Button>
                 </>
               ) : (
-                <Button onClick={() => setEditing(true)}>
-                  <Pencil className="mr-2 h-4 w-4" />
-                  Edit campaign
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => setEditing(true)} disabled={launching}>
+                    <Pencil className="mr-2 h-4 w-4" />
+                    Edit campaign
+                  </Button>
+                  <Button onClick={handleLaunch} disabled={launching}>
+                    {launching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                    {campaign.scheduledAt ? "Schedule campaign" : "Send campaign"}
+                  </Button>
+                </div>
               )}
+            </div>
+          ) : canStopRemaining ? (
+            <div className="max-w-sm space-y-2 lg:text-right">
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleCancelRemaining}
+                disabled={cancelling}
+              >
+                {cancelling ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <X className="mr-2 h-4 w-4" />
+                )}
+                Stop remaining sends
+              </Button>
+              <p className="text-xs leading-5 text-gray-500">
+                Messages already sent or currently in flight cannot be recalled.
+              </p>
             </div>
           ) : null}
         </div>
       </div>
 
       <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Users className="h-5 w-5 text-gray-400" /><div><p className="text-2xl font-bold text-gray-900">{campaign.sentCount || campaign.totalRecipients}</p><p className="text-xs text-gray-500">Recipients</p></div></div></CardContent></Card>
-        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Eye className="h-5 w-5 text-violet-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.openRate}%</p><p className="text-xs text-gray-500">Open Rate</p></div></div></CardContent></Card>
-        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><MousePointer className="h-5 w-5 text-teal-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.clickRate}%</p><p className="text-xs text-gray-500">Click Rate</p></div></div></CardContent></Card>
-        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Send className="h-5 w-5 text-amber-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.failedCount}</p><p className="text-xs text-gray-500">Failed</p></div></div></CardContent></Card>
+        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Users className="h-5 w-5 text-gray-400" /><div><p className="text-2xl font-bold text-gray-900">{campaign.sentCount} / {campaign.totalRecipients}</p><p className="text-xs text-gray-500">Sent / recipients</p></div></div></CardContent></Card>
+        {campaign.channel === "EMAIL" ? (
+          <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Eye className="h-5 w-5 text-violet-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.openRate}%</p><p className="text-xs text-gray-500">Open rate · {campaign.deliveredCount} delivered</p></div></div></CardContent></Card>
+        ) : (
+          <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Send className="h-5 w-5 text-blue-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.totalRecipients}</p><p className="text-xs text-gray-500">Queued recipients</p></div></div></CardContent></Card>
+        )}
+        {campaign.channel === "EMAIL" ? (
+          <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><MousePointer className="h-5 w-5 text-teal-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.clickRate}%</p><p className="text-xs text-gray-500">Click rate</p></div></div></CardContent></Card>
+        ) : (
+          <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><X className="h-5 w-5 text-gray-400" /><div><p className="text-2xl font-bold text-gray-900">{campaign.skippedCount}</p><p className="text-xs text-gray-500">Skipped</p></div></div></CardContent></Card>
+        )}
+        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Send className="h-5 w-5 text-amber-500" /><div><p className="text-2xl font-bold text-gray-900">{campaign.failedCount}</p><p className="text-xs text-gray-500">Failed{campaign.channel === "EMAIL" && campaign.skippedCount > 0 ? ` · ${campaign.skippedCount} skipped` : ""}</p></div></div></CardContent></Card>
       </div>
+
+      {cancelFeedback ? (
+        <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <p className="font-medium">
+            {cancelFeedback.stopped > 0
+              ? `${cancelFeedback.stopped} remaining ${cancelFeedback.stopped === 1 ? "send was" : "sends were"} stopped.`
+              : "No queued sends remained to stop."}
+          </p>
+          {cancelFeedback.inFlight > 0 ? (
+            <p className="mt-1 text-amber-800">
+              {cancelFeedback.inFlight} {cancelFeedback.inFlight === 1 ? "message was" : "messages were"} already in flight and may still be delivered.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {error ? <p className="mb-4 text-sm text-red-600">{error}</p> : null}
 
@@ -437,6 +615,9 @@ export default function CampaignDetailPage({
                 editing ? (
                   <MarketingMessageComposer
                     channel="EMAIL"
+                    availableVariables={campaignComposerVariables}
+                    availableUrlVariables={CAMPAIGN_COMPOSER_URL_VARIABLES}
+                    availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={form.subject}
                     body={form.body}
                     htmlBody={form.htmlBody}
@@ -458,7 +639,13 @@ export default function CampaignDetailPage({
                       <iframe
                         title="Email preview"
                         sandbox=""
-                        srcDoc={campaign.htmlBody || buildMarketingEmailHtml({ subject: campaign.subject, body: campaign.body, branding: studioBranding })}
+                        srcDoc={renderMarketingPreviewVariables(
+                          campaign.htmlBody || buildMarketingEmailHtml({
+                            subject: campaign.subject,
+                            body: campaign.body,
+                            branding: studioBranding,
+                          })
+                        )}
                         className="h-[430px] w-full rounded-xl border border-gray-100 bg-white"
                       />
                     </div>
@@ -471,6 +658,7 @@ export default function CampaignDetailPage({
               ) : editing ? (
                 <MarketingMessageComposer
                   channel="SMS"
+                  availableVariables={campaignComposerVariables}
                   body={form.body}
                   onBodyChange={(value) => setForm((current) => current ? { ...current, body: value } : current)}
                 />
@@ -598,7 +786,7 @@ export default function CampaignDetailPage({
               </div>
               <div>
                 <p className="text-sm text-gray-500">Status</p>
-                <p className="font-medium text-gray-900">{campaign.status}</p>
+                <p className="font-medium text-gray-900">{CAMPAIGN_STATUS_LABELS[campaign.status]}</p>
               </div>
               <div>
                 <p className="text-sm text-gray-500">Audience</p>
@@ -615,9 +803,7 @@ export default function CampaignDetailPage({
                     ? form.scheduleType === "scheduled" && form.scheduledAt
                       ? new Date(form.scheduledAt).toLocaleString()
                       : "Draft / manual send later"
-                    : campaign.scheduledAt
-                      ? new Date(campaign.scheduledAt).toLocaleString()
-                      : "Draft / manual send later"}
+                    : campaignTimingLabel(campaign)}
                 </p>
               </div>
             </CardContent>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { cancelCampaignDeliveries } from "@/lib/campaign-deliveries"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { summarizeDeliveryMetrics } from "@/lib/marketing/analytics"
@@ -258,9 +259,20 @@ export async function POST(
       })
     }
 
-    const updatedCampaign = await db.campaign.update({
+    const cancellation = await cancelCampaignDeliveries(
+      campaign.id,
+      auth.studio.id,
+      "Campaign cancelled from the mobile app"
+    )
+    if (!cancellation.cancelled) {
+      return NextResponse.json(
+        { error: "Campaign could not be cancelled because its status changed." },
+        { status: 409 }
+      )
+    }
+
+    const updatedCampaign = await db.campaign.findUniqueOrThrow({
       where: { id: campaign.id },
-      data: { status: transition.status },
       select: {
         id: true,
         status: true,

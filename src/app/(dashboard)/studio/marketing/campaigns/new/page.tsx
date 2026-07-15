@@ -15,6 +15,11 @@ import {
   parseMarketingEmailBuilderDocument,
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
+import {
+  CAMPAIGN_COMPOSER_PRESETS,
+  CAMPAIGN_COMPOSER_URL_VARIABLES,
+  CAMPAIGN_COMPOSER_VARIABLES,
+} from "@/lib/marketing/campaign-template"
 import { 
   ArrowLeft, 
   Mail, 
@@ -223,7 +228,17 @@ export default function NewCampaignPage() {
   }
 
   const handleSubmit = async () => {
+    if (campaign.scheduleType === "now") {
+      const channelLabel =
+        campaign.type === "both" ? "the email and SMS campaigns" : `the ${campaign.type} campaign`
+      const confirmed = window.confirm(
+        `Send ${channelLabel} to up to approximately ${audienceEstimate} active client${audienceEstimate === 1 ? "" : "s"}? Only clients who are still opted in with a valid contact address will be queued.`
+      )
+      if (!confirmed) return
+    }
+
     setSaving(true)
+    const createdCampaigns: Array<{ id: string; channel: "EMAIL" | "SMS" }> = []
     try {
       const scheduledAt =
         campaign.scheduleType === "scheduled" && campaign.scheduledDate && campaign.scheduledTime
@@ -246,11 +261,14 @@ export default function NewCampaignPage() {
               channel === "EMAIL"
                 ? campaign.emailMode === "html"
                   ? campaign.emailHtmlBody
-                  : campaign.emailHtmlBody || buildMarketingEmailHtml({
+                  : campaign.emailMode === "builder" && campaign.emailHtmlBody
+                    ? campaign.emailHtmlBody
+                    : buildMarketingEmailHtml({
                       subject: campaign.emailSubject,
                       preheader: campaign.emailPreheader,
                       body: campaign.emailBody,
                       branding: studioBranding,
+                      renderMode: "template",
                     })
                 : null,
             targetAll: campaign.targetAudienceIds.length === 0,
@@ -266,12 +284,27 @@ export default function NewCampaignPage() {
           throw new Error(data?.error || "Failed to create campaign")
         }
 
-        return data.campaign
+        const createdCampaign = data.campaign as { id: string; channel: "EMAIL" | "SMS" }
+        createdCampaigns.push(createdCampaign)
+        return createdCampaign
+      }
+
+      const launchCampaign = async (campaignId: string) => {
+        const res = await fetch(`/api/studio/campaigns/${campaignId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        })
+        const data = await res.json().catch(() => null)
+        if (!res.ok) {
+          throw new Error(data?.error || "Failed to queue campaign delivery")
+        }
+        return data
       }
 
       if (campaign.type === "both") {
-        await createCampaign("EMAIL", { subject: campaign.emailSubject, body: campaign.emailBody, templateId: selectedEmailTemplate })
-        await createCampaign("SMS", { body: campaign.smsBody, templateId: selectedSmsTemplate })
+        const emailCampaign = await createCampaign("EMAIL", { subject: campaign.emailSubject, body: campaign.emailBody, templateId: selectedEmailTemplate })
+        const smsCampaign = await createCampaign("SMS", { body: campaign.smsBody, templateId: selectedSmsTemplate })
+        await Promise.all([launchCampaign(emailCampaign.id), launchCampaign(smsCampaign.id)])
         router.push("/studio/marketing?tab=campaigns")
         return
       }
@@ -283,10 +316,16 @@ export default function NewCampaignPage() {
           : { subject: campaign.emailSubject, body: campaign.emailBody, templateId: selectedEmailTemplate }
       )
 
+      await launchCampaign(created.id)
+
       router.push(`/studio/marketing/campaigns/${created.id}`)
     } catch (error) {
       console.error("Failed to create campaign:", error)
-      alert(error instanceof Error ? error.message : "Failed to create campaign")
+      const savedMessage =
+        createdCampaigns.length > 0
+          ? " The campaign was saved, but delivery did not fully queue. Open Campaigns to check its status before trying again."
+          : ""
+      alert(`${error instanceof Error ? error.message : "Failed to create campaign"}${savedMessage}`)
     } finally {
       setSaving(false)
     }
@@ -392,6 +431,13 @@ export default function NewCampaignPage() {
       : audienceOptions
           .filter((audience) => campaign.targetAudienceIds.includes(audience.value))
           .reduce((total, audience) => total + audience.count, 0)
+
+  const campaignComposerVariables =
+    campaign.targetLocation === "all"
+      ? CAMPAIGN_COMPOSER_VARIABLES.filter(
+          (variable) => variable !== "{locationName}" && variable !== "{locationAddress}"
+        )
+      : CAMPAIGN_COMPOSER_VARIABLES
 
   const handleToggleAudience = (audienceId: string) => {
     setCampaign((current) => ({
@@ -637,6 +683,9 @@ export default function NewCampaignPage() {
 
                   <MarketingMessageComposer
                     channel="EMAIL"
+                    availableVariables={campaignComposerVariables}
+                    availableUrlVariables={CAMPAIGN_COMPOSER_URL_VARIABLES}
+                    availablePresets={CAMPAIGN_COMPOSER_PRESETS}
                     subject={campaign.emailSubject}
                     preheader={campaign.emailPreheader}
                     body={campaign.emailBody}
@@ -712,6 +761,7 @@ export default function NewCampaignPage() {
 
                   <MarketingMessageComposer
                     channel="SMS"
+                    availableVariables={campaignComposerVariables}
                     body={campaign.smsBody}
                     onBodyChange={(value) => {
                       setCampaign((current) => ({ ...current, smsBody: value }))
@@ -911,7 +961,13 @@ export default function NewCampaignPage() {
                 disabled={!canProceed() || saving}
                 className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
               >
-                {saving ? "Sending..." : campaign.scheduleType === "now" ? "Send Campaign" : "Schedule Campaign"}
+                {saving
+                  ? campaign.scheduleType === "now"
+                    ? "Queuing..."
+                    : "Scheduling..."
+                  : campaign.scheduleType === "now"
+                    ? "Send Campaign"
+                    : "Schedule Campaign"}
               </Button>
             )}
           </div>

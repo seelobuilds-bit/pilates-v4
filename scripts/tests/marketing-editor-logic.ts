@@ -32,12 +32,24 @@ const html = buildMarketingEmailHtml({
   },
 })
 
-assert.match(html, /Welcome, Ava/, "email HTML preview should render subject variables")
-assert.match(html, /Book at https:\/\/studio\.example\/book/, "email HTML preview should render preheader variables")
+assert.match(html, /Welcome, \{firstName\}/, "persisted email HTML should retain subject variables")
+assert.match(html, /Book at \{bookingLink\}/, "persisted email HTML should retain preheader variables")
+assert.doesNotMatch(html, /Welcome, Ava/, "persisted email HTML must not contain preview recipient samples")
+assert.doesNotMatch(html, /studio\.example/, "persisted email HTML must not contain preview URL samples")
 assert.match(html, /The Current Test Studio/, "email HTML preview should include studio branding")
 assert.match(html, /#123456/, "email HTML preview should include the studio primary color")
 assert.match(html, /DM Sans/, "email HTML preview should include the studio body font")
 assert.match(html, /Instrument Serif/, "email HTML preview should include the studio display font")
+
+const htmlPreview = buildMarketingEmailHtml({
+  subject: "Welcome, {firstName}",
+  preheader: "Book at {bookingLink}",
+  body: "Hi {firstName},\n\nJoin us for {className}.",
+  branding: { studioName: "The Current Test Studio" },
+  renderMode: "preview",
+})
+assert.match(htmlPreview, /Welcome, Ava/, "email HTML preview should render subject variables")
+assert.match(htmlPreview, /Book at https:\/\/studio\.example\/book/, "email HTML preview should render preheader variables")
 assert.doesNotMatch(
   buildMarketingEmailHtml({ body: "<script>alert('x')</script>" }),
   /<script>/,
@@ -68,10 +80,21 @@ const builderHtml = buildMarketingEmailHtml({
   branding: { studioName: "Builder Studio", primaryColor: "#123456" },
   builder,
 })
+const builderPreviewHtml = buildMarketingEmailHtml({
+  subject: "Builder test",
+  body: buildPlainTextFromMarketingEmailBuilder(builder),
+  branding: { studioName: "Builder Studio", primaryColor: "#123456" },
+  builder,
+  renderMode: "preview",
+})
 assert.match(builderHtml, /current-email-builder:/, "builder HTML should persist structured editor metadata")
 assert.match(builderHtml, /text-align:center/, "builder HTML should support centered logo/header alignment")
-assert.match(builderHtml, /Book for Ava/, "builder HTML should render variables in CTA labels")
-assert.match(builderHtml, /href="https:\/\/studio\.example\/book"/, "builder HTML should render variables in CTA URLs")
+assert.match(builderHtml, /Book for \{firstName\}/, "persisted builder HTML should retain CTA label variables")
+assert.match(builderHtml, /href="\{bookingLink\}"/, "persisted builder HTML should retain CTA URL variables")
+assert.doesNotMatch(builderHtml, /Book for Ava/, "persisted builder HTML must not contain preview recipient samples")
+assert.doesNotMatch(builderHtml, /studio\.example/, "persisted builder HTML must not contain preview URL samples")
+assert.match(builderPreviewHtml, /Book for Ava/, "builder preview HTML should render variables in CTA labels")
+assert.match(builderPreviewHtml, /href="https:\/\/studio\.example\/book"/, "builder preview HTML should render variables in CTA URLs")
 assert.doesNotMatch(builderHtml, /javascript:alert/, "builder HTML should reject unsafe URLs")
 assert.doesNotMatch(builderHtml, /<script>/, "builder HTML should escape unsafe block content")
 assert.equal(parseMarketingEmailBuilderDocument(builderHtml)?.blocks.length, builder.blocks.length, "builder metadata should reload block JSON")
@@ -147,6 +170,11 @@ assert.match(
 )
 assert.match(
   builderSyncEffect,
+  /renderMode: "template"/,
+  "builder synchronization should persist unresolved recipient placeholders",
+)
+assert.match(
+  builderSyncEffect,
   /onHtmlBodyChange\?\.\(nextHtml\)/,
   "initial builder HTML should be published to the campaign",
 )
@@ -154,12 +182,18 @@ assert.ok(
   builderSyncEffect.indexOf("const nextHtml") < builderSyncEffect.indexOf("onHtmlBodyChange?.(nextHtml)"),
   "builder HTML should be generated before it is published",
 )
+assert.match(
+  composer,
+  /const previewHtml =[\s\S]*renderMode: "preview"/,
+  "the live composer preview should substitute safe sample values without changing persisted HTML",
+)
 
 const newCampaignPage = readSource("src/app/(dashboard)/studio/marketing/campaigns/new/page.tsx")
 assert.match(newCampaignPage, /fetch\("\/api\/studio\/settings"\)/, "new campaign page should load studio branding settings")
 assert.match(newCampaignPage, /emailHtmlBody/, "new campaign page should track raw email HTML")
 assert.match(newCampaignPage, /emailMode/, "new campaign page should track text vs HTML editing mode")
 assert.match(newCampaignPage, /htmlBody:[\s\S]*buildMarketingEmailHtml/, "new campaign creation should persist generated branded HTML")
+assert.match(newCampaignPage, /htmlBody:[\s\S]*buildMarketingEmailHtml\(\{[\s\S]*renderMode: "template"/, "new campaigns should persist template placeholders rather than preview samples")
 assert.match(newCampaignPage, /parseMarketingEmailBuilderDocument/, "new campaign page should reopen saved builder templates visually")
 assert.match(newCampaignPage, /<MarketingMessageComposer[\s\S]*channel="EMAIL"/, "new campaign page should use the shared email composer")
 assert.match(newCampaignPage, /<MarketingMessageComposer[\s\S]*channel="SMS"/, "new campaign page should use the shared SMS composer")
@@ -210,7 +244,8 @@ const detailPage = readSource("src/app/(dashboard)/studio/marketing/campaigns/[c
 assert.match(detailPage, /htmlBody: string \| null/, "campaign detail should load persisted HTML body")
 assert.match(detailPage, /fetch\("\/api\/studio\/settings"\)/, "campaign detail should load studio branding settings")
 assert.match(detailPage, /htmlBody:[\s\S]*buildMarketingEmailHtml/, "campaign edit should persist generated branded HTML")
-assert.match(detailPage, /srcDoc=\{campaign\.htmlBody \|\| buildMarketingEmailHtml/, "campaign detail should preview persisted or generated HTML")
+assert.match(detailPage, /htmlBody:[\s\S]*buildMarketingEmailHtml\(\{[\s\S]*renderMode: "template"/, "campaign edits should persist template placeholders rather than preview samples")
+assert.match(detailPage, /srcDoc=\{renderMarketingPreviewVariables\([\s\S]*campaign\.htmlBody \|\| buildMarketingEmailHtml/, "campaign detail should render sample values only in the displayed preview")
 
 const automationNewPage = readSource("src/app/(dashboard)/studio/marketing/automations/new/page.tsx")
 assert.match(automationNewPage, /<MarketingMessageComposer[\s\S]*channel=\{step\.channel\}/, "automation creation should use the shared composer for email and SMS steps")

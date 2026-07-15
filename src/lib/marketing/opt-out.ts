@@ -25,6 +25,20 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#39;")
 }
 
+export function insertMarketingFooterIntoHtml(html: string, footerHtml: string) {
+  const closingBodyIndex = html.search(/<\/body\s*>/i)
+  if (closingBodyIndex >= 0) {
+    return `${html.slice(0, closingBodyIndex)}${footerHtml}${html.slice(closingBodyIndex)}`
+  }
+
+  const closingHtmlIndex = html.search(/<\/html\s*>/i)
+  if (closingHtmlIndex >= 0) {
+    return `${html.slice(0, closingHtmlIndex)}${footerHtml}${html.slice(closingHtmlIndex)}`
+  }
+
+  return `${html}${footerHtml}`
+}
+
 export function createMarketingOptOutToken(payload: Omit<MarketingOptOutPayload, "purpose" | "iat" | "exp">) {
   const secret = tokenSecret()
   if (!secret) return null
@@ -92,12 +106,12 @@ export function appendMarketingOptOut(params: {
   }
 
   const textFooter = `\n\nYou can opt out of marketing messages here: ${params.optOutUrl}`
-  const htmlFooter = `<p style="margin-top:24px;color:#6b7280;font-size:12px;line-height:1.5">You can <a href="${params.optOutUrl}">opt out of marketing messages</a> at any time.</p>`
+  const htmlFooter = `<p style="margin-top:24px;color:#6b7280;font-size:12px;line-height:1.5">You can <a href="${escapeHtml(params.optOutUrl)}">opt out of marketing messages</a> at any time.</p>`
 
   return {
     body: `${params.body}${textFooter}`,
     htmlBody: params.htmlBody
-      ? `${params.htmlBody}${htmlFooter}`
+      ? insertMarketingFooterIntoHtml(params.htmlBody, htmlFooter)
       : `<p>${escapeHtml(params.body).replace(/\n/g, "<br>")}</p>${htmlFooter}`,
   }
 }
