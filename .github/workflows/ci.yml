@@ -102,6 +102,9 @@ jobs:
       - name: Multi-Stripe routing regression
         run: pnpm test:multi-stripe-routing
 
+      - name: Booking credit authentication regression
+        run: node scripts/tests/booking-credit-auth-regression-logic.mjs
+
       - name: Booking flow config regression
         run: pnpm test:booking:flow-config
 

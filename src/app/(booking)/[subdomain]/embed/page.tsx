@@ -42,6 +42,12 @@ function normalizeTrackingCode(value: string | null) {
   return trimmed
 }
 
+function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
+  if (typeof window === "undefined") return {}
+  const token = window.localStorage.getItem(`embed_client_token:${subdomain}`)
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 interface SavedPaymentMethod {
   brand: string | null
   last4: string | null
@@ -177,7 +183,10 @@ function EmbeddedPaymentForm({
           : `/api/booking/${subdomain}/confirm-payment`,
         {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
         body: JSON.stringify({
           paymentIntentId,
           paymentId,
@@ -298,7 +307,10 @@ function EmbeddedPaymentForm({
     try {
       const res = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
         body: JSON.stringify({ paymentId }),
       })
 
@@ -694,6 +706,7 @@ export default function BookingPage() {
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
+  const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
@@ -1372,11 +1385,19 @@ export default function BookingPage() {
       }
 
       const data = await res.json()
-      setClient(data)
-      if (typeof data?.token === "string" && typeof window !== "undefined") {
+      if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
+        setAuthLoading(false)
+        router.push(data.redirectTo)
+        return
+      }
+      if (typeof data?.token !== "string") {
+        throw new Error("Failed to create session")
+      }
+      if (typeof window !== "undefined") {
         window.localStorage.setItem(`embed_client_token:${subdomain}`, data.token)
         setEmbedClientToken(data.token)
       }
+      setClient(data)
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Authentication failed")
     }
@@ -1433,7 +1454,10 @@ export default function BookingPage() {
             : `/api/booking/${subdomain}/create-payment-intent`,
           {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...getStoredClientAuthHeaders(subdomain),
+          },
           body: JSON.stringify(
             checkoutIntent === "credits"
               ? {
@@ -1495,6 +1519,7 @@ export default function BookingPage() {
     subdomain,
     clientSecret,
     paymentIntentRequested,
+    paymentIntentRetryKey,
     activeTrackingCode,
     bookingType,
     selectedBookingOffer?.id,
@@ -2893,6 +2918,7 @@ export default function BookingPage() {
                               setStripePublishableKey(null)
                               setPaymentError(null)
                               setPaymentCurrency(null)
+                              setPaymentIntentRetryKey((attempt) => attempt + 1)
                             }}
                           >
                             Try Again

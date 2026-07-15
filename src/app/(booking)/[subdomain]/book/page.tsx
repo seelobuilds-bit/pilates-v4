@@ -705,6 +705,7 @@ export default function BookingPage() {
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [creatingPaymentIntent, setCreatingPaymentIntent] = useState(false)
   const [paymentIntentRequested, setPaymentIntentRequested] = useState(false)
+  const [paymentIntentRetryKey, setPaymentIntentRetryKey] = useState(0)
   const [storedTrackingCode, setStoredTrackingCode] = useState<string | null>(null)
   const [bookingFontFamily, setBookingFontFamily] = useState(resolveEmbedFontFamily("inter"))
   const [bookingFontHref, setBookingFontHref] = useState<string | null>(null)
@@ -1349,6 +1350,11 @@ export default function BookingPage() {
       }
 
       const data = await res.json()
+      if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
+        setAuthLoading(false)
+        router.push(data.redirectTo)
+        return
+      }
       setClient(data)
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Authentication failed")
@@ -1464,6 +1470,7 @@ export default function BookingPage() {
     subdomain,
     clientSecret,
     paymentIntentRequested,
+    paymentIntentRetryKey,
     activeTrackingCode,
     bookingType,
     selectedBookingOffer?.id,
@@ -2862,6 +2869,7 @@ export default function BookingPage() {
                               setStripePublishableKey(null)
                               setPaymentError(null)
                               setPaymentCurrency(null)
+                              setPaymentIntentRetryKey((attempt) => attempt + 1)
                             }}
                           >
                             Try Again

@@ -1,0 +1,143 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const root = process.cwd()
+
+function readSource(relativePath) {
+  return readFileSync(join(root, relativePath), "utf8")
+}
+
+function sourceBetween(source, startMarker, endMarker, label) {
+  const start = source.indexOf(startMarker)
+  const end = source.indexOf(endMarker, start + startMarker.length)
+  assert.notEqual(start, -1, `${label} should contain ${startMarker}`)
+  assert.notEqual(end, -1, `${label} should contain ${endMarker}`)
+  return source.slice(start, end)
+}
+
+const bookingPages = [
+  ["direct booking", "src/app/(booking)/[subdomain]/book/page.tsx"],
+  ["booking embed", "src/app/(booking)/[subdomain]/embed/page.tsx"],
+]
+
+for (const [label, relativePath] of bookingPages) {
+  const source = readSource(relativePath)
+
+  const authentication = sourceBetween(
+    source,
+    "async function handleAuth",
+    "async function handleLogout",
+    `${label} authentication`,
+  )
+  const passwordResetGuard = authentication.indexOf("data?.requiresPasswordReset")
+  const clientPublication = authentication.indexOf("setClient(data)")
+  assert.ok(passwordResetGuard >= 0, `${label} should handle a required password reset`)
+  assert.ok(clientPublication > passwordResetGuard, `${label} should redirect before publishing the client`)
+  assert.match(
+    authentication.slice(passwordResetGuard, clientPublication),
+    /router\.push\(data\.redirectTo\)[\s\S]*return/,
+    `${label} should follow the password-reset redirect instead of treating it as a completed login`,
+  )
+
+  const paymentInitialization = sourceBetween(
+    source,
+    "// Create PaymentIntent when user is logged in and on checkout step with Stripe enabled",
+    "\n  useEffect(() => {\n    if (step !== \"checkout\") return",
+    `${label} payment initialization`,
+  )
+  assert.match(
+    paymentInitialization,
+    /paymentIntentRetryKey/,
+    `${label} should rerun payment initialization when the client retries`,
+  )
+
+  const retryBlock = sourceBetween(
+    source,
+    ") : paymentError ? (",
+    ") : clientSecret && stripePublishableKey ? (",
+    `${label} payment retry`,
+  )
+  assert.match(
+    retryBlock,
+    /setPaymentIntentRetryKey\(\(attempt\) => attempt \+ 1\)/,
+    `${label} Try Again button should trigger a new payment initialization attempt`,
+  )
+}
+
+const embedSource = readSource("src/app/(booking)/[subdomain]/embed/page.tsx")
+assert.match(
+  embedSource,
+  /function getStoredClientAuthHeaders\(subdomain: string\)[\s\S]*localStorage\.getItem\(`embed_client_token:\$\{subdomain\}`\)[\s\S]*Authorization: `Bearer \$\{token\}`/,
+  "booking embed should build bearer authentication from the stored client token",
+)
+
+const embedAuthentication = sourceBetween(
+  embedSource,
+  "async function handleAuth",
+  "async function handleLogout",
+  "booking embed authentication",
+)
+assert.match(
+  embedAuthentication,
+  /localStorage\.setItem\(`embed_client_token:\$\{subdomain\}`,\s*data\.token\)/,
+  "booking embed should persist the exact token returned by authentication",
+)
+
+const embedConfirmation = sourceBetween(
+  embedSource,
+  "async function handlePaymentSuccess",
+  "// Handle Express Checkout",
+  "booking embed payment confirmation",
+)
+assert.match(embedConfirmation, /\/confirm-credit-purchase/)
+assert.match(
+  embedConfirmation,
+  /headers:\s*\{[\s\S]*\.\.\.getStoredClientAuthHeaders\(subdomain\)[\s\S]*\}/,
+  "booking embed should authenticate credit confirmation after Stripe succeeds",
+)
+
+const embedSavedCard = sourceBetween(
+  embedSource,
+  "async function handleSavedCardPayment",
+  "\n\n  return (",
+  "booking embed saved-card payment",
+)
+assert.match(embedSavedCard, /\/charge-saved-card/)
+assert.match(
+  embedSavedCard,
+  /headers:\s*\{[\s\S]*\.\.\.getStoredClientAuthHeaders\(subdomain\)[\s\S]*\}/,
+  "booking embed should authenticate saved-card charges",
+)
+assert.match(
+  embedSavedCard,
+  /await handlePaymentSuccess\(data\.paymentIntentId\)/,
+  "booking embed should confirm a successful saved-card charge",
+)
+
+const embedPaymentInitialization = sourceBetween(
+  embedSource,
+  "// Create PaymentIntent when user is logged in and on checkout step with Stripe enabled",
+  "\n  useEffect(() => {\n    if (step !== \"checkout\") return",
+  "booking embed payment initialization",
+)
+assert.match(embedPaymentInitialization, /\/create-credit-purchase-intent/)
+assert.match(
+  embedPaymentInitialization,
+  /headers:\s*\{[\s\S]*\.\.\.getStoredClientAuthHeaders\(subdomain\)[\s\S]*\}/,
+  "booking embed should authenticate credit PaymentIntent creation",
+)
+
+for (const relativePath of [
+  "src/app/api/booking/[subdomain]/create-credit-purchase-intent/route.ts",
+  "src/app/api/booking/[subdomain]/confirm-credit-purchase/route.ts",
+  "src/app/api/booking/[subdomain]/charge-saved-card/route.ts",
+]) {
+  assert.match(
+    readSource(relativePath),
+    /verifyClientTokenFromRequest\(request, subdomain\)/,
+    `${relativePath} should continue to require an authenticated client`,
+  )
+}
+
+console.log("Booking credit authentication regression logic passed.")
