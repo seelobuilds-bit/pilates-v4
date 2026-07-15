@@ -84,6 +84,43 @@ assert.equal(
 assert.equal(parseMarketingEmailBuilderDocument(html), null, "legacy generated HTML should keep loading without builder metadata")
 assert.equal(getMarketingEmailBuilderPreset("newsletter").blocks.length >= 4, true, "builder should include reusable email presets")
 
+const defaultBuilder = createMarketingEmailBuilderDocument()
+const defaultBuilderBody = buildPlainTextFromMarketingEmailBuilder(defaultBuilder)
+const defaultBuilderHtml = buildMarketingEmailHtml({
+  subject: "Default builder",
+  body: defaultBuilderBody,
+  builder: defaultBuilder,
+})
+const parsedDefaultBuilder = parseMarketingEmailBuilderDocument(defaultBuilderHtml)
+assert.ok(defaultBuilderBody.trim(), "default builder content should provide a plain-text campaign body")
+assert.ok(parsedDefaultBuilder, "generated builder HTML should retain enough metadata to recover its plain-text body")
+assert.equal(
+  buildPlainTextFromMarketingEmailBuilder(parsedDefaultBuilder),
+  defaultBuilderBody,
+  "campaigns should be able to recover their plain-text body from generated builder HTML",
+)
+
+type CampaignEmailDraft = { emailBody: string; emailHtmlBody: string }
+const queuedCampaignUpdates: Array<(current: CampaignEmailDraft) => CampaignEmailDraft> = [
+  (current) => ({ ...current, emailBody: defaultBuilderBody }),
+  (current) => {
+    const builderDocument = parseMarketingEmailBuilderDocument(defaultBuilderHtml)
+    return {
+      ...current,
+      emailBody: builderDocument
+        ? buildPlainTextFromMarketingEmailBuilder(builderDocument)
+        : current.emailBody,
+      emailHtmlBody: defaultBuilderHtml,
+    }
+  },
+]
+const queuedCampaignResult = queuedCampaignUpdates.reduce(
+  (current, update) => update(current),
+  { emailBody: "", emailHtmlBody: "" },
+)
+assert.equal(queuedCampaignResult.emailBody, defaultBuilderBody, "queued builder updates should preserve the campaign body")
+assert.equal(queuedCampaignResult.emailHtmlBody, defaultBuilderHtml, "queued builder updates should preserve the campaign HTML")
+
 const composer = readSource("src/components/studio/marketing-message-composer.tsx")
 assert.match(composer, /TabsTrigger value="builder"/, "composer should expose a visual builder tab")
 assert.match(composer, /TabsTrigger value="html"/, "composer should expose a raw HTML editing tab")
@@ -97,6 +134,27 @@ assert.match(composer, /srcDoc=\{previewHtml\}/, "composer should render the liv
 assert.match(composer, /sandbox=""/, "composer email preview should render in a sandboxed iframe")
 assert.match(composer, /Preview uses studio colors and fonts/, "composer should describe the brand preview source")
 
+const builderSyncStart = composer.indexOf("useEffect(() => {", composer.indexOf("const persistBuilder"))
+const builderSyncEnd = composer.indexOf("const previewHtml", builderSyncStart)
+assert.notEqual(builderSyncStart, -1, "composer should contain a builder synchronization effect")
+assert.notEqual(builderSyncEnd, -1, "builder synchronization should end before preview generation")
+const builderSyncEffect = composer.slice(builderSyncStart, builderSyncEnd)
+assert.match(builderSyncEffect, /emailMode !== "builder"/, "builder synchronization should run only in builder mode")
+assert.match(
+  builderSyncEffect,
+  /const nextHtml = buildMarketingEmailHtml\(\{[\s\S]*builder,/,
+  "builder synchronization should generate structured HTML",
+)
+assert.match(
+  builderSyncEffect,
+  /onHtmlBodyChange\?\.\(nextHtml\)/,
+  "initial builder HTML should be published to the campaign",
+)
+assert.ok(
+  builderSyncEffect.indexOf("const nextHtml") < builderSyncEffect.indexOf("onHtmlBodyChange?.(nextHtml)"),
+  "builder HTML should be generated before it is published",
+)
+
 const newCampaignPage = readSource("src/app/(dashboard)/studio/marketing/campaigns/new/page.tsx")
 assert.match(newCampaignPage, /fetch\("\/api\/studio\/settings"\)/, "new campaign page should load studio branding settings")
 assert.match(newCampaignPage, /emailHtmlBody/, "new campaign page should track raw email HTML")
@@ -105,6 +163,48 @@ assert.match(newCampaignPage, /htmlBody:[\s\S]*buildMarketingEmailHtml/, "new ca
 assert.match(newCampaignPage, /parseMarketingEmailBuilderDocument/, "new campaign page should reopen saved builder templates visually")
 assert.match(newCampaignPage, /<MarketingMessageComposer[\s\S]*channel="EMAIL"/, "new campaign page should use the shared email composer")
 assert.match(newCampaignPage, /<MarketingMessageComposer[\s\S]*channel="SMS"/, "new campaign page should use the shared SMS composer")
+
+const emailComposerStart = newCampaignPage.indexOf('<MarketingMessageComposer\n                    channel="EMAIL"')
+const emailComposerEnd = newCampaignPage.indexOf("/>", emailComposerStart)
+assert.notEqual(emailComposerStart, -1, "new campaign page should contain the email composer")
+assert.notEqual(emailComposerEnd, -1, "new campaign email composer should have a closing tag")
+const campaignEmailComposer = newCampaignPage.slice(emailComposerStart, emailComposerEnd)
+const bodyHandlerStart = campaignEmailComposer.indexOf("onBodyChange=")
+const bodyHandlerEnd = campaignEmailComposer.indexOf("onHtmlBodyChange=", bodyHandlerStart)
+const htmlHandlerStart = bodyHandlerEnd
+const htmlHandlerEnd = campaignEmailComposer.indexOf("onEmailModeChange=", htmlHandlerStart)
+assert.notEqual(bodyHandlerStart, -1, "campaign email composer should handle plain-text body changes")
+assert.notEqual(bodyHandlerEnd, -1, "campaign body handler should end before the HTML handler")
+assert.notEqual(htmlHandlerEnd, -1, "campaign HTML handler should end before the mode handler")
+const campaignBodyHandler = campaignEmailComposer.slice(bodyHandlerStart, bodyHandlerEnd)
+const campaignHtmlHandler = campaignEmailComposer.slice(htmlHandlerStart, htmlHandlerEnd)
+assert.match(
+  campaignBodyHandler,
+  /setCampaign\(\(current\) => \(\{ \.\.\.current, emailBody: value \}\)\)/,
+  "campaign body changes should use a functional state update",
+)
+assert.match(
+  campaignHtmlHandler,
+  /parseMarketingEmailBuilderDocument\(value\)[\s\S]*setCampaign\(\(current\) => \(\{[\s\S]*emailBody: builderDocument[\s\S]*buildPlainTextFromMarketingEmailBuilder\(builderDocument\)[\s\S]*: current\.emailBody,[\s\S]*emailHtmlBody: value/,
+  "campaign HTML changes should atomically recover and preserve the builder's plain-text body",
+)
+assert.doesNotMatch(
+  campaignEmailComposer,
+  /setCampaign\(\{ \.\.\.campaign, email(?:Body|HtmlBody): value \}\)/,
+  "paired campaign builder updates must not use a stale campaign snapshot",
+)
+
+const stepThreeStart = newCampaignPage.indexOf("case 3:")
+const stepThreeEnd = newCampaignPage.indexOf("case 4:", stepThreeStart)
+assert.notEqual(stepThreeStart, -1, "new campaign validation should contain content step rules")
+assert.notEqual(stepThreeEnd, -1, "new campaign content validation should end before schedule validation")
+const stepThreeValidation = newCampaignPage.slice(stepThreeStart, stepThreeEnd)
+assert.match(
+  stepThreeValidation,
+  /!campaign\.emailSubject \|\| !campaign\.emailBody/,
+  "email campaigns should still require a subject and a plain-text body",
+)
+assert.match(stepThreeValidation, /!campaign\.smsBody/, "SMS and combined campaigns should still require SMS content")
 
 const detailPage = readSource("src/app/(dashboard)/studio/marketing/campaigns/[campaignId]/page.tsx")
 assert.match(detailPage, /htmlBody: string \| null/, "campaign detail should load persisted HTML body")

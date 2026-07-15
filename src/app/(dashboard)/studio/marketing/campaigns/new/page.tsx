@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { MarketingMessageComposer } from "@/components/studio/marketing-message-composer"
 import {
+  buildPlainTextFromMarketingEmailBuilder,
   buildMarketingEmailHtml,
   parseMarketingEmailBuilderDocument,
   type MarketingPreviewBranding,
@@ -643,19 +644,26 @@ export default function NewCampaignPage() {
                     emailMode={campaign.emailMode}
                     branding={studioBranding}
                     onSubjectChange={(value) => {
-                      setCampaign({ ...campaign, emailSubject: value })
+                      setCampaign((current) => ({ ...current, emailSubject: value }))
                       setSelectedEmailTemplate(null)
                     }}
-                    onPreheaderChange={(value) => setCampaign({ ...campaign, emailPreheader: value })}
+                    onPreheaderChange={(value) => setCampaign((current) => ({ ...current, emailPreheader: value }))}
                     onBodyChange={(value) => {
-                      setCampaign({ ...campaign, emailBody: value })
+                      setCampaign((current) => ({ ...current, emailBody: value }))
                       setSelectedEmailTemplate(null)
                     }}
                     onHtmlBodyChange={(value) => {
-                      setCampaign({ ...campaign, emailHtmlBody: value })
+                      const builderDocument = parseMarketingEmailBuilderDocument(value)
+                      setCampaign((current) => ({
+                        ...current,
+                        emailBody: builderDocument
+                          ? buildPlainTextFromMarketingEmailBuilder(builderDocument)
+                          : current.emailBody,
+                        emailHtmlBody: value,
+                      }))
                       setSelectedEmailTemplate(null)
                     }}
-                    onEmailModeChange={(value) => setCampaign({ ...campaign, emailMode: value })}
+                    onEmailModeChange={(value) => setCampaign((current) => ({ ...current, emailMode: value }))}
                   />
                 </CardContent>
               </Card>
@@ -706,7 +714,7 @@ export default function NewCampaignPage() {
                     channel="SMS"
                     body={campaign.smsBody}
                     onBodyChange={(value) => {
-                      setCampaign({ ...campaign, smsBody: value })
+                      setCampaign((current) => ({ ...current, smsBody: value }))
                       setSelectedSmsTemplate(null)
                     }}
                   />
