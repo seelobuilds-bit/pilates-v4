@@ -37,9 +37,15 @@ import {
   CAMPAIGN_COMPOSER_URL_VARIABLES,
   CAMPAIGN_COMPOSER_VARIABLES,
 } from "@/lib/marketing/campaign-template"
+import {
+  readCachedCampaignAudiencePreview,
+  removeCachedCampaignAudiencePreview,
+  writeCachedCampaignAudiencePreview,
+} from "@/lib/marketing/campaign-audience-cache"
 
 type CampaignDetail = {
   id: string
+  studioId: string
   name: string
   channel: "EMAIL" | "SMS"
   status: "DRAFT" | "SCHEDULED" | "SENDING" | "SENT" | "PAUSED" | "CANCELLED"
@@ -164,6 +170,16 @@ function buildFormState(campaign: CampaignDetail): CampaignFormState {
   }
 }
 
+function readCampaignAudienceCache(campaign: CampaignDetail) {
+  if (campaign.status !== "DRAFT") return null
+
+  return readCachedCampaignAudiencePreview({
+    studioId: campaign.studioId,
+    campaignId: campaign.id,
+    campaignUpdatedAt: campaign.updatedAt,
+  })
+}
+
 export default function CampaignDetailPage({
   params,
 }: {
@@ -183,6 +199,7 @@ export default function CampaignDetailPage({
   const [testSending, setTestSending] = useState(false)
   const [testSendStatus, setTestSendStatus] = useState<string | null>(null)
   const [launching, setLaunching] = useState(false)
+  const [launchUncertain, setLaunchUncertain] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelFeedback, setCancelFeedback] = useState<CancelFeedback | null>(null)
   const [audiencePreview, setAudiencePreview] = useState<CampaignAudiencePreview | null>(null)
@@ -204,7 +221,6 @@ export default function CampaignDetailPage({
 
     const requestId = audiencePreviewRequestRef.current + 1
     audiencePreviewRequestRef.current = requestId
-    setAudiencePreview(null)
     setAudiencePreviewing(true)
     setAudiencePreviewError(null)
 
@@ -238,7 +254,9 @@ export default function CampaignDetailPage({
         return
       }
 
-      setAudiencePreview(preview as CampaignAudiencePreview)
+      const verifiedPreview = preview as CampaignAudiencePreview
+      writeCachedCampaignAudiencePreview(draft.studioId, verifiedPreview)
+      setAudiencePreview(verifiedPreview)
     } catch (previewError) {
       if (requestId !== audiencePreviewRequestRef.current) return
 
@@ -269,9 +287,16 @@ export default function CampaignDetailPage({
           return
         }
 
-        setCampaign(campaignData.campaign)
-        setForm(buildFormState(campaignData.campaign))
-        setAudiencePreview(null)
+        const loadedCampaign = campaignData.campaign as CampaignDetail
+        const cachedPreview = readCampaignAudienceCache(loadedCampaign)
+
+        if (loadedCampaign.status !== "DRAFT") {
+          removeCachedCampaignAudiencePreview(loadedCampaign.studioId, loadedCampaign.id)
+        }
+
+        setCampaign(loadedCampaign)
+        setForm(buildFormState(loadedCampaign))
+        setAudiencePreview(cachedPreview)
         setAudiencePreviewError(null)
 
         if (locationsRes.ok) {
@@ -383,6 +408,7 @@ export default function CampaignDetailPage({
 
       setCampaign(data.campaign)
       setForm(buildFormState(data.campaign))
+      removeCachedCampaignAudiencePreview(campaign.studioId, campaign.id)
       setAudiencePreview(null)
       setAudiencePreviewError(null)
       setEditing(false)
@@ -395,13 +421,13 @@ export default function CampaignDetailPage({
   }
 
   const handleRefreshAudience = async () => {
-    if (!campaign || campaign.status !== "DRAFT" || editing || launching) return
+    if (!campaign || campaign.status !== "DRAFT" || editing || launching || launchUncertain) return
 
     await refreshAudience(campaign)
   }
 
   const handleLaunch = async () => {
-    if (!campaign || campaign.status !== "DRAFT" || audiencePreviewing) return
+    if (!campaign || campaign.status !== "DRAFT" || launching || launchUncertain) return
 
     const actionLabel = campaign.scheduledAt
       ? `schedule this campaign for ${new Date(campaign.scheduledAt).toLocaleString()}`
@@ -410,8 +436,40 @@ export default function CampaignDetailPage({
       return
     }
 
+    const recoverAfterFailedLaunch = async (allowDraftRecovery: boolean) => {
+      removeCachedCampaignAudiencePreview(campaign.studioId, campaign.id)
+      setAudiencePreview(null)
+      setAudiencePreviewError(null)
+
+      try {
+        const latestResponse = await fetch(`/api/studio/campaigns/${campaignId}`, { cache: "no-store" })
+        const latestPayload = await latestResponse.json().catch(() => null)
+        if (latestResponse.ok && latestPayload?.campaign) {
+          const latestCampaign = latestPayload.campaign as CampaignDetail
+          if (allowDraftRecovery || latestCampaign.status !== "DRAFT") {
+            setCampaign(latestCampaign)
+            setForm(buildFormState(latestCampaign))
+            setEditing(false)
+          }
+          return latestCampaign
+        }
+      } catch {
+        // A response failure is handled below according to whether the launch
+        // itself produced a definitive HTTP response.
+      }
+
+      if (allowDraftRecovery) {
+        void refreshAudience(campaign)
+      }
+      return null
+    }
+
+    audiencePreviewRequestRef.current += 1
+    setAudiencePreviewing(false)
     setLaunching(true)
+    setLaunchUncertain(false)
     setError(null)
+    let launchAccepted = false
     try {
       const response = await fetch(`/api/studio/campaigns/${campaignId}`, {
         method: "POST",
@@ -419,10 +477,33 @@ export default function CampaignDetailPage({
       })
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
-        setError(payload?.error || "Failed to queue campaign delivery")
+        const serverFailure = response.status >= 500
+        const latestCampaign = await recoverAfterFailedLaunch(!serverFailure)
+
+        if (serverFailure && latestCampaign?.status === "DRAFT") {
+          setCampaign(latestCampaign)
+          setForm(buildFormState(latestCampaign))
+          setEditing(false)
+        }
+
+        if (serverFailure && !latestCampaign) {
+          setLaunchUncertain(true)
+          setError("The campaign launch status could not be confirmed. Reload this page before trying again.")
+          return
+        }
+
+        setLaunchUncertain(false)
+        setError(
+          latestCampaign && latestCampaign.status !== "DRAFT"
+            ? "Campaign delivery started. The latest campaign status is shown below."
+            : payload?.error || "Failed to queue campaign delivery"
+        )
         return
       }
 
+      launchAccepted = true
+      removeCachedCampaignAudiencePreview(campaign.studioId, campaign.id)
+      setAudiencePreview(null)
       const refreshed = await fetch(`/api/studio/campaigns/${campaignId}`, { cache: "no-store" })
       const refreshedPayload = await refreshed.json().catch(() => null)
       if (refreshed.ok && refreshedPayload?.campaign) {
@@ -431,10 +512,25 @@ export default function CampaignDetailPage({
         setAudiencePreview(null)
         setAudiencePreviewError(null)
         setEditing(false)
+        setLaunchUncertain(false)
+      } else {
+        setLaunchUncertain(true)
+        setError("Campaign delivery started, but its latest status could not be refreshed. Reload this page before trying again.")
       }
     } catch (launchError) {
       console.error("Failed to queue campaign", launchError)
-      setError("Failed to queue campaign delivery")
+      const latestCampaign = await recoverAfterFailedLaunch(false)
+      if (latestCampaign && latestCampaign.status !== "DRAFT") {
+        setLaunchUncertain(false)
+        setError("Campaign delivery started. The latest campaign status is shown below.")
+      } else {
+        setLaunchUncertain(true)
+        setError(
+          launchAccepted
+            ? "Campaign delivery started, but its latest status could not be refreshed. Reload this page before trying again."
+            : "The campaign launch status could not be confirmed. Reload this page before trying again."
+        )
+      }
     } finally {
       setLaunching(false)
     }
@@ -605,6 +701,7 @@ export default function CampaignDetailPage({
                     variant="outline"
                     onClick={() => {
                       setForm(buildFormState(campaign))
+                      setAudiencePreview(readCampaignAudienceCache(campaign))
                       setEditing(false)
                       setError(null)
                     }}
@@ -623,16 +720,18 @@ export default function CampaignDetailPage({
                   <Button
                     variant="outline"
                     onClick={() => {
+                      audiencePreviewRequestRef.current += 1
+                      setAudiencePreviewing(false)
                       setAudiencePreview(null)
                       setAudiencePreviewError(null)
                       setEditing(true)
                     }}
-                    disabled={launching || audiencePreviewing}
+                    disabled={launching || launchUncertain}
                   >
                     <Pencil className="mr-2 h-4 w-4" />
                     Edit campaign
                   </Button>
-                  <Button onClick={handleLaunch} disabled={launching || audiencePreviewing}>
+                  <Button onClick={handleLaunch} disabled={launching || launchUncertain}>
                     {launching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
                     {campaign.scheduledAt ? "Schedule campaign" : "Send campaign"}
                   </Button>
@@ -906,7 +1005,7 @@ export default function CampaignDetailPage({
                       size="sm"
                       variant="outline"
                       onClick={handleRefreshAudience}
-                      disabled={audiencePreviewing || editing || launching}
+                      disabled={audiencePreviewing || editing || launching || launchUncertain}
                     >
                       <RefreshCw className={`mr-2 h-4 w-4 ${audiencePreviewing ? "animate-spin" : ""}`} />
                       {audiencePreviewing ? "Checking" : "Check again"}

@@ -7,6 +7,11 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  readCachedCampaignAudiencePreview,
+  removeCachedCampaignAudiencePreview,
+  writeCachedCampaignAudiencePreview,
+} from "@/lib/marketing/campaign-audience-cache"
 import { 
   Mail, 
   MessageSquare, 
@@ -55,6 +60,7 @@ interface Automation {
 
 interface Campaign {
   id: string
+  studioId: string
   name: string
   channel: "EMAIL" | "SMS"
   status: "DRAFT" | "SCHEDULED" | "SENDING" | "SENT" | "PAUSED" | "CANCELLED"
@@ -68,6 +74,26 @@ interface Campaign {
 }
 
 type DraftAudienceCount = number | "checking" | "unavailable"
+
+function buildInitialDraftAudienceCounts(campaigns: Campaign[]) {
+  const counts: Record<string, DraftAudienceCount> = {}
+
+  for (const campaign of campaigns) {
+    if (campaign.status !== "DRAFT") {
+      removeCachedCampaignAudiencePreview(campaign.studioId, campaign.id)
+      continue
+    }
+
+    const cached = readCachedCampaignAudiencePreview({
+      studioId: campaign.studioId,
+      campaignId: campaign.id,
+      campaignUpdatedAt: campaign.updatedAt,
+    })
+    counts[campaign.id] = cached?.eligibleRecipients ?? "checking"
+  }
+
+  return counts
+}
 
 interface Template {
   id: string
@@ -173,11 +199,33 @@ export default function MarketingPage() {
   const refreshDraftAudienceCounts = useCallback(async (drafts: Campaign[]) => {
     const requestId = draftAudienceRequestRef.current + 1
     draftAudienceRequestRef.current = requestId
-    setDraftAudienceCounts(Object.fromEntries(drafts.map((campaign) => [campaign.id, "checking"])))
+
+    const cachedByCampaign = new Map(
+      drafts.map((campaign) => [
+        campaign.id,
+        readCachedCampaignAudiencePreview({
+          studioId: campaign.studioId,
+          campaignId: campaign.id,
+          campaignUpdatedAt: campaign.updatedAt,
+        }),
+      ])
+    )
+    setDraftAudienceCounts((current) => Object.fromEntries(
+      drafts.map((campaign) => [
+        campaign.id,
+        typeof current[campaign.id] === "number"
+          ? current[campaign.id]
+          : cachedByCampaign.get(campaign.id)?.eligibleRecipients ?? "checking",
+      ])
+    ))
+
+    const orderedDrafts = [...drafts].sort(
+      (left, right) => Number(Boolean(cachedByCampaign.get(left.id))) - Number(Boolean(cachedByCampaign.get(right.id)))
+    )
 
     // Check drafts one at a time so opening a long campaign list cannot create
-    // a burst of expensive audience evaluations. Newest campaigns update first.
-    for (const campaign of drafts) {
+    // a burst of expensive audience evaluations. Cache misses update first.
+    for (const campaign of orderedDrafts) {
       if (requestId !== draftAudienceRequestRef.current) return
 
       try {
@@ -190,6 +238,7 @@ export default function MarketingPage() {
         const preview = payload?.preview as {
           campaignId?: unknown
           eligibleRecipients?: unknown
+          checkedAt?: unknown
           campaignUpdatedAt?: unknown
         } | undefined
 
@@ -198,33 +247,44 @@ export default function MarketingPage() {
           !preview ||
           preview.campaignId !== campaign.id ||
           typeof preview.eligibleRecipients !== "number" ||
+          typeof preview.checkedAt !== "string" ||
           preview.campaignUpdatedAt !== campaign.updatedAt
         ) {
           throw new Error("Campaign audience could not be checked")
         }
 
         if (requestId !== draftAudienceRequestRef.current) return
+        const verifiedPreview = {
+          campaignId: campaign.id,
+          eligibleRecipients: preview.eligibleRecipients as number,
+          checkedAt: preview.checkedAt as string,
+          campaignUpdatedAt: campaign.updatedAt,
+        }
+        writeCachedCampaignAudiencePreview(campaign.studioId, verifiedPreview)
         setDraftAudienceCounts((current) => ({
           ...current,
-          [campaign.id]: preview.eligibleRecipients as number,
+          [campaign.id]: verifiedPreview.eligibleRecipients,
         }))
       } catch {
         if (requestId !== draftAudienceRequestRef.current) return
-        setDraftAudienceCounts((current) => ({ ...current, [campaign.id]: "unavailable" }))
+        setDraftAudienceCounts((current) => ({
+          ...current,
+          [campaign.id]: typeof current[campaign.id] === "number" ? current[campaign.id] : "unavailable",
+        }))
       }
     }
   }, [])
 
   useEffect(() => {
-    if (activeTab !== "campaigns") return
-
     const drafts = campaigns.filter((campaign) => campaign.status === "DRAFT")
+    if (drafts.length === 0) return
+
     void refreshDraftAudienceCounts(drafts)
 
     return () => {
       draftAudienceRequestRef.current += 1
     }
-  }, [activeTab, campaigns, refreshDraftAudienceCounts])
+  }, [campaigns, refreshDraftAudienceCounts])
 
   const fetchData = async () => {
     setLoading(true)
@@ -244,7 +304,9 @@ export default function MarketingPage() {
 
       if (campaignsRes.ok) {
         const data = await campaignsRes.json()
-        setCampaigns(data.campaigns || [])
+        const nextCampaigns = Array.isArray(data.campaigns) ? data.campaigns as Campaign[] : []
+        setDraftAudienceCounts(buildInitialDraftAudienceCounts(nextCampaigns))
+        setCampaigns(nextCampaigns)
       }
 
       if (clientsRes.ok) {
