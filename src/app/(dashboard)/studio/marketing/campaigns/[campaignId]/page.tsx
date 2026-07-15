@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useEffect, useMemo, useState } from "react"
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   ArrowLeft,
@@ -188,6 +188,7 @@ export default function CampaignDetailPage({
   const [audiencePreview, setAudiencePreview] = useState<CampaignAudiencePreview | null>(null)
   const [audiencePreviewing, setAudiencePreviewing] = useState(false)
   const [audiencePreviewError, setAudiencePreviewError] = useState<string | null>(null)
+  const audiencePreviewRequestRef = useRef(0)
 
   const canEdit = campaign?.status === "DRAFT"
   const canStopRemaining = campaign?.status === "SCHEDULED" || campaign?.status === "SENDING"
@@ -197,6 +198,59 @@ export default function CampaignDetailPage({
           (variable) => variable !== "{locationName}" && variable !== "{locationAddress}"
         )
       : CAMPAIGN_COMPOSER_VARIABLES
+
+  const refreshAudience = useCallback(async (draft: CampaignDetail) => {
+    if (draft.status !== "DRAFT") return
+
+    const requestId = audiencePreviewRequestRef.current + 1
+    audiencePreviewRequestRef.current = requestId
+    setAudiencePreview(null)
+    setAudiencePreviewing(true)
+    setAudiencePreviewError(null)
+
+    try {
+      const response = await fetch(`/api/studio/campaigns/${campaignId}/audience-preview`, {
+        method: "GET",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      })
+      const payload = await response.json().catch(() => null)
+
+      if (!response.ok) {
+        throw new Error(payload?.error || "Failed to check the campaign audience")
+      }
+
+      const preview = payload?.preview as Partial<CampaignAudiencePreview> | undefined
+      if (
+        !preview ||
+        preview.campaignId !== draft.id ||
+        typeof preview.eligibleRecipients !== "number" ||
+        typeof preview.checkedAt !== "string" ||
+        typeof preview.campaignUpdatedAt !== "string"
+      ) {
+        throw new Error("The audience preview response was incomplete")
+      }
+
+      if (requestId !== audiencePreviewRequestRef.current) return
+
+      if (preview.campaignUpdatedAt !== draft.updatedAt) {
+        setAudiencePreviewError("This draft changed while its audience was being checked. Refresh the page and try again.")
+        return
+      }
+
+      setAudiencePreview(preview as CampaignAudiencePreview)
+    } catch (previewError) {
+      if (requestId !== audiencePreviewRequestRef.current) return
+
+      setAudiencePreviewError(
+        previewError instanceof Error ? previewError.message : "Failed to check the campaign audience"
+      )
+    } finally {
+      if (requestId === audiencePreviewRequestRef.current) {
+        setAudiencePreviewing(false)
+      }
+    }
+  }, [campaignId])
 
   useEffect(() => {
     async function loadCampaign() {
@@ -254,6 +308,12 @@ export default function CampaignDetailPage({
 
     loadCampaign()
   }, [campaignId])
+
+  useEffect(() => {
+    if (!campaign || campaign.status !== "DRAFT" || editing) return
+
+    void refreshAudience(campaign)
+  }, [campaign, editing, refreshAudience])
 
   const stats = useMemo(() => {
     if (!campaign) return { openRate: 0, clickRate: 0 }
@@ -337,47 +397,7 @@ export default function CampaignDetailPage({
   const handleRefreshAudience = async () => {
     if (!campaign || campaign.status !== "DRAFT" || editing || launching) return
 
-    setAudiencePreviewing(true)
-    setAudiencePreviewError(null)
-
-    try {
-      const response = await fetch(`/api/studio/campaigns/${campaignId}/audience-preview`, {
-        method: "GET",
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      })
-      const payload = await response.json().catch(() => null)
-
-      if (!response.ok) {
-        throw new Error(payload?.error || "Failed to refresh the campaign audience")
-      }
-
-      const preview = payload?.preview as Partial<CampaignAudiencePreview> | undefined
-      if (
-        !preview ||
-        preview.campaignId !== campaign.id ||
-        typeof preview.eligibleRecipients !== "number" ||
-        typeof preview.checkedAt !== "string" ||
-        typeof preview.campaignUpdatedAt !== "string"
-      ) {
-        throw new Error("The audience preview response was incomplete")
-      }
-
-      if (preview.campaignUpdatedAt !== campaign.updatedAt) {
-        setAudiencePreview(null)
-        setAudiencePreviewError("This draft changed while its audience was being checked. Refresh the page and try again.")
-        return
-      }
-
-      setAudiencePreview(preview as CampaignAudiencePreview)
-    } catch (previewError) {
-      setAudiencePreview(null)
-      setAudiencePreviewError(
-        previewError instanceof Error ? previewError.message : "Failed to refresh the campaign audience"
-      )
-    } finally {
-      setAudiencePreviewing(false)
-    }
+    await refreshAudience(campaign)
   }
 
   const handleLaunch = async () => {
@@ -643,7 +663,7 @@ export default function CampaignDetailPage({
       </div>
 
       <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Users className="h-5 w-5 text-gray-400" /><div>{campaign.status === "DRAFT" ? <><p className="text-2xl font-bold text-gray-900">Not queued</p><p className="text-xs text-gray-500">Delivery queue</p></> : <><p className="text-2xl font-bold text-gray-900">{campaign.sentCount} / {campaign.totalRecipients}</p><p className="text-xs text-gray-500">Sent / queued</p></>}</div></div></CardContent></Card>
+        <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Users className="h-5 w-5 text-gray-400" /><div>{campaign.status === "DRAFT" ? <><p className="text-2xl font-bold text-gray-900" aria-live="polite">0 / {audiencePreview ? audiencePreview.eligibleRecipients : audiencePreviewing ? "…" : "—"}</p><p className="text-xs text-gray-500">Sent / currently eligible</p></> : <><p className="text-2xl font-bold text-gray-900">{campaign.sentCount} / {campaign.totalRecipients}</p><p className="text-xs text-gray-500">Sent / queued</p></>}</div></div></CardContent></Card>
         {campaign.channel === "EMAIL" ? (
           <Card className="border-0 shadow-sm"><CardContent className="p-4"><div className="flex items-center gap-3"><Eye className="h-5 w-5 text-violet-500" /><div><p className="text-2xl font-bold text-gray-900">{stats.openRate}%</p><p className="text-xs text-gray-500">Open rate · {campaign.deliveredCount} delivered</p></div></div></CardContent></Card>
         ) : (
@@ -865,18 +885,20 @@ export default function CampaignDetailPage({
                 <p className="font-medium text-gray-900">{editing ? audienceSummary : campaign.segments?.length ? campaign.segments.map((segment) => segment.name).join(", ") : "All subscribers"}</p>
               </div>
               <div>
-                <p className="text-sm text-gray-500">Queued recipients</p>
-                <p className="font-medium text-gray-900">{campaign.totalRecipients}</p>
+                <p className="text-sm text-gray-500">{campaign.status === "DRAFT" ? "Delivery queue" : "Queued recipients"}</p>
+                <p className="font-medium text-gray-900">{campaign.status === "DRAFT" ? "Not created" : campaign.totalRecipients}</p>
               </div>
               {campaign.status === "DRAFT" ? (
                 <div className="space-y-3 rounded-xl border border-violet-200 bg-violet-50 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-sm text-violet-700">Eligible audience</p>
+                      <p className="text-sm text-violet-700">People in this campaign</p>
                       <p className="text-lg font-semibold text-violet-950" aria-live="polite">
                         {audiencePreview
                           ? `${audiencePreview.eligibleRecipients} eligible ${audiencePreview.eligibleRecipients === 1 ? "recipient" : "recipients"}`
-                          : "Not checked"}
+                          : audiencePreviewing
+                            ? "Checking…"
+                            : "Not available"}
                       </p>
                     </div>
                     <Button
@@ -887,18 +909,20 @@ export default function CampaignDetailPage({
                       disabled={audiencePreviewing || editing || launching}
                     >
                       <RefreshCw className={`mr-2 h-4 w-4 ${audiencePreviewing ? "animate-spin" : ""}`} />
-                      {audiencePreviewing ? "Checking" : "Refresh audience"}
+                      {audiencePreviewing ? "Checking" : "Check again"}
                     </Button>
                   </div>
                   {audiencePreview ? (
                     <p className="text-xs text-violet-700">
-                      Last checked {new Date(audiencePreview.checkedAt).toLocaleString()}. Sending recalculates eligibility again.
+                      Checked automatically {new Date(audiencePreview.checkedAt).toLocaleString()}. Sending checks eligibility again.
                     </p>
                   ) : (
                     <p className="text-xs text-violet-700">
                       {editing
                         ? "Save or cancel your changes before refreshing the saved draft audience."
-                        : "Read-only preview. No messages will be queued or sent."}
+                        : audiencePreviewing
+                          ? "Checking the saved draft audience. No messages will be queued or sent."
+                          : "The audience could not be checked automatically. No messages were queued or sent."}
                     </p>
                   )}
                   {audiencePreviewError ? (
