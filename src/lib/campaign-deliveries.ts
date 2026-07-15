@@ -33,6 +33,8 @@ type QueueCampaignDeliveriesParams = {
   studioId: string
 }
 
+type PreviewCampaignAudienceParams = QueueCampaignDeliveriesParams
+
 export class CampaignDeliveryError extends Error {
   constructor(
     message: string,
@@ -254,6 +256,42 @@ async function existingQueueResult(campaignId: string) {
     runAt,
     alreadyQueued: true,
     dispatch,
+  }
+}
+
+export async function previewCampaignAudience({
+  campaignId,
+  studioId,
+}: PreviewCampaignAudienceParams) {
+  const campaign = await findCampaignForQueue(campaignId, studioId)
+  if (!campaign) throw new CampaignDeliveryError("Campaign not found", 404)
+
+  if (campaign.channel !== "EMAIL" && campaign.channel !== "SMS") {
+    throw new CampaignDeliveryError("Campaign channel must be email or SMS to preview.")
+  }
+
+  if (campaign.status !== "DRAFT") {
+    throw new CampaignDeliveryError("Only draft campaigns can refresh their audience preview.", 409)
+  }
+
+  const recipients = await resolveCampaignClients(campaign)
+  const latestCampaign = await db.campaign.findFirst({
+    where: { id: campaign.id, studioId, status: "DRAFT" },
+    select: { updatedAt: true },
+  })
+
+  if (!latestCampaign || latestCampaign.updatedAt.getTime() !== campaign.updatedAt.getTime()) {
+    throw new CampaignDeliveryError(
+      "Campaign changed while its audience was being checked. Refresh the campaign and try again.",
+      409
+    )
+  }
+
+  return {
+    campaignId: campaign.id,
+    eligibleRecipients: recipients.length,
+    checkedAt: new Date().toISOString(),
+    campaignUpdatedAt: latestCampaign.updatedAt.toISOString(),
   }
 }
 
