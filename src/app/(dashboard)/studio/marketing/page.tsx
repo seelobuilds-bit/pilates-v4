@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
@@ -62,9 +62,12 @@ interface Campaign {
   sentCount: number
   openedCount: number
   clickedCount: number
+  updatedAt: string
   scheduledAt?: string | null
   sentAt?: string | null
 }
+
+type DraftAudienceCount = number | "checking" | "unavailable"
 
 interface Template {
   id: string
@@ -154,6 +157,8 @@ export default function MarketingPage() {
   const [activeTab, setActiveTab] = useState("automations")
   const [loading, setLoading] = useState(true)
   const [toggling, setToggling] = useState<string | null>(null)
+  const [draftAudienceCounts, setDraftAudienceCounts] = useState<Record<string, DraftAudienceCount>>({})
+  const draftAudienceRequestRef = useRef(0)
   
   // Stats
   const [subscriberStats, setSubscriberStats] = useState({
@@ -164,6 +169,62 @@ export default function MarketingPage() {
   useEffect(() => {
     fetchData()
   }, [])
+
+  const refreshDraftAudienceCounts = useCallback(async (drafts: Campaign[]) => {
+    const requestId = draftAudienceRequestRef.current + 1
+    draftAudienceRequestRef.current = requestId
+    setDraftAudienceCounts(Object.fromEntries(drafts.map((campaign) => [campaign.id, "checking"])))
+
+    // Check drafts one at a time so opening a long campaign list cannot create
+    // a burst of expensive audience evaluations. Newest campaigns update first.
+    for (const campaign of drafts) {
+      if (requestId !== draftAudienceRequestRef.current) return
+
+      try {
+        const response = await fetch(`/api/studio/campaigns/${campaign.id}/audience-preview`, {
+          method: "GET",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        })
+        const payload = await response.json().catch(() => null)
+        const preview = payload?.preview as {
+          campaignId?: unknown
+          eligibleRecipients?: unknown
+          campaignUpdatedAt?: unknown
+        } | undefined
+
+        if (
+          !response.ok ||
+          !preview ||
+          preview.campaignId !== campaign.id ||
+          typeof preview.eligibleRecipients !== "number" ||
+          preview.campaignUpdatedAt !== campaign.updatedAt
+        ) {
+          throw new Error("Campaign audience could not be checked")
+        }
+
+        if (requestId !== draftAudienceRequestRef.current) return
+        setDraftAudienceCounts((current) => ({
+          ...current,
+          [campaign.id]: preview.eligibleRecipients as number,
+        }))
+      } catch {
+        if (requestId !== draftAudienceRequestRef.current) return
+        setDraftAudienceCounts((current) => ({ ...current, [campaign.id]: "unavailable" }))
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (activeTab !== "campaigns") return
+
+    const drafts = campaigns.filter((campaign) => campaign.status === "DRAFT")
+    void refreshDraftAudienceCounts(drafts)
+
+    return () => {
+      draftAudienceRequestRef.current += 1
+    }
+  }, [activeTab, campaigns, refreshDraftAudienceCounts])
 
   const fetchData = async () => {
     setLoading(true)
@@ -559,7 +620,15 @@ export default function MarketingPage() {
                         <div>
                           <p className="font-medium text-gray-900">{campaign.name}</p>
                           <div className="flex items-center gap-3 mt-1">
-                            {campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
+                            {campaign.status === "DRAFT" ? (
+                              <span className="text-xs text-gray-500" aria-live="polite">
+                                {typeof draftAudienceCounts[campaign.id] === "number"
+                                  ? `${draftAudienceCounts[campaign.id]} eligible ${draftAudienceCounts[campaign.id] === 1 ? "recipient" : "recipients"}`
+                                  : draftAudienceCounts[campaign.id] === "unavailable"
+                                    ? "Audience unavailable"
+                                    : "Checking recipients…"}
+                              </span>
+                            ) : campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
                               <span className="text-xs text-gray-500 flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
                                 {new Date(campaign.scheduledAt).toLocaleString()}
