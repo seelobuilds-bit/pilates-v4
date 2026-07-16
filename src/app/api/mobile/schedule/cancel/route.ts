@@ -16,11 +16,15 @@ import { formatCurrency } from "@/lib/utils"
 import { processWaitlistQueue } from "@/lib/waitlist"
 import { buildWaitlistClaimUrl } from "@/lib/studio-links"
 import {
+  type CreditNotRestoredReason,
   grantClientCredits,
   hasRestorableCreditForUntrackedBooking,
   reverseClientCreditDebitForBooking,
 } from "@/lib/location-scoped-credits"
-import { resolveRefundableBookingCashMinor } from "@/lib/booking-cash-allocation"
+import {
+  isLegacyBenefitPaymentAllocationAmbiguous,
+  resolveRefundableBookingCashMinor,
+} from "@/lib/booking-cash-allocation"
 import { buildBookingCancellationRefundOperationKey } from "@/lib/stripe-refunds"
 import {
   PAYMENT_REFUND_SOURCE_BOOKING_CANCELLATION,
@@ -104,7 +108,7 @@ export async function POST(request: NextRequest) {
         paymentId: true,
         createdAt: true,
         payment: {
-          include: { _count: { select: { bookings: true } } },
+          include: { _count: { select: { bookings: true, creditGrants: true } } },
         },
         creditLedger: {
           where: {
@@ -197,6 +201,27 @@ export async function POST(request: NextRequest) {
       paidAmount: booking.paidAmount,
       creditLedger: booking.creditLedger,
     })
+    const hasAmbiguousLegacyBenefitPayment = Boolean(
+      booking.payment &&
+        isLegacyBenefitPaymentAllocationAmbiguous({
+          cashPaidAmountMinor: booking.cashPaidAmountMinor,
+          paymentCreditGrantCount: booking.payment._count.creditGrants,
+          hasSpentCreditLedger: funding.hasSpentCreditLedger,
+        })
+    )
+    if (
+      hasAmbiguousLegacyBenefitPayment &&
+      existingRefundAttempt?.status !== "SUCCEEDED"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This older membership or pack booking needs studio review before it can be cancelled safely.",
+          code: "BENEFIT_PAYMENT_ALLOCATION_UNKNOWN",
+        },
+        { status: 409 }
+      )
+    }
     const isUnsettledFutureReservation = funding.isUnsettledFutureCreditReservation
     const hasRestorableUntrackedCreditBooking =
       !booking.paymentId &&
@@ -345,6 +370,7 @@ export async function POST(request: NextRequest) {
                 classSessionId: true,
                 paymentId: true,
                 paidAmount: true,
+                cashPaidAmountMinor: true,
                 creditLedger: {
                   where: {
                     OR: [{ delta: { lt: 0 } }, { reason: "membership_future_booking" }],
@@ -368,7 +394,7 @@ export async function POST(request: NextRequest) {
             )
             const currentPayment = await tx.payment.findUnique({
               where: { id: refundPaymentId },
-              include: { _count: { select: { bookings: true } } },
+              include: { _count: { select: { bookings: true, creditGrants: true } } },
             })
             if (
               !currentPayment ||
@@ -407,6 +433,16 @@ export async function POST(request: NextRequest) {
                 select: { status: true, source: true, bookingId: true },
               }),
             ])
+            if (
+              isLegacyBenefitPaymentAllocationAmbiguous({
+                cashPaidAmountMinor: current.cashPaidAmountMinor,
+                paymentCreditGrantCount: currentPayment._count.creditGrants,
+                hasSpentCreditLedger: currentFunding.hasSpentCreditLedger,
+              }) &&
+              currentExactAttempt?.status !== "SUCCEEDED"
+            ) {
+              return { kind: "BENEFIT_PAYMENT_ALLOCATION_UNKNOWN" as const }
+            }
             const mayStillCreateProviderRefund =
               !currentExactAttempt ||
               currentExactAttempt.status === "FAILED" ||
@@ -463,6 +499,16 @@ export async function POST(request: NextRequest) {
                 error:
                   "This payment already has a refund that is not mapped to this booking's cancellation policy. The studio must review it before another refund can be issued.",
                 code: "REFUND_BOOKING_UNVERIFIED",
+              },
+              { status: 409 }
+            )
+          }
+          if (reservationDecision.kind === "BENEFIT_PAYMENT_ALLOCATION_UNKNOWN") {
+            return NextResponse.json(
+              {
+                error:
+                  "This older membership or pack booking needs studio review before it can be cancelled safely.",
+                code: "BENEFIT_PAYMENT_ALLOCATION_UNKNOWN",
               },
               { status: 409 }
             )
@@ -658,6 +704,7 @@ export async function POST(request: NextRequest) {
           booking: currentBooking,
           newlyCancelled: false,
           creditRestored: false,
+          creditNotRestoredReason: null,
         }
       }
       if (
@@ -710,6 +757,8 @@ export async function POST(request: NextRequest) {
         },
       })
 
+      let creditRestored = false
+      let creditNotRestoredReason: CreditNotRestoredReason | null = null
       if (currentShouldRestoreCredit) {
         if (currentFunding.hasSpentCreditLedger) {
           const reversal = await reverseClientCreditDebitForBooking(tx, {
@@ -722,6 +771,11 @@ export async function POST(request: NextRequest) {
           })
           if (reversal.kind === "NO_DEBIT") {
             throw new Error("Unable to restore the credit used for this booking")
+          }
+          creditRestored =
+            reversal.kind === "REVERSED" || reversal.kind === "ALREADY_REVERSED"
+          if (reversal.kind === "NOT_RESTORED") {
+            creditNotRestoredReason = reversal.reason
           }
         } else {
           await grantClientCredits(tx, {
@@ -746,6 +800,7 @@ export async function POST(request: NextRequest) {
               },
             },
           })
+          creditRestored = true
         }
       }
 
@@ -753,7 +808,8 @@ export async function POST(request: NextRequest) {
         kind: "CANCELLED" as const,
         booking: updatedBooking,
         newlyCancelled: true,
-        creditRestored: currentShouldRestoreCredit,
+        creditRestored,
+        creditNotRestoredReason,
       }
     })
     if (cancellationResult.kind === "PAYMENT_NOT_SETTLED") {
@@ -771,6 +827,10 @@ export async function POST(request: NextRequest) {
       message = "Booking was already cancelled. No duplicate refund or credit was issued."
     } else if (cancellationResult.creditRestored) {
       message = "Booking cancelled successfully. Your class credit has been restored."
+    } else if (cancellationResult.creditNotRestoredReason) {
+      refundStatus = "CREDIT_FORFEITED"
+      message =
+        "Booking cancelled successfully. No credit was restored because the original credit entitlement is no longer valid."
     }
 
     if (cancellationResult.newlyCancelled) {

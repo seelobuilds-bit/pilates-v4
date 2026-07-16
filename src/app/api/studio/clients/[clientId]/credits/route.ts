@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import {
   decrementClientCredit,
   getClientCreditBalance,
+  getClientCreditSummary,
   incrementClientCredit,
 } from "@/lib/location-scoped-credits"
 
@@ -138,6 +139,54 @@ export async function PATCH(
             })
           }
         }
+      } else if (location) {
+        const grantHistory = await tx.clientCreditGrant.count({
+          where: {
+            studioId: studio.id,
+            clientId: client.id,
+            locationId: location.id,
+          },
+        })
+
+        if (grantHistory === 0) {
+          const legacyBalance = await tx.clientLocationCreditBalance.findUnique({
+            where: {
+              clientId_locationId: {
+                clientId: client.id,
+                locationId: location.id,
+              },
+            },
+            select: { credits: true },
+          })
+          const legacyCredits = Math.max(0, legacyBalance?.credits || 0)
+
+          if (legacyCredits > 0) {
+            await incrementClientCredit(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: client.id,
+              locationId: location.id,
+              amount: legacyCredits,
+              reconcileFastBalanceWithGrants: true,
+              ledger: {
+                reason: `Legacy ${location.name} credit balance converted: +${legacyCredits}`,
+                source: "studio_manual_credit_migration",
+                metadata: {
+                  ...metadata,
+                  migratedLegacyCredits: legacyCredits,
+                },
+              },
+              grant: {
+                kind: ClientCreditGrantKind.LEGACY,
+                title: `Legacy ${location.name} credit balance`,
+                metadata: {
+                  ...metadata,
+                  migratedLegacyCredits: legacyCredits,
+                },
+              },
+            })
+          }
+        }
       }
 
       const locationSuffix = location ? ` ${location.name}` : ""
@@ -148,7 +197,7 @@ export async function PATCH(
           clientId: client.id,
           locationId: location?.id,
           amount: delta,
-          reconcileFastBalanceWithGrants: !studio.locationScopedCreditsEnabled,
+          reconcileFastBalanceWithGrants: true,
           ledger: {
             reason: `Manual credit adjustment: +${delta}${locationSuffix}`,
             source: "studio_manual_credit_adjustment",
@@ -168,7 +217,7 @@ export async function PATCH(
             studioId: studio.id,
             clientId: client.id,
             locationId: location?.id,
-            reconcileFastBalanceWithGrants: !studio.locationScopedCreditsEnabled,
+            reconcileFastBalanceWithGrants: true,
             ledger: {
               reason: `Manual credit adjustment: -1${locationSuffix}`,
               source: "studio_manual_credit_adjustment",
@@ -205,32 +254,29 @@ export async function PATCH(
         return { balances: [], totalCredits }
       }
 
-      const balances = await tx.clientLocationCreditBalance.findMany({
-        where: { studioId: studio.id, clientId: client.id },
-        select: {
-          id: true,
-          credits: true,
-          location: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-        },
-        orderBy: [{ credits: "desc" }, { updatedAt: "desc" }],
+      const creditSummary = await getClientCreditSummary(tx, {
+        studio,
+        studioId: studio.id,
+        clientId: client.id,
       })
 
       return {
-        balances,
-        totalCredits: balances.reduce((sum, balance) => sum + balance.credits, 0),
+        balances: creditSummary.balances.map((balance) => ({
+          id: `credit-balance-${balance.locationId}`,
+          credits: balance.credits,
+          location: {
+            id: balance.locationId,
+            name: balance.locationName,
+          },
+        })),
+        totalCredits: creditSummary.total,
       }
     }
 
-    // Preserve the existing Reformed/location-scoped transaction behavior. The
-    // serializable retry is only needed for global credits and legacy conversion.
-    const result = studio.locationScopedCreditsEnabled
-      ? await db.$transaction(adjustCredits)
-      : await runSerializableCreditAdjustment(adjustCredits)
+    // The first adjustment can convert a legacy raw balance into grant-backed
+    // authority. Serializable retry prevents two simultaneous adjustments from
+    // materializing that same legacy balance twice.
+    const result = await runSerializableCreditAdjustment(adjustCredits)
 
     return NextResponse.json(result)
   } catch (error) {

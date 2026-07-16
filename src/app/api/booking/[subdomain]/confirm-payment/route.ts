@@ -8,7 +8,11 @@ import { normalizeCurrencyCode, toMajorCurrencyAmount } from "@/lib/currency-min
 import { trackSocialLinkConversion } from "@/lib/social-tracking"
 import { setCustomerDefaultCardOnFileForRuntime } from "@/lib/stripe-card-on-file"
 import { getStripeRequestOptions, getStripeRuntime } from "@/lib/stripe-payment-processor"
-import { upsertClientPackAutoRenewPlan, upsertClientRecurringBookingPlan } from "@/lib/client-booking-plans"
+import {
+  resyncClientBookingPlanAutomationsForClient,
+  upsertClientPackAutoRenewPlan,
+  upsertClientRecurringBookingPlan,
+} from "@/lib/client-booking-plans"
 import { buildStudioAccountUrl } from "@/lib/studio-links"
 import {
   expireWaitlistHolds,
@@ -22,7 +26,9 @@ import {
   PAYMENT_REFUND_SOURCE_BOOKING_CONFIRMATION_ROLLBACK,
   executeReservedPaymentRefund,
   reservePaymentRefundAttempt,
+  syncPaymentBackedClientPlan,
 } from "@/lib/payment-refund-service"
+import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 
 function normalizeSeatQuantity(value: unknown) {
   const parsed = Number(value)
@@ -112,6 +118,14 @@ export async function POST(
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
+    // Guest confirmations remain supported for existing public checkout links.
+    // If a bearer token or client cookie is present, however, it must own the
+    // exact Payment record that is about to create the booking.
+    const decoded = await verifyClientTokenFromRequest(request, subdomain)
+    if (decoded && decoded.studioId !== studio.id) {
+      return NextResponse.json({ error: "Invalid client session" }, { status: 401 })
+    }
+
     // Get payment record. If the browser submits a stale paymentId after Stripe succeeds,
     // recover by trusting the succeeded PaymentIntent's own payment record instead.
     let payment = await db.payment.findUnique({
@@ -136,6 +150,16 @@ export async function POST(
       }
 
       payment = intentPayment
+    }
+
+    if (decoded && decoded.clientId !== payment.clientId) {
+      return NextResponse.json(
+        {
+          error: "This payment belongs to a different signed-in account.",
+          code: "CLIENT_IDENTITY_CHANGED",
+        },
+        { status: 409 }
+      )
     }
 
     const accountScopeId = payment.stripeConnectedAccountId || studio.stripeAccountId
@@ -258,6 +282,153 @@ export async function POST(
         })
       } catch (error) {
         console.error("[BOOKING] Failed to set default card on file:", error)
+      }
+    }
+
+    const syncPaymentBackedPlanForBooking = async (
+      booking: {
+        id: string
+        classSession: {
+          classType: { name: string }
+          teacher: { user: { firstName: string; lastName: string } }
+          location: { id: string; name: string }
+        }
+      },
+      knownCreditGrantId: string | null
+    ) => {
+      const shouldSyncPack =
+        bookingType === "pack" && autoRenewRequested && Boolean(stripePaymentMethodId)
+      const shouldSyncMembership = bookingType === "recurring"
+      if (!shouldSyncPack && !shouldSyncMembership) return
+
+      try {
+        const expectedGrant = {
+          kind: bookingType === "recurring" ? ("MEMBERSHIP" as const) : ("PACK" as const),
+          title: offerLabel,
+          locationId: booking.classSession.location.id,
+          bookingId: booking.id,
+        }
+        let creditGrantId = knownCreditGrantId
+        if (!creditGrantId) {
+          const replayGrants = await db.clientCreditGrant.findMany({
+            where: {
+              paymentId: payment.id,
+              studioId: studio.id,
+              clientId,
+              kind: expectedGrant.kind,
+              title: expectedGrant.title,
+              locationId: expectedGrant.locationId,
+              status: { in: ["ACTIVE", "USED"] },
+              ledger: {
+                some: {
+                  bookingId: expectedGrant.bookingId,
+                  paymentId: payment.id,
+                  studioId: studio.id,
+                  clientId,
+                },
+              },
+            },
+            orderBy: [{ grantedAt: "asc" }, { id: "asc" }],
+            take: 2,
+            select: { id: true },
+          })
+          if (replayGrants.length !== 1) {
+            console.warn(
+              `[BOOKING] Client plan was not synchronized: expected one payment-backed credit grant, found ${replayGrants.length}`
+            )
+            return
+          }
+          creditGrantId = replayGrants[0].id
+        }
+
+        if (bookingType === "pack" && stripePaymentMethodId) {
+          const syncResult = await syncPaymentBackedClientPlan({
+            paymentId: payment.id,
+            creditGrantId,
+            expectedGrant,
+            syncPlan: (tx) =>
+              upsertClientPackAutoRenewPlan(
+                {
+                  studioId: studio.id,
+                  clientId,
+                  classTypeName: booking.classSession.classType.name,
+                  teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+                  locationName: booking.classSession.location.name,
+                  locationId: booking.classSession.location.id,
+                  creditsPerRenewal: creditsPurchased,
+                  pricePerCycle: offerBaseAmount,
+                  currency: payment.currency,
+                  stripePaymentMethodId,
+                  stripeConnectedAccountId: runtime.accountScopeId,
+                  stripeProcessor: runtime.processor,
+                  stripeCustomerId,
+                  expiresAfterDays:
+                    Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0
+                      ? packExpiresAfterDays
+                      : null,
+                },
+                { tx }
+              ),
+          })
+          if (syncResult.kind === "SYNCED") {
+            await resyncClientBookingPlanAutomationsForClient(studio.id, clientId)
+          } else if (syncResult.kind === "SKIPPED") {
+            console.warn(`[BOOKING] Auto-renew pack was not activated: ${syncResult.reason}`)
+          }
+          return
+        }
+
+        const creditsPerInterval =
+          Number.isFinite(metadataCreditsPurchased) && metadataCreditsPurchased > 0
+            ? metadataCreditsPurchased
+            : creditsPurchased
+        const recurringDescription =
+          recurringInterval === "month"
+            ? `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} month${recurringIntervalCount > 1 ? "s" : ""}.`
+            : `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} week${recurringIntervalCount > 1 ? "s" : ""}.`
+        const syncResult = await syncPaymentBackedClientPlan({
+          paymentId: payment.id,
+          creditGrantId,
+          expectedGrant,
+          syncPlan: (tx) =>
+            upsertClientRecurringBookingPlan(
+              {
+                studioId: studio.id,
+                clientId,
+                classTypeName: booking.classSession.classType.name,
+                teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
+                locationName: booking.classSession.location.name,
+                locationId: booking.classSession.location.id,
+                pricePerCycle: offerBaseAmount,
+                currency: payment.currency,
+                stripePaymentMethodId,
+                stripeConnectedAccountId: runtime.accountScopeId,
+                stripeProcessor: runtime.processor,
+                stripeCustomerId,
+                nextChargeAt,
+                title: offerLabel,
+                description: recurringDescription,
+                billingInterval: recurringInterval === "month" ? "month" : "week",
+                billingIntervalCount:
+                  Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 0
+                    ? recurringIntervalCount
+                    : 1,
+                creditsPerInterval,
+                currentIntervalStart,
+                currentIntervalEnd: currentIntervalEnd || nextChargeAt || currentIntervalStart,
+              },
+              { tx }
+            ),
+        })
+        if (syncResult.kind === "SYNCED") {
+          await resyncClientBookingPlanAutomationsForClient(studio.id, clientId)
+        } else if (syncResult.kind === "SKIPPED") {
+          console.warn(`[BOOKING] Membership was not activated: ${syncResult.reason}`)
+        }
+      } catch (planError) {
+        // Booking and payment confirmation remain successful. The plan write is
+        // transactional, so a sync failure cannot leave a newly active orphan.
+        console.error("[BOOKING] Failed to sync client booking plan:", planError)
       }
     }
 
@@ -760,6 +931,7 @@ export async function POST(
     }
 
     if (decision.kind === "ALREADY_BOOKED") {
+      await syncPaymentBackedPlanForBooking(decision.booking, null)
       return NextResponse.json({
         success: true,
         booking: {
@@ -828,72 +1000,7 @@ export async function POST(
 
     const booking = decision.booking
     const trackingCode = paymentIntent.metadata?.trackingCode || null
-
-    try {
-      if (bookingType === "pack" && autoRenewRequested && stripePaymentMethodId) {
-        await upsertClientPackAutoRenewPlan({
-          studioId: studio.id,
-          clientId,
-          classTypeName: booking.classSession.classType.name,
-          teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
-          locationName: booking.classSession.location.name,
-          locationId: booking.classSession.location.id,
-          creditsPerRenewal: creditsPurchased,
-          pricePerCycle: offerBaseAmount,
-          currency: payment.currency,
-          stripePaymentMethodId,
-          stripeConnectedAccountId: runtime.accountScopeId,
-          stripeProcessor: runtime.processor,
-          stripeCustomerId,
-          expiresAfterDays:
-            Number.isFinite(packExpiresAfterDays) && packExpiresAfterDays > 0 ? packExpiresAfterDays : null,
-        })
-      }
-
-      if (bookingType === "recurring") {
-        const creditsPerInterval = Number.isFinite(metadataCreditsPurchased) && metadataCreditsPurchased > 0
-          ? metadataCreditsPurchased
-          : creditsPurchased
-        const recurringDescription =
-          recurringInterval === "month"
-            ? `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} month${recurringIntervalCount > 1 ? "s" : ""}.`
-            : `${creditsPerInterval} class credit${creditsPerInterval === 1 ? "" : "s"} every ${Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 1 ? recurringIntervalCount : 1} week${recurringIntervalCount > 1 ? "s" : ""}.`
-        const plan = await upsertClientRecurringBookingPlan({
-          studioId: studio.id,
-          clientId,
-          classTypeName: booking.classSession.classType.name,
-          teacherName: `${booking.classSession.teacher.user.firstName} ${booking.classSession.teacher.user.lastName}`,
-          locationName: booking.classSession.location.name,
-          locationId: booking.classSession.location.id,
-          pricePerCycle: offerBaseAmount,
-          currency: payment.currency,
-          stripePaymentMethodId,
-          stripeConnectedAccountId: runtime.accountScopeId,
-          stripeProcessor: runtime.processor,
-          stripeCustomerId,
-          nextChargeAt,
-          title: offerLabel,
-          description: recurringDescription,
-          billingInterval: recurringInterval === "month" ? "month" : "week",
-          billingIntervalCount: Number.isFinite(recurringIntervalCount) && recurringIntervalCount > 0 ? recurringIntervalCount : 1,
-          creditsPerInterval,
-          currentIntervalStart,
-          currentIntervalEnd: currentIntervalEnd || nextChargeAt || currentIntervalStart,
-        })
-        if (decision.creditGrantId) {
-          await db.clientCreditGrant.update({
-            where: { id: decision.creditGrantId },
-            data: { clientBookingPlanId: plan.id },
-          })
-          await db.clientCreditLedger.updateMany({
-            where: { clientCreditGrantId: decision.creditGrantId },
-            data: { clientBookingPlanId: plan.id },
-          })
-        }
-      }
-    } catch (planError) {
-      console.error("[BOOKING] Failed to sync client booking plan:", planError)
-    }
+    await syncPaymentBackedPlanForBooking(booking, decision.creditGrantId)
 
     if (trackingCode) {
       const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || ""

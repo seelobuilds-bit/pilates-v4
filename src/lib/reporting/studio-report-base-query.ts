@@ -266,7 +266,7 @@ async function fetchPaidStoreOrdersWindow(args: {
   })
 }
 
-async function fetchStandalonePaymentsWindow(args: {
+export async function fetchStandalonePaymentsWindow(args: {
   studioId: string
   startDate: Date
   endDate: Date
@@ -324,6 +324,12 @@ async function fetchStandalonePaymentsWindow(args: {
       currency: true,
       status: true,
       refundedAmount: true,
+      refunds: {
+        select: {
+          amountMinor: true,
+          status: true,
+        },
+      },
       description: true,
       createdAt: true,
     },

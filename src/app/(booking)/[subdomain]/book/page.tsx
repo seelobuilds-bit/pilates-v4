@@ -41,6 +41,12 @@ function normalizeTrackingCode(value: string | null) {
   return trimmed
 }
 
+function getStoredClientAuthHeaders(subdomain: string): Record<string, string> {
+  if (typeof window === "undefined") return {}
+  const token = window.localStorage.getItem(`embed_client_token:${subdomain}`)
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 interface SavedPaymentMethod {
   brand: string | null
   last4: string | null
@@ -176,7 +182,10 @@ function EmbeddedPaymentForm({
           : `/api/booking/${subdomain}/confirm-payment`,
         {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
         body: JSON.stringify({
           paymentIntentId,
           paymentId,
@@ -297,7 +306,10 @@ function EmbeddedPaymentForm({
     try {
       const res = await fetch(`/api/booking/${subdomain}/charge-saved-card`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
         body: JSON.stringify({ paymentId }),
       })
 
@@ -641,6 +653,7 @@ export default function BookingPage() {
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([])
   const slotsRequestIdRef = useRef(0)
   const scheduleSlotsRequestIdRef = useRef(0)
+  const authRequestVersionRef = useRef(0)
   const [scheduleSlots, setScheduleSlots] = useState<TimeSlot[]>([])
   const [scheduleSlotsLoading, setScheduleSlotsLoading] = useState(false)
   const [scheduleDate, setScheduleDate] = useState("")
@@ -800,17 +813,31 @@ export default function BookingPage() {
   }, [subdomain, router])
 
   useEffect(() => {
+    const requestVersion = ++authRequestVersionRef.current
+    let active = true
+
     async function checkAuth() {
       try {
-        const res = await fetch(`/api/booking/${subdomain}/me`)
-        if (res.ok) {
+        const res = await fetch(`/api/booking/${subdomain}/me`, {
+          headers: getStoredClientAuthHeaders(subdomain),
+          cache: "no-store",
+        })
+        if (
+          res.ok &&
+          active &&
+          requestVersion === authRequestVersionRef.current
+        ) {
           const data = await res.json()
+          if (!active || requestVersion !== authRequestVersionRef.current) return
           setClient(data)
         }
       } catch {}
     }
-    checkAuth()
-  }, [subdomain])
+    void checkAuth()
+    return () => {
+      active = false
+    }
+  }, [subdomain, step])
 
   // Handle payment success
   useEffect(() => {
@@ -818,7 +845,10 @@ export default function BookingPage() {
       // Fetch booking details from session
       async function fetchBookingDetails() {
         try {
-          const res = await fetch(`/api/booking/${subdomain}/session/${sessionId}`)
+          const res = await fetch(`/api/booking/${subdomain}/session/${sessionId}`, {
+            headers: getStoredClientAuthHeaders(subdomain),
+            cache: "no-store",
+          })
           if (res.ok) {
             const data = await res.json()
             setBookingDetails(data)
@@ -943,7 +973,6 @@ export default function BookingPage() {
   }, [autoRenew, bookingType, packSize, resolvedBookingFlow, selectedOfferId])
 
   useEffect(() => {
-    const selectedSeatCount = selectedScheduleSlots.length > 0 ? getSelectedScheduleSeatCount() : seatQuantity
     const canUseCreditsForSelection =
       selectedScheduleSlots.length > 0
         ? selectedLocationCredits > 0
@@ -967,7 +996,11 @@ export default function BookingPage() {
     async function preselectClassSession() {
       try {
         const res = await fetch(
-          `/api/booking/${subdomain}/slots?classSessionId=${encodeURIComponent(classSessionId)}`
+          `/api/booking/${subdomain}/slots?classSessionId=${encodeURIComponent(classSessionId)}`,
+          {
+            headers: getStoredClientAuthHeaders(subdomain),
+            cache: "no-store",
+          }
         )
         if (!res.ok) return
 
@@ -1006,7 +1039,8 @@ export default function BookingPage() {
       setWaitlistClaimError(null)
       try {
         const res = await fetch(
-          `/api/booking/${subdomain}/waitlist/${encodeURIComponent(claimId)}`
+          `/api/booking/${subdomain}/waitlist/${encodeURIComponent(claimId)}`,
+          { headers: getStoredClientAuthHeaders(subdomain) }
         )
         const data = await res.json().catch(() => ({}))
         if (!res.ok || !data?.canClaim) {
@@ -1052,6 +1086,7 @@ export default function BookingPage() {
         ...(selectedDate && { date: selectedDate })
       })
       const res = await fetch(`/api/booking/${subdomain}/slots?${searchParams}`, {
+        headers: getStoredClientAuthHeaders(subdomain),
         cache: "no-store",
       })
       const data = await res.json()
@@ -1077,6 +1112,7 @@ export default function BookingPage() {
         ...(scheduleTeacherId !== "all" ? { teacherId: scheduleTeacherId } : {}),
       })
       const res = await fetch(`/api/booking/${subdomain}/slots?${searchParams}`, {
+        headers: getStoredClientAuthHeaders(subdomain),
         cache: "no-store",
       })
       const data = await res.json()
@@ -1330,6 +1366,7 @@ export default function BookingPage() {
 
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault()
+    authRequestVersionRef.current += 1
     setAuthLoading(true)
     setAuthError(null)
 
@@ -1355,6 +1392,12 @@ export default function BookingPage() {
         router.push(data.redirectTo)
         return
       }
+      if (typeof data?.token === "string" && typeof window !== "undefined") {
+        window.localStorage.setItem(`embed_client_token:${subdomain}`, data.token)
+      }
+      // A step change can start another /me request while login is in flight.
+      // Invalidate that request before publishing the newly authenticated user.
+      authRequestVersionRef.current += 1
       setClient(data)
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Authentication failed")
@@ -1363,8 +1406,18 @@ export default function BookingPage() {
   }
 
   async function handleLogout() {
-    await fetch(`/api/booking/${subdomain}/logout`, { method: "POST" })
-    setClient(null)
+    authRequestVersionRef.current += 1
+    try {
+      await fetch(`/api/booking/${subdomain}/logout`, { method: "POST" })
+    } finally {
+      // Invalidate any /me request that began while the logout request was in
+      // flight, then clear both browser identities together.
+      authRequestVersionRef.current += 1
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(`embed_client_token:${subdomain}`)
+      }
+      setClient(null)
+    }
   }
 
   // Create PaymentIntent when user is logged in and on checkout step with Stripe enabled
@@ -1408,7 +1461,10 @@ export default function BookingPage() {
             : `/api/booking/${subdomain}/create-payment-intent`,
           {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...getStoredClientAuthHeaders(subdomain),
+          },
           body: JSON.stringify(
             checkoutIntent === "credits"
               ? {
@@ -1521,7 +1577,10 @@ export default function BookingPage() {
       // Free booking (no Stripe) - payment handled by embedded form when Stripe is enabled
       const res = await fetch(`/api/booking/${subdomain}/book`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
         body: JSON.stringify({
           classSessionId: selectedSlot.id,
           classSessionIds,
@@ -1557,7 +1616,10 @@ export default function BookingPage() {
     try {
       const res = await fetch(`/api/booking/${subdomain}/waitlist`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...getStoredClientAuthHeaders(subdomain),
+        },
         body: JSON.stringify({ classSessionId: selectedSlot.id }),
       })
 

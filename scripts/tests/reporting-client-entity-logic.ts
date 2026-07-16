@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { buildClientEntityStats, mapClientCommunications } from "../../src/lib/reporting/client-entity"
 
 const reportBookings = [
@@ -96,5 +98,20 @@ assert.deepEqual(communications, [
     timestamp: "2026-03-01T10:00:00.000Z",
   },
 ])
+
+const entityLoaderSource = readFileSync(
+  join(process.cwd(), "src", "lib", "reporting", "entity-loaders.ts"),
+  "utf8"
+)
+assert.match(
+  entityLoaderSource,
+  /const creditSummary = studio[\s\S]*getClientCreditSummary/,
+  "client detail totals must use the same grant-backed summary as checkout"
+)
+assert.match(
+  entityLoaderSource,
+  /locationCreditBalances: visibleLocationCreditBalances/,
+  "client detail location balances must not expose a stale cached refunded balance"
+)
 
 console.log("Reporting client entity logic passed")

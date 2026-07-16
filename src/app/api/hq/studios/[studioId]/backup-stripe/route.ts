@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import {
@@ -177,26 +178,103 @@ export async function PATCH(
     }
   }
 
-  const updatedStudio = await db.studio.update({
-    where: { id: studio.id },
-    data: { backupStripeEnabled: enabled },
-    select: {
-      id: true,
-      name: true,
-      subdomain: true,
-      backupStripeEnabled: true,
-    },
+  const transition = await db.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "Studio" WHERE id = ${studio.id} FOR UPDATE`
+    )
+
+    if (!enabled) {
+      const providerManagedBackupPlans = await tx.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`
+          SELECT id
+          FROM "ClientBookingPlan"
+          WHERE "studioId" = ${studio.id}
+            AND "stripeProcessor" = ${STRIPE_PROCESSOR_BACKUP}
+            AND kind IN ('PACK', 'MEMBERSHIP')
+            AND "stripeSubscriptionId" IS NOT NULL
+          ORDER BY id
+          FOR UPDATE
+        `
+      )
+      if (providerManagedBackupPlans.length > 0) {
+        return {
+          kind: "PROVIDER_BILLING_BLOCKED" as const,
+          providerManagedBackupPlans: providerManagedBackupPlans.length,
+        }
+      }
+    }
+
+    const updatedStudio = await tx.studio.update({
+      where: { id: studio.id },
+      data: { backupStripeEnabled: enabled },
+      select: {
+        id: true,
+        name: true,
+        subdomain: true,
+        backupStripeEnabled: true,
+      },
+    })
+
+    if (enabled) {
+      return { kind: "UPDATED" as const, updatedStudio, retiredBackupPlans: 0 }
+    }
+
+    // BACKUP is an emergency one-time charge rail. Retire only its plans when
+    // routing returns to PRIMARY so a later outage cannot wake an old backup
+    // payment method and double-charge the client.
+    const retired = await tx.clientBookingPlan.updateMany({
+      where: {
+        studioId: studio.id,
+        stripeProcessor: STRIPE_PROCESSOR_BACKUP,
+        kind: { in: ["PACK", "MEMBERSHIP"] },
+        OR: [
+          { autoRenew: true },
+          { nextChargeAt: { not: null } },
+          { status: { in: ["active", "pending_payment", "ending", "billing"] } },
+        ],
+      },
+      data: {
+        status: "cancelled",
+        autoRenew: false,
+        nextChargeAt: null,
+        cancelledAt: new Date(),
+        billingFailureMessage:
+          "Temporary backup Stripe routing ended; automatic backup rebilling was retired.",
+      },
+    })
+    return {
+      kind: "UPDATED" as const,
+      updatedStudio,
+      retiredBackupPlans: retired.count,
+    }
   })
+
+  if (transition.kind === "PROVIDER_BILLING_BLOCKED") {
+    return noStoreJson(
+      {
+        error:
+          "Backup Stripe cannot be disabled safely because a backup plan still has provider-managed billing attached. Cancel that provider subscription first, then retry.",
+        providerManagedBackupPlans: transition.providerManagedBackupPlans,
+      },
+      { status: 409 }
+    )
+  }
+
+  const { updatedStudio, retiredBackupPlans } = transition
 
   console.info("[HQ_BACKUP_STRIPE] Studio routing changed", {
     studioId: updatedStudio.id,
     subdomain: updatedStudio.subdomain,
     enabled,
+    retiredBackupPlans,
     actorUserId: session.user.id,
   })
 
   const verification = enabled
     ? { accountVerified: true, accountVerificationError: null }
     : await verifyConfiguredBackupAccount()
-  return noStoreJson(buildControlStatus(updatedStudio, verification))
+  return noStoreJson({
+    ...buildControlStatus(updatedStudio, verification),
+    retiredBackupPlans,
+  })
 }

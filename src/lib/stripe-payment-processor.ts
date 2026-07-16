@@ -113,7 +113,11 @@ export function isStripeProcessorChargeEnabledForStudio(
 ) {
   const processor = normalizeStripeProcessor(processorValue)
   if (processor === STRIPE_PROCESSOR_BACKUP) {
-    return isBackupStripeEnabledForStudio(studio)
+    // The standalone fallback is deliberately a short-lived, one-time charge
+    // rail. Never let stored BACKUP plans run unattended card-on-file rebills:
+    // they would otherwise wake during a later outage and could double-charge
+    // a client who has already returned to their PRIMARY membership.
+    return false
   }
 
   // Do not let an existing primary membership or pack rebill while HQ has

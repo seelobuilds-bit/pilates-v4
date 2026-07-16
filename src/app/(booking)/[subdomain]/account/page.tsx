@@ -809,7 +809,7 @@ interface BookingPlan {
   description?: string | null
   autoRenew: boolean
   creditsPerRenewal?: number | null
-  remainingCredits?: number | null
+  remainingCredits?: number | null // Grant-backed for current plans; counter fallback for legacy plans.
   creditsPerInterval?: number | null
   creditsUsedInInterval?: number
   pricePerCycle?: number | null
@@ -1967,7 +1967,7 @@ export default function AccountPage() {
                       <div className="flex gap-3">
                         <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
                         <div>
-                          <p className="font-medium text-red-900">We couldn't load your bookings</p>
+                          <p className="font-medium text-red-900">We could not load your bookings</p>
                           <p className="mt-1 text-sm text-red-700">{bookingsError}</p>
                         </div>
                       </div>
@@ -2317,7 +2317,7 @@ export default function AccountPage() {
                         {plan.kind === "MEMBERSHIP" && typeof plan.creditsPerInterval === "number" ? (
                           <span>
                             <span className="font-medium">Credits this period:</span>{" "}
-                            {Math.max(0, plan.creditsPerInterval - (plan.creditsUsedInInterval || 0))} of {plan.creditsPerInterval} left
+                            {plan.remainingCredits ?? Math.max(0, plan.creditsPerInterval - (plan.creditsUsedInInterval || 0))} of {plan.creditsPerInterval} left
                           </span>
                         ) : null}
                         {plan.kind !== "PACK" && plan.nextChargeAt ? (

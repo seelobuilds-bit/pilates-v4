@@ -4,6 +4,7 @@ import { join } from "node:path"
 import {
   buildBookingCashAllocations,
   findBookingCashAllocationMinor,
+  isLegacyBenefitPaymentAllocationAmbiguous,
   parseBookingCashAllocations,
   resolveRefundableBookingCashMinor,
 } from "../../src/lib/booking-cash-allocation"
@@ -58,6 +59,33 @@ assert.equal(
   null,
   "historical shared payments must not use the old averaged paidAmount"
 )
+assert.equal(
+  isLegacyBenefitPaymentAllocationAmbiguous({
+    cashPaidAmountMinor: null,
+    paymentCreditGrantCount: 1,
+    hasSpentCreditLedger: false,
+  }),
+  true,
+  "a legacy entitlement purchase must not be inferred as cash for its first booking"
+)
+assert.equal(
+  isLegacyBenefitPaymentAllocationAmbiguous({
+    cashPaidAmountMinor: 1_700,
+    paymentCreditGrantCount: 1,
+    hasSpentCreditLedger: false,
+  }),
+  false,
+  "an exact seat-level cash allocation remains refundable"
+)
+assert.equal(
+  isLegacyBenefitPaymentAllocationAmbiguous({
+    cashPaidAmountMinor: null,
+    paymentCreditGrantCount: 1,
+    hasSpentCreditLedger: true,
+  }),
+  false,
+  "an exact booking credit debit remains a credit cancellation"
+)
 
 const root = process.cwd()
 const source = (path: string) => readFileSync(join(root, path), "utf8")
@@ -75,6 +103,7 @@ assert.match(webhook, /findBookingCashAllocationMinor/)
 for (const route of [webCancel, mobileCancel]) {
   assert.match(route, /resolveRefundableBookingCashMinor/)
   assert.match(route, /REFUND_ALLOCATION_UNKNOWN/)
+  assert.match(route, /BENEFIT_PAYMENT_ALLOCATION_UNKNOWN/)
   assert.doesNotMatch(route, /cumulativeRefundedAmount/)
 }
 

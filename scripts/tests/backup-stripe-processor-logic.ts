@@ -12,6 +12,7 @@ import {
   STRIPE_PROCESSOR_BACKUP,
   STRIPE_PROCESSOR_PRIMARY,
 } from "../../src/lib/stripe-payment-processor"
+import { resolvePaymentBackedPlanRenewalPolicy } from "../../src/lib/payment-backed-plan-renewal-policy"
 
 const root = process.cwd()
 const ENV_KEYS = [
@@ -227,9 +228,41 @@ try {
       STRIPE_PROCESSOR_BACKUP,
       activePrimaryMovedToBackup
     ),
-    true,
-    "backup-pinned plans may charge only while the backup route is ready"
+    false,
+    "the emergency backup rail must never run unattended plan rebilling"
   )
+
+  const nextChargeAt = new Date("2026-08-01T09:00:00.000Z")
+  const backupPackRenewalPolicy = resolvePaymentBackedPlanRenewalPolicy({
+    stripeProcessor: STRIPE_PROCESSOR_BACKUP,
+    kind: "PACK",
+    nextChargeAt,
+  })
+  assert.equal(backupPackRenewalPolicy.status, "active")
+  assert.equal(backupPackRenewalPolicy.autoRenew, false)
+  assert.equal(backupPackRenewalPolicy.nextChargeAt, null)
+  assert.equal(backupPackRenewalPolicy.source, "backup_stripe_one_time")
+
+  const backupMembershipRenewalPolicy = resolvePaymentBackedPlanRenewalPolicy({
+    stripeProcessor: STRIPE_PROCESSOR_BACKUP,
+    kind: "MEMBERSHIP",
+    nextChargeAt,
+  })
+  assert.equal(backupMembershipRenewalPolicy.status, "ending")
+  assert.equal(backupMembershipRenewalPolicy.autoRenew, false)
+  assert.equal(backupMembershipRenewalPolicy.nextChargeAt, null)
+  assert.equal(backupMembershipRenewalPolicy.source, "backup_stripe_one_time")
+
+  const primaryMembershipRenewalPolicy = resolvePaymentBackedPlanRenewalPolicy({
+    stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+    kind: "MEMBERSHIP",
+    nextChargeAt,
+  })
+  assert.equal(primaryMembershipRenewalPolicy.status, "active")
+  assert.equal(primaryMembershipRenewalPolicy.autoRenew, true)
+  assert.equal(primaryMembershipRenewalPolicy.nextChargeAt, nextChargeAt)
+  assert.equal(primaryMembershipRenewalPolicy.source, undefined)
+
   const gbpBackupRoute = resolveStripePaymentRoute(restrictedMultiCurrencyStudio, {
     locationId: "loc_ni",
   })
@@ -513,14 +546,77 @@ try {
   }
 
   const membershipSource = readFileSync(join(root, "src/lib/client-booking-plans.ts"), "utf8")
+  const renewalPolicySource = readFileSync(
+    join(root, "src/lib/payment-backed-plan-renewal-policy.ts"),
+    "utf8"
+  )
   assert.ok(
     (membershipSource.match(/backupStripeEnabled: true/g) || []).length >= 2,
     "membership and pack rebilling should load the HQ backup Stripe toggle"
   )
-  assert.match(membershipSource, /stripeProcessor: normalizeStripeProcessor\(input\.stripeProcessor\)/)
+  assert.ok(
+    (membershipSource.match(/resolvePaymentBackedPlanRenewalPolicy\(\{/g) || []).length >= 2,
+    "pack and membership synchronization should apply the pinned processor renewal policy"
+  )
+  assert.match(renewalPolicySource, /const isEmergencyBackup = stripeProcessor === STRIPE_PROCESSOR_BACKUP/)
+  assert.match(renewalPolicySource, /autoRenew: !isEmergencyBackup/)
+  assert.match(renewalPolicySource, /nextChargeAt: isEmergencyBackup \? null : input\.nextChargeAt/)
+  assert.match(renewalPolicySource, /BACKUP_ONE_TIME_PLAN_SOURCE = "backup_stripe_one_time"/)
+  assert.ok(
+    (membershipSource.match(/renewalPolicy\.isEmergencyBackup && existing\?\.stripeSubscriptionId/g) || [])
+      .length >= 2,
+    "backup plan synchronization must fail closed instead of clearing provider billing identity"
+  )
+  assert.ok(
+    (membershipSource.match(/status: renewalPolicy\.status/g) || []).length >= 2 &&
+      (membershipSource.match(/autoRenew: renewalPolicy\.autoRenew/g) || []).length >= 2 &&
+      (membershipSource.match(/nextChargeAt: renewalPolicy\.nextChargeAt/g) || []).length >= 2,
+    "both payment-backed plan types should persist the non-renewing backup policy"
+  )
+  assert.match(
+    membershipSource,
+    /processor === STRIPE_PROCESSOR_BACKUP[\s\S]*"stripeProcessor" = \$\{STRIPE_PROCESSOR_BACKUP\}/,
+    "backup-funded plans must not overwrite primary-funded plan identity"
+  )
+  assert.match(
+    membershipSource,
+    /"stripeProcessor" = \$\{STRIPE_PROCESSOR_PRIMARY\} OR "stripeProcessor" IS NULL/,
+    "primary plan identity should retain compatibility with legacy primary rows"
+  )
   assert.match(membershipSource, /getStripeRuntime\(stripeProcessor, plan\.stripeConnectedAccountId\)/)
   assert.match(membershipSource, /getStripeRequestOptions\(runtime/)
   assert.match(membershipSource, /idempotencyKey: `pack-auto-renew:/)
+
+  const packRenewalStart = membershipSource.indexOf(
+    "export async function triggerClientPackAutoRenew"
+  )
+  const membershipRebillingStart = membershipSource.indexOf(
+    "export async function processDueClientMembershipRebilling"
+  )
+  assert.ok(packRenewalStart >= 0 && membershipRebillingStart > packRenewalStart)
+  const packRenewalSource = membershipSource.slice(packRenewalStart, membershipRebillingStart)
+  const packBackupGuard = packRenewalSource.indexOf(
+    "if (stripeProcessor === STRIPE_PROCESSOR_BACKUP)"
+  )
+  assert.ok(packBackupGuard >= 0)
+  assert.ok(
+    packBackupGuard < packRenewalSource.indexOf("getClientCreditBalance"),
+    "legacy backup packs must stop before balance reads or payment side effects"
+  )
+
+  const membershipRebillingSource = membershipSource.slice(membershipRebillingStart)
+  const membershipBackupGuard = membershipRebillingSource.indexOf(
+    "if (stripeProcessor === STRIPE_PROCESSOR_BACKUP)"
+  )
+  assert.ok(membershipBackupGuard >= 0)
+  assert.ok(
+    membershipBackupGuard < membershipRebillingSource.indexOf("isMembershipRebillingDue"),
+    "legacy backup memberships must stop before due evaluation"
+  )
+  assert.ok(
+    membershipBackupGuard < membershipRebillingSource.indexOf("const claim ="),
+    "legacy backup memberships must stop before claim and retry mutations"
+  )
 
   for (const refundPath of [
     "src/app/api/booking/[subdomain]/my-bookings/[bookingId]/route.ts",
@@ -599,7 +695,7 @@ try {
   for (const lookupPattern of [
     /where: \{ stripeCheckoutSessionId: session\.id, stripeProcessor: context\.processor \}/,
     /where: \{ stripePaymentIntentId: paymentIntent\.id, stripeProcessor: context\.processor \}/,
-    /where: \{ stripeSubscriptionId: subscription\.id, stripeProcessor: context\.processor \}/,
+    /where: \{ stripeSubscriptionId, stripeProcessor: context\.processor \}/,
   ]) {
     assert.match(
       webhookSource,
@@ -718,6 +814,31 @@ try {
   assert.match(hqToggleRoute, /const verification = await verifyConfiguredBackupAccount\(\)/)
   assert.match(hqToggleRoute, /data: \{ backupStripeEnabled: enabled \}/)
   assert.match(hqToggleRoute, /if \(enabled\)[\s\S]*isBackupStripeMasterEnabled/)
+  assert.match(
+    hqToggleRoute,
+    /"stripeProcessor" = \$\{STRIPE_PROCESSOR_BACKUP\}[\s\S]*"stripeSubscriptionId" IS NOT NULL[\s\S]*FOR UPDATE/,
+    "HQ disable should lock and detect provider-managed backup billing"
+  )
+  const providerBillingGuard = hqToggleRoute.indexOf(
+    'kind: "PROVIDER_BILLING_BLOCKED" as const'
+  )
+  const studioToggleWrite = hqToggleRoute.indexOf("const updatedStudio = await tx.studio.update")
+  const backupPlanRetirement = hqToggleRoute.indexOf(
+    "const retired = await tx.clientBookingPlan.updateMany"
+  )
+  assert.ok(providerBillingGuard >= 0)
+  assert.ok(
+    providerBillingGuard < studioToggleWrite && studioToggleWrite < backupPlanRetirement,
+    "provider billing must block the atomic toggle before any backup plan is retired"
+  )
+  assert.match(hqToggleRoute, /transition\.kind === "PROVIDER_BILLING_BLOCKED"/)
+  assert.match(hqToggleRoute, /providerManagedBackupPlans: transition\.providerManagedBackupPlans/)
+  assert.match(hqToggleRoute, /\{ status: 409 \}/)
+  assert.match(
+    hqToggleRoute,
+    /status: "cancelled"[\s\S]*autoRenew: false[\s\S]*nextChargeAt: null/,
+    "safe HQ disable should retire every local backup renewal path"
+  )
 
   const hqStudioPage = readFileSync(
     join(root, "src/app/(dashboard)/hq/studios/[studioId]/page.tsx"),

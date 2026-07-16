@@ -147,13 +147,16 @@ function run() {
   )
   assert.match(
     myBookingsRoute,
-    /creditRestored: isUnsettledFutureReservation \? false : outcome\.shouldRestoreCredit/
+    /creditRestored:\s*!isUnsettledFutureReservation\s*&&\s*outcome\.shouldRestoreCredit\s*&&\s*\(!funding\.hasSpentCreditLedger \|\| spentCreditCanBeRestored\)/
   )
-  assert.match(myBookingsRoute, /refundStatus: outcome\.refundStatus/)
+  assert.match(
+    myBookingsRoute,
+    /refundStatus:\s*originalCreditCannotBeRestored\s*\?\s*"CREDIT_FORFEITED"\s*:\s*outcome\.refundStatus/
+  )
   assert.match(myBookingsRoute, /stripeCurrency: true/)
   assert.match(
     myBookingsRoute,
-    /const refundCurrency = payment\?\.currency \|\| studio\.stripeCurrency \|\| "usd"/
+    /const refundCurrency =\s*payment\?\.currency \|\|\s*resolveStripeCurrencyFromStudio\(studio, \{\s*locationId: booking\.classSession\.location\.id,\s*\}\)/
   )
   assert.match(myBookingsRoute, /preview: true/)
   assert.match(myBookingsRoute, /refundCurrency,/)

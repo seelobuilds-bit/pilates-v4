@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
+import {
+  getClientCreditSummaries,
+  isCreditPaymentSnapshotEligible,
+} from "../../src/lib/location-scoped-credits"
 
 const routeSource = readFileSync(path.join(process.cwd(), "src", "app", "api", "studio", "clients", "route.ts"), "utf8")
 const pageSource = readFileSync(path.join(process.cwd(), "src", "app", "(dashboard)", "studio", "clients", "page.tsx"), "utf8")
@@ -12,18 +16,18 @@ assert.match(
 )
 assert.match(
   routeSource,
-  /locationCreditBalances:\s*\{/,
-  "Client list API should fetch location credit balances"
+  /getClientCreditSummaries\(db,/,
+  "Client list API should use the same authoritative projection as booking"
 )
 assert.match(
   routeSource,
-  /creditBalances = client\.locationCreditBalances\.map/,
-  "Client list API should expose a compact credit balance payload"
+  /creditBalances = creditSummary\.balances\.map/,
+  "Client list API should expose projected per-location balances"
 )
 assert.match(
   routeSource,
-  /credits: locationScopedCreditsEnabled \? totalLocationCredits : client\.credits/,
-  "Client list API should use total location credits for location-scoped studios"
+  /credits: creditSummary\.total/,
+  "Client list API must not return stale cached totals"
 )
 assert.match(
   pageSource,
@@ -46,4 +50,138 @@ assert.doesNotMatch(
   "Client list UI should not show the legacy credit field directly on mobile"
 )
 
-console.log("Client list location credit logic passed")
+const settledPayment = {
+  amount: 11_000,
+  currency: "gbp",
+  status: "SUCCEEDED",
+}
+assert.equal(
+  isCreditPaymentSnapshotEligible({
+    ...settledPayment,
+    refunds: [{ amountMinor: 11_000, currency: "gbp", status: "SUCCEEDED" }],
+  }),
+  false,
+  "a completed full refund must be hidden even while Payment.status still lags"
+)
+assert.equal(
+  isCreditPaymentSnapshotEligible({
+    ...settledPayment,
+    status: "PARTIALLY_REFUNDED",
+    refunds: [{ amountMinor: 5_000, currency: "gbp", status: "SUCCEEDED" }],
+  }),
+  true,
+  "a completed partial refund must retain the remaining purchase entitlement"
+)
+assert.equal(
+  isCreditPaymentSnapshotEligible({
+    ...settledPayment,
+    refunds: [{ amountMinor: 5_000, currency: "gbp", status: "PENDING" }],
+  }),
+  false,
+  "an in-flight refund must hide the purchase while its result is undecided"
+)
+assert.equal(
+  isCreditPaymentSnapshotEligible({
+    ...settledPayment,
+    refunds: [{ amountMinor: 11_000, currency: "gbp", status: "FAILED" }],
+  }),
+  true,
+  "a failed refund attempt must not remove a settled entitlement"
+)
+assert.equal(
+  isCreditPaymentSnapshotEligible(null),
+  true,
+  "manual and legacy grants without payments remain eligible"
+)
+
+async function runBehavioralChecks() {
+  let activeWhere: unknown = null
+  const tx = {
+    clientCreditGrant: {
+      groupBy: async (args: { _sum?: unknown; where: unknown }) => {
+        if (args._sum) {
+          activeWhere = args.where
+          return [
+            {
+              clientId: "client_1",
+              locationId: "enniskillen",
+              _sum: { remainingCredits: 3 },
+            },
+          ]
+        }
+        return [
+          { clientId: "client_1", locationId: "enniskillen" },
+          { clientId: "client_1", locationId: "donegal" },
+        ]
+      },
+    },
+    clientLocationCreditBalance: {
+      findMany: async () => [
+        {
+          clientId: "client_1",
+          locationId: "enniskillen",
+          credits: 7,
+          location: { id: "enniskillen", name: "Enniskillen" },
+        },
+        {
+          clientId: "client_1",
+          locationId: "donegal",
+          credits: 5,
+          location: { id: "donegal", name: "Donegal" },
+        },
+        {
+          clientId: "client_1",
+          locationId: "legacy_location",
+          credits: 2,
+          location: { id: "legacy_location", name: "Legacy Location" },
+        },
+      ],
+    },
+    payment: {
+      findMany: async () => [
+        {
+          id: "payment_fully_refunded",
+          ...settledPayment,
+          refunds: [
+            { amountMinor: 11_000, currency: "gbp", status: "SUCCEEDED" },
+          ],
+        },
+      ],
+    },
+    client: {},
+    clientCreditLedger: {},
+    clientBookingPlan: {},
+  }
+
+  const summaries = await getClientCreditSummaries(
+    tx as unknown as Parameters<typeof getClientCreditSummaries>[0],
+    {
+      studio: { locationScopedCreditsEnabled: true },
+      studioId: "reformed",
+      clientIds: ["client_1"],
+      now: new Date("2026-07-13T12:00:00.000Z"),
+    }
+  )
+  assert.deepEqual(summaries.get("client_1"), {
+    locationScoped: true,
+    total: 5,
+    balances: [
+      { locationId: "enniskillen", locationName: "Enniskillen", credits: 3 },
+      { locationId: "legacy_location", locationName: "Legacy Location", credits: 2 },
+    ],
+  })
+  assert.deepEqual(
+    (activeWhere as {
+      AND: Array<{ paymentId?: { notIn?: string[] } }>
+    }).AND[1].paymentId?.notIn,
+    ["payment_fully_refunded"],
+    "the batched projection must exclude a ledger-proven full refund before summing"
+  )
+}
+
+runBehavioralChecks()
+  .then(() => console.log("Client list location credit logic passed"))
+  .catch((error) => {
+    console.error(error)
+    process.exitCode = 1
+  })

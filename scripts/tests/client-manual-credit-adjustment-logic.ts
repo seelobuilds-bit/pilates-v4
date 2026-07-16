@@ -58,8 +58,8 @@ assert.match(
 )
 assert.match(
   creditRoute,
-  /reconcileFastBalanceWithGrants: !studio\.locationScopedCreditsEnabled/,
-  "Global manual adjustments should reconcile the raw cache before recording ledger balanceAfter"
+  /reconcileFastBalanceWithGrants: true/,
+  "Every manual adjustment should reconcile the raw cache before recording ledger balanceAfter"
 )
 assert.match(
   creditRoute,
@@ -73,13 +73,18 @@ assert.match(
 )
 assert.match(
   creditRoute,
-  /clientLocationCreditBalance\.findMany/,
-  "The existing Reformed location-balance response should remain intact"
+  /getClientCreditSummary\(tx,/,
+  "The Reformed adjustment response should use the same usable balance as booking"
 )
 assert.match(
   creditRoute,
-  /studio\.locationScopedCreditsEnabled\s*\? await db\.\$transaction\(adjustCredits\)\s*:\s*await runSerializableCreditAdjustment\(adjustCredits\)/,
-  "Reformed should retain its existing transaction path while global credits use serializable retries"
+  /const result = await runSerializableCreditAdjustment\(adjustCredits\)/,
+  "Legacy-to-grant transitions at every studio should use serializable retries"
+)
+assert.match(
+  creditRoute,
+  /else if \(location\)[\s\S]*clientLocationCreditBalance\.findUnique[\s\S]*kind: ClientCreditGrantKind\.LEGACY/,
+  "A first location adjustment must preserve its legacy cached balance as a grant"
 )
 assert.match(
   creditEngine,
@@ -158,6 +163,9 @@ async function runBehavioralChecks() {
         return { id: "ledger" }
       },
     },
+    payment: {
+      findMany: async () => [],
+    },
   } as unknown as Parameters<typeof incrementClientCredit>[0]
 
   const globalResult = await incrementClientCredit(globalTx, {
@@ -206,7 +214,7 @@ async function runBehavioralChecks() {
       create: async () => ({ id: "reformed-grant" }),
       aggregate: async () => {
         reformedAggregateCalls += 1
-        return { _sum: { remainingCredits: 999 } }
+        return { _sum: { remainingCredits: 6 } }
       },
     },
     clientLocationCreditBalance: {
@@ -218,6 +226,9 @@ async function runBehavioralChecks() {
         return { id: "reformed-ledger" }
       },
     },
+    payment: {
+      findMany: async () => [],
+    },
   } as unknown as Parameters<typeof incrementClientCredit>[0]
 
   const reformedResult = await incrementClientCredit(reformedTx, {
@@ -226,11 +237,12 @@ async function runBehavioralChecks() {
     clientId: "client",
     locationId: "location",
     amount: 1,
+    reconcileFastBalanceWithGrants: true,
     ledger: { reason: "manual location credit" },
   })
   assert.equal(reformedResult.balanceAfter, 6)
-  assert.equal(reformedAggregateCalls, 0, "Reformed should not opt into global fast-balance reconciliation")
-  assert.equal(reformedLedgerRows[0]?.balanceAfter, 6, "Reformed should retain its existing location balance result")
+  assert.equal(reformedAggregateCalls, 1, "Location adjustments should project active grants")
+  assert.equal(reformedLedgerRows[0]?.balanceAfter, 6, "Location ledgers should record the usable balance")
 }
 
 runBehavioralChecks()

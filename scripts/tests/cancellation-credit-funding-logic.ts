@@ -172,6 +172,9 @@ async function testExactGrantDebitReversal() {
         return { count: 1 }
       },
     },
+    payment: {
+      findMany: async () => [],
+    },
   }
 
   const creditTx = tx as unknown as Parameters<typeof reverseClientCreditDebitForBooking>[0]
@@ -218,6 +221,208 @@ async function testExactGrantDebitReversal() {
   assert.equal(grant.remainingCredits, 4)
   assert.equal(creditsUsedInInterval, 1)
   assert.equal(ledgerCreateCalls, 1)
+}
+
+async function testLegacyDebitReversalMaterializesVisibleGrantAuthority() {
+  async function runCase(input: {
+    grantHistory: number
+    cachedBalance: number
+    existingActiveCredits: number
+  }) {
+    const debit = {
+      id: "legacy_debit",
+      delta: -1,
+      reason: "legacy_membership_booking",
+      locationId: "enniskillen",
+      paymentId: "booking_checkout_payment",
+      clientBookingPlanId: "legacy_plan",
+      clientCreditGrantId: null,
+    }
+    const reversals: Array<Record<string, unknown>> = []
+    let fastBalance = input.cachedBalance
+    const createdGrants: Array<Record<string, unknown>> = []
+    let planUsageUpdates = 0
+    const authorityEvents: string[] = []
+
+    const tx = {
+      $queryRaw: async () => [],
+      clientCreditLedger: {
+        findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+          if (where.reason === BOOKING_CREDIT_DEBIT_REVERSAL_REASON) {
+            return reversals[0] || null
+          }
+          return debit
+        },
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          reversals.push(data)
+          return { id: "legacy_reversal", ...data }
+        },
+      },
+      clientCreditGrant: {
+        count: async () => {
+          authorityEvents.push("grant_history")
+          return input.grantHistory
+        },
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          authorityEvents.push("grant_create")
+          createdGrants.push(data)
+          return { id: "materialized_legacy_restore" }
+        },
+        aggregate: async () => {
+          authorityEvents.push("grant_aggregate")
+          return {
+            _sum: {
+              remainingCredits:
+                input.existingActiveCredits +
+                Number(createdGrants[0]?.remainingCredits || 0),
+            },
+          }
+        },
+      },
+      clientLocationCreditBalance: {
+        upsert: async ({
+          update,
+        }: {
+          update: { credits: number | { increment: number } }
+        }) => {
+          if (typeof update.credits === "number") {
+            authorityEvents.push("cache_reconcile")
+            fastBalance = update.credits
+          } else {
+            authorityEvents.push("cache_lock")
+            fastBalance += update.credits.increment
+          }
+          return { credits: fastBalance }
+        },
+      },
+      client: {},
+      clientBookingPlan: {
+        updateMany: async () => {
+          planUsageUpdates += 1
+          return { count: 1 }
+        },
+      },
+      payment: {
+        findMany: async () => [],
+      },
+    }
+
+    const creditTx = tx as unknown as Parameters<typeof reverseClientCreditDebitForBooking>[0]
+    const first = await reverseClientCreditDebitForBooking(creditTx, {
+      studio: { locationScopedCreditsEnabled: true },
+      studioId: "reformed",
+      clientId: "client_legacy",
+      bookingId: "booking_legacy",
+      source: "client_cancellation",
+      now: new Date("2026-07-13T12:00:00.000Z"),
+    })
+
+    assert.equal(first.kind, "REVERSED")
+    assert.equal(first.restoredAmount, 1)
+    assert.equal(first.grantId, "materialized_legacy_restore")
+    const createdGrant = createdGrants[0]
+    assert.ok(createdGrant)
+    assert.equal(fastBalance, input.existingActiveCredits + Number(createdGrant.remainingCredits || 0))
+    assert.equal(first.balanceAfter, fastBalance)
+    assert.equal(createdGrant?.kind, "LEGACY")
+    assert.equal(createdGrant?.paymentId, null, "a booking checkout payment must not own the restored credit")
+    assert.equal(planUsageUpdates, 1)
+    assert.equal(reversals[0]?.delta, 1)
+    assert.equal(reversals[0]?.clientCreditGrantId, "materialized_legacy_restore")
+    assert.deepEqual(
+      authorityEvents,
+      ["cache_lock", "grant_history", "grant_create", "grant_aggregate", "cache_reconcile"],
+      "the cache authority row must be locked before testing history or creating the transition grant"
+    )
+
+    const replay = await reverseClientCreditDebitForBooking(creditTx, {
+      studio: { locationScopedCreditsEnabled: true },
+      studioId: "reformed",
+      clientId: "client_legacy",
+      bookingId: "booking_legacy",
+      source: "client_cancellation",
+    })
+    assert.equal(replay.kind, "ALREADY_REVERSED")
+
+    return createdGrant
+  }
+
+  const grantBackedRestore = await runCase({
+    grantHistory: 1,
+    cachedBalance: 7,
+    existingActiveCredits: 3,
+  })
+  assert.equal(grantBackedRestore?.totalCredits, 1)
+  assert.equal(grantBackedRestore?.clientBookingPlanId, "legacy_plan")
+  assert.equal(
+    (grantBackedRestore?.metadata as Record<string, unknown>).migratedLegacyCredits,
+    undefined
+  )
+
+  const authorityTransition = await runCase({
+    grantHistory: 0,
+    cachedBalance: 2,
+    existingActiveCredits: 0,
+  })
+  assert.equal(authorityTransition?.totalCredits, 3)
+  assert.equal(authorityTransition?.clientBookingPlanId, null)
+  assert.equal(
+    (authorityTransition?.metadata as Record<string, unknown>).migratedLegacyCredits,
+    2,
+    "the authority transition must preserve every pre-existing cached credit"
+  )
+}
+
+async function testLegacyDebitWithoutLocationFailsClosed() {
+  const debit = {
+    id: "unscoped_legacy_debit",
+    delta: -1,
+    reason: "legacy_booking",
+    locationId: null,
+    paymentId: null,
+    clientBookingPlanId: null,
+    clientCreditGrantId: null,
+  }
+  const reversals: Array<Record<string, unknown>> = []
+  let grantCreates = 0
+  const tx = {
+    $queryRaw: async () => [],
+    clientCreditLedger: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) =>
+        where.reason === BOOKING_CREDIT_DEBIT_REVERSAL_REASON ? reversals[0] || null : debit,
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        reversals.push(data)
+        return data
+      },
+    },
+    clientCreditGrant: {
+      create: async () => {
+        grantCreates += 1
+        return { id: "must_not_exist" }
+      },
+    },
+    clientLocationCreditBalance: {},
+    client: {},
+    clientBookingPlan: {},
+  }
+
+  const result = await reverseClientCreditDebitForBooking(
+    tx as unknown as Parameters<typeof reverseClientCreditDebitForBooking>[0],
+    {
+      studio: { locationScopedCreditsEnabled: true },
+      studioId: "reformed",
+      clientId: "client_unscoped",
+      bookingId: "booking_unscoped",
+      source: "client_cancellation",
+    }
+  )
+  assert.equal(result.kind, "NOT_RESTORED")
+  if (result.kind === "NOT_RESTORED") {
+    assert.equal(result.reason, "LEGACY_SCOPE_UNPROVABLE")
+  }
+  assert.equal(result.restoredAmount, 0)
+  assert.equal(grantCreates, 0)
+  assert.equal(reversals[0]?.delta, 0)
 }
 
 function testCancellationWiring() {
@@ -317,6 +522,8 @@ function testCancellationWiring() {
 async function run() {
   testFundingClassification()
   await testExactGrantDebitReversal()
+  await testLegacyDebitReversalMaterializesVisibleGrantAuthority()
+  await testLegacyDebitWithoutLocationFailsClosed()
   testCancellationWiring()
   console.log("Cancellation credit funding logic passed")
 }

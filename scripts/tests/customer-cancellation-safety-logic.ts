@@ -145,6 +145,16 @@ for (const [label, source, pastGate] of [
     /processWaitlistQueue[\s\S]*\.catch\(\(waitlistError\)[\s\S]*notified: \[\]/,
     `${label} cancellation must not report a committed cancellation as failed because waitlist follow-up failed`
   )
+  assert.match(
+    source,
+    /reversal\.kind === "NOT_RESTORED"[\s\S]*No credit was restored because the original credit entitlement is no longer valid/,
+    `${label} cancellation must not claim that an invalid entitlement restored credit`
+  )
+  assert.match(
+    source,
+    /isLegacyBenefitPaymentAllocationAmbiguous[\s\S]*paymentCreditGrantCount:[\s\S]*BENEFIT_PAYMENT_ALLOCATION_UNKNOWN/,
+    `${label} cancellation must not infer an entire legacy pack or membership payment as one booking's cash refund`
+  )
 }
 
 assert.match(
@@ -154,8 +164,28 @@ assert.match(
 )
 assert.match(
   bookingPreview,
+  /clientCreditGrant:[\s\S]*expiresAt: true[\s\S]*payment: \{ select: \{ status: true \} \}[\s\S]*getCreditNotRestoredReason[\s\S]*creditRestored:/,
+  "booking preview must not promise restoration for a grant backed by an ineligible payment"
+)
+assert.match(
+  bookingPreview,
+  /isLegacyBenefitPaymentAllocationAmbiguous[\s\S]*paymentCreditGrantCount:[\s\S]*older membership or pack booking needs studio review/,
+  "booking preview must fail closed instead of advertising a full entitlement-purchase refund"
+)
+assert.match(
+  bookingPreview,
   /classStartTime < now && !existingCancellationRefund/,
   "booking preview must keep a timely persisted refund operation retryable after class start"
+)
+assert.equal(
+  (bookingPreview.match(/resolveStripeCurrencyFromStudio\(studio, \{/g) || []).length,
+  2,
+  "cancellation previews and persisted refunds must fall back to the booking location's currency"
+)
+assert.match(
+  bookingPreview,
+  /locationId: booking\.classSession\.location\.id/,
+  "multi-currency studios must not fall back to an unrelated studio-wide currency"
 )
 assert.ok(
   bookingPreview.indexOf("if (existingCancellationRefund)") <
@@ -179,12 +209,22 @@ assert.match(
   /succeededCardIntent[\s\S]*post-charge rollback[\s\S]*please do not try to pay again/i,
   "saved-card post-charge errors must not invite a second payment"
 )
+assert.match(
+  mobileBooking,
+  /async function createMobileSubscriptionPaymentSheet[\s\S]*const existingMembership = await db\.clientBookingPlan\.findFirst[\s\S]*if \(existingMembership\)[\s\S]*const paymentIntent = await runtime\.stripe\.paymentIntents\.create/,
+  "mobile checkout must reject an existing membership before charging through another processor"
+)
 
 const staffCancellation = readSource("src/lib/staff-booking-cancellation.ts")
 assert.ok(
   staffCancellation.indexOf('clientRefundClaim?.status === "SUCCEEDED"') <
     staffCancellation.indexOf("booking.classSession.startTime < new Date()"),
   "staff retry must finalize an exact succeeded refund even if Stripe settled after class start"
+)
+assert.match(
+  staffCancellation,
+  /reversal\.kind === "NOT_RESTORED"[\s\S]*creditNotRestoredReason[\s\S]*restoredCredit,/,
+  "staff cancellation must not claim that a refunded or void grant was restored"
 )
 
 console.log("customer cancellation safety checks passed")
