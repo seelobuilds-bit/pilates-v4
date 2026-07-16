@@ -8,6 +8,7 @@ const read = (path: string) => readFileSync(join(root, path), "utf8")
 // This repository uses the Next.js "@/" alias, while this focused test runs
 // directly under ts-node. Resolve that alias before loading the production
 // helper so the behavioral checks exercise the real parser and hash code.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const Module = require("node:module") as {
   _resolveFilename: (
     request: string,
@@ -33,6 +34,7 @@ const {
   hasSufficientPlannedExistingCredits,
   hashBookingSettlementPlan,
   parseBookingSettlementPlan,
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 } = require("../../src/lib/booking-payment-settlement") as typeof import("../../src/lib/booking-payment-settlement")
 
 const plan = buildBookingSettlementPlan({
@@ -233,5 +235,18 @@ assert.match(schema, /bookingSettlementPlan\s+Json\?/)
 assert.match(schema, /bookingSettlementPlanHash\s+String\?/)
 assert.match(migration, /ADD COLUMN IF NOT EXISTS "bookingSettlementPlan" JSONB/)
 assert.match(migration, /\^\[0-9a-f\]\{64\}\$/)
+assert.match(migration, /"bookingSettlementPlanHash" IS NOT NULL/)
+assert.match(migration, /SET LOCAL lock_timeout = '5s'/)
+assert.match(migration, /FROM pg_constraint/)
+assert.doesNotMatch(
+  migration,
+  /DROP CONSTRAINT IF EXISTS "Payment_bookingSettlementPlan_pair_check"/,
+  "an autocommitted unconditional drop could leave settlement evidence unconstrained"
+)
+assert.match(
+  migration,
+  /END\s+\$\$;[\s\S]*COMMIT;[\s\S]*BEGIN;[\s\S]*VALIDATE CONSTRAINT/,
+  "constraint validation must run after the short structural transaction releases its lock"
+)
 
 console.log("booking payment settlement logic tests passed")

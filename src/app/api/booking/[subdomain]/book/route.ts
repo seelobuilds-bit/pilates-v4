@@ -251,23 +251,54 @@ export async function POST(
 
       let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
       if (shouldUseCredit) {
+        // A class after the current membership interval belongs to the next
+        // interval even when the client also has goodwill/manual credits.
+        // Reserve the future membership entitlement first so those manually
+        // granted credits remain available for their intended use.
+        const futureReservations: Array<
+          Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>>
+        > = []
+        for (const session of orderedClassSessions) {
+          futureReservations.push(
+            await resolveFutureMembershipBookingReservation(tx, {
+              studio,
+              studioId: studio.id,
+              clientId: decoded.clientId,
+              locationId: session.location.id,
+              classStartTime: session.startTime,
+            })
+          )
+        }
+        const resolvedFutureReservations = futureReservations.filter(
+          (reservation): reservation is NonNullable<typeof reservation> => Boolean(reservation)
+        )
+        if (resolvedFutureReservations.length > 0) {
+          if (resolvedFutureReservations.length !== orderedClassSessions.length) {
+            throw new Error(
+              "Classes from different membership periods must be booked separately"
+            )
+          }
+          const firstReservation = resolvedFutureReservations[0]
+          const sameFutureInterval = resolvedFutureReservations.every(
+            (reservation) =>
+              reservation.planId === firstReservation.planId &&
+              reservation.intervalStart.getTime() === firstReservation.intervalStart.getTime() &&
+              reservation.intervalEnd.getTime() === firstReservation.intervalEnd.getTime()
+          )
+          if (!sameFutureInterval) {
+            throw new Error(
+              "Classes from different membership periods must be booked separately"
+            )
+          }
+          futureMembershipReservation = firstReservation
+        }
         const creditBalance = await getClientCreditBalance(tx, {
           studio,
           studioId: studio.id,
           clientId: decoded.clientId,
           locationId: classSession.location.id,
         })
-        if (creditBalance <= 0) {
-          futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
-            studio,
-            studioId: studio.id,
-            clientId: decoded.clientId,
-            locationId: classSession.location.id,
-            classStartTime: classSession.startTime,
-          })
-          if (!futureMembershipReservation) {
-            throw new Error("No class credits available")
-          }
+        if (futureMembershipReservation) {
           if (futureMembershipReservation.remainingFutureCredits < totalBookedSeats) {
             throw new Error("No future membership credits available")
           }
@@ -321,7 +352,7 @@ export async function POST(
       }
 
       let autoRenewPackPlanId: string | null = null
-      if (shouldUseCredit) {
+      if (shouldUseCredit && !futureMembershipReservation) {
         const currentCredits = await getClientCreditBalance(tx, {
           studio,
           studioId: studio.id,

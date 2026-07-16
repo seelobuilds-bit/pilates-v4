@@ -174,7 +174,7 @@ assert.match(
 )
 assert.match(
   bookingPreview,
-  /clientCreditGrant:[\s\S]*expiresAt: true[\s\S]*payment: \{ select: \{ status: true \} \}[\s\S]*getCreditNotRestoredReason[\s\S]*creditRestored:/,
+  /getCreditGrantEligibilitySnapshotMap\([\s\S]*creditGrantEvidenceById\.get\(originalCreditDebit\.clientCreditGrantId\)[\s\S]*getCreditNotRestoredReason\([\s\S]*lineageEligible: isCreditGrantEligibilitySnapshotEligible\([\s\S]*creditRestored:/,
   "booking preview must not promise restoration for a grant backed by an ineligible payment"
 )
 assert.match(

@@ -558,12 +558,12 @@ export async function POST(request: NextRequest) {
         where: {
           clientId,
           classSessionId: classSession.id,
+          status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
         },
         select: { id: true, status: true, paymentId: true },
-        orderBy: { createdAt: "desc" },
       })
 
-      if (existingBooking && existingBooking.status !== "CANCELLED" && existingBooking.status !== "NO_SHOW") {
+      if (existingBooking) {
         if (existingBooking.paymentId === payment.id) {
           if (currentPayment.status === "REFUNDED") {
             return { kind: "PAYMENT_STATE_CONFLICT" as const }
@@ -579,7 +579,7 @@ export async function POST(request: NextRequest) {
         return reserveRollback("DUPLICATE")
       }
 
-      if (existingBooking?.paymentId === payment.id || paymentBookings.length > 0) {
+      if (paymentBookings.length > 0) {
         return { kind: "PAYMENT_ALREADY_CONSUMED" as const }
       }
 

@@ -4,40 +4,338 @@ import { join } from "node:path"
 import {
   BOOKING_CREDIT_DEBIT_REVERSAL_REASON,
   PAYMENT_FULL_REFUND_CREDIT_REVOCATION_REASON,
+  type CreditGrantEligibilitySnapshot,
+  creditGrantPaymentExclusionWhere,
   creditGrantPaymentEligibilityWhere,
+  isCreditGrantEligibilitySnapshotEligible,
   reverseClientCreditDebitForBooking,
   revokeUnusedCreditsForFullyRefundedPayment,
 } from "../../src/lib/location-scoped-credits"
 import { syncPaymentBackedClientPlanInTransaction } from "../../src/lib/payment-refund-service"
 
-assert.deepEqual(creditGrantPaymentEligibilityWhere(), {
-  AND: [
-    {
-      OR: [
-        { kind: { not: "REFUND" } },
-        { paymentId: { not: null } },
-        { clientBookingPlanId: { not: null } },
-      ],
-    },
-    {
-      OR: [
-        { paymentId: null },
-        {
-          payment: {
-            is: {
-              status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
-              refunds: {
-                none: {
-                  status: { in: ["REQUESTING", "PENDING", "REQUIRES_ACTION"] },
-                },
-              },
-            },
+const historicalCancellationPairs = [
+  ["client_cancellation", "booking_cancellation_restore"],
+  ["mobile_client_cancellation", "booking_cancellation_restore"],
+  ["owner_class_cancellation", "studio_class_cancellation_restore"],
+  ["studio_schedule", "staff_booking_cancellation_restore"],
+  ["teacher_schedule", "staff_booking_cancellation_restore"],
+  ["manual_repair_untracked_imported_credit_booking", "booking_cancellation_restore"],
+] as const
+
+function verifiedHistoricalCancellationChain(
+  source: (typeof historicalCancellationPairs)[number][0] = "client_cancellation",
+  reason: (typeof historicalCancellationPairs)[number][1] = "booking_cancellation_restore"
+) {
+  const metadata: Record<string, unknown> = {
+    originalBookingId: "booking_legacy",
+  }
+  if (source === "client_cancellation" || source === "mobile_client_cancellation") {
+    metadata.cancellationType = "FREE"
+  } else if (source === "owner_class_cancellation") {
+    metadata.classSessionId = "class_legacy"
+  } else if (source === "studio_schedule" || source === "teacher_schedule") {
+    metadata.source = source
+  }
+
+  const originalGrant = {
+    id: "grant_original",
+    kind: "MANUAL",
+    status: "USED",
+    totalCredits: 1,
+    remainingCredits: 0,
+    startsAt: new Date("2026-06-01T00:00:00.000Z"),
+    expiresAt: null,
+    source: "manual",
+    metadata: null,
+    studioId: "studio_legacy",
+    studio: { locationScopedCreditsEnabled: true },
+    clientId: "client_legacy",
+    locationId: "location_legacy",
+    paymentId: null,
+    clientBookingPlanId: null,
+    payment: null,
+    ledger: [],
+  } as unknown as CreditGrantEligibilitySnapshot
+  const grant = {
+    id: "grant_cancellation",
+    kind: "REFUND",
+    status: "ACTIVE",
+    totalCredits: 1,
+    remainingCredits: 1,
+    startsAt: new Date("2026-07-01T10:00:00.000Z"),
+    expiresAt: null,
+    source,
+    metadata,
+    studioId: "studio_legacy",
+    studio: { locationScopedCreditsEnabled: true },
+    clientId: "client_legacy",
+    locationId: "location_legacy",
+    paymentId: null,
+    clientBookingPlanId: null,
+    payment: null,
+    ledger: [
+      {
+        delta: 1,
+        source,
+        reason,
+        studioId: "studio_legacy",
+        clientId: "client_legacy",
+        locationId: "location_legacy",
+        bookingId: "booking_legacy",
+        paymentId: null,
+        clientBookingPlanId: null,
+        payment: null,
+        booking: {
+          id: "booking_legacy",
+          status: "CANCELLED",
+          cancelledAt: new Date("2026-07-01T10:00:00.000Z"),
+          cancellationReason: "Client cancelled (FREE)",
+          notes: null,
+          paidAmount: 0,
+          cashPaidAmountMinor: null,
+          studioId: "studio_legacy",
+          clientId: "client_legacy",
+          classSessionId: "class_legacy",
+          paymentId: null,
+          payment: null,
+          classSession: {
+            id: "class_legacy",
+            studioId: "studio_legacy",
+            locationId: "location_legacy",
           },
+          creditLedger: [
+            {
+              delta: -1,
+              reason: "booking",
+              source: "client_booking",
+              studioId: "studio_legacy",
+              clientId: "client_legacy",
+              locationId: "location_legacy",
+              paymentId: null,
+              clientCreditGrantId: "grant_original",
+              payment: null,
+            },
+          ],
         },
-      ],
+      },
+    ],
+  } as unknown as CreditGrantEligibilitySnapshot
+  const evidence = new Map([
+    [grant.id, grant],
+    [originalGrant.id, originalGrant],
+  ])
+  return { grant, originalGrant, evidence }
+}
+
+function testHistoricalCancellationLineageCompatibility() {
+  const where = creditGrantPaymentEligibilityWhere() as {
+    AND: Array<{ OR: Array<Record<string, unknown>> }>
+  }
+  assert.equal(where.AND[0].OR.length, 9)
+  assert.deepEqual(where.AND[0].OR.slice(0, 3), [
+    { kind: { not: "REFUND" } },
+    { paymentId: { not: null } },
+    { clientBookingPlanId: { not: null } },
+  ])
+
+  for (const [source, reason] of historicalCancellationPairs) {
+    const { grant, evidence } = verifiedHistoricalCancellationChain(source, reason)
+    assert.equal(
+      isCreditGrantEligibilitySnapshotEligible(grant, evidence),
+      true,
+      `${source}/${reason} must preserve its historical cancellation credit`
+    )
+    assert.ok(
+      where.AND[0].OR.some((branch) => JSON.stringify(branch).includes(source)),
+      `${source} must also be present in the database eligibility filter`
+    )
+  }
+
+  const invalidMutations: Array<{
+    label: string
+    mutate: (chain: ReturnType<typeof verifiedHistoricalCancellationChain>) => void
+  }> = [
+    { label: "missing originalBookingId", mutate: ({ grant }) => { grant.metadata = {} } },
+    { label: "active original booking", mutate: ({ grant }) => { grant.ledger[0].booking!.status = "CONFIRMED" } },
+    { label: "wrong booking client", mutate: ({ grant }) => { grant.ledger[0].booking!.clientId = "other_client" } },
+    { label: "wrong ledger location", mutate: ({ grant }) => { grant.ledger[0].locationId = "other_location" } },
+    { label: "wrong class location", mutate: ({ grant }) => { grant.ledger[0].booking!.classSession.locationId = "other_location" } },
+    { label: "refunded original grant", mutate: ({ originalGrant }) => { originalGrant.status = "REFUNDED" } },
+    { label: "void original grant", mutate: ({ originalGrant }) => { originalGrant.status = "VOID" } },
+    {
+      label: "original grant started after cancellation",
+      mutate: ({ originalGrant }) => {
+        originalGrant.startsAt = new Date("2026-07-02T00:00:00.000Z")
+      },
     },
-  ],
-})
+    {
+      label: "original grant expired before cancellation",
+      mutate: ({ originalGrant }) => {
+        originalGrant.expiresAt = new Date("2026-07-01T09:59:59.000Z")
+      },
+    },
+    {
+      label: "refund in flight on original payment",
+      mutate: ({ originalGrant }) => {
+        originalGrant.paymentId = "payment_original"
+        originalGrant.payment = {
+          amount: 1_000,
+          currency: "gbp",
+          status: "SUCCEEDED",
+          refunds: [{ amountMinor: 500, currency: "gbp", status: "PENDING" }],
+        }
+      },
+    },
+    {
+      label: "refunded payment linked directly to the cancelled booking",
+      mutate: ({ grant }) => {
+        const booking = grant.ledger[0].booking!
+        booking.paymentId = "payment_booking"
+        booking.payment = {
+          amount: 1_000,
+          currency: "gbp",
+          status: "REFUNDED",
+          refunds: [{ amountMinor: 1_000, currency: "gbp", status: "SUCCEEDED" }],
+        }
+      },
+    },
+    {
+      label: "refund in flight on the exact original debit payment",
+      mutate: ({ grant }) => {
+        const debit = grant.ledger[0].booking!.creditLedger[0]
+        debit.paymentId = "payment_debit"
+        debit.payment = {
+          amount: 1_000,
+          currency: "gbp",
+          status: "SUCCEEDED",
+          refunds: [{ amountMinor: 500, currency: "gbp", status: "REQUESTING" }],
+        }
+      },
+    },
+    {
+      label: "fully refunded original payment",
+      mutate: ({ originalGrant }) => {
+        originalGrant.paymentId = "payment_original"
+        originalGrant.payment = {
+          amount: 1_000,
+          currency: "gbp",
+          status: "PARTIALLY_REFUNDED",
+          refunds: [{ amountMinor: 1_000, currency: "gbp", status: "SUCCEEDED" }],
+        }
+      },
+    },
+  ]
+  for (const invalid of invalidMutations) {
+    const chain = verifiedHistoricalCancellationChain()
+    invalid.mutate(chain)
+    assert.equal(
+      isCreditGrantEligibilitySnapshotEligible(chain.grant, chain.evidence),
+      false,
+      invalid.label
+    )
+  }
+
+  const laterExpiry = verifiedHistoricalCancellationChain()
+  laterExpiry.originalGrant.status = "EXPIRED"
+  laterExpiry.originalGrant.expiresAt = new Date("2026-07-02T00:00:00.000Z")
+  assert.equal(
+    isCreditGrantEligibilitySnapshotEligible(laterExpiry.grant, laterExpiry.evidence),
+    true,
+    "an original grant that expired after cancellation was valid when restored"
+  )
+
+  const legacyGlobalOriginal = verifiedHistoricalCancellationChain()
+  legacyGlobalOriginal.originalGrant.locationId = null
+  legacyGlobalOriginal.originalGrant.studio.locationScopedCreditsEnabled = false
+  assert.equal(
+    isCreditGrantEligibilitySnapshotEligible(
+      legacyGlobalOriginal.grant,
+      legacyGlobalOriginal.evidence
+    ),
+    true,
+    "Riverflow's pre-location-scoping grant remains attributable through its exact debit location"
+  )
+  legacyGlobalOriginal.originalGrant.studio.locationScopedCreditsEnabled = true
+  assert.equal(
+    isCreditGrantEligibilitySnapshotEligible(
+      legacyGlobalOriginal.grant,
+      legacyGlobalOriginal.evidence
+    ),
+    false,
+    "a location-scoped studio may not treat a null-location original grant as exact evidence"
+  )
+
+  const laterReversal = verifiedHistoricalCancellationChain()
+  laterReversal.grant.ledger.push({
+    ...laterReversal.grant.ledger[0],
+    source: "client_cancellation",
+    reason: BOOKING_CREDIT_DEBIT_REVERSAL_REASON,
+    bookingId: "booking_later",
+    booking: null,
+  })
+  assert.equal(
+    isCreditGrantEligibilitySnapshotEligible(laterReversal.grant, laterReversal.evidence),
+    true,
+    "a later exact debit reversal must not hide the original cancellation credit"
+  )
+
+  const imported = verifiedHistoricalCancellationChain()
+  imported.grant.ledger[0].booking!.creditLedger = []
+  imported.grant.ledger[0].booking!.notes = "LegitFit service used: Four Class Pack"
+  imported.grant.ledger[0].booking!.cancellationReason =
+    "Client cancelled (FREE); refundStatus=CREDIT_RESTORED; refundAmount=0.00; creditBooking=true; untrackedImportedCreditBooking=true"
+  assert.equal(
+    isCreditGrantEligibilitySnapshotEligible(imported.grant, imported.evidence),
+    true,
+    "the 13 audited paymentless LegitFit cancellations must remain usable"
+  )
+  imported.grant.ledger[0].booking!.notes = "unverified import"
+  assert.equal(
+    isCreditGrantEligibilitySnapshotEligible(imported.grant, imported.evidence),
+    false,
+    "paymentless cancellations without the exact import audit trail must fail closed"
+  )
+}
+
+testHistoricalCancellationLineageCompatibility()
+
+function testRefundedPaymentFilterPreservesPaymentlessCredits() {
+  const where = creditGrantPaymentExclusionWhere(["payment_refunded"])
+  assert.deepEqual(where, {
+    OR: [
+      { paymentId: null },
+      { paymentId: { notIn: ["payment_refunded"] } },
+    ],
+  })
+
+  const matches = (paymentId: string | null) =>
+    Boolean(
+      where?.OR?.some((branch) => {
+        const condition = branch as {
+          paymentId?: null | { notIn?: string[] }
+        }
+        if (condition.paymentId === null) return paymentId === null
+        return Boolean(
+          paymentId &&
+            condition.paymentId?.notIn &&
+            !condition.paymentId.notIn.includes(paymentId)
+        )
+      })
+    )
+
+  for (const kind of ["MANUAL", "PACK", "MEMBERSHIP", "REFUND"] as const) {
+    assert.equal(
+      matches(null),
+      true,
+      `paymentless ${kind} credits must survive an unrelated refunded Payment id`
+    )
+  }
+  assert.equal(matches("payment_refunded"), false)
+  assert.equal(matches("payment_succeeded"), true)
+  assert.equal(creditGrantPaymentExclusionWhere([]), null)
+}
+
+testRefundedPaymentFilterPreservesPaymentlessCredits()
 
 async function testFullRefundClosesEveryEntitlementIdempotently() {
   let fastBalance = 7
@@ -390,7 +688,16 @@ async function testRefundedOrVoidGrantIsNeverRestored() {
       expiresAt: new Date(`${invalidCase.expiresAt}T00:00:00.000Z`),
       locationId: "location_3",
       clientBookingPlanId: "plan_3",
-      payment: { status: invalidCase.paymentStatus },
+      kind: "MEMBERSHIP",
+      source: "membership_purchase",
+      paymentId: "payment_refunded",
+      ledger: [],
+      payment: {
+        amount: 10000,
+        currency: "gbp",
+        status: invalidCase.paymentStatus,
+        refunds: [],
+      },
     }
 
     const tx = {
@@ -410,6 +717,7 @@ async function testRefundedOrVoidGrantIsNeverRestored() {
         },
       },
       clientCreditGrant: {
+        findMany: async () => [{ ...grant }],
         findUnique: async () => ({ ...grant }),
         update: async () => {
           grantUpdates += 1

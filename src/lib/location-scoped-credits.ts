@@ -46,6 +46,118 @@ export const BOOKING_CREDIT_DEBIT_REVERSAL_REASON = "booking_credit_debit_revers
 export const PAYMENT_FULL_REFUND_CREDIT_REVOCATION_REASON =
   "payment_full_refund_credit_revocation"
 
+const HISTORICAL_CANCELLATION_CREDIT_LINEAGE = [
+  ["client_cancellation", "booking_cancellation_restore"],
+  ["mobile_client_cancellation", "booking_cancellation_restore"],
+  ["owner_class_cancellation", "studio_class_cancellation_restore"],
+  ["studio_schedule", "staff_booking_cancellation_restore"],
+  ["teacher_schedule", "staff_booking_cancellation_restore"],
+  [
+    "manual_repair_untracked_imported_credit_booking",
+    "booking_cancellation_restore",
+  ],
+] as const
+
+const HISTORICAL_CREDIT_DEBIT_SOURCES = [
+  "client_booking",
+  "mobile_client_booking",
+] as const
+
+const creditPaymentEligibilitySelect = {
+  amount: true,
+  currency: true,
+  status: true,
+  refunds: {
+    select: {
+      amountMinor: true,
+      currency: true,
+      status: true,
+    },
+  },
+} satisfies Prisma.PaymentSelect
+
+/**
+ * This is deliberately a flat evidence graph. Referenced debit grants are
+ * loaded in batches below, so a historical cancellation chain never causes an
+ * N+1 query and can be checked recursively without an unbounded Prisma include.
+ */
+const creditGrantEligibilityEvidenceSelect = {
+  id: true,
+  kind: true,
+  status: true,
+  totalCredits: true,
+  remainingCredits: true,
+  startsAt: true,
+  expiresAt: true,
+  source: true,
+  metadata: true,
+  studioId: true,
+  studio: { select: { locationScopedCreditsEnabled: true } },
+  clientId: true,
+  locationId: true,
+  paymentId: true,
+  clientBookingPlanId: true,
+  payment: { select: creditPaymentEligibilitySelect },
+  ledger: {
+    where: { delta: { gt: 0 } },
+    select: {
+      delta: true,
+      source: true,
+      reason: true,
+      studioId: true,
+      clientId: true,
+      locationId: true,
+      bookingId: true,
+      paymentId: true,
+      clientBookingPlanId: true,
+      payment: { select: creditPaymentEligibilitySelect },
+      booking: {
+        select: {
+          id: true,
+          status: true,
+          cancelledAt: true,
+          cancellationReason: true,
+          notes: true,
+          paidAmount: true,
+          cashPaidAmountMinor: true,
+          studioId: true,
+          clientId: true,
+          classSessionId: true,
+          paymentId: true,
+          payment: { select: creditPaymentEligibilitySelect },
+          classSession: {
+            select: {
+              id: true,
+              studioId: true,
+              locationId: true,
+            },
+          },
+          creditLedger: {
+            where: { delta: { lt: 0 } },
+            select: {
+              delta: true,
+              reason: true,
+              source: true,
+              studioId: true,
+              clientId: true,
+              locationId: true,
+              paymentId: true,
+              clientCreditGrantId: true,
+              payment: { select: creditPaymentEligibilitySelect },
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.ClientCreditGrantSelect
+
+export type CreditGrantEligibilitySnapshot = Prisma.ClientCreditGrantGetPayload<{
+  select: typeof creditGrantEligibilityEvidenceSelect
+}>
+
+type CreditGrantEvidenceTx = Pick<Prisma.TransactionClient, "clientCreditGrant">
+
 const CREDIT_BLOCKING_REFUND_STATUSES = [
   "REQUESTING",
   "PENDING",
@@ -142,11 +254,12 @@ export function creditGrantPaymentEligibilityWhere(): Prisma.ClientCreditGrantWh
 }
 
 /**
- * REFUND grants created by the old cancellation fallback had no exact payment
- * or plan lineage and no expiry. Treating those rows as spendable is what made
- * unrelated/expired membership value appear as permanent credit. Deliberate
- * staff compensation uses MANUAL; an exact cancellation reverses the original
- * grant. A REFUND row therefore needs at least one durable lineage link.
+ * New cancellation code reverses the exact original grant. Older production
+ * cancellations instead created a detached one-credit REFUND grant, but they
+ * also wrote a linked positive ledger row with a small, known set of source
+ * and reason pairs. Keep only that proven historical shape usable so already
+ * promised cancellation credits are not lost; arbitrary detached REFUND rows
+ * still fail closed.
  */
 export function creditGrantLineageEligibilityWhere(): Prisma.ClientCreditGrantWhereInput {
   return {
@@ -154,20 +267,305 @@ export function creditGrantLineageEligibilityWhere(): Prisma.ClientCreditGrantWh
       { kind: { not: ClientCreditGrantKind.REFUND } },
       { paymentId: { not: null } },
       { clientBookingPlanId: { not: null } },
+      ...HISTORICAL_CANCELLATION_CREDIT_LINEAGE.map(([source, reason]) => ({
+        kind: ClientCreditGrantKind.REFUND,
+        paymentId: null,
+        clientBookingPlanId: null,
+        totalCredits: 1,
+        expiresAt: null,
+        source,
+        ledger: {
+          some: {
+            delta: 1,
+            bookingId: { not: null },
+            source,
+            reason,
+          },
+        },
+      })),
     ],
   }
+}
+
+function jsonObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function paymentReferenceIsEligible(
+  paymentId: string | null,
+  payment: CreditPaymentEligibilitySnapshot | null
+) {
+  if (!paymentId) return payment === null
+  return Boolean(payment && isCreditPaymentSnapshotEligible(payment))
+}
+
+/**
+ * SQL treats `NULL NOT IN (...)` as unknown, not true. Keep the explicit null
+ * branch so excluding a refunded Payment never hides paymentless manual,
+ * imported, plan-only, or historical cancellation credits.
+ */
+export function creditGrantPaymentExclusionWhere(
+  ineligiblePaymentIds: string[]
+): Prisma.ClientCreditGrantWhereInput | null {
+  const paymentIds = [...new Set(ineligiblePaymentIds.filter(Boolean))]
+  if (paymentIds.length === 0) return null
+  return {
+    OR: [
+      { paymentId: null },
+      { paymentId: { notIn: paymentIds } },
+    ],
+  }
+}
+
+function isAuditedImportedCancellationFallback(
+  grant: CreditGrantEligibilitySnapshot,
+  ledger: CreditGrantEligibilitySnapshot["ledger"][number]
+) {
+  const booking = ledger.booking
+  if (!booking || booking.creditLedger.length !== 0) return false
+  if (grant.source !== "client_cancellation") return false
+  if (ledger.paymentId || ledger.payment || booking.paymentId || booking.payment) return false
+  if (booking.cashPaidAmountMinor !== null) return false
+  if (booking.paidAmount !== null && booking.paidAmount !== 0) return false
+
+  const notes = booking.notes || ""
+  const cancellationReason = booking.cancellationReason || ""
+  const hasImportNote =
+    notes.includes("LegitFit service used:") ||
+    notes.includes("Imported from live LegitFit delta")
+  return Boolean(
+    hasImportNote &&
+      cancellationReason.includes("Client cancelled (FREE)") &&
+      cancellationReason.includes("refundStatus=CREDIT_RESTORED") &&
+      cancellationReason.includes("refundAmount=0.00") &&
+      cancellationReason.includes("creditBooking=true") &&
+      cancellationReason.includes("untrackedImportedCreditBooking=true")
+  )
+}
+
+function isCreditGrantEvidenceEligible(
+  grant: CreditGrantEligibilitySnapshot,
+  evidenceByGrantId: ReadonlyMap<string, CreditGrantEligibilitySnapshot>,
+  visitingGrantIds: Set<string>,
+  requiredValidAt?: Date
+): boolean {
+  if (grant.status === "REFUNDED" || grant.status === "VOID") return false
+  if (!paymentReferenceIsEligible(grant.paymentId, grant.payment)) return false
+  if (
+    requiredValidAt &&
+    (grant.startsAt > requiredValidAt ||
+      Boolean(grant.expiresAt && grant.expiresAt <= requiredValidAt))
+  ) {
+    return false
+  }
+  if (grant.kind !== ClientCreditGrantKind.REFUND) return true
+  if (grant.paymentId || grant.clientBookingPlanId) return true
+  if (visitingGrantIds.has(grant.id)) return false
+  if (
+    grant.totalCredits !== 1 ||
+    grant.expiresAt ||
+    !grant.studioId ||
+    !grant.clientId ||
+    !grant.locationId
+  ) {
+    return false
+  }
+
+  const metadata = jsonObject(grant.metadata)
+  const originalBookingId = metadata?.originalBookingId
+  if (typeof originalBookingId !== "string" || !originalBookingId) return false
+
+  const originLedgers = grant.ledger.filter((entry) =>
+    HISTORICAL_CANCELLATION_CREDIT_LINEAGE.some(
+      ([source, reason]) =>
+        source === grant.source &&
+        entry.source === source &&
+        entry.reason === reason
+    )
+  )
+  if (originLedgers.length !== 1) return false
+  const ledger = originLedgers[0]
+  const booking = ledger.booking
+  if (
+    ledger.delta !== 1 ||
+    ledger.bookingId !== originalBookingId ||
+    ledger.source !== grant.source ||
+    ledger.studioId !== grant.studioId ||
+    ledger.clientId !== grant.clientId ||
+    ledger.locationId !== grant.locationId ||
+    ledger.clientBookingPlanId !== null ||
+    !paymentReferenceIsEligible(ledger.paymentId, ledger.payment) ||
+    !booking ||
+    booking.id !== originalBookingId ||
+    booking.status !== "CANCELLED" ||
+    !booking.cancelledAt ||
+    booking.studioId !== grant.studioId ||
+    booking.clientId !== grant.clientId ||
+    booking.classSession.studioId !== grant.studioId ||
+    booking.classSession.locationId !== grant.locationId ||
+    !paymentReferenceIsEligible(booking.paymentId, booking.payment)
+  ) {
+    return false
+  }
+
+  if (
+    (grant.source === "client_cancellation" ||
+      grant.source === "mobile_client_cancellation") &&
+    metadata?.cancellationType !== "FREE"
+  ) {
+    return false
+  }
+  if (
+    grant.source === "owner_class_cancellation" &&
+    metadata?.classSessionId !== booking.classSessionId
+  ) {
+    return false
+  }
+  if (
+    (grant.source === "studio_schedule" || grant.source === "teacher_schedule") &&
+    metadata?.source !== grant.source
+  ) {
+    return false
+  }
+
+  if (isAuditedImportedCancellationFallback(grant, ledger)) return true
+  if (booking.creditLedger.length !== 1) return false
+
+  const debit = booking.creditLedger[0]
+  if (
+    debit.delta !== -1 ||
+    debit.reason !== "booking" ||
+    !HISTORICAL_CREDIT_DEBIT_SOURCES.includes(
+      debit.source as (typeof HISTORICAL_CREDIT_DEBIT_SOURCES)[number]
+    ) ||
+    debit.studioId !== grant.studioId ||
+    debit.clientId !== grant.clientId ||
+    debit.locationId !== grant.locationId ||
+    !debit.clientCreditGrantId ||
+    !paymentReferenceIsEligible(debit.paymentId, debit.payment)
+  ) {
+    return false
+  }
+
+  const originalGrant = evidenceByGrantId.get(debit.clientCreditGrantId)
+  const originalLocationMatches = Boolean(
+    originalGrant &&
+      (originalGrant.locationId === grant.locationId ||
+        (originalGrant.locationId === null &&
+          originalGrant.studio.locationScopedCreditsEnabled === false))
+  )
+  if (
+    !originalGrant ||
+    originalGrant.studioId !== grant.studioId ||
+    originalGrant.clientId !== grant.clientId ||
+    !originalLocationMatches
+  ) {
+    return false
+  }
+
+  const nextVisiting = new Set(visitingGrantIds)
+  nextVisiting.add(grant.id)
+  return isCreditGrantEvidenceEligible(
+    originalGrant,
+    evidenceByGrantId,
+    nextVisiting,
+    booking.cancelledAt
+  )
+}
+
+/**
+ * Shared strict classifier used by balances, spending, cancellation reversal,
+ * and cancellation previews. Detached historical REFUND grants fail closed
+ * unless the complete cancellation and original-funding evidence is present.
+ */
+export function isCreditGrantEligibilitySnapshotEligible(
+  grant: CreditGrantEligibilitySnapshot,
+  evidenceByGrantId: ReadonlyMap<string, CreditGrantEligibilitySnapshot> = new Map([
+    [grant.id, grant],
+  ])
+) {
+  return isCreditGrantEvidenceEligible(grant, evidenceByGrantId, new Set())
+}
+
+/** Backwards-compatible name retained for callers while enforcing full evidence. */
+export function isCreditGrantLineageSnapshotEligible(
+  grant: CreditGrantEligibilitySnapshot,
+  evidenceByGrantId?: ReadonlyMap<string, CreditGrantEligibilitySnapshot>
+) {
+  return isCreditGrantEligibilitySnapshotEligible(
+    grant,
+    evidenceByGrantId || new Map([[grant.id, grant]])
+  )
+}
+
+function referencedOriginalGrantIds(grants: CreditGrantEligibilitySnapshot[]) {
+  return grants.flatMap((grant) =>
+    (grant.ledger || []).flatMap((ledger) =>
+      ledger.booking?.creditLedger.flatMap((debit) =>
+        debit.clientCreditGrantId ? [debit.clientCreditGrantId] : []
+      ) || []
+    )
+  )
+}
+
+async function loadCreditGrantEvidenceGraph(
+  tx: CreditGrantEvidenceTx,
+  rootWhere: Prisma.ClientCreditGrantWhereInput
+) {
+  const roots = await tx.clientCreditGrant.findMany({
+    where: rootWhere,
+    select: creditGrantEligibilityEvidenceSelect,
+  })
+  const evidenceByGrantId = new Map<string, CreditGrantEligibilitySnapshot>(
+    roots.map((grant) => [grant.id, grant])
+  )
+  const requested = new Set(roots.map((grant) => grant.id))
+  let pendingIds = referencedOriginalGrantIds(roots).filter((id) => !requested.has(id))
+
+  while (pendingIds.length > 0) {
+    pendingIds = [...new Set(pendingIds)]
+    pendingIds.forEach((id) => requested.add(id))
+    const dependencies = await tx.clientCreditGrant.findMany({
+      where: { id: { in: pendingIds } },
+      select: creditGrantEligibilityEvidenceSelect,
+    })
+    dependencies.forEach((grant) => evidenceByGrantId.set(grant.id, grant))
+    pendingIds = referencedOriginalGrantIds(dependencies).filter(
+      (id) => !requested.has(id)
+    )
+  }
+
+  return { roots, evidenceByGrantId }
+}
+
+export async function getCreditGrantEligibilitySnapshotMap(
+  tx: CreditGrantEvidenceTx,
+  grantIds: string[]
+) {
+  const ids = [...new Set(grantIds.filter(Boolean))]
+  if (ids.length === 0) {
+    return new Map<string, CreditGrantEligibilitySnapshot>()
+  }
+  const { evidenceByGrantId } = await loadCreditGrantEvidenceGraph(tx, {
+    id: { in: ids },
+  })
+  return evidenceByGrantId
 }
 
 export type CreditNotRestoredReason =
   | "GRANT_REFUNDED_OR_VOID"
   | "GRANT_EXPIRED"
+  | "GRANT_LINEAGE_UNPROVABLE"
   | "PAYMENT_NOT_ELIGIBLE"
   | "LEGACY_SCOPE_UNPROVABLE"
 
 export function getCreditNotRestoredReason(input: {
   status: string
-  payment?: { status: string } | null
+  payment?: CreditPaymentEligibilitySnapshot | null
   expiresAt?: Date | null
+  lineageEligible?: boolean
 } | null, now = new Date()): CreditNotRestoredReason | null {
   // Without an exact grant there is no reliable way to recover the original
   // location, purchase status, or expiry. Fail closed and leave a durable
@@ -176,15 +574,12 @@ export function getCreditNotRestoredReason(input: {
   if (input.status === "REFUNDED" || input.status === "VOID") {
     return "GRANT_REFUNDED_OR_VOID"
   }
-  if (
-    input.payment &&
-    input.payment.status !== "SUCCEEDED" &&
-    input.payment.status !== "PARTIALLY_REFUNDED"
-  ) {
+  if (input.payment && !isCreditPaymentSnapshotEligible(input.payment)) {
     return input.payment.status === "REFUNDED"
       ? "GRANT_REFUNDED_OR_VOID"
       : "PAYMENT_NOT_ELIGIBLE"
   }
+  if (input.lineageEligible === false) return "GRANT_LINEAGE_UNPROVABLE"
   if (
     input.status === "EXPIRED" ||
     (input.expiresAt instanceof Date && input.expiresAt <= now)
@@ -247,36 +642,57 @@ function activeGrantBalanceWhere(input: {
   }
 }
 
-async function excludeIneligibleCreditPayments(
+async function excludeIneligibleCreditGrantEvidence(
   tx: CreditTx,
   where: Prisma.ClientCreditGrantWhereInput
 ): Promise<Prisma.ClientCreditGrantWhereInput> {
-  // One relation query covers every payment represented by the candidate grant
-  // set. This keeps owner client lists batched and avoids one refund query per
-  // client, location, or grant.
-  const payments = await tx.payment.findMany({
-    where: { creditGrants: { some: where } },
-    select: {
-      id: true,
-      amount: true,
-      currency: true,
-      status: true,
-      refunds: {
-        select: {
-          amountMinor: true,
-          currency: true,
-          status: true,
-        },
+  // Ordinary grants need only the compact payment batch. The heavier booking
+  // evidence graph is limited to detached historical REFUND candidates (38 in
+  // the audited production set), then loaded one batch per lineage depth.
+  const [payments, historicalEvidence] = await Promise.all([
+    tx.payment.findMany({
+      where: { creditGrants: { some: where } },
+      select: {
+        id: true,
+        ...creditPaymentEligibilitySelect,
       },
-    },
-  })
+    }),
+    loadCreditGrantEvidenceGraph(tx, {
+      AND: [
+        where,
+        {
+          kind: ClientCreditGrantKind.REFUND,
+          paymentId: null,
+          clientBookingPlanId: null,
+        },
+      ],
+    }),
+  ])
   const ineligiblePaymentIds = payments
     .filter((payment) => !isCreditPaymentSnapshotEligible(payment))
     .map((payment) => payment.id)
+  const paymentExclusionWhere = creditGrantPaymentExclusionWhere(
+    ineligiblePaymentIds
+  )
+  const { roots, evidenceByGrantId } = historicalEvidence
+  const ineligibleGrantIds = roots
+    .filter(
+      (grant) =>
+        !isCreditGrantEligibilitySnapshotEligible(grant, evidenceByGrantId)
+    )
+    .map((grant) => grant.id)
 
-  if (ineligiblePaymentIds.length === 0) return where
+  if (!paymentExclusionWhere && ineligibleGrantIds.length === 0) {
+    return where
+  }
   return {
-    AND: [where, { paymentId: { notIn: ineligiblePaymentIds } }],
+    AND: [
+      where,
+      ...(paymentExclusionWhere ? [paymentExclusionWhere] : []),
+      ...(ineligibleGrantIds.length > 0
+        ? [{ id: { notIn: ineligibleGrantIds } }]
+        : []),
+    ],
   }
 }
 
@@ -308,7 +724,7 @@ async function getGrantBackedBalance(
         ...(locationScoped ? { locationId: input.locationId || null } : {}),
       },
     }),
-    excludeIneligibleCreditPayments(tx, balanceWhere),
+    excludeIneligibleCreditGrantEvidence(tx, balanceWhere),
   ])
   const activeCredits = await tx.clientCreditGrant.aggregate({
     where: eligibleBalanceWhere,
@@ -423,7 +839,7 @@ async function reconcileFastBalanceWithActiveGrants(
     throw new Error("Location is required for location-scoped credits")
   }
 
-  const eligibleBalanceWhere = await excludeIneligibleCreditPayments(
+  const eligibleBalanceWhere = await excludeIneligibleCreditGrantEvidence(
     tx,
     activeGrantBalanceWhere({
       studioId: input.studioId,
@@ -542,7 +958,7 @@ export async function getClientCreditSummaries(
   if (clientIds.length === 0) return summaries
 
   const now = input.now || new Date()
-  const activeEligibility = await excludeIneligibleCreditPayments(tx, activeGrantBalanceWhere({
+  const activeEligibility = await excludeIneligibleCreditGrantEvidence(tx, activeGrantBalanceWhere({
     studioId: input.studioId,
     clientId: { in: clientIds },
     now,
@@ -819,6 +1235,67 @@ async function lockAndVerifyCreditPaymentForSpend(
   return isCreditPaymentSnapshotEligible({ ...payment, refunds })
 }
 
+function paymentIdsFromCreditGrantEvidence(
+  evidenceByGrantId: ReadonlyMap<string, CreditGrantEligibilitySnapshot>
+) {
+  const paymentIds = new Set<string>()
+  for (const grant of evidenceByGrantId.values()) {
+    if (grant.paymentId) paymentIds.add(grant.paymentId)
+    for (const ledger of grant.ledger || []) {
+      if (ledger.paymentId) paymentIds.add(ledger.paymentId)
+      if (ledger.booking?.paymentId) paymentIds.add(ledger.booking.paymentId)
+      for (const debit of ledger.booking?.creditLedger || []) {
+        if (debit.paymentId) paymentIds.add(debit.paymentId)
+      }
+    }
+  }
+  return [...paymentIds].sort()
+}
+
+async function lockAndVerifyCreditGrantEvidenceForSpend(
+  tx: CreditSpendTx,
+  grantId: string
+) {
+  const lockedPaymentIds = new Set<string>()
+
+  // Re-read after every newly discovered lock. This both preserves the global
+  // Payment-before-Grant ordering and closes a refund race anywhere in a
+  // detached cancellation credit's original funding chain.
+  for (let pass = 0; pass < 4; pass += 1) {
+    const evidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(tx, [grantId])
+    const grant = evidenceByGrantId.get(grantId)
+    if (!grant) return false
+    const unlockedPaymentIds = paymentIdsFromCreditGrantEvidence(
+      evidenceByGrantId
+    ).filter((paymentId) => !lockedPaymentIds.has(paymentId))
+    if (unlockedPaymentIds.length === 0) {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE id = ${grantId} FOR UPDATE`
+      )
+      const lockedEvidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(tx, [
+        grantId,
+      ])
+      const lockedGrant = lockedEvidenceByGrantId.get(grantId)
+      return Boolean(
+        lockedGrant &&
+          paymentIdsFromCreditGrantEvidence(lockedEvidenceByGrantId).every(
+            (paymentId) => lockedPaymentIds.has(paymentId)
+          ) &&
+          isCreditGrantEligibilitySnapshotEligible(
+            lockedGrant,
+            lockedEvidenceByGrantId
+          )
+      )
+    }
+    for (const paymentId of unlockedPaymentIds) {
+      if (!(await lockAndVerifyCreditPaymentForSpend(tx, paymentId))) return false
+      lockedPaymentIds.add(paymentId)
+    }
+  }
+
+  return false
+}
+
 export async function decrementClientCredit(
   tx: CreditSpendTx,
   input: {
@@ -854,7 +1331,7 @@ export async function decrementClientCredit(
   })
 
   if (grant) {
-    if (!(await lockAndVerifyCreditPaymentForSpend(tx, grant.paymentId))) {
+    if (!(await lockAndVerifyCreditGrantEvidenceForSpend(tx, grant.id))) {
       // The eligibility query excludes in-progress refunds. Re-selecting lets
       // another valid/manual grant fund the booking if one exists.
       return decrementClientCredit(tx, input, [...excludedGrantIds, grant.id])
@@ -1035,7 +1512,7 @@ export async function decrementClientCreditGrant(
   })
 
   if (!grant) return { ok: false as const, balanceAfter: await getClientCreditBalance(tx, input) }
-  if (!(await lockAndVerifyCreditPaymentForSpend(tx, grant.paymentId))) {
+  if (!(await lockAndVerifyCreditGrantEvidenceForSpend(tx, grant.id))) {
     return { ok: false as const, balanceAfter: await getClientCreditBalance(tx, input) }
   }
 
@@ -1169,6 +1646,7 @@ export async function reverseClientCreditDebitForBooking(
       const persistedReason = metadata?.creditNotRestoredReason
       const reason: CreditNotRestoredReason =
         persistedReason === "GRANT_EXPIRED" ||
+        persistedReason === "GRANT_LINEAGE_UNPROVABLE" ||
         persistedReason === "PAYMENT_NOT_ELIGIBLE" ||
         persistedReason === "GRANT_REFUNDED_OR_VOID" ||
         persistedReason === "LEGACY_SCOPE_UNPROVABLE"
@@ -1201,25 +1679,25 @@ export async function reverseClientCreditDebitForBooking(
   const now = input.now || new Date()
 
   if (debit.clientCreditGrantId) {
+    const preLockEvidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(tx, [
+      debit.clientCreditGrantId,
+    ])
+    const lockedPaymentIds = paymentIdsFromCreditGrantEvidence(
+      preLockEvidenceByGrantId
+    )
+    for (const paymentId of lockedPaymentIds) {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`
+      )
+    }
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "ClientCreditGrant" WHERE id = ${debit.clientCreditGrantId} FOR UPDATE`
     )
 
-    const grant = await tx.clientCreditGrant.findUnique({
-      where: { id: debit.clientCreditGrantId },
-      select: {
-        id: true,
-        status: true,
-        totalCredits: true,
-        remainingCredits: true,
-        expiresAt: true,
-        locationId: true,
-        clientBookingPlanId: true,
-        payment: {
-          select: { status: true },
-        },
-      },
-    })
+    const evidenceByGrantId = await getCreditGrantEligibilitySnapshotMap(tx, [
+      debit.clientCreditGrantId,
+    ])
+    const grant = evidenceByGrantId.get(debit.clientCreditGrantId)
 
     if (!grant) {
       throw new Error("The original credit grant for this booking no longer exists")
@@ -1229,7 +1707,17 @@ export async function reverseClientCreditDebitForBooking(
     clientBookingPlanId = grant.clientBookingPlanId || clientBookingPlanId
     locationId = grant.locationId
 
-    creditNotRestoredReason = getCreditNotRestoredReason(grant, now)
+    creditNotRestoredReason = getCreditNotRestoredReason(
+      {
+        ...grant,
+        lineageEligible:
+          paymentIdsFromCreditGrantEvidence(evidenceByGrantId).every(
+            (paymentId) => lockedPaymentIds.includes(paymentId)
+          ) &&
+          isCreditGrantEligibilitySnapshotEligible(grant, evidenceByGrantId),
+      },
+      now
+    )
     if (creditNotRestoredReason) {
       // The grant or its purchase has already been unwound. Record that this
       // booking debit was considered, but never recreate invalid value.

@@ -80,22 +80,28 @@ async function testExactGrantDebitReversal() {
     clientBookingPlanId: "plan_original",
     clientCreditGrantId: "grant_original",
   }
-  const grant: {
-    id: string
-    status: string
-    totalCredits: number
-    remainingCredits: number
-    expiresAt: Date
-    locationId: string
-    clientBookingPlanId: string
-  } = {
+  const grant = {
     id: "grant_original",
+    kind: "PACK",
     status: "ACTIVE",
     totalCredits: 4,
     remainingCredits: 3,
+    startsAt: new Date("2026-06-01T00:00:00.000Z"),
     expiresAt: originalExpiry,
+    source: "pack_purchase",
+    metadata: null,
+    studioId: "studio_1",
+    clientId: "client_1",
     locationId: "location_original",
+    paymentId: "payment_pack",
     clientBookingPlanId: "plan_original",
+    payment: {
+      amount: 10_000,
+      currency: "gbp",
+      status: "SUCCEEDED",
+      refunds: [],
+    },
+    ledger: [],
   }
   const reversalLedgers: Array<Record<string, unknown>> = []
   let fastBalance = 3
@@ -126,7 +132,7 @@ async function testExactGrantDebitReversal() {
       },
     },
     clientCreditGrant: {
-      findUnique: async () => ({ ...grant }),
+      findMany: async () => [{ ...grant }],
       update: async ({
         where,
         data,
@@ -251,6 +257,7 @@ async function testLegacyDebitReversalFailsClosedWithoutMigratingCache() {
       },
     },
     clientCreditGrant: {
+      findMany: async () => [],
       count: async () => 0,
       create: async () => {
         grantCreates += 1

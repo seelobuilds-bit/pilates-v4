@@ -28,7 +28,8 @@ const savedCardReservation = sourceBetween(
 )
 assert.match(
   savedCardReservation,
-  /existingBooking\.status !== "CANCELLED"[\s\S]*existingBooking\.status !== "NO_SHOW"/
+  /const existingBooking = await tx\.booking\.findFirst\([\s\S]*status: \{ in: \["PENDING", "CONFIRMED", "COMPLETED"\] \}[\s\S]*if \(existingBooking\)[\s\S]*const booking = await tx\.booking\.create/,
+  "saved-card duplicate detection must find any active row without letting newer cancelled history hide it"
 )
 assert.match(savedCardReservation, /const booking = await tx\.booking\.create/)
 assert.doesNotMatch(
@@ -152,9 +153,20 @@ assert.doesNotMatch(
   /where: \{ id: existingBooking\.id \}/,
   "payment-sheet confirmation must never reactivate a cancelled/no-show booking"
 )
-assert.match(
+const confirmationCreation = sourceBetween(
   confirmationRoute,
-  /existingBooking\.status !== "CANCELLED"[\s\S]*existingBooking\.status !== "NO_SHOW"[\s\S]*const booking = await tx\.booking\.create/
+  "const activeBookingCount = await tx.booking.count",
+  "const booking = await tx.booking.create"
+)
+assert.match(
+  confirmationCreation,
+  /const existingBooking = await tx\.booking\.findFirst\([\s\S]*status: \{ in: \["PENDING", "CONFIRMED", "COMPLETED"\] \}[\s\S]*if \(existingBooking\)/,
+  "payment-sheet confirmation must find every active booking while holding the class lock"
+)
+assert.doesNotMatch(
+  confirmationCreation,
+  /existingBooking\.status !== "CANCELLED"|existingBooking\.status !== "NO_SHOW"|orderBy: \{ createdAt: "desc" \}/,
+  "payment-sheet confirmation must not inspect only the latest historical booking"
 )
 assert.ok(
   [...confirmationRoute.matchAll(

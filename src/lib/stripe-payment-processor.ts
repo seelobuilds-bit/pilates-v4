@@ -50,7 +50,9 @@ export function isBackupStripeMasterEnabled() {
   return process.env.STRIPE_BACKUP_ENABLED === "true"
 }
 
-function isBackupRequestedForStudio(studio: { backupStripeEnabled: boolean }) {
+export function isBackupStripeRequestedForStudio(studio: {
+  backupStripeEnabled: boolean
+}) {
   return isBackupStripeMasterEnabled() && studio.backupStripeEnabled === true
 }
 
@@ -104,7 +106,7 @@ export function getBackupStripeConfiguration() {
 export function isBackupStripeEnabledForStudio(studio: {
   backupStripeEnabled: boolean
 }) {
-  return isBackupRequestedForStudio(studio) && getBackupStripeConfiguration().chargeReady
+  return isBackupStripeRequestedForStudio(studio) && getBackupStripeConfiguration().chargeReady
 }
 
 export function isStripeProcessorChargeEnabledForStudio(
@@ -122,7 +124,7 @@ export function isStripeProcessorChargeEnabledForStudio(
 
   // Do not let an existing primary membership or pack rebill while HQ has
   // deliberately moved new attempts for this studio to the backup processor.
-  if (isBackupRequestedForStudio(studio)) return false
+  if (isBackupStripeRequestedForStudio(studio)) return false
   return studio.stripeChargesEnabled === true
 }
 
@@ -133,7 +135,7 @@ export function resolveStripePaymentRoute(
   const primaryAccount = resolveStripeAccountFromStudio(studio, options)
   const intendedCurrency = resolveStripeCurrencyFromStudio(studio, options)
 
-  if (isBackupRequestedForStudio(studio)) {
+  if (isBackupStripeRequestedForStudio(studio)) {
     const backup = getBackupStripeConfiguration()
     return {
       processor: STRIPE_PROCESSOR_BACKUP,

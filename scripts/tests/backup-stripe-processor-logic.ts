@@ -7,6 +7,7 @@ import {
   getBackupStripeConfiguration,
   getStripeRequestOptions,
   isBackupStripeEnabledForStudio,
+  isBackupStripeRequestedForStudio,
   isStripeProcessorChargeEnabledForStudio,
   resolveStripePaymentRoute,
   STRIPE_PROCESSOR_BACKUP,
@@ -224,6 +225,11 @@ try {
     "a valid backup signing secret and runtime identity should enable backup webhook verification"
   )
   assert.equal(isBackupStripeEnabledForStudio(restrictedMultiCurrencyStudio), true)
+  assert.equal(
+    isBackupStripeRequestedForStudio(restrictedMultiCurrencyStudio),
+    true,
+    "the HQ emergency stop must not depend on a later charge-readiness check"
+  )
   const activePrimaryMovedToBackup = { ...activePrimaryStudio, backupStripeEnabled: true }
   assert.equal(
     isStripeProcessorChargeEnabledForStudio(
@@ -506,6 +512,47 @@ try {
   assert.match(processorSource, /runtime\.connectedAccountId[\s\S]*stripeAccount: runtime\.connectedAccountId/)
   assert.match(processorSource, /getBackupStripe\(\)\.accounts\.retrieve\(\)/)
   assert.match(processorSource, /assertBackupStripeAccountOwnership\(account, backup\.accountId\)/)
+
+  const bookingPlanSource = readFileSync(
+    join(root, "src/lib/client-booking-plans.ts"),
+    "utf8"
+  )
+  const membershipWorker = bookingPlanSource.slice(
+    bookingPlanSource.indexOf("export async function processDueClientMembershipRebilling"),
+    bookingPlanSource.indexOf("async function scheduleProviderBookingPlanCancellation")
+  )
+  const backupToggleGuard = membershipWorker.indexOf(
+    "isBackupStripeRequestedForStudio(currentStudioRouting)"
+  )
+  const dueEvaluation = membershipWorker.indexOf("isMembershipRebillingDue")
+  const planClaim = membershipWorker.indexOf("clientBookingPlan.updateMany")
+  assert.ok(
+    backupToggleGuard >= 0 &&
+      dueEvaluation > backupToggleGuard &&
+      planClaim > dueEvaluation,
+    "backup mode must skip PRIMARY memberships before due-state checks or claim/retry writes"
+  )
+  assert.match(
+    membershipWorker,
+    /isBackupStripeMasterEnabled\(\)[\s\S]*studio: \{ backupStripeEnabled: false \}/,
+    "the membership claim must atomically reject a newly enabled backup toggle"
+  )
+  const providerBoundaryRead = membershipWorker.indexOf(
+    "const providerBoundaryStudioRouting = await db.studio.findUnique"
+  )
+  const providerVerification = membershipWorker.indexOf(
+    "await verifyStripeProcessorCanCharge",
+    providerBoundaryRead
+  )
+  assert.ok(
+    providerBoundaryRead > planClaim && providerVerification > providerBoundaryRead,
+    "the current HQ backup toggle must be re-read immediately before provider access"
+  )
+  assert.match(
+    membershipWorker,
+    /providerBoundaryStudioRouting[\s\S]*status: plan\.status[\s\S]*Membership renewal paused while backup Stripe is active/,
+    "a backup race must release the claim without advancing membership retry state"
+  )
 
   const customerSource = readFileSync(join(root, "src/lib/stripe-customers.ts"), "utf8")
   assert.match(customerSource, /stripeConnectedAccountId: stripeAccountScopeId/)

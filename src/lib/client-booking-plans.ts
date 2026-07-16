@@ -7,6 +7,8 @@ import {
   getStripeMetadata,
   getStripeRequestOptions,
   getStripeRuntime,
+  isBackupStripeMasterEnabled,
+  isBackupStripeRequestedForStudio,
   isStripeProcessorChargeEnabledForStudio,
   normalizeStripeProcessor,
   STRIPE_PROCESSOR_BACKUP,
@@ -495,6 +497,30 @@ export async function createFutureMembershipBookingReservation(
   })
   if (!currentPlan) {
     throw new Error("This membership is no longer available for future bookings")
+  }
+
+  const bookedClass = await tx.booking.findUnique({
+    where: { id: input.bookingId },
+    select: {
+      studioId: true,
+      clientId: true,
+      classSession: {
+        select: {
+          locationId: true,
+          startTime: true,
+        },
+      },
+    },
+  })
+  if (
+    !bookedClass ||
+    bookedClass.studioId !== input.studioId ||
+    bookedClass.clientId !== input.clientId ||
+    bookedClass.classSession.locationId !== (input.locationId || null) ||
+    bookedClass.classSession.startTime < input.reservation.intervalStart ||
+    bookedClass.classSession.startTime >= input.reservation.intervalEnd
+  ) {
+    throw new Error("This class is outside the reserved membership period")
   }
 
   const reservedCredits = await countFutureMembershipReservations(tx, {
@@ -2414,6 +2440,22 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       disabled += 1
       continue
     }
+    // HQ's backup toggle is an emergency stop for PRIMARY recurring charges,
+    // not just a router for new checkout attempts. Skip before due evaluation
+    // and before claiming the plan so an outage cannot advance retry state or
+    // cancel future membership reservations.
+    const currentStudioRouting = await db.studio.findUnique({
+      where: { id: plan.studioId },
+      select: { backupStripeEnabled: true },
+    })
+    if (
+      !currentStudioRouting ||
+      isBackupStripeRequestedForStudio(currentStudioRouting)
+    ) {
+      skipped += 1
+      disabled += 1
+      continue
+    }
     if (
       !isMembershipRebillingDue({
         status: plan.status,
@@ -2444,6 +2486,9 @@ export async function processDueClientMembershipRebilling(limit = 50) {
         id: plan.id,
         kind: "MEMBERSHIP",
         autoRenew: true,
+        ...(isBackupStripeMasterEnabled()
+          ? { studio: { backupStripeEnabled: false } }
+          : {}),
         OR: [
           { status: "active", nextChargeAt: { lte: now } },
           {
@@ -2682,6 +2727,48 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     )
     if (preflight.kind !== "WRITTEN") {
       skipped += 1
+      continue
+    }
+
+    // The HQ toggle may have changed after the worker's initial query and
+    // claim. Re-read it at the final provider boundary. If backup mode won the
+    // race, restore the prior plan state and close the provider-less local
+    // Payment without advancing retry/failure bookkeeping.
+    const providerBoundaryStudioRouting = await db.studio.findUnique({
+      where: { id: plan.studioId },
+      select: { backupStripeEnabled: true },
+    })
+    if (
+      !providerBoundaryStudioRouting ||
+      isBackupStripeRequestedForStudio(providerBoundaryStudioRouting)
+    ) {
+      await db.$transaction(async (tx) => {
+        await tx.clientBookingPlan.updateMany({
+          where: {
+            id: plan.id,
+            status: "billing",
+            lastBillingAttemptAt: now,
+          },
+          data: {
+            status: plan.status,
+            lastBillingAttemptAt: plan.lastBillingAttemptAt,
+            billingFailureMessage: plan.billingFailureMessage,
+          },
+        })
+        await tx.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: "PENDING",
+            stripePaymentIntentId: null,
+          },
+          data: {
+            status: "FAILED",
+            failureMessage: "Membership renewal paused while backup Stripe is active.",
+          },
+        })
+      })
+      skipped += 1
+      disabled += 1
       continue
     }
 

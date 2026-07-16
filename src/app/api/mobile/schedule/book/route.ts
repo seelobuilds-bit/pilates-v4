@@ -685,12 +685,12 @@ async function tryBookPaidClassWithSavedCard({
       where: {
         clientId: client.id,
         classSessionId: classSession.id,
+        status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
       },
-      select: { id: true, status: true },
-      orderBy: { createdAt: "desc" },
+      select: { id: true },
     })
 
-    if (existingBooking && existingBooking.status !== "CANCELLED" && existingBooking.status !== "NO_SHOW") {
+    if (existingBooking) {
       return { kind: "DUPLICATE" as const }
     }
 
@@ -1492,7 +1492,7 @@ export async function POST(request: NextRequest) {
       locationId: classSession.locationId,
     })
     const futureMembershipPreview =
-      bookingSelection.bookingType === "single" && body?.useCredit === true && availableCredits <= 0
+      bookingSelection.bookingType === "single" && body?.useCredit === true
         ? await resolveFutureMembershipBookingReservation(db, {
             studio,
             studioId: studio.id,
@@ -1514,161 +1514,14 @@ export async function POST(request: NextRequest) {
       where: {
         clientId,
         classSessionId: classSession.id,
+        status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
       },
       select: {
         id: true,
-        status: true,
       },
-      orderBy: { createdAt: "desc" },
     })
 
     if (existingBooking) {
-      if (existingBooking.status === "CANCELLED" || existingBooking.status === "NO_SHOW") {
-        const reactivationData: {
-          status: "CONFIRMED"
-          cancelledAt: null
-          cancellationReason: null
-          paidAmount?: number
-        } = {
-          status: "CONFIRMED",
-          cancelledAt: null,
-          cancellationReason: null,
-        }
-
-        if (bookingSelection.amountMinor > 0 && canUseCredit) {
-          reactivationData.paidAmount = bookingSelection.totalPrice
-        }
-
-        const reactivationDecision = await db.$transaction(async (tx) => {
-          await lockClassSession(tx, classSession.id)
-
-          const activeBookingCount = await tx.booking.count({
-            where: {
-              classSessionId: classSession.id,
-              status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
-            },
-          })
-
-          if (activeBookingCount >= classSession.capacity) {
-            return { kind: "FULL" as const }
-          }
-
-          let autoRenewPackPlanId: string | null = null
-          let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
-          if (bookingSelection.amountMinor > 0) {
-            const currentCredits = await getClientCreditBalance(tx, {
-              studio,
-              studioId: studio.id,
-              clientId: client.id,
-              locationId: classSession.locationId,
-            })
-
-            if (currentCredits <= 0) {
-              futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
-                studio,
-                studioId: studio.id,
-                clientId: client.id,
-                locationId: classSession.locationId,
-                classStartTime: classSession.startTime,
-              })
-              if (!futureMembershipReservation) {
-                return { kind: "NO_CREDIT" as const }
-              }
-            }
-
-            if (currentCredits === 1 && !futureMembershipReservation) {
-              const autoRenewPack = await findAutoRenewPackPlanForCreditBalance(tx, {
-                studio,
-                studioId: studio.id,
-                clientId: client.id,
-                locationId: classSession.locationId,
-              })
-              autoRenewPackPlanId = autoRenewPack?.id || null
-            }
-          }
-
-          const booking = await tx.booking.update({
-            where: { id: existingBooking.id },
-            data: reactivationData,
-          })
-
-          if (bookingSelection.amountMinor > 0 && futureMembershipReservation) {
-            await createFutureMembershipBookingReservation(tx, {
-              studio,
-              studioId: studio.id,
-              clientId: client.id,
-              locationId: classSession.locationId,
-              bookingId: booking.id,
-              reservation: futureMembershipReservation,
-              source: "mobile_client_booking",
-            })
-          } else if (bookingSelection.amountMinor > 0) {
-            const creditUpdate = await decrementClientCredit(tx, {
-              studio,
-              studioId: studio.id,
-              clientId: client.id,
-              locationId: classSession.locationId,
-              ledger: {
-                reason: "booking",
-                source: "mobile_client_booking",
-                bookingId: booking.id,
-              },
-            })
-
-            if (!creditUpdate.ok) {
-              return { kind: "NO_CREDIT" as const }
-            }
-          }
-
-          return { kind: "BOOKED" as const, booking, autoRenewPackPlanId }
-        })
-
-        if (reactivationDecision.kind === "FULL") {
-          return NextResponse.json({ error: "Class is full" }, { status: 409 })
-        }
-
-        if (reactivationDecision.kind === "NO_CREDIT") {
-          return NextResponse.json(
-            { error: "No class credits available. Please complete checkout to book this class." },
-            { status: 400 }
-          )
-        }
-
-        const reactivated = reactivationDecision.booking
-
-        try {
-          const targetUserIds = Array.from(new Set([studio.ownerId, classSession.teacher.userId]))
-          await sendMobilePushNotification({
-            studioId: studio.id,
-            userIds: targetUserIds,
-            category: "BOOKINGS",
-            title: "Booking reactivated",
-            body: `${client.firstName} ${client.lastName} rebooked ${classSession.classType.name} (${formatStartTime(classSession.startTime)})`,
-            data: {
-              type: "mobile_booking_reactivated",
-              bookingId: reactivated.id,
-              classSessionId: classSession.id,
-              clientId: client.id,
-            },
-          })
-        } catch (pushError) {
-          console.error("Mobile booking reactivated push failed:", pushError)
-        }
-
-        if (reactivationDecision.autoRenewPackPlanId) {
-          const renewalResult = await triggerClientPackAutoRenew(reactivationDecision.autoRenewPackPlanId)
-          if (!renewalResult.renewed) {
-            console.error("Mobile class pack auto-renew did not complete:", renewalResult)
-          }
-        }
-
-        void scheduleAutomationJobsForBookingCreated(reactivated.id).catch((automationError) => {
-          console.error("Failed to schedule automation jobs for reactivated booking:", automationError)
-        })
-
-        return NextResponse.json({ success: true, bookingId: reactivated.id, status: reactivated.status })
-      }
-
       return NextResponse.json({ error: "You are already booked in this class" }, { status: 409 })
     }
 
@@ -1741,9 +1594,28 @@ export async function POST(request: NextRequest) {
         return { kind: "FULL" as const }
       }
 
+      const concurrentExistingBooking = await tx.booking.findFirst({
+        where: {
+          clientId,
+          classSessionId: classSession.id,
+          status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+        },
+        select: { id: true },
+      })
+      if (concurrentExistingBooking) {
+        return { kind: "DUPLICATE" as const }
+      }
+
       let autoRenewPackPlanId: string | null = null
       let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
       if (bookingSelection.amountMinor > 0) {
+        futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: classSession.locationId,
+          classStartTime: classSession.startTime,
+        })
         const currentCredits = await getClientCreditBalance(tx, {
           studio,
           studioId: studio.id,
@@ -1751,17 +1623,8 @@ export async function POST(request: NextRequest) {
           locationId: classSession.locationId,
         })
 
-        if (currentCredits <= 0) {
-          futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
-            studio,
-            studioId: studio.id,
-            clientId,
-            locationId: classSession.locationId,
-            classStartTime: classSession.startTime,
-          })
-          if (!futureMembershipReservation) {
-            return { kind: "NO_CREDIT" as const }
-          }
+        if (!futureMembershipReservation && currentCredits <= 0) {
+          return { kind: "NO_CREDIT" as const }
         }
 
         if (currentCredits === 1 && !futureMembershipReservation) {
@@ -1822,6 +1685,10 @@ export async function POST(request: NextRequest) {
 
     if (bookingDecision.kind === "FULL") {
       return NextResponse.json({ error: "Class is full" }, { status: 409 })
+    }
+
+    if (bookingDecision.kind === "DUPLICATE") {
+      return NextResponse.json({ error: "You are already booked in this class" }, { status: 409 })
     }
 
     if (bookingDecision.kind === "NO_CREDIT") {

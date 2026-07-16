@@ -7,8 +7,10 @@ import {
   creditGrantPaymentEligibilityWhere,
   decrementClientCredit,
   decrementClientCreditGrant,
+  getCreditGrantEligibilitySnapshotMap,
   getClientCreditBalance,
   grantClientCredits,
+  isCreditGrantEligibilitySnapshotEligible,
   isCreditPaymentSnapshotEligible,
 } from "./location-scoped-credits"
 import {
@@ -431,7 +433,21 @@ export async function resolveExistingCreditFundingSnapshot(
     orderBy: [{ expiresAt: "asc" }, { grantedAt: "asc" }, { id: "asc" }],
     select: { id: true, remainingCredits: true },
   })
-  const grantIds = grants.flatMap((grant) =>
+  const creditGrantEvidenceById = await getCreditGrantEligibilitySnapshotMap(
+    tx,
+    grants.map((grant) => grant.id)
+  )
+  const eligibleGrants = grants.filter((grant) => {
+    const evidence = creditGrantEvidenceById.get(grant.id)
+    return Boolean(
+      evidence &&
+        isCreditGrantEligibilitySnapshotEligible(
+          evidence,
+          creditGrantEvidenceById
+        )
+    )
+  })
+  const grantIds = eligibleGrants.flatMap((grant) =>
     Array.from({ length: grant.remainingCredits }, () => grant.id)
   ).slice(0, requested)
   if (grantIds.length === requested) return { balance, grantIds }

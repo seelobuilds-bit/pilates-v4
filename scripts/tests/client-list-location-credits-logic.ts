@@ -98,6 +98,7 @@ async function runBehavioralChecks() {
   let activeWhere: unknown = null
   const tx = {
     clientCreditGrant: {
+      findMany: async () => [],
       groupBy: async (args: { _sum?: unknown; where: unknown }) => {
         if (args._sum) {
           activeWhere = args.where
@@ -183,10 +184,15 @@ async function runBehavioralChecks() {
   }, "inactive locations must not inflate usable totals or current location displays")
   assert.deepEqual(
     (activeWhere as {
-      AND: Array<{ paymentId?: { notIn?: string[] } }>
-    }).AND[1].paymentId?.notIn,
-    ["payment_fully_refunded"],
-    "the batched projection must exclude a ledger-proven full refund before summing"
+      AND: Array<{
+        OR?: Array<{ paymentId?: null | { notIn?: string[] } }>
+      }>
+    }).AND[1].OR,
+    [
+      { paymentId: null },
+      { paymentId: { notIn: ["payment_fully_refunded"] } },
+    ],
+    "the batched projection must exclude a proven full refund without hiding paymentless credits"
   )
 }
 

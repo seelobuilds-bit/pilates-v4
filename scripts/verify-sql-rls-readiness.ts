@@ -10,6 +10,7 @@ type Probe =
   | { kind: "index"; name: string }
   | { kind: "constraint"; name: string }
   | { kind: "validatedConstraint"; name: string }
+  | { kind: "constraintDefinitionIncludes"; name: string; fragment: string }
 
 type SqlReadinessCheck = {
   sqlFile: string
@@ -348,6 +349,22 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_booking_payment_settlement_plan.sql",
+    probes: [
+      { kind: "column", table: "Payment", column: "bookingSettlementPlan" },
+      { kind: "column", table: "Payment", column: "bookingSettlementPlanHash" },
+      {
+        kind: "validatedConstraint",
+        name: "Payment_bookingSettlementPlan_pair_check",
+      },
+      {
+        kind: "constraintDefinitionIncludes",
+        name: "Payment_bookingSettlementPlan_pair_check",
+        fragment: '"bookingSettlementPlanHash" IS NOT NULL',
+      },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_location_scoped_credits.sql",
     probes: [
       { kind: "column", table: "Studio", column: "locationScopedCreditsEnabled" },
@@ -492,6 +509,9 @@ function describeProbe(probe: Probe) {
   if (probe.kind === "enumValue") return `enum value ${probe.name}.${probe.value}`
   if (probe.kind === "index") return `index ${probe.name}`
   if (probe.kind === "validatedConstraint") return `validated constraint ${probe.name}`
+  if (probe.kind === "constraintDefinitionIncludes") {
+    return `constraint ${probe.name} containing ${probe.fragment}`
+  }
   return `constraint ${probe.name}`
 }
 
@@ -558,6 +578,18 @@ async function probeExists(probe: Probe) {
         FROM pg_constraint
         WHERE conname = ${probe.name}
           AND convalidated
+      ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  if (probe.kind === "constraintDefinitionIncludes") {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = ${probe.name}
+          AND position(${probe.fragment} IN pg_get_constraintdef(oid)) > 0
       ) AS ok
     `
     return rows[0]?.ok === true

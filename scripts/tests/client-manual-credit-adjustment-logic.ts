@@ -224,6 +224,7 @@ async function runBehavioralChecks() {
     clientCreditGrant: {
       create: async () => ({ id: "manual-grant" }),
       aggregate: async () => ({ _sum: { remainingCredits: 4 } }),
+      findMany: async () => [],
     },
     client: {
       update: async (args: { data: { credits: unknown } }) => {
@@ -261,6 +262,7 @@ async function runBehavioralChecks() {
 
   let grantSelectionCount = 0
   const lostDebitTx = {
+    $queryRaw: async () => [{ id: "one-credit-grant" }],
     clientCreditGrant: {
       findFirst: async () => {
         grantSelectionCount += 1
@@ -270,6 +272,31 @@ async function runBehavioralChecks() {
       },
       updateMany: async () => ({ count: 0 }),
       count: async () => 1,
+      findMany: async () => [
+        {
+          id: "one-credit-grant",
+          kind: "MANUAL",
+          status: "ACTIVE",
+          totalCredits: 1,
+          remainingCredits: 1,
+          startsAt: new Date("2026-01-01T00:00:00.000Z"),
+          expiresAt: null,
+          source: "manual",
+          metadata: null,
+          studioId: "riverflow",
+          studio: { locationScopedCreditsEnabled: false },
+          clientId: "client",
+          locationId: null,
+          paymentId: null,
+          clientBookingPlanId: null,
+          payment: null,
+          ledger: [],
+        },
+      ],
+    },
+    payment: {
+      findUnique: async () => null,
+      findMany: async () => [],
     },
   } as unknown as Parameters<typeof decrementClientCredit>[0]
 
@@ -286,6 +313,7 @@ async function runBehavioralChecks() {
   const reformedTx = {
     clientCreditGrant: {
       create: async () => ({ id: "reformed-grant" }),
+      findMany: async () => [],
       aggregate: async () => {
         reformedAggregateCalls += 1
         return { _sum: { remainingCredits: 6 } }
@@ -340,6 +368,7 @@ async function runBehavioralChecks() {
       create: async () => {
         replayMutationCount += 1
       },
+      findMany: async () => [],
     },
     client: {
       findFirst: async () => ({ id: "client" }),

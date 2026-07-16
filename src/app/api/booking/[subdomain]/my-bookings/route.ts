@@ -8,8 +8,10 @@ import {
 } from "@/lib/cancellation-policy"
 import { formatCurrency } from "@/lib/utils"
 import {
+  getCreditGrantEligibilitySnapshotMap,
   getCreditNotRestoredReason,
   hasRestorableCreditForUntrackedBooking,
+  isCreditGrantEligibilitySnapshotEligible,
 } from "@/lib/location-scoped-credits"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import {
@@ -99,13 +101,7 @@ export async function GET(
             id: true,
             delta: true,
             reason: true,
-            clientCreditGrant: {
-              select: {
-                status: true,
-                expiresAt: true,
-                payment: { select: { status: true } },
-              },
-            },
+            clientCreditGrantId: true,
           },
         },
         refunds: {
@@ -131,6 +127,15 @@ export async function GET(
         { createdAt: "desc" },
       ]
     })
+
+    const creditGrantEvidenceById = await getCreditGrantEligibilitySnapshotMap(
+      db,
+      bookings.flatMap((booking) =>
+        booking.creditLedger.flatMap((entry) =>
+          entry.clientCreditGrantId ? [entry.clientCreditGrantId] : []
+        )
+      )
+    )
 
     // Add cancellation policy info to each booking
     const bookingsWithPolicy = await Promise.all(bookings.map(async (booking) => {
@@ -272,8 +277,19 @@ export async function GET(
           // no Payment row is not safe evidence of a refundable Stripe charge.
           (!funding.hasLinkedPayment && (booking.paidAmount || 0) > 0)
         const originalCreditDebit = creditLedger.find((entry) => entry.delta < 0)
+        const originalGrant = originalCreditDebit?.clientCreditGrantId
+          ? creditGrantEvidenceById.get(originalCreditDebit.clientCreditGrantId) || null
+          : null
         const creditNotRestoredReason = getCreditNotRestoredReason(
-          originalCreditDebit?.clientCreditGrant || null,
+          originalGrant
+            ? {
+                ...originalGrant,
+                lineageEligible: isCreditGrantEligibilitySnapshotEligible(
+                  originalGrant,
+                  creditGrantEvidenceById
+                ),
+              }
+            : null,
           now
         )
         const spentCreditCanBeRestored =
