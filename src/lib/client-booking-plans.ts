@@ -32,7 +32,7 @@ import {
 
 type MembershipBookingTx = Pick<
   Prisma.TransactionClient,
-  "$queryRaw" | "booking" | "clientBookingPlan" | "clientCreditGrant" | "clientCreditLedger" | "clientLocationCreditBalance" | "client" | "payment" | "paymentRefund"
+  "$queryRaw" | "booking" | "clientBookingPlan" | "clientCreditGrant" | "clientCreditLedger" | "clientLocationCreditBalance" | "client" | "payment" | "paymentRefund" | "studio"
 >
 
 type BookingPlanWriteTx = Pick<
@@ -366,6 +366,51 @@ type FutureMembershipReservation = {
   remainingFutureCredits: number
 }
 
+type FutureMembershipReservationStudio = {
+  id: string
+  subdomain?: string | null
+  backupStripeEnabled?: boolean | null
+  stripeChargesEnabled?: boolean | null
+  locationScopedCreditsEnabled?: boolean | null
+}
+
+type FutureMembershipPlanPreview = FutureMembershipReservation & {
+  locationId: string | null
+  locationName: string | null
+  currentIntervalEnd: Date | null
+}
+
+function hasRunnableMembershipRenewalDetails(plan: {
+  pricePerCycle: number | null
+  stripePaymentMethodId: string | null
+  stripeConnectedAccountId: string | null
+  billingInterval: string | null
+  billingIntervalCount: number | null
+}) {
+  return Boolean(
+    plan.pricePerCycle &&
+      plan.pricePerCycle > 0 &&
+      plan.stripePaymentMethodId?.startsWith("pm_") &&
+      plan.stripeConnectedAccountId?.startsWith("acct_") &&
+      (plan.billingInterval === "week" || plan.billingInterval === "month") &&
+      plan.billingIntervalCount &&
+      plan.billingIntervalCount > 0
+  )
+}
+
+export function canOfferFutureMembershipReservations(
+  studio: FutureMembershipReservationStudio
+) {
+  if (!resolveInternalRebillingAccess(studio).ok) return false
+  return isStripeProcessorChargeEnabledForStudio(
+    STRIPE_PROCESSOR_PRIMARY,
+    {
+      backupStripeEnabled: studio.backupStripeEnabled === true,
+      stripeChargesEnabled: studio.stripeChargesEnabled,
+    }
+  )
+}
+
 async function countFutureMembershipReservations(
   tx: Pick<Prisma.TransactionClient, "clientCreditLedger">,
   input: {
@@ -395,20 +440,20 @@ async function countFutureMembershipReservations(
   })
 }
 
-export async function resolveFutureMembershipBookingReservation(
+export async function listAvailableFutureMembershipCreditPlans(
   tx: Pick<Prisma.TransactionClient, "clientBookingPlan" | "clientCreditLedger">,
   input: {
-    studio: { locationScopedCreditsEnabled?: boolean | null }
+    studio: FutureMembershipReservationStudio
     studioId: string
     clientId: string
     locationId?: string | null
-    classStartTime: Date
     now?: Date
   }
-): Promise<FutureMembershipReservation | null> {
+): Promise<FutureMembershipPlanPreview[]> {
   const now = input.now || new Date()
+  if (!canOfferFutureMembershipReservations(input.studio)) return []
+
   const locationScoped = usesLocationScopedCredits(input.studio)
-  if (locationScoped && !input.locationId) return null
 
   const plans = await tx.clientBookingPlan.findMany({
     where: {
@@ -419,25 +464,47 @@ export async function resolveFutureMembershipBookingReservation(
       autoRenew: true,
       creditsPerInterval: { gt: 0 },
       nextChargeAt: { gt: now },
-      ...(locationScoped ? { locationId: input.locationId || null } : {}),
+      stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+      stripeSubscriptionId: null,
+      pricePerCycle: { gt: 0 },
+      stripePaymentMethodId: { not: null },
+      stripeConnectedAccountId: { not: null },
+      billingInterval: { in: ["week", "month"] },
+      billingIntervalCount: { gt: 0 },
+      ...(locationScoped && input.locationId ? { locationId: input.locationId } : {}),
     },
     orderBy: { nextChargeAt: "asc" },
     select: {
       id: true,
       title: true,
+      locationId: true,
+      locationName: true,
       creditsPerInterval: true,
+      currentIntervalEnd: true,
       nextChargeAt: true,
       billingInterval: true,
       billingIntervalCount: true,
+      pricePerCycle: true,
+      stripePaymentMethodId: true,
+      stripeConnectedAccountId: true,
       metadata: true,
     },
   })
 
+  const availablePlans: FutureMembershipPlanPreview[] = []
   for (const plan of plans) {
+    if (!hasRunnableMembershipRenewalDetails(plan)) continue
     const interval = resolveNextMembershipInterval(plan)
     if (!interval || !plan.creditsPerInterval) continue
-    if (isPauseForInterval(readMembershipPauseState(plan.metadata), interval.intervalStart, interval.intervalEnd)) continue
-    if (input.classStartTime < interval.intervalStart || input.classStartTime >= interval.intervalEnd) continue
+    if (
+      isPauseForInterval(
+        readMembershipPauseState(plan.metadata),
+        interval.intervalStart,
+        interval.intervalEnd
+      )
+    ) {
+      continue
+    }
 
     const reservedCredits = await countFutureMembershipReservations(tx, {
       studioId: input.studioId,
@@ -449,14 +516,53 @@ export async function resolveFutureMembershipBookingReservation(
     const remainingFutureCredits = plan.creditsPerInterval - reservedCredits
     if (remainingFutureCredits <= 0) continue
 
-    return {
+    availablePlans.push({
       planId: plan.id,
       planTitle: plan.title,
+      locationId: plan.locationId,
+      locationName: plan.locationName,
+      currentIntervalEnd: plan.currentIntervalEnd,
       intervalStart: interval.intervalStart,
       intervalEnd: interval.intervalEnd,
       creditsPerInterval: plan.creditsPerInterval,
       reservedCredits,
       remainingFutureCredits,
+    })
+  }
+
+  return availablePlans
+}
+
+export async function resolveFutureMembershipBookingReservation(
+  tx: Pick<Prisma.TransactionClient, "clientBookingPlan" | "clientCreditLedger">,
+  input: {
+    studio: FutureMembershipReservationStudio
+    studioId: string
+    clientId: string
+    locationId?: string | null
+    classStartTime: Date
+    now?: Date
+  }
+): Promise<FutureMembershipReservation | null> {
+  if (usesLocationScopedCredits(input.studio) && !input.locationId) return null
+  const plans = await listAvailableFutureMembershipCreditPlans(tx, input)
+
+  for (const plan of plans) {
+    if (
+      input.classStartTime < plan.intervalStart ||
+      input.classStartTime >= plan.intervalEnd
+    ) {
+      continue
+    }
+
+    return {
+      planId: plan.planId,
+      planTitle: plan.planTitle,
+      intervalStart: plan.intervalStart,
+      intervalEnd: plan.intervalEnd,
+      creditsPerInterval: plan.creditsPerInterval,
+      reservedCredits: plan.reservedCredits,
+      remainingFutureCredits: plan.remainingFutureCredits,
     }
   }
 
@@ -466,7 +572,7 @@ export async function resolveFutureMembershipBookingReservation(
 export async function createFutureMembershipBookingReservation(
   tx: MembershipBookingTx,
   input: {
-    studio: { locationScopedCreditsEnabled?: boolean | null }
+    studio: FutureMembershipReservationStudio
     studioId: string
     clientId: string
     locationId?: string | null
@@ -482,6 +588,22 @@ export async function createFutureMembershipBookingReservation(
   await tx.$queryRaw(
     Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${input.reservation.planId} AND "studioId" = ${input.studioId} AND "clientId" = ${input.clientId} FOR UPDATE`
   )
+  const currentStudio = await tx.studio.findUnique({
+    where: { id: input.studioId },
+    select: {
+      id: true,
+      subdomain: true,
+      backupStripeEnabled: true,
+      stripeChargesEnabled: true,
+      locationScopedCreditsEnabled: true,
+    },
+  })
+  if (
+    !currentStudio ||
+    !canOfferFutureMembershipReservations(currentStudio)
+  ) {
+    throw new Error("This membership is no longer available for future bookings")
+  }
   const currentPlan = await tx.clientBookingPlan.findFirst({
     where: {
       id: input.reservation.planId,
@@ -492,10 +614,36 @@ export async function createFutureMembershipBookingReservation(
       autoRenew: true,
       creditsPerInterval: input.reservation.creditsPerInterval,
       nextChargeAt: input.reservation.intervalStart,
+      stripeProcessor: STRIPE_PROCESSOR_PRIMARY,
+      stripeSubscriptionId: null,
+      pricePerCycle: { gt: 0 },
+      stripePaymentMethodId: { not: null },
+      stripeConnectedAccountId: { not: null },
+      billingInterval: { in: ["week", "month"] },
+      billingIntervalCount: { gt: 0 },
+      ...(usesLocationScopedCredits(currentStudio)
+        ? { locationId: input.locationId || null }
+        : {}),
     },
-    select: { id: true },
+    select: {
+      id: true,
+      pricePerCycle: true,
+      stripePaymentMethodId: true,
+      stripeConnectedAccountId: true,
+      billingInterval: true,
+      billingIntervalCount: true,
+      metadata: true,
+    },
   })
-  if (!currentPlan) {
+  if (
+    !currentPlan ||
+    !hasRunnableMembershipRenewalDetails(currentPlan) ||
+    isPauseForInterval(
+      readMembershipPauseState(currentPlan.metadata),
+      input.reservation.intervalStart,
+      input.reservation.intervalEnd
+    )
+  ) {
     throw new Error("This membership is no longer available for future bookings")
   }
 
@@ -535,7 +683,7 @@ export async function createFutureMembershipBookingReservation(
   }
 
   const balanceAfter = await getClientCreditBalance(tx, {
-    studio: input.studio,
+    studio: currentStudio,
     studioId: input.studioId,
     clientId: input.clientId,
     locationId: input.locationId,
@@ -2527,10 +2675,23 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     }
     claimed += 1
 
+    // The due-plan query is only a candidate snapshot. A pause can commit while
+    // this claim waits for the plan row, so re-read metadata after the claim has
+    // committed before deciding whether this interval may be charged.
+    const claimedPlanState = await db.clientBookingPlan.findUnique({
+      where: { id: plan.id },
+      select: { metadata: true },
+    })
+    if (!claimedPlanState) {
+      skipped += 1
+      continue
+    }
+    const claimedPlanMetadata = claimedPlanState.metadata
+
     const plannedInterval = resolveMembershipBillingAttemptInterval(plan)
     const attempt = plannedInterval
       ? resolveMembershipRebillingAttempt({
-          metadata: plan.metadata,
+          metadata: claimedPlanMetadata,
           intervalStart: plannedInterval.intervalStart,
           now,
         })
@@ -2538,7 +2699,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
     if (attempt?.isRetry) retrying += 1
 
     const scheduledPause = plannedInterval
-      ? readMembershipPauseState(plan.metadata)
+      ? readMembershipPauseState(claimedPlanMetadata)
       : null
     if (
       plannedInterval?.intervalEnd &&
@@ -2572,7 +2733,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
             lastBillingAttemptAt: now,
             failedBillingAt: null,
             billingFailureMessage: null,
-            metadata: mergeMembershipPauseState(plan.metadata, null),
+            metadata: mergeMembershipPauseState(claimedPlanMetadata, null),
           },
         })
         return cancelledIds
@@ -2606,7 +2767,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
       }
 
       const failure = buildMembershipFailureState({
-        metadata: plan.metadata,
+        metadata: claimedPlanMetadata,
         intervalStart: plannedInterval.intervalStart,
         now,
         message,
@@ -2625,7 +2786,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
           billingFailureMessage: failure.finalFailure
             ? `${message} All ${MEMBERSHIP_REBILL_MAX_RETRIES} retries have been exhausted.`
             : `${message} Retry ${failure.state.failedAttempts} of ${MEMBERSHIP_REBILL_MAX_RETRIES} will run on ${failure.state.nextRetryAt}.`,
-          metadata: mergeMembershipRebillingState(plan.metadata, failure.state),
+          metadata: mergeMembershipRebillingState(claimedPlanMetadata, failure.state),
         },
       })
       if (planUpdate.count !== 1) {
@@ -3070,7 +3231,7 @@ export async function processDueClientMembershipRebilling(limit = 50) {
           lastBillingAttemptAt: now,
           failedBillingAt: null,
           billingFailureMessage: null,
-          metadata: mergeMembershipRebillingState(plan.metadata, null),
+          metadata: mergeMembershipRebillingState(currentPlan.metadata, null),
           ...settledRenewalPlanLifecycle(currentPlan, "MEMBERSHIP", now),
         }
         await tx.clientBookingPlan.update({
@@ -3236,6 +3397,11 @@ export async function cancelClientBookingPlan(input: {
       clientId: input.clientId,
       studioId: input.studioId,
     },
+    include: {
+      studio: {
+        select: { locationScopedCreditsEnabled: true },
+      },
+    },
   })
 
   if (!bookingPlan) {
@@ -3294,12 +3460,49 @@ export async function cancelClientBookingPlan(input: {
         nextChargeAt: alreadyCancelled ? currentPlan.nextChargeAt : accessUntil,
       },
     })
-    return { alreadyCancelled, accessUntil, kind: currentPlan.kind }
+    const futureIntervalStart =
+      currentPlan.kind === "MEMBERSHIP"
+        ? currentPlan.nextChargeAt || currentPlan.currentIntervalEnd
+        : null
+    const futureIntervalEnd =
+      futureIntervalStart &&
+      currentPlan.billingInterval &&
+      currentPlan.billingIntervalCount
+        ? addBillingInterval(
+            futureIntervalStart,
+            currentPlan.billingInterval,
+            currentPlan.billingIntervalCount
+          )
+        : null
+    return {
+      alreadyCancelled,
+      accessUntil,
+      kind: currentPlan.kind,
+      futureIntervalStart,
+      futureIntervalEnd,
+    }
   })
 
   if (!cancellation) {
     return { ok: false as const, code: "not_found" as const }
   }
+
+  const cancelledFutureBookingIds =
+    cancellation.kind === "MEMBERSHIP" && cancellation.futureIntervalStart
+      ? await db.$transaction((tx) =>
+          cancelFutureMembershipReservationBookings(tx, {
+            studio: bookingPlan.studio,
+            studioId: bookingPlan.studioId,
+            clientId: bookingPlan.clientId,
+            planId: bookingPlan.id,
+            intervalStart: cancellation.futureIntervalStart!,
+            intervalEnd: cancellation.futureIntervalEnd,
+            reason: "Membership renewal was cancelled by the client.",
+            source: "membership_client_cancellation",
+          })
+        )
+      : []
+  scheduleCancelledReservationJobs(cancelledFutureBookingIds)
 
   await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
 
@@ -3307,6 +3510,7 @@ export async function cancelClientBookingPlan(input: {
     ok: true as const,
     alreadyCancelled: cancellation.alreadyCancelled,
     accessUntil: cancellation.accessUntil,
+    cancelledFutureBookings: cancelledFutureBookingIds.length,
     message:
       cancellation.alreadyCancelled
         ? cancellation.kind === "PACK"
@@ -3343,56 +3547,90 @@ export async function pauseClientBookingPlan(input: {
     return { ok: false as const, code: "not_found" as const }
   }
 
-  if (bookingPlan.status !== "active" || !bookingPlan.autoRenew) {
-    return { ok: false as const, code: "not_active" as const }
-  }
+  const pauseResult = await db.$transaction(async (tx) => {
+    // Reservation creation locks this same plan before its final eligibility
+    // check. Taking that lock first means a concurrent booking either commits
+    // before this pause and is visible to post-commit cleanup, or sees the
+    // committed pause and rolls back.
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${bookingPlan.id} AND "studioId" = ${input.studioId} AND "clientId" = ${input.clientId} FOR UPDATE`
+    )
+    const currentPlan = await tx.clientBookingPlan.findFirst({
+      where: {
+        id: bookingPlan.id,
+        studioId: input.studioId,
+        clientId: input.clientId,
+        kind: "MEMBERSHIP",
+      },
+    })
+    if (!currentPlan) return { kind: "not_found" as const }
+    if (currentPlan.status !== "active" || !currentPlan.autoRenew) {
+      return { kind: "not_active" as const }
+    }
 
-  const pauseWindow = resolveMembershipPauseWindow({
-    nextChargeAt: bookingPlan.nextChargeAt,
-    billingInterval: bookingPlan.billingInterval,
-    billingIntervalCount: bookingPlan.billingIntervalCount,
-    periodOffset: input.periodOffset,
+    const pauseWindow = resolveMembershipPauseWindow({
+      nextChargeAt: currentPlan.nextChargeAt,
+      billingInterval: currentPlan.billingInterval,
+      billingIntervalCount: currentPlan.billingIntervalCount,
+      periodOffset: input.periodOffset,
+    })
+    if (!pauseWindow) return { kind: "missing_billing_period" as const }
+
+    const pauseState: MembershipPauseState = {
+      intervalStart: pauseWindow.intervalStart.toISOString(),
+      intervalEnd: pauseWindow.intervalEnd.toISOString(),
+      requestedAt: new Date().toISOString(),
+      periodOffset: pauseWindow.periodOffset,
+      reason: input.reason || "Client requested membership pause",
+    }
+    await tx.clientBookingPlan.update({
+      where: { id: currentPlan.id },
+      data: {
+        metadata: mergeMembershipPauseState(currentPlan.metadata, pauseState),
+        billingFailureMessage: null,
+      },
+    })
+    return {
+      kind: "paused" as const,
+      pauseWindow,
+      pauseState,
+    }
   })
 
-  if (!pauseWindow) {
+  if (pauseResult.kind === "not_found") {
+    return { ok: false as const, code: "not_found" as const }
+  }
+  if (pauseResult.kind === "not_active") {
+    return { ok: false as const, code: "not_active" as const }
+  }
+  if (pauseResult.kind === "missing_billing_period") {
     return { ok: false as const, code: "missing_billing_period" as const }
   }
 
-  const pauseState: MembershipPauseState = {
-    intervalStart: pauseWindow.intervalStart.toISOString(),
-    intervalEnd: pauseWindow.intervalEnd.toISOString(),
-    requestedAt: new Date().toISOString(),
-    periodOffset: pauseWindow.periodOffset,
-    reason: input.reason || "Client requested membership pause",
-  }
-
-  const cancelledBookingIds = await db.$transaction(async (tx) => {
-    const cancelledIds = await cancelFutureMembershipReservationBookings(tx, {
+  // Commit the pause before taking Booking locks. Renewal settlement locks
+  // reservation bookings before it locks the plan, so nesting cleanup inside
+  // the plan transaction would invert that order and could deadlock after a
+  // successful Stripe charge. Once the pause is committed, an earlier creator
+  // is visible to this cleanup and a later creator fails its locked pause check.
+  const cancelledBookingIds = await db.$transaction((tx) =>
+    cancelFutureMembershipReservationBookings(tx, {
       studio: bookingPlan.studio,
       studioId: bookingPlan.studioId,
       clientId: bookingPlan.clientId,
       planId: bookingPlan.id,
-      intervalStart: pauseWindow.intervalStart,
-      intervalEnd: pauseWindow.intervalEnd,
+      intervalStart: pauseResult.pauseWindow.intervalStart,
+      intervalEnd: pauseResult.pauseWindow.intervalEnd,
       reason: "Membership paused for this billing period.",
       source: "membership_client_pause",
     })
-    await tx.clientBookingPlan.update({
-      where: { id: bookingPlan.id },
-      data: {
-        metadata: mergeMembershipPauseState(bookingPlan.metadata, pauseState),
-        billingFailureMessage: null,
-      },
-    })
-    return cancelledIds
-  })
+  )
   scheduleCancelledReservationJobs(cancelledBookingIds)
   await resyncMembershipExpiringAutomationJobsForClient(input.studioId, input.clientId)
 
   return {
     ok: true as const,
-    pause: pauseState,
+    pause: pauseResult.pauseState,
     cancelledFutureBookings: cancelledBookingIds.length,
-    message: `Membership billing will pause from ${pauseWindow.intervalStart.toISOString()} to ${pauseWindow.intervalEnd.toISOString()}.`,
+    message: `Membership billing will pause from ${pauseResult.pauseWindow.intervalStart.toISOString()} to ${pauseResult.pauseWindow.intervalEnd.toISOString()}.`,
   }
 }

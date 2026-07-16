@@ -293,6 +293,10 @@ function jsonObject(value: unknown): Record<string, unknown> | null {
     : null
 }
 
+function isManualMembershipTopUpMetadata(value: unknown) {
+  return jsonObject(value)?.manualMembershipTopUp === true
+}
+
 function paymentReferenceIsEligible(
   paymentId: string | null,
   payment: CreditPaymentEligibilitySnapshot | null
@@ -1327,6 +1331,7 @@ export async function decrementClientCredit(
       remainingCredits: true,
       clientBookingPlanId: true,
       paymentId: true,
+      metadata: true,
     },
   })
 
@@ -1363,7 +1368,10 @@ export async function decrementClientCredit(
       ? await reconcileFastBalanceWithActiveGrants(tx, input)
       : fastBalanceAfter
 
-    if (grant.clientBookingPlanId) {
+    if (
+      grant.clientBookingPlanId &&
+      !isManualMembershipTopUpMetadata(grant.metadata)
+    ) {
       await tx.clientBookingPlan.update({
         where: { id: grant.clientBookingPlanId },
         data: { creditsUsedInInterval: { increment: 1 } },
@@ -1508,6 +1516,7 @@ export async function decrementClientCreditGrant(
       remainingCredits: true,
       clientBookingPlanId: true,
       paymentId: true,
+      metadata: true,
     },
   })
 
@@ -1540,7 +1549,10 @@ export async function decrementClientCreditGrant(
     ? await reconcileFastBalanceWithActiveGrants(tx, input)
     : fastBalanceAfter
 
-  if (grant.clientBookingPlanId) {
+  if (
+    grant.clientBookingPlanId &&
+    !isManualMembershipTopUpMetadata(grant.metadata)
+  ) {
     await tx.clientBookingPlan.update({
       where: { id: grant.clientBookingPlanId },
       data: { creditsUsedInInterval: { increment: 1 } },
@@ -1674,6 +1686,7 @@ export async function reverseClientCreditDebitForBooking(
   let balanceAfter: number
   let grantId: string | null = null
   let clientBookingPlanId = debit.clientBookingPlanId
+  let adjustsMembershipUsageCounter = true
   let locationId = debit.locationId
   let creditNotRestoredReason: CreditNotRestoredReason | null = null
   const now = input.now || new Date()
@@ -1705,6 +1718,7 @@ export async function reverseClientCreditDebitForBooking(
 
     grantId = grant.id
     clientBookingPlanId = grant.clientBookingPlanId || clientBookingPlanId
+    adjustsMembershipUsageCounter = !isManualMembershipTopUpMetadata(grant.metadata)
     locationId = grant.locationId
 
     creditNotRestoredReason = getCreditNotRestoredReason(
@@ -1783,7 +1797,7 @@ export async function reverseClientCreditDebitForBooking(
     })
   }
 
-  if (clientBookingPlanId && restoredAmount > 0) {
+  if (clientBookingPlanId && restoredAmount > 0 && adjustsMembershipUsageCounter) {
     await tx.clientBookingPlan.updateMany({
       where: {
         id: clientBookingPlanId,

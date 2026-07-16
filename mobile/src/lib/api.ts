@@ -588,11 +588,19 @@ export const mobileApi = {
     })
   },
 
-  bookClass(token: string, classSessionId: string) {
+  bookClass(
+    token: string,
+    classSessionId: string,
+    options: { useCredit: boolean; futureMembershipPlanId?: string | null }
+  ) {
     return request<{ success: boolean; bookingId?: string; status?: string }>("/api/mobile/schedule/book", {
       method: "POST",
       token,
-      body: JSON.stringify({ classSessionId }),
+      body: JSON.stringify({
+        classSessionId,
+        useCredit: options.useCredit,
+        futureMembershipPlanId: options.futureMembershipPlanId || null,
+      }),
     })
   },
 

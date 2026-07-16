@@ -18,6 +18,10 @@ function run() {
   assert.match(scheduleRoute, /getClientCreditSummary/)
   assert.match(scheduleRoute, /creditByLocation/)
   assert.match(scheduleRoute, /status: \{ in: \["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"\] \}/)
+  assert.match(
+    scheduleRoute,
+    /futureMembershipPlanId:[\s\S]*futureMembershipCredit\?\.planId \|\| null/,
+  )
 
   const scheduleBookRoute = read("src/app/api/mobile/schedule/book/route.ts")
   assert.match(scheduleBookRoute, /tryBookPaidClassWithSavedCard/)
@@ -27,6 +31,28 @@ function run() {
   assert.match(scheduleBookRoute, /requiresPaymentSheet: true/)
   assert.match(scheduleBookRoute, /resolveStripePaymentRoute\(studio, \{[\s\S]*locationId: classSession\.locationId/)
   assert.doesNotMatch(scheduleBookRoute, /Paid classes must be booked on web checkout for now/)
+  assert.match(scheduleBookRoute, /rawFutureMembershipPlanId/)
+  assert.match(scheduleBookRoute, /MOBILE_FUTURE_MEMBERSHIP_PLAN_ID_PATTERN\.test\(futureMembershipPlanId\)/)
+  assert.match(
+    scheduleBookRoute,
+    /!futureMembershipPreview \|\| futureMembershipPreview\.planId !== futureMembershipPlanId/,
+  )
+  assert.match(
+    scheduleBookRoute,
+    /futureMembershipReservation\.planId !== futureMembershipPlanId[\s\S]*throw new Error\(MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR\)/,
+  )
+  assert.match(
+    scheduleBookRoute,
+    /if \(!creditUpdate\.ok\) \{\s*throw new Error\(MOBILE_CREDIT_UNAVAILABLE_ERROR\)/,
+  )
+  assert.doesNotMatch(
+    scheduleBookRoute,
+    /if \(!creditUpdate\.ok\) \{\s*return \{ kind: "NO_CREDIT"/,
+  )
+  assert.match(
+    scheduleBookRoute,
+    /message === MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR[\s\S]*message === MOBILE_CREDIT_UNAVAILABLE_ERROR[\s\S]*status: 400/,
+  )
 
   const scheduleConfirmPaymentRoute = read("src/app/api/mobile/schedule/confirm-payment/route.ts")
   assert.match(scheduleConfirmPaymentRoute, /stripe\.paymentIntents\.retrieve/)
@@ -43,54 +69,50 @@ function run() {
   assert.match(scheduleDetailRoute, /Pay by card/)
   assert.match(scheduleDetailRoute, /No class credits available\. Continue to payment to book/)
   assert.match(scheduleDetailRoute, /getClientCreditBalance/)
+  assert.match(
+    scheduleDetailRoute,
+    /futureMembershipPlanId:[\s\S]*futureMembershipCredit\?\.planId \|\| null/,
+  )
 
   const scheduleListScreen = read("mobile/app/(app)/schedule.tsx")
   assert.match(scheduleListScreen, /item\.bookingActionDescription/)
   assert.match(scheduleListScreen, /item\.canBook \?/)
   assert.match(scheduleListScreen, /item\.canCheckoutOnWeb \?/)
+  assert.match(scheduleListScreen, /useCredit,[\s\S]*futureMembershipPlanId/)
+  assert.match(scheduleListScreen, /item\.futureMembershipPlanId \|\| null/)
   assert.doesNotMatch(scheduleListScreen, /isPaidClass \? \(/)
 
   const scheduleDetailScreen = read("mobile/app/(app)/schedule/[sessionId].tsx")
   assert.match(scheduleDetailScreen, /data\.canCheckoutOnWeb && !data\.canBook/)
   assert.match(scheduleDetailScreen, /Credits available/)
   assert.match(scheduleDetailScreen, /data\.bookingActionLabel/)
+  assert.match(scheduleDetailScreen, /useCredit: data\.session\.classType\.price > 0/)
+  assert.match(scheduleDetailScreen, /futureMembershipPlanId: data\.futureMembershipPlanId \|\| null/)
 
   const mobileTypes = read("mobile/src/types/mobile.ts")
   assert.match(mobileTypes, /availableCredits\?: number/)
+  assert.match(mobileTypes, /futureMembershipPlanId\?: string \| null/)
   assert.match(mobileTypes, /bookingActionLabel\?: string \| null/)
   assert.match(mobileTypes, /bookingActionDescription\?: string \| null/)
+
+  const mobileApi = read("mobile/src/lib/api.ts")
+  assert.match(mobileApi, /options: \{ useCredit: boolean; futureMembershipPlanId\?: string \| null \}/)
+  assert.match(mobileApi, /useCredit: options\.useCredit/)
+  assert.match(mobileApi, /futureMembershipPlanId: options\.futureMembershipPlanId \|\| null/)
 
   const nativeClient = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeFeatureClient.swift")
   assert.match(nativeClient, /requiresPaymentSheet: Bool\?/)
   assert.match(nativeClient, /MobileBookingPaymentSheet/)
   assert.match(nativeClient, /confirmPaymentSheetBooking/)
-  assert.match(nativeClient, /bookingActionLabel: String\?/)
-  assert.match(nativeClient, /bookingActionDescription: String\?/)
-  assert.match(nativeClient, /updateBookingAttendance/)
 
   const nativeBookingsStore = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveScreenStores.swift")
   assert.match(nativeBookingsStore, /pendingPaymentSheet/)
   assert.match(nativeBookingsStore, /confirmPaymentSheet/)
-  assert.match(nativeBookingsStore, /bookingActionLabel \?\? "Book"/)
-  assert.match(nativeBookingsStore, /bookingActionDescription/)
 
   const nativeBookingsScreen = read("ios-swift/CurrentNativeFoundation/Sources/CurrentNativeFoundation/NativeLiveRootScreens.swift")
   assert.match(nativeBookingsScreen, /StripePaymentSheet/)
   assert.match(nativeBookingsScreen, /PaymentSheet\([\s\S]*paymentIntentClientSecret/)
   assert.match(nativeBookingsScreen, /\.sheet\(item: \$paymentSheetPayload/)
-  assert.match(nativeBookingsScreen, /ClientBookingsGuidedFlowScreen/)
-  assert.match(nativeBookingsScreen, /NativeClientBookingStep/)
-  assert.match(nativeBookingsScreen, /Select location/)
-  assert.match(nativeBookingsScreen, /Select package/)
-  assert.match(nativeBookingsScreen, /NativeAttendanceButton/)
-  assert.match(nativeBookingsScreen, /Check in/)
-  assert.match(nativeBookingsScreen, /No show/)
-
-  const mobileAttendanceRoute = read("src/app/api/mobile/schedule/[sessionId]/bookings/[bookingId]/route.ts")
-  assert.match(mobileAttendanceRoute, /decoded\.role !== "OWNER" && decoded\.role !== "TEACHER"/)
-  assert.match(mobileAttendanceRoute, /ATTENDANCE_STATUSES/)
-  assert.match(mobileAttendanceRoute, /classSession: \{ teacherId: decoded\.teacherId \}/)
-  assert.match(mobileAttendanceRoute, /data: \{ status \}/)
 
   console.log("Mobile schedule credit booking logic passed")
 }

@@ -9,7 +9,7 @@ import {
   STRIPE_PROCESSOR_BACKUP,
   STRIPE_PROCESSOR_PRIMARY,
 } from "@/lib/stripe-payment-processor"
-import { resolveMembershipRemainingCredits } from "./membership-credit-projection"
+import { resolveMembershipCreditProjection } from "./membership-credit-projection"
 import { creditGrantPaymentEligibilityWhere } from "@/lib/location-scoped-credits"
 import { privateJson } from "@/lib/private-api-response"
 
@@ -342,9 +342,11 @@ export async function GET(
                 orderBy: [{ startsAt: "desc" }, { grantedAt: "desc" }, { id: "desc" }],
                 select: {
                   status: true,
+                  totalCredits: true,
                   remainingCredits: true,
                   startsAt: true,
                   expiresAt: true,
+                  metadata: true,
                   payment: {
                     select: {
                       amount: true,
@@ -367,9 +369,9 @@ export async function GET(
                 },
               })
             : null
-        const membershipRemainingCredits =
+        const membershipCreditProjection =
           plan.kind === "MEMBERSHIP"
-              ? resolveMembershipRemainingCredits({
+              ? resolveMembershipCreditProjection({
                 plan,
                 currentGrants: currentMembershipGrants || [],
                 now,
@@ -413,8 +415,12 @@ export async function GET(
             plan.kind === "PACK"
               ? packRemainingCredits?._sum.remainingCredits ?? 0
               : plan.kind === "MEMBERSHIP"
-                ? membershipRemainingCredits
+                ? membershipCreditProjection?.remainingCredits ?? 0
                 : null,
+          currentIntervalBonusCredits:
+            membershipCreditProjection?.currentIntervalBonusCredits ?? 0,
+          currentIntervalCreditAllowance:
+            membershipCreditProjection?.currentIntervalCreditAllowance ?? creditsPerInterval,
           nextIntervalStart,
           nextIntervalEnd,
           nextIntervalReservedCredits,

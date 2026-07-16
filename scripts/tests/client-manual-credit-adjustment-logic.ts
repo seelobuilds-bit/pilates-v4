@@ -6,6 +6,7 @@ import {
   applyManualCreditAdjustment,
   ManualCreditAdjustmentError,
   parseManualCreditDelta,
+  parseManualCreditType,
 } from "../../src/lib/manual-credit-adjustment"
 
 const repoRoot = process.cwd()
@@ -58,8 +59,48 @@ assert.match(
 )
 assert.match(
   manualAdjustment,
-  /kind: ClientCreditGrantKind\.MANUAL/,
+  /ClientCreditGrantKind\.MANUAL/,
   "Positive owner adjustments should create manual credit grants"
+)
+assert.match(
+  creditRoute,
+  /parseManualCreditType\(body\.creditType\)[\s\S]*creditType,[\s\S]*membershipPlanId,/,
+  "Owner adjustments should parse and forward the explicit credit target"
+)
+assert.match(
+  creditRoute,
+  /body\.membershipPlanId !== undefined &&[\s\S]*body\.membershipPlanId !== null &&[\s\S]*typeof body\.membershipPlanId !== "string"/,
+  "A null membership selection should remain a valid general-credit request"
+)
+assert.match(
+  manualAdjustment,
+  /kind: membershipGrantPlan[\s\S]*ClientCreditGrantKind\.MEMBERSHIP[\s\S]*ClientCreditGrantKind\.MANUAL/,
+  "Owner membership additions should create membership grants without changing general grants"
+)
+assert.match(
+  manualAdjustment,
+  /clientBookingPlanId: membershipGrantPlan\?\.id \|\| null/,
+  "A studio-added membership credit should retain exact plan lineage"
+)
+assert.match(
+  manualAdjustment,
+  /startsAt: membershipGrantPlan \? now : null,[\s\S]*expiresAt: membershipGrantPlan\?\.expiresAt \|\| null/,
+  "A studio-added membership credit should be bounded to the current membership period"
+)
+assert.match(
+  manualAdjustment,
+  /status: \{ in: \["active", "ending"\] \}[\s\S]*membershipPlan\.locationId !== location\?\.id/,
+  "Membership credit validation should require a current plan in the selected location"
+)
+assert.match(
+  manualAdjustment,
+  /existingCreditType !== creditType[\s\S]*existingLocationId !== \(location\?\.id \|\| null\)[\s\S]*existingPlanId !== membershipPlanId/,
+  "Operation replay checks should cover credit type, location, and membership plan"
+)
+assert.match(
+  manualAdjustment,
+  /input\.source !== "studio_manual_credit_adjustment" \|\| input\.actor\.role !== "OWNER"/,
+  "Teacher and non-owner paths must not create membership credits"
 )
 assert.match(
   creditRoute,
@@ -184,8 +225,23 @@ assert.match(
 )
 assert.match(
   profilePage,
-  /body: JSON\.stringify\(\{ delta, operationId: crypto\.randomUUID\(\) \}\)/,
+  /body: JSON\.stringify\(\{[\s\S]*delta,[\s\S]*operationId: crypto\.randomUUID\(\)/,
   "The owner control should send a delta with a replay-safe operation id"
+)
+assert.match(
+  profilePage,
+  /creditType:[\s\S]*membershipPlanId:/,
+  "The owner profile should submit the selected credit target and exact membership plan"
+)
+assert.match(
+  profilePage,
+  /Current membership credit[\s\S]*Choose current membership/,
+  "The owner profile should offer a current-membership credit target"
+)
+assert.match(
+  profilePage,
+  /currentIntervalEnd[\s\S]*expire at the end of its current period/,
+  "The owner profile should explain that membership top-ups are bounded to the current period"
 )
 assert.doesNotMatch(
   profilePage,
@@ -209,13 +265,17 @@ assert.match(
 )
 assert.match(
   demoCreditRoute,
-  /return NextResponse\.json\(\{ balances: \[\], totalCredits \}\)/,
+  /applyManualCreditAdjustment\([\s\S]*balances: creditSummary\.balances\.map[\s\S]*totalCredits: creditSummary\.total/,
   "The demo credit endpoint should preserve the owner page response contract"
 )
 
 assert.equal(parseManualCreditDelta("4"), 4)
 assert.equal(parseManualCreditDelta(1.5), null, "Fractional manual credits must fail closed")
 assert.equal(parseManualCreditDelta(501), null, "Unbounded manual adjustments must fail closed")
+assert.equal(parseManualCreditType(undefined), "GENERAL", "Existing callers should remain general by default")
+assert.equal(parseManualCreditType("GENERAL"), "GENERAL")
+assert.equal(parseManualCreditType("MEMBERSHIP"), "MEMBERSHIP")
+assert.equal(parseManualCreditType("PACK"), null, "Unknown credit targets must fail closed")
 
 async function runBehavioralChecks() {
   const globalLedgerRows: Array<{ balanceAfter: number }> = []
@@ -353,8 +413,12 @@ async function runBehavioralChecks() {
       findFirst: async () => ({
         metadata: {
           manualCreditOperationId: "operation-1",
-          requestedDelta: 1,
+          requestedDelta: -1,
         },
+        locationId: null,
+        // A general adjustment may have consumed a membership-backed grant.
+        // Its lineage must not turn a GENERAL replay into a plan-targeted one.
+        clientBookingPlanId: "consumed-membership-grant-plan",
       }),
       create: async () => {
         replayMutationCount += 1
@@ -382,7 +446,7 @@ async function runBehavioralChecks() {
   const replay = await applyManualCreditAdjustment(replayTx, {
     studio: { id: "riverflow", locationScopedCreditsEnabled: false },
     clientId: "client",
-    delta: 1,
+    delta: -1,
     operationId: "operation-1",
     source: "studio_manual_credit_adjustment",
     actor: { userId: "owner", role: "OWNER" },
@@ -403,6 +467,238 @@ async function runBehavioralChecks() {
       error instanceof ManualCreditAdjustmentError &&
       error.status === 409,
     "Reusing an operation id for a different delta must fail with a conflict"
+  )
+
+  const membershipPeriodStart = new Date("2026-07-01T00:00:00.000Z")
+  const membershipPeriodEnd = new Date("2026-08-01T00:00:00.000Z")
+  const membershipNow = new Date("2026-07-16T12:00:00.000Z")
+  const createdMembershipGrants: Array<Record<string, unknown>> = []
+  const createdMembershipLedgers: Array<Record<string, unknown>> = []
+  const membershipTx = {
+    client: {
+      findFirst: async () => ({ id: "client" }),
+      update: async () => ({ credits: 3 }),
+      findMany: async () => [{ id: "client", credits: 3 }],
+    },
+    clientBookingPlan: {
+      findFirst: async () => ({
+        id: "membership-plan",
+        title: "Four class membership",
+        locationId: null,
+        currentIntervalStart: membershipPeriodStart,
+        currentIntervalEnd: membershipPeriodEnd,
+        nextChargeAt: membershipPeriodEnd,
+      }),
+    },
+    clientCreditLedger: {
+      findFirst: async () => null,
+      create: async (args: { data: Record<string, unknown> }) => {
+        createdMembershipLedgers.push(args.data)
+        return { id: "membership-ledger" }
+      },
+    },
+    clientCreditGrant: {
+      count: async () => 1,
+      create: async (args: { data: Record<string, unknown> }) => {
+        createdMembershipGrants.push(args.data)
+        return { id: "membership-top-up" }
+      },
+      aggregate: async () => ({ _sum: { remainingCredits: 3 } }),
+      findMany: async () => [],
+      groupBy: async (args: { _sum?: unknown }) =>
+        args._sum
+          ? [{ clientId: "client", _sum: { remainingCredits: 3 } }]
+          : [{ clientId: "client" }],
+    },
+    payment: {
+      findMany: async () => [],
+    },
+  } as unknown as Parameters<typeof applyManualCreditAdjustment>[0]
+
+  const membershipResult = await applyManualCreditAdjustment(membershipTx, {
+    studio: { id: "riverflow", locationScopedCreditsEnabled: false },
+    clientId: "client",
+    delta: 1,
+    operationId: "membership-operation-1",
+    source: "studio_manual_credit_adjustment",
+    actor: { userId: "owner", role: "OWNER" },
+    creditType: "MEMBERSHIP",
+    membershipPlanId: "membership-plan",
+    now: membershipNow,
+  })
+  assert.equal(membershipResult.total, 3)
+  assert.equal(createdMembershipGrants.length, 1)
+  assert.equal(createdMembershipGrants[0]?.kind, "MEMBERSHIP")
+  assert.equal(createdMembershipGrants[0]?.clientBookingPlanId, "membership-plan")
+  assert.equal(createdMembershipGrants[0]?.paymentId, null)
+  assert.deepEqual(createdMembershipGrants[0]?.startsAt, membershipNow)
+  assert.deepEqual(createdMembershipGrants[0]?.expiresAt, membershipPeriodEnd)
+  assert.equal(
+    (createdMembershipGrants[0]?.metadata as Record<string, unknown>)?.manualMembershipTopUp,
+    true
+  )
+  assert.equal(createdMembershipLedgers[0]?.clientBookingPlanId, "membership-plan")
+  assert.equal(createdMembershipLedgers[0]?.locationId, null)
+
+  await assert.rejects(
+    applyManualCreditAdjustment(membershipTx, {
+      studio: { id: "riverflow", locationScopedCreditsEnabled: false },
+      clientId: "client",
+      delta: -1,
+      operationId: "membership-remove",
+      source: "studio_manual_credit_adjustment",
+      actor: { userId: "owner", role: "OWNER" },
+      creditType: "MEMBERSHIP",
+      membershipPlanId: "membership-plan",
+      now: membershipNow,
+    }),
+    (error) =>
+      error instanceof ManualCreditAdjustmentError &&
+      error.message === "Membership credits can only be added",
+    "Membership-specific adjustments must never enter the generic removal path"
+  )
+
+  await assert.rejects(
+    applyManualCreditAdjustment(membershipTx, {
+      studio: { id: "riverflow", locationScopedCreditsEnabled: false },
+      clientId: "client",
+      delta: 1,
+      operationId: "teacher-membership-add",
+      source: "teacher_manual_credit_adjustment",
+      actor: { userId: "teacher", role: "TEACHER", teacherId: "teacher" },
+      creditType: "MEMBERSHIP",
+      membershipPlanId: "membership-plan",
+      now: membershipNow,
+    }),
+    (error) =>
+      error instanceof ManualCreditAdjustmentError &&
+      error.message === "Only studio owners can add membership credits",
+    "Teacher adjustments must remain general credits"
+  )
+
+  const mismatchedLocationTx = {
+    client: { findFirst: async () => ({ id: "client" }) },
+    clientCreditLedger: { findFirst: async () => null },
+    clientBookingPlan: {
+      findFirst: async () => ({
+        id: "membership-plan",
+        title: "Membership",
+        locationId: "other-location",
+        currentIntervalStart: membershipPeriodStart,
+        currentIntervalEnd: membershipPeriodEnd,
+        nextChargeAt: membershipPeriodEnd,
+      }),
+    },
+  } as unknown as Parameters<typeof applyManualCreditAdjustment>[0]
+  await assert.rejects(
+    applyManualCreditAdjustment(mismatchedLocationTx, {
+      studio: { id: "reformed", locationScopedCreditsEnabled: true },
+      clientId: "client",
+      delta: 1,
+      operationId: "wrong-location",
+      source: "studio_manual_credit_adjustment",
+      actor: { userId: "owner", role: "OWNER" },
+      location: { id: "enniskillen", name: "Enniskillen" },
+      creditType: "MEMBERSHIP",
+      membershipPlanId: "membership-plan",
+      now: membershipNow,
+    }),
+    (error) =>
+      error instanceof ManualCreditAdjustmentError &&
+      error.message === "The membership does not match the selected location",
+    "Location-scoped membership credits must not cross locations"
+  )
+
+  const expiredMembershipTx = {
+    client: { findFirst: async () => ({ id: "client" }) },
+    clientCreditLedger: { findFirst: async () => null },
+    clientBookingPlan: {
+      findFirst: async () => ({
+        id: "membership-plan",
+        title: "Membership",
+        locationId: null,
+        currentIntervalStart: new Date("2026-06-01T00:00:00.000Z"),
+        currentIntervalEnd: new Date("2026-07-01T00:00:00.000Z"),
+        nextChargeAt: new Date("2026-07-01T00:00:00.000Z"),
+      }),
+    },
+  } as unknown as Parameters<typeof applyManualCreditAdjustment>[0]
+  await assert.rejects(
+    applyManualCreditAdjustment(expiredMembershipTx, {
+      studio: { id: "riverflow", locationScopedCreditsEnabled: false },
+      clientId: "client",
+      delta: 1,
+      operationId: "expired-membership",
+      source: "studio_manual_credit_adjustment",
+      actor: { userId: "owner", role: "OWNER" },
+      creditType: "MEMBERSHIP",
+      membershipPlanId: "membership-plan",
+      now: membershipNow,
+    }),
+    (error) =>
+      error instanceof ManualCreditAdjustmentError &&
+      error.message === "This membership does not have a current credit period",
+    "Ended membership periods must not receive a current-period grant"
+  )
+
+  const membershipReplayTx = {
+    client: {
+      findFirst: async () => ({ id: "client" }),
+      findMany: async () => [{ id: "client", credits: 2 }],
+    },
+    clientCreditLedger: {
+      findFirst: async () => ({
+        metadata: {
+          manualCreditOperationId: "membership-replay",
+          requestedDelta: 1,
+          requestedCreditType: "MEMBERSHIP",
+        },
+        locationId: null,
+        clientBookingPlanId: "membership-plan",
+      }),
+    },
+    clientCreditGrant: {
+      groupBy: async (args: { _sum?: unknown }) =>
+        args._sum
+          ? [{ clientId: "client", _sum: { remainingCredits: 2 } }]
+          : [{ clientId: "client" }],
+      findMany: async () => [],
+    },
+    payment: { findMany: async () => [] },
+    clientBookingPlan: {
+      findFirst: async () => {
+        throw new Error("An exact replay should not need to revalidate a later plan state")
+      },
+    },
+  } as unknown as Parameters<typeof applyManualCreditAdjustment>[0]
+
+  const membershipReplay = await applyManualCreditAdjustment(membershipReplayTx, {
+    studio: { id: "riverflow", locationScopedCreditsEnabled: false },
+    clientId: "client",
+    delta: 1,
+    operationId: "membership-replay",
+    source: "studio_manual_credit_adjustment",
+    actor: { userId: "owner", role: "OWNER" },
+    creditType: "MEMBERSHIP",
+    membershipPlanId: "membership-plan",
+    now: membershipNow,
+  })
+  assert.equal(membershipReplay.total, 2)
+
+  await assert.rejects(
+    applyManualCreditAdjustment(membershipReplayTx, {
+      studio: { id: "riverflow", locationScopedCreditsEnabled: false },
+      clientId: "client",
+      delta: 1,
+      operationId: "membership-replay",
+      source: "studio_manual_credit_adjustment",
+      actor: { userId: "owner", role: "OWNER" },
+      creditType: "MEMBERSHIP",
+      membershipPlanId: "different-plan",
+      now: membershipNow,
+    }),
+    (error) => error instanceof ManualCreditAdjustmentError && error.status === 409,
+    "An operation id cannot be replayed against a different membership"
   )
 }
 

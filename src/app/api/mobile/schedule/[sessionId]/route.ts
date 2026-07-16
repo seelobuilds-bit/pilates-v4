@@ -41,6 +41,7 @@ function resolveClientBookingAction(params: {
   classPrice: number
   clientCredits: number
   futureMembershipCreditAvailable: boolean
+  futureMembershipPlanId: string | null
   hasActiveBooking: boolean
 }) {
   const isFreeClass = params.classPrice <= 0
@@ -54,14 +55,18 @@ function resolveClientBookingAction(params: {
   return {
     availableCredits: params.clientCredits,
     futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
+    futureMembershipPlanId:
+      canBook && isPaidClass && params.futureMembershipCreditAvailable
+        ? params.futureMembershipPlanId
+        : null,
     canBook,
     canCheckoutOnWeb,
     bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
     bookingActionDescription:
       canBook && isPaidClass
-        ? params.clientCredits > 0
-          ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
-          : "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
+        ? params.futureMembershipCreditAvailable
+          ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
+          : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
           ? "No class credits available. Continue to payment to book."
           : null,
@@ -232,15 +237,14 @@ export async function GET(
         clientId,
         locationId: session.location.id,
       })
-      const futureMembershipCredit = clientCredits <= 0
-        ? await resolveFutureMembershipBookingReservation(db, {
-            studio,
-            studioId: studio.id,
-            clientId,
-            locationId: session.location.id,
-            classStartTime: session.startTime,
-          })
-        : null
+      const futureMembershipCredit =
+        await resolveFutureMembershipBookingReservation(db, {
+          studio,
+          studioId: studio.id,
+          clientId,
+          locationId: session.location.id,
+          classStartTime: session.startTime,
+        })
       const clientBooking = session.bookings.find((booking) => booking.clientId === clientId) || null
       const classStartsInFuture = session.startTime > new Date()
       const hasActiveBooking =
@@ -251,6 +255,7 @@ export async function GET(
         classPrice: session.classType.price,
         clientCredits,
         futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
+        futureMembershipPlanId: futureMembershipCredit?.planId || null,
         hasActiveBooking,
       })
 

@@ -125,9 +125,29 @@ interface BookingPlanSummary {
   currency: string
   nextChargeAt: string | null
   cancelledAt: string | null
+  currentIntervalStart: string | null
+  currentIntervalEnd: string | null
+  locationId: string | null
   classTypeName: string | null
   teacherName: string | null
   locationName: string | null
+}
+
+type CreditAdjustmentType = "GENERAL" | "MEMBERSHIP"
+
+function getCurrentMembershipCreditExpiry(plan: BookingPlanSummary) {
+  const value = plan.currentIntervalEnd || plan.nextChargeAt
+  if (!value) return null
+  const expiry = new Date(value)
+  return Number.isNaN(expiry.getTime()) || expiry <= new Date() ? null : expiry
+}
+
+function isCurrentMembershipCreditPlan(plan: BookingPlanSummary) {
+  return (
+    plan.kind === "MEMBERSHIP" &&
+    (plan.status === "active" || plan.status === "ending") &&
+    Boolean(getCurrentMembershipCreditExpiry(plan))
+  )
 }
 
 interface VaultEnrollmentSummary {
@@ -328,6 +348,8 @@ export default function ClientDetailPage({
   const [cancellingPlanId, setCancellingPlanId] = useState<string | null>(null)
   const [updatingCredits, setUpdatingCredits] = useState(false)
   const [creditAdjustAmount, setCreditAdjustAmount] = useState("1")
+  const [creditAdjustmentType, setCreditAdjustmentType] = useState<CreditAdjustmentType>("GENERAL")
+  const [creditMembershipPlanId, setCreditMembershipPlanId] = useState("")
   const [updatingLocationCredits, setUpdatingLocationCredits] = useState(false)
   const [locationCreditAdjustAmount, setLocationCreditAdjustAmount] = useState("1")
   const [locationCreditAdjustLocationId, setLocationCreditAdjustLocationId] = useState("")
@@ -466,6 +488,26 @@ export default function ClientDetailPage({
   }, [commerce?.locationCreditBalances, locationCreditAdjustLocationId, studioLocations])
 
   useEffect(() => {
+    if (creditAdjustmentType !== "MEMBERSHIP") {
+      setCreditMembershipPlanId("")
+      return
+    }
+
+    const locationScoped =
+      commerce?.locationScopedCreditsEnabled === true ||
+      (commerce?.locationCreditBalances?.length || 0) > 0
+    const eligiblePlans = (commerce?.bookingPlans || []).filter(
+      (plan) =>
+        isCurrentMembershipCreditPlan(plan) &&
+        (!locationScoped ||
+          plan.locationId === locationCreditAdjustLocationId)
+    )
+    if (!eligiblePlans.some((plan) => plan.id === creditMembershipPlanId)) {
+      setCreditMembershipPlanId(eligiblePlans[0]?.id || "")
+    }
+  }, [commerce, creditAdjustmentType, creditMembershipPlanId, locationCreditAdjustLocationId])
+
+  useEffect(() => {
     if (activeTab !== "communications") return
     void fetchMessages()
   }, [activeTab, fetchMessages])
@@ -549,7 +591,15 @@ export default function ClientDetailPage({
       const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}/credits`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ delta, operationId: crypto.randomUUID() }),
+        body: JSON.stringify({
+          delta,
+          operationId: crypto.randomUUID(),
+          creditType: delta > 0 ? creditAdjustmentType : "GENERAL",
+          membershipPlanId:
+            delta > 0 && creditAdjustmentType === "MEMBERSHIP"
+              ? creditMembershipPlanId
+              : null,
+        }),
       })
 
       const data = await res.json().catch(() => null)
@@ -569,6 +619,7 @@ export default function ClientDetailPage({
             }
           : prev
       )
+      await fetchClient()
     } catch (creditError) {
       console.error("Failed to update credits:", creditError)
       window.alert(creditError instanceof Error ? creditError.message : "Failed to update credits")
@@ -625,6 +676,11 @@ export default function ClientDetailPage({
           locationId: locationCreditAdjustLocationId,
           delta,
           operationId: crypto.randomUUID(),
+          creditType: delta > 0 ? creditAdjustmentType : "GENERAL",
+          membershipPlanId:
+            delta > 0 && creditAdjustmentType === "MEMBERSHIP"
+              ? creditMembershipPlanId
+              : null,
         }),
       })
 
@@ -652,6 +708,7 @@ export default function ClientDetailPage({
             }
           : prev
       )
+      await fetchClient()
     } catch (creditError) {
       console.error("Failed to update location credits:", creditError)
       window.alert(creditError instanceof Error ? creditError.message : "Failed to update location credits")
@@ -926,6 +983,16 @@ export default function ClientDetailPage({
   const locationScopedCreditsEnabled = commerce?.locationScopedCreditsEnabled === true || locationCreditBalances.length > 0
   const hasLocationCreditBalances = locationScopedCreditsEnabled
   const totalLocationCredits = locationCreditRows.reduce((sum, balance) => sum + balance.credits, 0)
+  const membershipCreditPlanOptions = (commerce?.bookingPlans || []).filter(
+    (plan) =>
+      isCurrentMembershipCreditPlan(plan) &&
+      (!locationScopedCreditsEnabled ||
+        plan.locationId === locationCreditAdjustLocationId)
+  )
+  const selectedMembershipCreditPlan =
+    membershipCreditPlanOptions.find((plan) => plan.id === creditMembershipPlanId) || null
+  const canAddSelectedCreditType =
+    creditAdjustmentType === "GENERAL" || Boolean(selectedMembershipCreditPlan)
   const studioShades = buildShades(studioColor)
   const studioAccentStyles = {
     "--client-accent": studioShades[600],
@@ -1331,7 +1398,7 @@ export default function ClientDetailPage({
               <p className="mt-1 text-xs text-gray-500">
                 Choose the location first so credits stay locked to the correct studio.
               </p>
-              <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_140px_auto_auto] lg:items-end">
+              <div className="mt-3 grid gap-3 xl:grid-cols-[1fr_120px_210px_1fr_auto_auto] xl:items-end">
                 <div className="space-y-2">
                   <Label htmlFor="locationCreditAdjustLocation">Location</Label>
                   <Select value={locationCreditAdjustLocationId} onValueChange={setLocationCreditAdjustLocationId}>
@@ -1357,9 +1424,51 @@ export default function ClientDetailPage({
                     onChange={(event) => setLocationCreditAdjustAmount(event.target.value)}
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label htmlFor="locationCreditAdjustmentType">Credit type</Label>
+                  <Select
+                    value={creditAdjustmentType}
+                    onValueChange={(value) => setCreditAdjustmentType(value as CreditAdjustmentType)}
+                  >
+                    <SelectTrigger id="locationCreditAdjustmentType">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="GENERAL">General credit</SelectItem>
+                      <SelectItem value="MEMBERSHIP">Current membership credit</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  {creditAdjustmentType === "MEMBERSHIP" ? (
+                    <>
+                      <Label htmlFor="locationCreditMembershipPlan">Membership</Label>
+                      <Select
+                        value={creditMembershipPlanId}
+                        onValueChange={setCreditMembershipPlanId}
+                        disabled={membershipCreditPlanOptions.length === 0}
+                      >
+                        <SelectTrigger id="locationCreditMembershipPlan">
+                          <SelectValue placeholder="Choose membership" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {membershipCreditPlanOptions.map((plan) => (
+                            <SelectItem key={plan.id} value={plan.id}>
+                              {plan.title}{plan.locationName ? ` — ${plan.locationName}` : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </>
+                  ) : (
+                    <p className="pb-2 text-xs text-gray-500">
+                      General credits do not expire with the membership period.
+                    </p>
+                  )}
+                </div>
                 <Button
                   variant="outline"
-                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId}
+                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId || !canAddSelectedCreditType}
                   onClick={() =>
                     void adjustLocationCredits(Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
                   }
@@ -1376,6 +1485,13 @@ export default function ClientDetailPage({
                   Remove
                 </Button>
               </div>
+              {creditAdjustmentType === "MEMBERSHIP" ? (
+                <p className="mt-2 text-xs text-emerald-700">
+                  {selectedMembershipCreditPlan
+                    ? `This credit will belong to ${selectedMembershipCreditPlan.title} and expire at the end of its current period on ${getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan)?.toLocaleDateString()}.`
+                    : "This client has no current membership matching the selected location."}
+                </p>
+              ) : null}
             </div>
           </CardContent>
         </Card>
@@ -2359,8 +2475,9 @@ export default function ClientDetailPage({
                 </div>
                 {!hasLocationCreditBalances ? (
                 <div className="mt-4 border-t border-gray-100 pt-4">
-                  <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3">
-                  <div className="flex w-full flex-col gap-2 sm:max-w-[180px]">
+                  <div className="mx-auto flex w-full max-w-2xl flex-col items-center gap-3">
+                  <div className="grid w-full gap-3 sm:grid-cols-2">
+                  <div className="flex w-full flex-col gap-2">
                     <Label htmlFor="creditAdjustAmount" className="text-xs text-gray-500">Adjust by</Label>
                     <Input
                       id="creditAdjustAmount"
@@ -2371,14 +2488,60 @@ export default function ClientDetailPage({
                       className="text-center"
                     />
                   </div>
+                  <div className="flex w-full flex-col gap-2">
+                    <Label htmlFor="creditAdjustmentType" className="text-xs text-gray-500">Credit type</Label>
+                    <Select
+                      value={creditAdjustmentType}
+                      onValueChange={(value) => setCreditAdjustmentType(value as CreditAdjustmentType)}
+                    >
+                      <SelectTrigger id="creditAdjustmentType">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="GENERAL">General credit</SelectItem>
+                        <SelectItem value="MEMBERSHIP">Current membership credit</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  </div>
+                  {creditAdjustmentType === "MEMBERSHIP" ? (
+                    <div className="flex w-full flex-col gap-2">
+                      <Label htmlFor="creditMembershipPlan" className="text-xs text-gray-500">Membership</Label>
+                      <Select
+                        value={creditMembershipPlanId}
+                        onValueChange={setCreditMembershipPlanId}
+                        disabled={membershipCreditPlanOptions.length === 0}
+                      >
+                        <SelectTrigger id="creditMembershipPlan">
+                          <SelectValue placeholder="Choose current membership" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {membershipCreditPlanOptions.map((plan) => (
+                            <SelectItem key={plan.id} value={plan.id}>
+                              {plan.title}{plan.locationName ? ` — ${plan.locationName}` : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-emerald-700">
+                        {selectedMembershipCreditPlan
+                          ? `The added credit will expire with this membership period on ${getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan)?.toLocaleDateString()}.`
+                          : "This client has no active membership with a current billing period."}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-gray-500">
+                      General credits remain separate from the membership and do not use its expiry.
+                    </p>
+                  )}
                   <div className="flex w-full flex-col justify-center gap-3 sm:flex-row">
                   <Button
                     variant="outline"
                     className="w-full sm:flex-1"
-                    disabled={updatingCredits}
+                    disabled={updatingCredits || !canAddSelectedCreditType}
                     onClick={() => void adjustCredits(Math.max(1, parseInt(creditAdjustAmount, 10) || 1))}
                   >
-                    Add Credits
+                    {creditAdjustmentType === "MEMBERSHIP" ? "Add Membership Credits" : "Add Credits"}
                   </Button>
                   <Button
                     variant="outline"
@@ -2395,6 +2558,9 @@ export default function ClientDetailPage({
                     Send Message
                   </Button>
                   </div>
+                  <p className="text-center text-xs text-gray-500">
+                    Remove always deducts from the client&apos;s currently usable credits; it does not create a membership-specific reversal.
+                  </p>
                   </div>
                 </div>
                 ) : (

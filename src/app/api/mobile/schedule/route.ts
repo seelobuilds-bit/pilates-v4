@@ -5,7 +5,7 @@ import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
 import { getZonedDateFilterRangeUtc, resolveStudioTimeZone } from "@/lib/timezone"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
-import { resolveFutureMembershipBookingReservation } from "@/lib/client-booking-plans"
+import { listAvailableFutureMembershipCreditPlans } from "@/lib/client-booking-plans"
 
 const DATE_ONLY_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -68,6 +68,7 @@ function resolveClientBookingAction(params: {
   classPrice: number
   clientCredits: number
   futureMembershipCreditAvailable: boolean
+  futureMembershipPlanId: string | null
   bookingStatus?: BookingStatus | null
 }) {
   const classStartsInFuture = params.startTime > new Date()
@@ -83,14 +84,18 @@ function resolveClientBookingAction(params: {
   return {
     availableCredits: params.clientCredits,
     futureMembershipCreditAvailable: params.futureMembershipCreditAvailable,
+    futureMembershipPlanId:
+      canBook && isPaidClass && params.futureMembershipCreditAvailable
+        ? params.futureMembershipPlanId
+        : null,
     canBook,
     canCheckoutOnWeb,
     bookingActionLabel: canBook && isPaidClass ? "Use 1 credit" : canCheckoutOnWeb ? "Pay by card" : canBook ? "Book now" : null,
     bookingActionDescription:
       canBook && isPaidClass
-        ? params.clientCredits > 0
-          ? `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
-          : "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
+        ? params.futureMembershipCreditAvailable
+          ? "This class can use 1 credit from your next membership period. If that renewal payment fails, the booking will be released."
+          : `${params.clientCredits} class credit${params.clientCredits === 1 ? "" : "s"} available. This booking will use 1 credit.`
         : canCheckoutOnWeb
           ? "No class credits available. Continue to payment to book."
           : null,
@@ -183,7 +188,7 @@ export async function GET(request: NextRequest) {
     const clientId = decoded.clientId || decoded.sub
 
     if (mode === "all") {
-      const [sessions, bookings, client] = await Promise.all([
+      const [sessions, bookings, client, futureMembershipPlans] = await Promise.all([
         db.classSession.findMany({
           where: {
             studioId: studio.id,
@@ -244,26 +249,27 @@ export async function GET(request: NextRequest) {
           studioId: studio.id,
           clientId,
         }),
+        listAvailableFutureMembershipCreditPlans(db, {
+          studio,
+          studioId: studio.id,
+          clientId,
+        }),
       ])
 
       const bookingsBySession = new Map(bookings.map((booking) => [booking.classSessionId, booking]))
       const creditByLocation = new Map(client.balances.map((balance) => [balance.locationId, balance.credits]))
 
-      const items = await Promise.all(sessions.map(async (session) => {
+      const items = sessions.map((session) => {
         const booking = bookingsBySession.get(session.id)
         const clientCredits = client.locationScoped
           ? creditByLocation.get(session.location.id) || 0
           : client.total
-        const futureMembershipCredit =
-          clientCredits <= 0
-            ? await resolveFutureMembershipBookingReservation(db, {
-                studio,
-                studioId: studio.id,
-                clientId,
-                locationId: session.location.id,
-                classStartTime: session.startTime,
-              })
-            : null
+        const futureMembershipCredit = futureMembershipPlans.find(
+          (plan) =>
+            (!client.locationScoped || plan.locationId === session.location.id) &&
+            session.startTime >= plan.intervalStart &&
+            session.startTime < plan.intervalEnd
+        )
 
         return {
           ...mapSession(session),
@@ -276,10 +282,11 @@ export async function GET(request: NextRequest) {
             classPrice: session.classType.price,
             clientCredits,
             futureMembershipCreditAvailable: Boolean(futureMembershipCredit),
+            futureMembershipPlanId: futureMembershipCredit?.planId || null,
             bookingStatus: booking?.status,
           }),
         }
-      }))
+      })
 
       return NextResponse.json({
         role: "CLIENT",

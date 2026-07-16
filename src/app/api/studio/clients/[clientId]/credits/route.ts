@@ -7,6 +7,7 @@ import {
   ManualCreditAdjustmentError,
   parseManualCreditDelta,
   parseManualCreditOperationId,
+  parseManualCreditType,
   runSerializableManualCreditTransaction,
 } from "@/lib/manual-credit-adjustment"
 
@@ -24,9 +25,36 @@ export async function PATCH(
     const body = await request.json()
     const requestedLocationId = typeof body.locationId === "string" ? body.locationId.trim() || null : null
     const delta = parseManualCreditDelta(body.delta)
+    const creditType = parseManualCreditType(body.creditType)
+    const membershipPlanId =
+      typeof body.membershipPlanId === "string"
+        ? body.membershipPlanId.trim() || null
+        : null
 
     if (delta === null) {
       return NextResponse.json({ error: "Enter a valid credit amount" }, { status: 400 })
+    }
+    if (!creditType) {
+      return NextResponse.json({ error: "Invalid credit type" }, { status: 400 })
+    }
+    if (
+      body.membershipPlanId !== undefined &&
+      body.membershipPlanId !== null &&
+      typeof body.membershipPlanId !== "string"
+    ) {
+      return NextResponse.json({ error: "Invalid membership" }, { status: 400 })
+    }
+    if (creditType === "MEMBERSHIP" && delta < 0) {
+      return NextResponse.json({ error: "Membership credits can only be added" }, { status: 400 })
+    }
+    if (creditType === "MEMBERSHIP" && !membershipPlanId) {
+      return NextResponse.json({ error: "Choose a membership" }, { status: 400 })
+    }
+    if (creditType === "GENERAL" && membershipPlanId) {
+      return NextResponse.json(
+        { error: "A membership can only be selected for membership credits" },
+        { status: 400 }
+      )
     }
 
     const [studio, client] = await Promise.all([
@@ -79,6 +107,8 @@ export async function PATCH(
           role: session.user.role,
         },
         location,
+        creditType,
+        membershipPlanId,
       })
     )
     const result = {

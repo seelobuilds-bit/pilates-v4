@@ -15,6 +15,8 @@ export type StudioBrandingSummary = {
   timezone?: string | null
   country?: StudioCountry | null
   locationScopedCreditsEnabled?: boolean | null
+  backupStripeEnabled?: boolean | null
+  stripeChargesEnabled?: boolean | null
   appConfig?: unknown
 }
 
@@ -190,6 +192,8 @@ export function fetchStudioBrandingSummary(studioId: string) {
       timezone: true,
       country: true,
       locationScopedCreditsEnabled: true,
+      backupStripeEnabled: true,
+      stripeChargesEnabled: true,
       appConfig: {
         select: {
           bookingFlowConfig: true,

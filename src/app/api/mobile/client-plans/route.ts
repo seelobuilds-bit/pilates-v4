@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
-import { resolveMembershipRemainingCredits } from "@/app/api/booking/[subdomain]/my-subscriptions/membership-credit-projection"
+import { resolveMembershipCreditProjection } from "@/app/api/booking/[subdomain]/my-subscriptions/membership-credit-projection"
 
 export async function GET(request: NextRequest) {
   try {
@@ -53,9 +53,11 @@ export async function GET(request: NextRequest) {
           orderBy: [{ startsAt: "desc" }, { grantedAt: "desc" }, { id: "desc" }],
           select: {
             status: true,
+            totalCredits: true,
             remainingCredits: true,
             startsAt: true,
             expiresAt: true,
+            metadata: true,
             payment: {
               select: {
                 amount: true,
@@ -79,17 +81,27 @@ export async function GET(request: NextRequest) {
         },
       },
     })
-    const plans = planRows.map(({ creditGrants, ...plan }) => ({
-      ...plan,
-      remainingCredits:
+    const plans = planRows.map(({ creditGrants, ...plan }) => {
+      const membershipCreditProjection =
         plan.kind === "MEMBERSHIP"
-          ? resolveMembershipRemainingCredits({
+          ? resolveMembershipCreditProjection({
               plan,
               currentGrants: creditGrants,
               now,
             })
-          : null,
-    }))
+          : null
+
+      return {
+        ...plan,
+        remainingCredits: membershipCreditProjection?.remainingCredits ?? null,
+        currentIntervalBonusCredits:
+          membershipCreditProjection?.currentIntervalBonusCredits ?? 0,
+        currentIntervalCreditAllowance:
+          membershipCreditProjection?.currentIntervalCreditAllowance ??
+          plan.creditsPerInterval ??
+          0,
+      }
+    })
 
     return NextResponse.json({
       role: "CLIENT",

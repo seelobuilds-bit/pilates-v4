@@ -821,6 +821,8 @@ interface BookingPlan {
   remainingCredits?: number | null // Grant-backed for current plans; counter fallback for legacy plans.
   creditsPerInterval?: number | null
   creditsUsedInInterval?: number
+  currentIntervalBonusCredits?: number
+  currentIntervalCreditAllowance?: number
   pricePerCycle?: number | null
   currency: string
   billingInterval?: string | null
@@ -2364,9 +2366,17 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                         {plan.kind === "MEMBERSHIP" && typeof plan.creditsPerInterval === "number" ? (
-                          <span>
-                            <span className="font-medium">Credits this period:</span>{" "}
-                            {plan.remainingCredits ?? Math.max(0, plan.creditsPerInterval - (plan.creditsUsedInInterval || 0))} of {plan.creditsPerInterval} left
+                          <span className="flex flex-col gap-0.5">
+                            <span>
+                              <span className="font-medium">Credits this period:</span>{" "}
+                              {plan.remainingCredits ?? Math.max(0, plan.creditsPerInterval - (plan.creditsUsedInInterval || 0))} of{" "}
+                              {plan.currentIntervalCreditAllowance ?? plan.creditsPerInterval} left
+                            </span>
+                            {(plan.currentIntervalBonusCredits || 0) > 0 ? (
+                              <span className="text-xs text-emerald-700">
+                                Includes {plan.currentIntervalBonusCredits} studio-added membership credit{plan.currentIntervalBonusCredits === 1 ? "" : "s"}.
+                              </span>
+                            ) : null}
                           </span>
                         ) : null}
                         {plan.kind !== "PACK" && plan.nextChargeAt ? (

@@ -83,7 +83,11 @@ function ScheduleCard({
   actionLoading: boolean
   currencyCode: string
   primaryColor: string
-  onBook: (classSessionId: string) => void
+  onBook: (
+    classSessionId: string,
+    useCredit: boolean,
+    futureMembershipPlanId: string | null
+  ) => void
   onCancel: (bookingId: string) => void
   onOpenWebBooking: (classSessionId: string) => void
   onViewDetails: (sessionId: string) => void
@@ -139,7 +143,13 @@ function ScheduleCard({
           ) : item.canBook ? (
             <Pressable
               style={[styles.actionButton, styles.bookButton, { backgroundColor: primaryColor }, actionLoading && styles.actionButtonDisabled]}
-              onPress={() => onBook(item.id)}
+              onPress={() =>
+                onBook(
+                  item.id,
+                  item.classType.price > 0,
+                  item.futureMembershipPlanId || null
+                )
+              }
               disabled={actionLoading}
             >
               <Text style={styles.actionButtonText}>{actionLoading ? "Working..." : item.bookingActionLabel || "Book now"}</Text>
@@ -239,13 +249,20 @@ export default function ScheduleScreen() {
   )
 
   const handleBook = useCallback(
-    async (classSessionId: string) => {
+    async (
+      classSessionId: string,
+      useCredit: boolean,
+      futureMembershipPlanId: string | null
+    ) => {
       if (!token) return
       setActionLoadingId(classSessionId)
       setError(null)
       setNotice(null)
       try {
-        await mobileApi.bookClass(token, classSessionId)
+        await mobileApi.bookClass(token, classSessionId, {
+          useCredit,
+          futureMembershipPlanId,
+        })
         await loadSchedule(true)
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to book class"

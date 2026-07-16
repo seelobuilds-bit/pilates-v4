@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
@@ -7,18 +7,7 @@ import {
   createClientCreditSnapshot,
 } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
-
-function resolveNextIntervalEnd(start: Date | null, interval: string | null, count: number | null) {
-  if (!start) return null
-  const next = new Date(start)
-  const intervalCount = Number.isFinite(Number(count)) && Number(count) > 0 ? Math.round(Number(count)) : 1
-  if (interval === "month") {
-    next.setMonth(next.getMonth() + intervalCount)
-  } else {
-    next.setDate(next.getDate() + intervalCount * 7)
-  }
-  return next
-}
+import { listAvailableFutureMembershipCreditPlans } from "@/lib/client-booking-plans"
 
 export async function GET(
   request: NextRequest,
@@ -65,7 +54,6 @@ export async function GET(
       clientId: client.id,
     })
     const creditSnapshot = createClientCreditSnapshot(creditSummary)
-    const now = new Date()
     const activeMemberships = await db.clientBookingPlan.findMany({
       where: {
         studioId: studio.id,
@@ -82,28 +70,10 @@ export async function GET(
         locationName: true,
       },
     })
-    const futureMembershipCreditPlans = await db.clientBookingPlan.findMany({
-      where: {
-        studioId: studio.id,
-        clientId: client.id,
-        kind: "MEMBERSHIP",
-        status: "active",
-        autoRenew: true,
-        creditsPerInterval: { gt: 0 },
-        nextChargeAt: { gt: now },
-      },
-      orderBy: { nextChargeAt: "asc" },
-      select: {
-        id: true,
-        title: true,
-        locationId: true,
-        locationName: true,
-        creditsPerInterval: true,
-        currentIntervalEnd: true,
-        nextChargeAt: true,
-        billingInterval: true,
-        billingIntervalCount: true,
-      },
+    const futureMembershipCreditPlans = await listAvailableFutureMembershipCreditPlans(db, {
+      studio,
+      studioId: studio.id,
+      clientId: client.id,
     })
 
     return privateJson({
@@ -117,14 +87,16 @@ export async function GET(
       ...clientCreditResponseFields(creditSnapshot),
       activeMemberships,
       futureMembershipCreditPlans: futureMembershipCreditPlans.map((plan) => ({
-        id: plan.id,
-        title: plan.title,
+        id: plan.planId,
+        title: plan.planTitle,
         locationId: plan.locationId,
         locationName: plan.locationName,
         creditsPerInterval: plan.creditsPerInterval,
         currentIntervalEnd: plan.currentIntervalEnd?.toISOString() || null,
-        nextChargeAt: plan.nextChargeAt?.toISOString() || null,
-        nextIntervalEnd: resolveNextIntervalEnd(plan.nextChargeAt, plan.billingInterval, plan.billingIntervalCount)?.toISOString() || null,
+        nextChargeAt: plan.intervalStart.toISOString(),
+        nextIntervalEnd: plan.intervalEnd.toISOString(),
+        reservedCredits: plan.reservedCredits,
+        remainingFutureCredits: plan.remainingFutureCredits,
       })),
     })
   } catch (error) {

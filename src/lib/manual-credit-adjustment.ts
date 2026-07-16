@@ -13,6 +13,8 @@ import {
 const MAX_MANUAL_CREDIT_DELTA = 500
 const MAX_OPERATION_ID_LENGTH = 128
 
+export type ManualCreditType = "GENERAL" | "MEMBERSHIP"
+
 export class ManualCreditAdjustmentError extends Error {
   constructor(
     message: string,
@@ -37,6 +39,11 @@ export function parseManualCreditOperationId(value: unknown) {
   return operationId
 }
 
+export function parseManualCreditType(value: unknown): ManualCreditType | null {
+  if (value === undefined) return "GENERAL"
+  return value === "GENERAL" || value === "MEMBERSHIP" ? value : null
+}
+
 export async function runSerializableManualCreditTransaction<T>(
   operation: (tx: Prisma.TransactionClient) => Promise<T>
 ) {
@@ -57,10 +64,29 @@ export async function runSerializableManualCreditTransaction<T>(
   throw new Error("Failed to serialize manual credit adjustment")
 }
 
-function metadataRequestedDelta(metadata: Prisma.JsonValue | null) {
+function metadataObject(metadata: Prisma.JsonValue | null) {
   if (!metadata || Array.isArray(metadata) || typeof metadata !== "object") return null
-  const value = metadata.requestedDelta
+  return metadata
+}
+
+function metadataRequestedDelta(metadata: Prisma.JsonValue | null) {
+  const object = metadataObject(metadata)
+  if (!object) return null
+  const value = object.requestedDelta
   return typeof value === "number" && Number.isInteger(value) ? value : null
+}
+
+function metadataRequestedCreditType(
+  metadata: Prisma.JsonValue | null
+): ManualCreditType | null {
+  const value = metadataObject(metadata)?.requestedCreditType
+  if (value === undefined) return "GENERAL"
+  return value === "GENERAL" || value === "MEMBERSHIP" ? value : null
+}
+
+function metadataRequestedMembershipPlanId(metadata: Prisma.JsonValue | null) {
+  const value = metadataObject(metadata)?.requestedMembershipPlanId
+  return typeof value === "string" && value.trim() ? value.trim() : null
 }
 
 async function findExistingOperation(
@@ -83,7 +109,11 @@ async function findExistingOperation(
       },
     },
     orderBy: { createdAt: "asc" },
-    select: { metadata: true },
+    select: {
+      metadata: true,
+      locationId: true,
+      clientBookingPlanId: true,
+    },
   })
 }
 
@@ -104,6 +134,9 @@ export async function applyManualCreditAdjustment(
       teacherId?: string | null
     }
     location?: { id: string; name: string } | null
+    creditType?: ManualCreditType
+    membershipPlanId?: string | null
+    now?: Date
   }
 ): Promise<ClientCreditSummary> {
   const delta = parseManualCreditDelta(input.delta)
@@ -112,6 +145,30 @@ export async function applyManualCreditAdjustment(
   }
   if (!parseManualCreditOperationId(input.operationId)) {
     throw new ManualCreditAdjustmentError("Invalid manual credit operation id")
+  }
+
+  const creditType = parseManualCreditType(input.creditType)
+  if (!creditType) {
+    throw new ManualCreditAdjustmentError("Invalid credit type")
+  }
+  const membershipPlanId =
+    typeof input.membershipPlanId === "string"
+      ? input.membershipPlanId.trim() || null
+      : null
+  if (creditType === "MEMBERSHIP") {
+    if (delta < 0) {
+      throw new ManualCreditAdjustmentError("Membership credits can only be added")
+    }
+    if (!membershipPlanId) {
+      throw new ManualCreditAdjustmentError("Choose a membership")
+    }
+    if (input.source !== "studio_manual_credit_adjustment" || input.actor.role !== "OWNER") {
+      throw new ManualCreditAdjustmentError("Only studio owners can add membership credits")
+    }
+  } else if (membershipPlanId) {
+    throw new ManualCreditAdjustmentError(
+      "A membership can only be selected for membership credits"
+    )
   }
 
   const location = input.location || null
@@ -143,7 +200,23 @@ export async function applyManualCreditAdjustment(
     source: input.source,
   })
   if (existingOperation) {
-    if (metadataRequestedDelta(existingOperation.metadata) !== delta) {
+    const existingCreditType = metadataRequestedCreditType(existingOperation.metadata)
+    const existingLocationId = existingOperation.locationId || null
+    // A general removal can debit a membership-backed grant, which gives its
+    // ledger row a plan id even though the owner did not target that plan.
+    // Only membership additions use plan identity as part of the request.
+    const existingPlanId =
+      existingCreditType === "MEMBERSHIP"
+        ? metadataRequestedMembershipPlanId(existingOperation.metadata) ||
+          existingOperation.clientBookingPlanId ||
+          null
+        : null
+    if (
+      metadataRequestedDelta(existingOperation.metadata) !== delta ||
+      existingCreditType !== creditType ||
+      existingLocationId !== (location?.id || null) ||
+      existingPlanId !== membershipPlanId
+    ) {
       throw new ManualCreditAdjustmentError(
         "This manual credit operation id was already used for a different adjustment",
         409
@@ -156,13 +229,74 @@ export async function applyManualCreditAdjustment(
     })
   }
 
+  const now = input.now || new Date()
+  let membershipPlan: {
+    id: string
+    title: string
+    locationId: string | null
+    currentIntervalStart: Date | null
+    currentIntervalEnd: Date | null
+    nextChargeAt: Date | null
+  } | null = null
+  let membershipPeriodStart: Date | null = null
+  let membershipPeriodEnd: Date | null = null
+
+  if (creditType === "MEMBERSHIP") {
+    membershipPlan = await tx.clientBookingPlan.findFirst({
+      where: {
+        id: membershipPlanId!,
+        studioId: input.studio.id,
+        clientId: input.clientId,
+        kind: "MEMBERSHIP",
+        status: { in: ["active", "ending"] },
+      },
+      select: {
+        id: true,
+        title: true,
+        locationId: true,
+        currentIntervalStart: true,
+        currentIntervalEnd: true,
+        nextChargeAt: true,
+      },
+    })
+    if (!membershipPlan) {
+      throw new ManualCreditAdjustmentError("Active membership not found", 404)
+    }
+    if (
+      input.studio.locationScopedCreditsEnabled &&
+      membershipPlan.locationId !== location?.id
+    ) {
+      throw new ManualCreditAdjustmentError(
+        "The membership does not match the selected location"
+      )
+    }
+
+    membershipPeriodStart = membershipPlan.currentIntervalStart || now
+    membershipPeriodEnd = membershipPlan.currentIntervalEnd || membershipPlan.nextChargeAt
+    if (membershipPeriodStart > now || !membershipPeriodEnd || membershipPeriodEnd <= now) {
+      throw new ManualCreditAdjustmentError(
+        "This membership does not have a current credit period"
+      )
+    }
+  }
+
   const metadata: Prisma.InputJsonObject = {
     manualCreditOperationId: input.operationId,
     requestedDelta: delta,
+    requestedCreditType: creditType,
     adjustedByUserId: input.actor.userId,
     adjustedByRole: input.actor.role,
     ...(input.actor.teacherId ? { adjustedByTeacherId: input.actor.teacherId } : {}),
-    ...(location ? { locationName: location.name } : {}),
+    ...(location ? { requestedLocationId: location.id, locationName: location.name } : {}),
+    ...(membershipPlan && membershipPeriodStart && membershipPeriodEnd
+      ? {
+          manualMembershipTopUp: true,
+          requestedMembershipPlanId: membershipPlan.id,
+          membershipPlanTitle: membershipPlan.title,
+          membershipIntervalStart: membershipPeriodStart.toISOString(),
+          membershipIntervalEnd: membershipPeriodEnd.toISOString(),
+        }
+      : {}),
   }
   const scopeWhere = {
     studioId: input.studio.id,
@@ -232,6 +366,14 @@ export async function applyManualCreditAdjustment(
 
   const locationSuffix = location ? ` ${location.name}` : ""
   if (delta > 0) {
+    const membershipGrantPlan =
+      creditType === "MEMBERSHIP" && membershipPlan && membershipPeriodEnd
+        ? {
+            id: membershipPlan.id,
+            title: membershipPlan.title,
+            expiresAt: membershipPeriodEnd,
+          }
+        : null
     await incrementClientCredit(tx, {
       studio: input.studio,
       studioId: input.studio.id,
@@ -240,15 +382,24 @@ export async function applyManualCreditAdjustment(
       amount: delta,
       reconcileFastBalanceWithGrants: true,
       ledger: {
-        reason: `Manual credit adjustment: +${delta}${locationSuffix}`,
+        reason: membershipGrantPlan
+          ? `Manual membership credit adjustment: +${delta}${locationSuffix}`
+          : `Manual credit adjustment: +${delta}${locationSuffix}`,
         source: input.source,
+        clientBookingPlanId: membershipGrantPlan?.id || null,
         metadata,
       },
       grant: {
-        kind: ClientCreditGrantKind.MANUAL,
-        title: location
-          ? `Manual ${location.name} credit adjustment`
-          : "Manual credit adjustment",
+        kind: membershipGrantPlan
+          ? ClientCreditGrantKind.MEMBERSHIP
+          : ClientCreditGrantKind.MANUAL,
+        title: membershipGrantPlan
+          ? `Studio-added membership credit — ${membershipGrantPlan.title}`
+          : location
+            ? `Manual ${location.name} credit adjustment`
+            : "Manual credit adjustment",
+        startsAt: membershipGrantPlan ? now : null,
+        expiresAt: membershipGrantPlan?.expiresAt || null,
         metadata,
       },
     })

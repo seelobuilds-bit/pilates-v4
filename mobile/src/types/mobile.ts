@@ -197,6 +197,8 @@ export interface MobileScheduleItem {
   bookingId?: string
   bookingStatus?: string
   availableCredits?: number
+  futureMembershipCreditAvailable?: boolean
+  futureMembershipPlanId?: string | null
   canBook?: boolean
   canCheckoutOnWeb?: boolean
   bookingActionLabel?: string | null
@@ -278,6 +280,8 @@ export interface MobileScheduleDetailResponse {
     cancelledAt: string | null
   } | null
   availableCredits?: number
+  futureMembershipCreditAvailable?: boolean
+  futureMembershipPlanId?: string | null
   canBook?: boolean
   canCheckoutOnWeb?: boolean
   bookingActionLabel?: string | null

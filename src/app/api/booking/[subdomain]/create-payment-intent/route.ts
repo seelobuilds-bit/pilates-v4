@@ -112,6 +112,25 @@ export async function POST(
       useCredit: rawUseCredit,
       waitlistClaimId,
     } = body
+    if (
+      body.futureMembershipPlanId !== undefined &&
+      body.futureMembershipPlanId !== null &&
+      typeof body.futureMembershipPlanId !== "string"
+    ) {
+      return NextResponse.json({ error: "Invalid future membership selection" }, { status: 400 })
+    }
+    if (
+      typeof body.futureMembershipPlanId === "string" &&
+      body.futureMembershipPlanId.trim()
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Next membership credits cannot be combined with card payment. Select fewer classes and book them separately.",
+        },
+        { status: 400 }
+      )
+    }
     const seatQuantity = normalizeSeatQuantity(body?.quantity)
     const classSessionQuantities = normalizeClassSessionQuantities(
       classSessionId,

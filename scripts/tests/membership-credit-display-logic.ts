@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { resolveMembershipRemainingCredits } from "../../src/app/api/booking/[subdomain]/my-subscriptions/membership-credit-projection"
+import {
+  resolveMembershipCreditProjection,
+  resolveMembershipRemainingCredits,
+} from "../../src/app/api/booking/[subdomain]/my-subscriptions/membership-credit-projection"
 
 const now = new Date("2026-07-13T12:00:00.000Z")
 const plan = {
@@ -222,6 +225,89 @@ assert.equal(
   "an older linked grant outside the current interval should use the legacy fallback"
 )
 
+const topUpProjection = resolveMembershipCreditProjection({
+  plan,
+  currentGrants: [
+    {
+      status: "ACTIVE",
+      totalCredits: 8,
+      remainingCredits: 8,
+      startsAt: new Date("2026-07-01T00:00:00.000Z"),
+      expiresAt: new Date("2026-08-01T00:00:00.000Z"),
+      payment: membershipPayment("SUCCEEDED"),
+    },
+    {
+      status: "ACTIVE",
+      totalCredits: 2,
+      remainingCredits: 1,
+      startsAt: new Date("2026-07-13T10:00:00.000Z"),
+      expiresAt: new Date("2026-08-01T00:00:00.000Z"),
+      metadata: { manualMembershipTopUp: true },
+      payment: null,
+    },
+  ],
+  now,
+})
+assert.deepEqual(
+  topUpProjection,
+  {
+    remainingCredits: 9,
+    currentIntervalBonusCredits: 2,
+    currentIntervalCreditAllowance: 10,
+  },
+  "a studio-added membership credit should sit outside the normal renewal cap and keep its original allowance after use"
+)
+
+const importedPlanTopUpProjection = resolveMembershipCreditProjection({
+  plan,
+  currentGrants: [
+    {
+      status: "ACTIVE",
+      totalCredits: 1,
+      remainingCredits: 1,
+      startsAt: new Date("2026-07-13T10:00:00.000Z"),
+      expiresAt: new Date("2026-08-01T00:00:00.000Z"),
+      metadata: { manualMembershipTopUp: true },
+      payment: null,
+    },
+  ],
+  now,
+})
+assert.deepEqual(
+  importedPlanTopUpProjection,
+  {
+    remainingCredits: 6,
+    currentIntervalBonusCredits: 1,
+    currentIntervalCreditAllowance: 9,
+  },
+  "the first top-up on an imported plan must add to, rather than replace, its counter-based base credits"
+)
+
+const importedPlanUsedTopUpProjection = resolveMembershipCreditProjection({
+  plan,
+  currentGrants: [
+    {
+      status: "USED",
+      totalCredits: 1,
+      remainingCredits: 0,
+      startsAt: new Date("2026-07-13T10:00:00.000Z"),
+      expiresAt: new Date("2026-08-01T00:00:00.000Z"),
+      metadata: { manualMembershipTopUp: true },
+      payment: null,
+    },
+  ],
+  now,
+})
+assert.deepEqual(
+  importedPlanUsedTopUpProjection,
+  {
+    remainingCredits: 5,
+    currentIntervalBonusCredits: 1,
+    currentIntervalCreditAllowance: 9,
+  },
+  "using an imported-plan top-up must not also consume one of the base membership credits"
+)
+
 const root = process.cwd()
 const routeSource = readFileSync(
   join(root, "src/app/api/booking/[subdomain]/my-subscriptions/route.ts"),
@@ -235,6 +321,10 @@ const mobilePlansSource = readFileSync(
   join(root, "src/app/api/mobile/client-plans/route.ts"),
   "utf8"
 )
+const creditEngineSource = readFileSync(
+  join(root, "src/lib/location-scoped-credits.ts"),
+  "utf8"
+)
 
 assert.match(
   routeSource,
@@ -243,8 +333,13 @@ assert.match(
 )
 assert.match(
   routeSource,
-  /resolveMembershipRemainingCredits\([\s\S]*currentGrants: currentMembershipGrants/,
+  /resolveMembershipCreditProjection\([\s\S]*currentGrants: currentMembershipGrants/,
   "the subscriptions API should project membership balance through the grant-aware resolver"
+)
+assert.match(
+  routeSource,
+  /totalCredits: true[\s\S]*metadata: true[\s\S]*currentIntervalBonusCredits[\s\S]*currentIntervalCreditAllowance/,
+  "the subscriptions API should expose a studio-added current-period allowance without changing the recurring plan allowance"
 )
 assert.match(
   routeSource,
@@ -273,8 +368,18 @@ assert.match(
 )
 assert.match(
   mobilePlansSource,
-  /remainingCredits:[\s\S]*resolveMembershipRemainingCredits\([\s\S]*currentGrants: creditGrants/,
+  /remainingCredits:[\s\S]*resolveMembershipCreditProjection\([\s\S]*currentGrants: creditGrants/,
   "the mobile plan API must expose the same authoritative membership balance as web"
+)
+assert.match(
+  creditEngineSource,
+  /grant\.clientBookingPlanId &&[\s\S]*!isManualMembershipTopUpMetadata\(grant\.metadata\)[\s\S]*creditsUsedInInterval: \{ increment: 1 \}/,
+  "spending a studio-added top-up must not increment the normal membership usage counter"
+)
+assert.match(
+  creditEngineSource,
+  /adjustsMembershipUsageCounter = !isManualMembershipTopUpMetadata\(grant\.metadata\)[\s\S]*clientBookingPlanId && restoredAmount > 0 && adjustsMembershipUsageCounter/,
+  "restoring a studio-added top-up must not decrement a normal membership usage counter that it never incremented"
 )
 
 console.log("Membership credit display logic passed")

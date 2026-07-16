@@ -87,6 +87,11 @@ const BOOKING_RULE_ERRORS = new Set([
   "This class is outside the studio booking window",
   "Waitlist claims can only book one spot",
   "Please choose classes from the same location for one checkout",
+  "This membership is no longer available for future bookings",
+  "This class is outside the reserved membership period",
+  "The selected next membership credit is no longer available. No other credits were used.",
+  "Classes from different membership periods must be booked separately",
+  "Free and paid classes must be booked separately when using credits",
 ])
 
 export async function POST(
@@ -136,6 +141,20 @@ export async function POST(
     }
     const normalizedTrackingCode = normalizeSocialTrackingCode(trackingCode)
     const shouldUseCredit = useCredit === true
+    if (
+      body.futureMembershipPlanId !== undefined &&
+      body.futureMembershipPlanId !== null &&
+      typeof body.futureMembershipPlanId !== "string"
+    ) {
+      return NextResponse.json({ error: "Invalid future membership selection" }, { status: 400 })
+    }
+    const requestedFutureMembershipPlanId =
+      typeof body.futureMembershipPlanId === "string"
+        ? body.futureMembershipPlanId.trim() || null
+        : null
+    if (requestedFutureMembershipPlanId && !shouldUseCredit) {
+      return NextResponse.json({ error: "Invalid future membership selection" }, { status: 400 })
+    }
 
     // NOTE: This endpoint is intended for free bookings (no Stripe).
     // Paid bookings must go through the PaymentIntent flow.
@@ -249,8 +268,49 @@ export async function POST(
         throw new Error("Credits can only be used for single class bookings")
       }
 
+      const selectedSingleBookingPrices =
+        resolvedBookingType === "single"
+          ? orderedClassSessions.map((session, index) => {
+              if (index === 0) return amount
+              const sessionFlow = resolveClassBookingFlowForLocation({
+                studioConfig: studio.appConfig?.bookingFlowConfig,
+                classOverride: session.classType.bookingFlowConfig,
+                locationId: session.location.id,
+                locationName: session.location.name,
+              })
+              const sessionOffer = resolveBookingFlowOffer(
+                sessionFlow,
+                "single",
+                sessionFlow.defaultSelection.mode === "single"
+                  ? sessionFlow.defaultSelection.offerId
+                  : null
+              )
+              return calculateBookingFlowPrice({
+                basePrice: session.classType.price,
+                bookingType: "single",
+                flow: sessionFlow,
+                offerId: sessionOffer?.id,
+              })
+            })
+          : []
+      const allSelectedClassesArePaid =
+        selectedSingleBookingPrices.length > 0 &&
+        selectedSingleBookingPrices.every((price) => price > 0)
+      const allSelectedClassesAreFree =
+        selectedSingleBookingPrices.length > 0 &&
+        selectedSingleBookingPrices.every((price) => price <= 0)
+      if (
+        shouldUseCredit &&
+        resolvedBookingType === "single" &&
+        !allSelectedClassesArePaid &&
+        !allSelectedClassesAreFree
+      ) {
+        throw new Error("Free and paid classes must be booked separately when using credits")
+      }
+      const shouldFundWithCredit = shouldUseCredit && allSelectedClassesArePaid
+
       let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
-      if (shouldUseCredit) {
+      if (shouldFundWithCredit) {
         // A class after the current membership interval belongs to the next
         // interval even when the client also has goodwill/manual credits.
         // Reserve the future membership entitlement first so those manually
@@ -291,6 +351,14 @@ export async function POST(
             )
           }
           futureMembershipReservation = firstReservation
+        }
+        if (
+          requestedFutureMembershipPlanId &&
+          futureMembershipReservation?.planId !== requestedFutureMembershipPlanId
+        ) {
+          throw new Error(
+            "The selected next membership credit is no longer available. No other credits were used."
+          )
         }
         const creditBalance = await getClientCreditBalance(tx, {
           studio,
@@ -352,7 +420,7 @@ export async function POST(
       }
 
       let autoRenewPackPlanId: string | null = null
-      if (shouldUseCredit && !futureMembershipReservation) {
+      if (shouldFundWithCredit && !futureMembershipReservation) {
         const currentCredits = await getClientCreditBalance(tx, {
           studio,
           studioId: studio.id,
@@ -384,7 +452,7 @@ export async function POST(
               clientId: decoded.clientId,
               classSessionId: session.id,
               status: "CONFIRMED",
-              paidAmount: shouldUseCredit ? session.classType.price : 0,
+              paidAmount: shouldFundWithCredit ? session.classType.price : 0,
               bookingGroupId,
               seatNumber: seatIndex + 1,
               attendeeName: seatIndex === 0 ? null : `Guest ${seatIndex + 1}`,
@@ -405,7 +473,7 @@ export async function POST(
         }
       }
 
-      if (shouldUseCredit) {
+      if (shouldFundWithCredit) {
         for (const booking of bookings) {
           if (futureMembershipReservation) {
             await createFutureMembershipBookingReservation(tx, {

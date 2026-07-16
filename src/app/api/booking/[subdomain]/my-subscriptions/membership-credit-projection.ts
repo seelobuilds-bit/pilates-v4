@@ -7,9 +7,11 @@ type MembershipCreditDisplayPlan = {
 
 type MembershipCreditDisplayGrant = {
   status: string
+  totalCredits?: number
   remainingCredits: number
   startsAt: Date
   expiresAt: Date | null
+  metadata?: unknown
   payment: {
     amount: number
     currency: string
@@ -20,6 +22,12 @@ type MembershipCreditDisplayGrant = {
       status: string
     }>
   } | null
+}
+
+type MembershipCreditProjection = {
+  remainingCredits: number
+  currentIntervalBonusCredits: number
+  currentIntervalCreditAllowance: number
 }
 
 function getLegacyMembershipRemainingCredits(plan: MembershipCreditDisplayPlan) {
@@ -95,38 +103,82 @@ function isMembershipGrantPaymentEligible(
   return !hasFullRefundEvidence
 }
 
-export function resolveMembershipRemainingCredits(input: {
+function isStudioAddedMembershipCredit(grant: MembershipCreditDisplayGrant) {
+  const metadata = grant.metadata
+  return Boolean(
+    metadata &&
+      !Array.isArray(metadata) &&
+      typeof metadata === "object" &&
+      "manualMembershipTopUp" in metadata &&
+      metadata.manualMembershipTopUp === true
+  )
+}
+
+export function resolveMembershipCreditProjection(input: {
   plan: MembershipCreditDisplayPlan
   currentGrants: MembershipCreditDisplayGrant[]
   now?: Date
-}) {
+}): MembershipCreditProjection {
   const fallback = getLegacyMembershipRemainingCredits(input.plan)
   const now = input.now || new Date()
   const currentGrants = input.currentGrants.filter((grant) =>
     overlapsCurrentMembershipInterval(input.plan, grant, now)
   )
+  const intervalLimit = input.plan.creditsPerInterval || 0
 
-  // Older plans may not have a linked grant. Keep their existing counter-based
-  // display until their next grant-backed renewal rather than incorrectly showing 0.
-  if (currentGrants.length === 0) {
-    return fallback
-  }
+  let regularRemainingCredits = 0
+  let bonusRemainingCredits = 0
+  let bonusAllowanceCredits = 0
+  let hasRegularCurrentGrant = false
 
-  // Once current-period grants exist they are authoritative. Sum only usable
-  // grants so a refunded retry cannot shadow a valid replacement payment for
-  // the same interval, then cap at the plan's interval allowance.
-  const remainingCredits = currentGrants.reduce((sum, currentGrant) => {
+  for (const currentGrant of currentGrants) {
+    const isTopUp = isStudioAddedMembershipCredit(currentGrant)
+    if (isTopUp) {
+      bonusAllowanceCredits += Math.max(
+        0,
+        currentGrant.totalCredits ?? currentGrant.remainingCredits
+      )
+    } else {
+      hasRegularCurrentGrant = true
+    }
+
     const isUsable =
       currentGrant.status === "ACTIVE" &&
       isMembershipGrantPaymentEligible(currentGrant.payment) &&
       currentGrant.remainingCredits > 0 &&
       currentGrant.startsAt <= now &&
       (!currentGrant.expiresAt || currentGrant.expiresAt > now)
-    return isUsable ? sum + Math.max(0, currentGrant.remainingCredits) : sum
-  }, 0)
+    if (!isUsable) continue
 
-  const intervalLimit = input.plan.creditsPerInterval || 0
-  return intervalLimit > 0
-    ? Math.min(intervalLimit, remainingCredits)
-    : remainingCredits
+    if (isTopUp) {
+      bonusRemainingCredits += Math.max(0, currentGrant.remainingCredits)
+    } else {
+      regularRemainingCredits += Math.max(0, currentGrant.remainingCredits)
+    }
+  }
+
+  // Keep the normal interval cap so duplicate/retried renewal grants cannot
+  // inflate a membership. Studio-added top-ups are intentionally outside that
+  // base cap, but remain bounded by their current-period expiry. An imported
+  // plan can have no linked renewal grant yet; adding its first top-up must not
+  // replace the counter-based base allowance with only that top-up.
+  const cappedRegularRemaining = hasRegularCurrentGrant
+    ? intervalLimit > 0
+      ? Math.min(intervalLimit, regularRemainingCredits)
+      : regularRemainingCredits
+    : fallback
+
+  return {
+    remainingCredits: cappedRegularRemaining + bonusRemainingCredits,
+    currentIntervalBonusCredits: bonusAllowanceCredits,
+    currentIntervalCreditAllowance: intervalLimit + bonusAllowanceCredits,
+  }
+}
+
+export function resolveMembershipRemainingCredits(input: {
+  plan: MembershipCreditDisplayPlan
+  currentGrants: MembershipCreditDisplayGrant[]
+  now?: Date
+}) {
+  return resolveMembershipCreditProjection(input).remainingCredits
 }

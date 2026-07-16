@@ -128,7 +128,10 @@ export default function ScheduleSessionDetailScreen() {
         const url = `${base}/${resolvedSubdomain}/book?source=mobile&classSessionId=${encodeURIComponent(data.session.id)}`
         await Linking.openURL(url)
       } else {
-        await mobileApi.bookClass(token, data.session.id)
+        await mobileApi.bookClass(token, data.session.id, {
+          useCredit: data.session.classType.price > 0,
+          futureMembershipPlanId: data.futureMembershipPlanId || null,
+        })
         await loadDetail(true)
       }
     } catch (err) {
@@ -137,7 +140,16 @@ export default function ScheduleSessionDetailScreen() {
     } finally {
       setActionLoading(false)
     }
-  }, [data?.canBook, data?.canCheckoutOnWeb, data?.session?.id, loadDetail, resolvedSubdomain, token])
+  }, [
+    data?.canBook,
+    data?.canCheckoutOnWeb,
+    data?.futureMembershipPlanId,
+    data?.session?.classType.price,
+    data?.session?.id,
+    loadDetail,
+    resolvedSubdomain,
+    token,
+  ])
 
   const handleCancel = useCallback(async () => {
     if (!token || !data?.clientBooking?.id) return

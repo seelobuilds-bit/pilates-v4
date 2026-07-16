@@ -27,7 +27,11 @@ assert.match(source, /failedAttempts > MEMBERSHIP_REBILL_MAX_RETRIES/, "future b
 assert.match(source, /membership_rebill_\$\{plan\.id\}_\$\{intervalStart\.getTime\(\)\}_attempt_\$\{attemptNumber\}/, "each retry should create a distinct payment attempt row")
 assert.match(source, /idempotencyKey: stripeIdempotencyKey/, "Stripe attempts should be idempotent per membership interval and attempt")
 assert.match(source, /cancelFutureMembershipReservationBookings/, "final failure should release reserved future-credit bookings")
-assert.match(source, /metadata: mergeMembershipRebillingState\(plan\.metadata, null\)/, "successful renewal should clear retry state")
+assert.match(
+  source,
+  /metadata: mergeMembershipRebillingState\(currentPlan\.metadata, null\)/,
+  "successful renewal should clear retry state without overwriting fresh plan metadata"
+)
 assert.match(source, /futureBookingsCancelled/, "cron result should expose released future booking count")
 
 const renewalGuardStart = source.indexOf(

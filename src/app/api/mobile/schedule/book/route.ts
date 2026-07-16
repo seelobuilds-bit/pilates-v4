@@ -57,6 +57,12 @@ const COMMITTED_PAYMENT_REFUND_STATUSES = new Set([
   "SUCCEEDED",
 ])
 
+const MOBILE_CREDIT_UNAVAILABLE_ERROR =
+  "No class credits available. Please complete checkout to book this class."
+const MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR =
+  "The selected next membership credit is no longer available."
+const MOBILE_FUTURE_MEMBERSHIP_PLAN_ID_PATTERN = /^[A-Za-z0-9_-]{1,191}$/
+
 function isExactBookingConfirmationRollback(
   refund: { source: string; operationKey: string },
   paymentId: string
@@ -1395,6 +1401,36 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({}))
     const classSessionId = String(body?.classSessionId || "").trim()
+    const useCredit = body?.useCredit === true
+
+    if (body?.useCredit !== undefined && typeof body.useCredit !== "boolean") {
+      return NextResponse.json({ error: "useCredit must be a boolean" }, { status: 400 })
+    }
+
+    const rawFutureMembershipPlanId = body?.futureMembershipPlanId
+    let futureMembershipPlanId: string | null = null
+    if (rawFutureMembershipPlanId !== undefined && rawFutureMembershipPlanId !== null) {
+      if (typeof rawFutureMembershipPlanId !== "string") {
+        return NextResponse.json(
+          { error: "futureMembershipPlanId must be a string" },
+          { status: 400 }
+        )
+      }
+      futureMembershipPlanId = rawFutureMembershipPlanId.trim()
+      if (!MOBILE_FUTURE_MEMBERSHIP_PLAN_ID_PATTERN.test(futureMembershipPlanId)) {
+        return NextResponse.json(
+          { error: "futureMembershipPlanId is invalid" },
+          { status: 400 }
+        )
+      }
+    }
+
+    if (futureMembershipPlanId && !useCredit) {
+      return NextResponse.json(
+        { error: "futureMembershipPlanId requires useCredit" },
+        { status: 400 }
+      )
+    }
 
     if (!classSessionId) {
       return NextResponse.json({ error: "classSessionId is required" }, { status: 400 })
@@ -1485,6 +1521,20 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    if (useCredit && bookingSelection.bookingType !== "single") {
+      return NextResponse.json(
+        { error: "Credits can only be used for a single-class booking" },
+        { status: 400 }
+      )
+    }
+
+    if (futureMembershipPlanId && bookingSelection.amountMinor <= 0) {
+      return NextResponse.json(
+        { error: "A future membership credit is not required for this class" },
+        { status: 400 }
+      )
+    }
+
     const availableCredits = await getClientCreditBalance(db, {
       studio,
       studioId: studio.id,
@@ -1492,7 +1542,7 @@ export async function POST(request: NextRequest) {
       locationId: classSession.locationId,
     })
     const futureMembershipPreview =
-      bookingSelection.bookingType === "single" && body?.useCredit === true
+      bookingSelection.bookingType === "single" && useCredit && futureMembershipPlanId
         ? await resolveFutureMembershipBookingReservation(db, {
             studio,
             studioId: studio.id,
@@ -1501,10 +1551,27 @@ export async function POST(request: NextRequest) {
             classStartTime: classSession.startTime,
           })
         : null
+
+    if (
+      futureMembershipPlanId &&
+      (!futureMembershipPreview || futureMembershipPreview.planId !== futureMembershipPlanId)
+    ) {
+      return NextResponse.json(
+        { error: MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR },
+        { status: 400 }
+      )
+    }
+
     const canUseCredit =
       bookingSelection.bookingType === "single" &&
-      body?.useCredit === true &&
-      (availableCredits > 0 || Boolean(futureMembershipPreview))
+      useCredit &&
+      (futureMembershipPlanId
+        ? futureMembershipPreview?.planId === futureMembershipPlanId
+        : availableCredits > 0)
+
+    if (bookingSelection.amountMinor > 0 && useCredit && !canUseCredit) {
+      return NextResponse.json({ error: MOBILE_CREDIT_UNAVAILABLE_ERROR }, { status: 400 })
+    }
 
     if (classSession._count.bookings >= classSession.capacity) {
       return NextResponse.json({ error: "Class is full" }, { status: 409 })
@@ -1609,13 +1676,21 @@ export async function POST(request: NextRequest) {
       let autoRenewPackPlanId: string | null = null
       let futureMembershipReservation: Awaited<ReturnType<typeof resolveFutureMembershipBookingReservation>> = null
       if (bookingSelection.amountMinor > 0) {
-        futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
-          studio,
-          studioId: studio.id,
-          clientId,
-          locationId: classSession.locationId,
-          classStartTime: classSession.startTime,
-        })
+        if (futureMembershipPlanId) {
+          futureMembershipReservation = await resolveFutureMembershipBookingReservation(tx, {
+            studio,
+            studioId: studio.id,
+            clientId,
+            locationId: classSession.locationId,
+            classStartTime: classSession.startTime,
+          })
+          if (
+            !futureMembershipReservation ||
+            futureMembershipReservation.planId !== futureMembershipPlanId
+          ) {
+            throw new Error(MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR)
+          }
+        }
         const currentCredits = await getClientCreditBalance(tx, {
           studio,
           studioId: studio.id,
@@ -1676,7 +1751,7 @@ export async function POST(request: NextRequest) {
         })
 
         if (!creditUpdate.ok) {
-          return { kind: "NO_CREDIT" as const }
+          throw new Error(MOBILE_CREDIT_UNAVAILABLE_ERROR)
         }
       }
 
@@ -1692,10 +1767,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (bookingDecision.kind === "NO_CREDIT") {
-      return NextResponse.json(
-        { error: "No class credits available. Please complete checkout to book this class." },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: MOBILE_CREDIT_UNAVAILABLE_ERROR }, { status: 400 })
     }
 
     const booking = bookingDecision.booking
@@ -1739,8 +1811,14 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Mobile schedule book error:", error)
     const message = error instanceof Error ? error.message : "Failed to book class"
-    if (message === "No future membership credits available") {
-      return NextResponse.json({ error: "No future membership credits available." }, { status: 400 })
+    if (
+      message === "No future membership credits available" ||
+      message === "This membership is no longer available for future bookings" ||
+      message === "This class is outside the reserved membership period" ||
+      message === MOBILE_FUTURE_MEMBERSHIP_UNAVAILABLE_ERROR ||
+      message === MOBILE_CREDIT_UNAVAILABLE_ERROR
+    ) {
+      return NextResponse.json({ error: message }, { status: 400 })
     }
     return NextResponse.json({ error: "Failed to book class" }, { status: 500 })
   }
